@@ -8,6 +8,14 @@ interface Rule {
 
 export const rules: readonly Rule[] = [
   {
+    when: "Existing code keeps a lifecycle in a status field or booleans, and each writer guards its own moves",
+    use: "defineMachine, tryApplyCell",
+    from: "@demlik/tea",
+    page: "docs/how-to/turn-a-lifecycle-into-a-machine.md",
+    instead:
+      "per-writer guards and states hidden as column combinations; write one transitions table and send every writer through it",
+  },
+  {
     when: "Replies arrive out of order and an older answer overwrites newer state; ignore late answers",
     use: "defineMachine, Identity",
     from: "@demlik/tea",
