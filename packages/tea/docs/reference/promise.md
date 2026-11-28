@@ -57,9 +57,10 @@ function driveOne<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
+  B extends (booted: S) => M = (booted: S) => M,
 >(
   handle: BootingRuntime<S, M, E>,
-  msg: M | ((booted: S) => BuiltMsg<M>),
+  msg: M | B,
 ): Promise<S>
 ```
 
@@ -72,9 +73,10 @@ function driveToDone<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
+  B extends (booted: S) => M = (booted: S) => M,
 >(
   handle: BootingRuntime<S, M, E>,
-  start: M | ((booted: S) => BuiltMsg<M>),
+  start: M | B,
   isTerminal: (state: S) => boolean,
   opts?: DriveToDoneOptions<S, M>,
 ): Promise<S>
