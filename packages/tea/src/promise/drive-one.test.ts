@@ -215,12 +215,12 @@ describe("driveOne: one request against a stored machine", () => {
     expect(db.rows.get("j")?.row).toEqual({ _tag: "ended", outcome: "done" });
   });
 
-  it("builds the Msg from the booted State when handed a function", async () => {
+  it("builds the Msg from the booted State when handed a function, with no return annotation", async () => {
     const db = table();
     db.rows.set("j", { row: { _tag: "queued" }, revision: 1 });
     const seen: Job[] = [];
     expect(
-      await driveOne(request(db.port("j"), []), (booted): JobMsg => {
+      await driveOne(request(db.port("j"), []), (booted) => {
         seen.push(booted);
         return { _tag: "start", worker: "from-boot" };
       }),
