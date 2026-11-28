@@ -165,6 +165,9 @@ export async function execute(
   return { state: final, writes, crashed: crashedAt.size > 0 };
 }
 
+/** Per-test budget for the crash contract: ~40x a batch's solo time, so a loaded suite stays green. */
+const CRASH_BATCH_TIMEOUT_MS = 30_000;
+
 /** The same independent oracle on both engines: 100 long scripts plus a short exhaustive sweep. */
 export function crashContract(
   engine: string,
@@ -173,43 +176,56 @@ export function crashContract(
   coverage = { batches: 10, scripts: 10, messages: 200, sweepMessages: 12 },
 ): void {
   let reference: ReturnType<typeof execute> | undefined;
-  // Ten independently seeded batches keep each default-timeout test small; all 100 runs still drive 200 messages.
-  test.each(
-    Array.from({ length: coverage.batches }, (_, index) => index),
-  )(`T2 ${engine}: ${coverage.messages} messages, ${coverage.scripts} crash scripts, batch %i of ${coverage.batches}`, async (batch) => {
-    reference ??= execute(driver, undefined, coverage.messages, createStorage);
-    const baseline = await reference;
-    await fc.assert(
-      fc.asyncProperty(
-        fc.uniqueArray(fc.integer({ min: 1, max: baseline.writes }), {
-          minLength: 1,
-          maxLength: 3,
-        }),
-        async (cuts) => {
-          const recovered = await execute(
-            driver,
-            cuts,
-            coverage.messages,
-            createStorage,
-          );
-          expect(recovered.crashed).toBe(true);
-          expect(recovered.state).toEqual(baseline.state);
+  // Ten independently seeded batches keep each test small; all 100 runs still drive 200 messages.
+  // A batch takes about 0.7 s alone and over 5 s when the whole suite shares the CPU, so each
+  // test names a budget that holds under that load instead of the 5 s default.
+  test.each(Array.from({ length: coverage.batches }, (_, index) => index))(
+    `T2 ${engine}: ${coverage.messages} messages, ${coverage.scripts} crash scripts, batch %i of ${coverage.batches}`,
+    async (batch) => {
+      reference ??= execute(
+        driver,
+        undefined,
+        coverage.messages,
+        createStorage,
+      );
+      const baseline = await reference;
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(fc.integer({ min: 1, max: baseline.writes }), {
+            minLength: 1,
+            maxLength: 3,
+          }),
+          async (cuts) => {
+            const recovered = await execute(
+              driver,
+              cuts,
+              coverage.messages,
+              createStorage,
+            );
+            expect(recovered.crashed).toBe(true);
+            expect(recovered.state).toEqual(baseline.state);
+          },
+        ),
+        {
+          numRuns: coverage.scripts,
+          seed: (fc.readConfigureGlobal().seed ?? 42) + batch,
         },
-      ),
-      {
-        numRuns: coverage.scripts,
-        seed: (fc.readConfigureGlobal().seed ?? 42) + batch,
-      },
-    );
-  });
-  test(`T2 ${engine}: ${coverage.sweepMessages} messages, crash after every single store write`, async () => {
-    const baseline = await execute(
-      driver,
-      undefined,
-      coverage.sweepMessages,
-      createStorage,
-    );
-    for (let cut = 1; cut <= baseline.writes; cut += 1)
-      await execute(driver, cut, coverage.sweepMessages, createStorage);
-  });
+      );
+    },
+    CRASH_BATCH_TIMEOUT_MS,
+  );
+  test(
+    `T2 ${engine}: ${coverage.sweepMessages} messages, crash after every single store write`,
+    async () => {
+      const baseline = await execute(
+        driver,
+        undefined,
+        coverage.sweepMessages,
+        createStorage,
+      );
+      for (let cut = 1; cut <= baseline.writes; cut += 1)
+        await execute(driver, cut, coverage.sweepMessages, createStorage);
+    },
+    CRASH_BATCH_TIMEOUT_MS,
+  );
 }
