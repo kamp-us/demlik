@@ -159,8 +159,8 @@ Where the State lives decides how the machine runs:
 
 For a row, keep the columns you have and translate them at the edge: `parse`
 reads a row into the State, or refuses one it cannot read, and `encode` writes
-the State back. The row's revision fences every save, so a second writer that
-read an older revision is refused instead of overwriting:
+the State back. Each column shape maps to one variant, so no cast stands between
+the row and the State:
 
 ```ts
 import { refuse, type Refusal } from "@demlik/tea";
@@ -171,22 +171,28 @@ import {
 } from "@demlik/tea/persistence";
 import { run } from "@demlik/tea/promise";
 
-const jobColumns = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("queued") }),
-  z.object({ status: z.literal("running"), worker: z.string() }),
-  z.object({ status: z.literal("cancelling"), worker: z.string() }),
-  z.object({
-    status: z.literal("ended"),
-    outcome: z.enum(["done", "cancelled"]),
-  }),
+const jobColumns = z.union([
+  z
+    .object({ status: z.literal("queued") })
+    .transform((): Job => ({ _tag: "queued" })),
+  z
+    .object({ status: z.literal("running"), worker: z.string() })
+    .transform((c): Job => ({ _tag: "running", worker: c.worker })),
+  z
+    .object({ status: z.literal("cancelling"), worker: z.string() })
+    .transform((c): Job => ({ _tag: "cancelling", worker: c.worker })),
+  z
+    .object({
+      status: z.literal("ended"),
+      outcome: z.enum(["done", "cancelled"]),
+    })
+    .transform((c): Job => ({ _tag: "ended", outcome: c.outcome })),
 ]);
 
 const jobRow: RowStoreOptions<Job> = {
   parse: (row): Job | Refusal => {
     const parsed = jobColumns.safeParse(row);
-    if (!parsed.success) return refuse("not a job row");
-    const { status, ...rest } = parsed.data;
-    return { _tag: status, ...rest } as Job;
+    return parsed.success ? parsed.data : refuse("not a job row");
   },
   encode: ({ _tag, ...rest }) => ({ status: _tag, ...rest }),
   fenced: true,
@@ -194,26 +200,45 @@ const jobRow: RowStoreOptions<Job> = {
 
 /** One request: boot from the row, apply one Msg, save, stop. */
 async function sendToJob(port: RowPort, msg: JobMsg): Promise<Job> {
+  const failures: unknown[] = [];
   const runtime = await run(job, {
     store: rowStore(port, jobRow),
     boot: "restored",
     interpret: {
       stop_worker: async (_cmd, { ok }) => ok({}),
     },
-    onError: () => {},
+    onError: (error) => {
+      failures.push(error);
+    },
   }).ready;
+  let state: Job;
   try {
     await runtime.dispatch(msg);
-    return runtime.getState();
+    state = runtime.getState();
   } finally {
     await runtime.stop();
   }
+  if (failures.length > 0)
+    throw new AggregateError(failures, `job request ${msg._tag} failed`);
+  return state;
 }
 ```
 
 The `stop_worker` handler is where your real call to the worker goes. `dispatch`
 resolves after the step settles, the Cmd's answer included, so the row already
 reads `ended` when `sendToJob` returns.
+
+Two failures reach `onError` rather than the Model, so the request has to hand
+them back to its caller; an empty `onError` loses both:
+
+- **A handler that throws.** The cell already moved the row to `cancelling` and
+  saved it; the throw is not a `stop_worker_err`, so the row stays there. A
+  failure you can name belongs in the Cmd's `err` list, returned with `err(...)`.
+  A row left in `cancelling` is what a sweep finds and sends the stop again.
+- **A second writer.** Two requests that read the same revision both decide, and
+  the row's revision lets only the first save land. The second `dispatch`
+  rejects with `StoreConflictError`. Run that request again: it re-reads the row,
+  and the machine answers from the State that won.
 
 ## 6. Delete the old path in the same change
 
