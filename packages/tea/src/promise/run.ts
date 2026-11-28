@@ -352,6 +352,12 @@ type DriveCancellation<S, M> =
       readonly cancel: (state: S) => M;
     };
 
+/**
+ * Checks a builder's return while keeping its literal `_tag`; for callers this
+ * is the same type as `M`.
+ */
+type BuiltMsg<M> = { [K in keyof M]: M[K] };
+
 /** Options for `driveToDone`. */
 export type DriveToDoneOptions<
   S,
@@ -459,7 +465,7 @@ export async function driveToDone<
   E extends { _tag: string } = never,
 >(
   handle: BootingRuntime<S, M, E>,
-  start: M | ((booted: S) => M),
+  start: M | ((booted: S) => BuiltMsg<M>),
   isTerminal: (state: S) => boolean,
   opts: DriveToDoneOptions<S, M> = {},
 ): Promise<S> {
@@ -628,7 +634,10 @@ export async function driveOne<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
->(handle: BootingRuntime<S, M, E>, msg: M | ((booted: S) => M)): Promise<S> {
+>(
+  handle: BootingRuntime<S, M, E>,
+  msg: M | ((booted: S) => BuiltMsg<M>),
+): Promise<S> {
   let watch: DriveWatch | undefined;
   try {
     const runtime = await handle.ready;
