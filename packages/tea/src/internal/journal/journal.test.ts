@@ -409,14 +409,10 @@ describe(
   },
 );
 
-// It runs the whole K1–K8 kit, like the broken-driver cases above, so it takes their budget: about
-// 1 s alone and over 5 s when the full suite shares the CPU.
-it(
-  "K5 passes a driver whose append grows 3.5x by under a millisecond, as SQLite did on CI",
-  {
-    timeout: 120_000,
-  },
-  async () => {
+// It runs the whole K1–K8 kit, like the broken-driver cases above, so its suite takes their
+// budget on its `describe` (#575): about 1 s alone and over 5 s when the full suite shares the CPU.
+describe("a slow but conforming driver", { timeout: 120_000 }, () => {
+  it("K5 passes a driver whose append grows 3.5x by under a millisecond, as SQLite did on CI", async () => {
     const clock = { ticks: 0 };
     const results = await journalConformance(
       async () => {
@@ -447,8 +443,8 @@ it(
     );
     const k5 = results.find((result) => result.id === "K5");
     expect(k5?.status, k5?.detail).toBe("passed");
-  },
-);
+  });
+});
 
 it("refuses a racing expected head on shared memory storage", async () => {
   const journal = memoryJournal({ fenced: true });
