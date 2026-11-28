@@ -797,9 +797,9 @@ function defineListener<
 
 ```ts
 function defineMachine<
-  S,
-  M extends { _tag: string },
-  D extends AnyCmdDef,
+  S = UnresolvedModel,
+  M extends { _tag: string } = UnresolvedMsg,
+  D extends AnyCmdDef = never,
   U extends Sub = Sub<never>,
   Ctx = unknown,
 >(
@@ -809,8 +809,8 @@ function defineMachine<
   },
 ): Machine<S, M | Settled<D>, CmdOf<D>, U, Ctx>
 function defineMachine<
-  S,
-  M extends { _tag: string },
+  S = UnresolvedModel,
+  M extends { _tag: string } = UnresolvedMsg,
   C extends Cmd = Cmd<never>,
   U extends Sub = Sub<never>,
   Ctx = unknown,

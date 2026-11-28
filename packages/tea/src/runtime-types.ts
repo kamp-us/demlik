@@ -1468,11 +1468,12 @@ export interface Runtime<
 // the outer form keeps the freshness of an object literal a nested function
 // RETURNS, and every cell returns one.
 //
-// The one shape that still needs help is a zero-parameter `init` returning a
-// fresh state literal on a DISCRIMINATED Model: with no parameter the function
-// is not context-sensitive, so it is checked before `S` is fixed and
-// `{ _tag: "idle" }` widens to `{ _tag: string }`. Take `loaded` (which the
-// rehydrate contract wants named anyway) or name the initial state as a const.
+// A function with no parameter (`init: () => [{ _tag: "idle" }, []]`, a cell
+// `cancel: () => [{ _tag: "ended" }, []]`) is not context-sensitive, so the
+// compiler checks it in its first pass, before it has read `types.model`, and
+// would widen the tag to `string`. `UnresolvedModel` (below) is what `S` is
+// assumed to be in that pass, so the tag stays literal. Both `types` overloads
+// carry it as the default of `S`; that is why `M` and `D` carry defaults too.
 //
 // `types.cmd` / `types.sub` carry the hand-written unions — a machine that
 // predates `Cmd.define` has no `cmds` list to derive `C` from, and `U` has no
@@ -1511,16 +1512,42 @@ export type MachineTypes<
   readonly ctx?: Ctx;
 };
 
+// What the compiler assumes `S` is while it checks a function that takes no
+// parameter, before it has read `types.model`. A cell or `init` written `() =>
+// [{ _tag: "queued" }, []]` is checked in that first pass, and a tag keeps its
+// literal type only when the type it is checked against has a literal-flavoured
+// `_tag`. `"" | (string & {})` is that: any string, but one that does not
+// collapse to `string`. It is never the Model of a machine; `types.model` wins
+// as soon as it is read.
+type UnresolvedModel = { readonly _tag: "" | (string & {}) };
+
+// What `M` is assumed to be in that same first pass: any tag, so a cell keyed by
+// a Msg tag still finds its slot. The second key is there for a caller who names
+// `S` but not `M` (`defineMachine<Model>({ … })`): no Msg union has it, so
+// `types.msg` fails with this sentence instead of every cell quietly accepting
+// any key.
+type UnresolvedMsg = {
+  readonly _tag: string;
+  readonly "name every type argument of defineMachine, or none": true;
+};
+
 // `types` + `cmds` — `C` and the settled half of `M` derive from the defs.
 /**
  * Define a machine: its `init`, its `update` (a reducer or a transitions
  * table), and optionally its `subs`, `cmds` and `identity`. Every tea program
  * starts here; the result is plain data you hand to an engine's `run`.
+ *
+ * A cell or `init` may take no parameter (`cancel: () => [{ _tag: "ended" }, []]`)
+ * and its `_tag` stays literal. Any other literal field it returns (`outcome:
+ * "done"`, `n: 1`, a nested `_tag`) widens, because the compiler checks a
+ * function with no parameter before it reads `types`; name a parameter
+ * (`(_s) =>`) and the field keeps its literal type. Name every type argument or
+ * none: a call that names only the Model is refused at `types.msg`.
  */
 export function defineMachine<
-  S,
-  M extends { _tag: string },
-  D extends AnyCmdDef,
+  S = UnresolvedModel,
+  M extends { _tag: string } = UnresolvedMsg,
+  D extends AnyCmdDef = never,
   U extends Sub = Sub<never>,
   Ctx = unknown,
 >(
@@ -1531,8 +1558,8 @@ export function defineMachine<
 ): Machine<S, M | Settled<D>, CmdOf<D>, U, Ctx>;
 // `types` without `cmds` — `C` comes from `types.cmd`.
 export function defineMachine<
-  S,
-  M extends { _tag: string },
+  S = UnresolvedModel,
+  M extends { _tag: string } = UnresolvedMsg,
   C extends Cmd = Cmd<never>,
   U extends Sub = Sub<never>,
   Ctx = unknown,
