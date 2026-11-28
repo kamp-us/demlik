@@ -603,16 +603,26 @@ export async function driveToDone<
 }
 
 /**
- * Apply one Msg to any machine and store, then resolve with its current State.
- * Await boot before dispatching the Msg, or choosing it from the booted State.
- * Await the default dispatch settlement, including its Cmds and their answers.
- * Reject with the boot error, a Msg chooser's throw, or the dispatch rejection
- * (including NoCellError, StoreConflictError, or a reducer throw), unchanged.
- * If dispatch resolves, reject with the first held Cmd handler failure, as the
- * same object. Send every other held failure to the run's onError sink, and
- * never send that first failure there. On any other exit, release all held
- * failures to onError. A declared Cmd failure is an ordinary error Msg to fold.
- * Always await the run's stop before settling, on every path.
+ * One request against a stored machine: boot the run, apply one Msg, wait for
+ * that dispatch to settle (the Cmds it started and their answers included),
+ * stop the run, and resolve with the State it left.
+ *
+ * It rejects with:
+ *   - the boot error, such as `StoreRefusedError` for a save `migrate` refuses;
+ *   - a throw from `msg` when it is a function of the booted State;
+ *   - what the dispatch rejects with: `NoCellError` for a Msg the stored State
+ *     does not take, `StoreConflictError` when another writer saved first, a
+ *     reducer throw;
+ *   - the first Cmd handler failure the dispatch met, as the handler threw it.
+ *     `onError` hears every later one and not that one, so each failure is
+ *     heard once, as in {@link driveToDone}.
+ *
+ * A declared failure (`err(...)` from a `Cmd.define` handler) is a Msg the
+ * machine folds, not a rejection. The run is stopped on every path.
+ *
+ * @param handle the handle `run(machine, opts)` returned.
+ * @param msg    the Msg to apply, or a function choosing it off the booted
+ *               State. PURE.
  */
 export async function driveOne<
   S,

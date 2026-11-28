@@ -14,7 +14,7 @@ import {
   type RowStoreOptions,
   rowStore,
 } from "@demlik/tea/persistence";
-import { run } from "@demlik/tea/promise";
+import { driveOne, run } from "@demlik/tea/promise";
 import { z } from "zod";
 
 type Ticket =
@@ -87,28 +87,17 @@ const store: FencedStore<Ticket> & DeletableStore<Ticket> = rowStore(
   options,
 );
 
-/**
- * One request. A fenced run reports a lost fence or a failing handler to
- * `onError`, not to `dispatch`, so the request collects what it heard and
- * throws it: an empty sink would lose a second writer (ADR 0031).
- */
-async function request(by: string): Promise<void> {
-  const failures: unknown[] = [];
-  const booting = run(ticket, {
-    store: rowStore(boundRow(table, "t1"), options),
-    boot: "restored",
-    onError: (error) => {
-      failures.push(error);
-    },
-  });
-  const rt = await booting.ready;
-  try {
-    await rt.dispatch({ _tag: "claim", by });
-  } finally {
-    await rt.stop();
-  }
-  if (failures.length > 0)
-    throw new AggregateError(failures, `claim by ${by} failed`);
+/** One request: `driveOne` applies the claim, stops the run, and rejects with what failed. */
+async function request(by: string): Promise<Ticket> {
+  return driveOne(
+    run(ticket, {
+      store: rowStore(boundRow(table, "t1"), options),
+      boot: "restored",
+      // The sink hears what no caller can: a final save at `stop()` that loses too.
+      onError: (error) => console.error("ticket run", error),
+    }),
+    { _tag: "claim", by },
+  );
 }
 
 await request("w1");

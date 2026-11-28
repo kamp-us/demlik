@@ -16,6 +16,14 @@ export const rules: readonly Rule[] = [
       "per-writer guards and states hidden as column combinations; write one transitions table and send every writer through it",
   },
   {
+    when: "A stateless request (an HTTP call, a queue message) applies one Msg to a machine kept in a store",
+    use: "driveOne",
+    from: "@demlik/tea/promise",
+    page: "docs/how-to/turn-a-lifecycle-into-a-machine.md#5-pick-the-host-that-owns-the-save",
+    instead:
+      "a hand-written boot, dispatch, stop wrapper whose onError swallows a throwing handler or a second writer",
+  },
+  {
     when: "Replies arrive out of order and an older answer overwrites newer state; ignore late answers",
     use: "defineMachine, Identity",
     from: "@demlik/tea",
