@@ -601,3 +601,36 @@ export async function driveToDone<
     await handle.stop();
   }
 }
+
+/**
+ * Apply one Msg to any machine and store, then resolve with its current State.
+ * Await boot before dispatching the Msg, or choosing it from the booted State.
+ * Await the default dispatch settlement, including its Cmds and their answers.
+ * Reject with the boot error, a Msg chooser's throw, or the dispatch rejection
+ * (including NoCellError, StoreConflictError, or a reducer throw), unchanged.
+ * If dispatch resolves, reject with the first held Cmd handler failure, as the
+ * same object. Send every other held failure to the run's onError sink, and
+ * never send that first failure there. On any other exit, release all held
+ * failures to onError. A declared Cmd failure is an ordinary error Msg to fold.
+ * Always await the run's stop before settling, on every path.
+ */
+export async function driveOne<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(handle: BootingRuntime<S, M, E>, msg: M | ((booted: S) => M)): Promise<S> {
+  let watch: DriveWatch | undefined;
+  try {
+    const runtime = await handle.ready;
+    watch = (runtime as Partial<DriveFailureProbe>)[driveFailure]?.();
+    await runtime.dispatch(
+      typeof msg === "function" ? msg(runtime.getState()) : msg,
+    );
+    const cause = watch?.release(true);
+    if (cause !== undefined) throw cause.error;
+    return runtime.getState();
+  } finally {
+    watch?.release(false);
+    await handle.stop();
+  }
+}
