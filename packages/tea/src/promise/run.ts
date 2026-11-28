@@ -457,9 +457,12 @@ export async function driveToDone<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
+  // Infer the builder's return with its literals, then check it against M.
+  // Typed directly as (booted: S) => M, it widens while M is inferred.
+  B extends (booted: S) => M = (booted: S) => M,
 >(
   handle: BootingRuntime<S, M, E>,
-  start: M | ((booted: S) => M),
+  start: M | B,
   isTerminal: (state: S) => boolean,
   opts: DriveToDoneOptions<S, M> = {},
 ): Promise<S> {
@@ -628,7 +631,9 @@ export async function driveOne<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
->(handle: BootingRuntime<S, M, E>, msg: M | ((booted: S) => M)): Promise<S> {
+  // See driveToDone's builder type parameter for why inference stays separate.
+  B extends (booted: S) => M = (booted: S) => M,
+>(handle: BootingRuntime<S, M, E>, msg: M | B): Promise<S> {
   let watch: DriveWatch | undefined;
   try {
     const runtime = await handle.ready;
