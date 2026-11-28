@@ -11,7 +11,7 @@
 //   F5. a repeated id folds twice                           -> A2 fails
 import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import { defineMachine, type LoggedStore } from "../../index";
 import {
@@ -137,116 +137,120 @@ export function liveEqualsWake(
   createStorage: StorageFactory = defaultStorage,
   histories = 200,
 ): void {
-  test(`${engine}: at every point, live equals a wake from the same storage, and both equal the model`, async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom<DecoderName>("identity", "trim", "notIdempotent"),
-        fc.constantFrom(1, 2, 100),
-        fc.array(op, { minLength: 1, maxLength: 30 }),
-        async (decoder, snapshotEvery, ops) => {
-          const options = optionsFor(decoder, snapshotEvery);
-          const decode = decoders[decoder];
-          const disk = createStorage();
-          // What each handler was given, by the step that owed it.
-          const seenLive = new Map<number, unknown>();
-          let model: State = { value: null, count: 0 };
-          let last: { msg: Msg; id: string } | undefined;
-          let heard = 0;
-          let heardState: State | undefined;
+  // About 1.5 s alone and over 6 s when the whole suite shares the CPU, so the suite names its
+  // budget on its `describe` and the test inherits it (#575).
+  describe(`${engine} wake equivalence`, { timeout: 30_000 }, () => {
+    test(`${engine}: at every point, live equals a wake from the same storage, and both equal the model`, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom<DecoderName>("identity", "trim", "notIdempotent"),
+          fc.constantFrom(1, 2, 100),
+          fc.array(op, { minLength: 1, maxLength: 30 }),
+          async (decoder, snapshotEvery, ops) => {
+            const options = optionsFor(decoder, snapshotEvery);
+            const decode = decoders[decoder];
+            const disk = createStorage();
+            // What each handler was given, by the step that owed it.
+            const seenLive = new Map<number, unknown>();
+            let model: State = { value: null, count: 0 };
+            let last: { msg: Msg; id: string } | undefined;
+            let heard = 0;
+            let heardState: State | undefined;
 
-          const boot = async () => {
-            const rt = await driver(
-              program,
-              durableStore(disk, options),
-              (cmd) => {
-                const before = seenLive.get(cmd.n);
-                // A redelivery after a wake carries the same value (Rule C).
-                if (seenLive.has(cmd.n))
-                  expect(isDeepStrictEqual(cmd.value, before)).toBe(true);
-                seenLive.set(cmd.n, cmd.value);
-              },
-            );
-            heard = 0;
-            heardState = undefined;
-            rt.subscribe(() => {
-              heard += 1;
-              heardState = rt.getState();
-            });
-            return rt;
-          };
-          let live = await boot();
+            const boot = async () => {
+              const rt = await driver(
+                program,
+                durableStore(disk, options),
+                (cmd) => {
+                  const before = seenLive.get(cmd.n);
+                  // A redelivery after a wake carries the same value (Rule C).
+                  if (seenLive.has(cmd.n))
+                    expect(isDeepStrictEqual(cmd.value, before)).toBe(true);
+                  seenLive.set(cmd.n, cmd.value);
+                },
+              );
+              heard = 0;
+              heardState = undefined;
+              rt.subscribe(() => {
+                heard += 1;
+                heardState = rt.getState();
+              });
+              return rt;
+            };
+            let live = await boot();
 
-          for (const [i, step] of ops.entries()) {
-            const heardBefore = heard;
-            const send = (msg: Msg, id: string) =>
-              live.dispatch(msg, { id }).catch(() => {});
-            if (step.op === "set" && "make" in step) {
-              const msg: Msg = { _tag: "set", value: step.make() };
-              last = { msg, id: `m${i}` };
-              await send(msg, last.id);
-              model = {
-                value: decode(json(msg.value)),
-                count: model.count + 1,
-              };
-            } else if (step.op === "ignored" && "make" in step) {
-              const msg: Msg = {
-                _tag: "set",
-                value: step.make(),
-                to: "someone-else",
-              };
-              last = { msg, id: `m${i}` };
-              await send(msg, last.id);
-            } else if (step.op === "rejected") {
-              last = { msg: { _tag: "boom" }, id: `m${i}` };
-              await send(last.msg, last.id);
-            } else if (step.op === "repeat") {
-              if (last) await send(last.msg, last.id);
-            } else if (step.op === "checkpoint") {
-              await durableStore(disk, options).checkpoint();
-            } else if (step.op === "wake") {
-              await live.stop();
-              live = await boot();
-            }
+            for (const [i, step] of ops.entries()) {
+              const heardBefore = heard;
+              const send = (msg: Msg, id: string) =>
+                live.dispatch(msg, { id }).catch(() => {});
+              if (step.op === "set" && "make" in step) {
+                const msg: Msg = { _tag: "set", value: step.make() };
+                last = { msg, id: `m${i}` };
+                await send(msg, last.id);
+                model = {
+                  value: decode(json(msg.value)),
+                  count: model.count + 1,
+                };
+              } else if (step.op === "ignored" && "make" in step) {
+                const msg: Msg = {
+                  _tag: "set",
+                  value: step.make(),
+                  to: "someone-else",
+                };
+                last = { msg, id: `m${i}` };
+                await send(msg, last.id);
+              } else if (step.op === "rejected") {
+                last = { msg: { _tag: "boom" }, id: `m${i}` };
+                await send(last.msg, last.id);
+              } else if (step.op === "repeat") {
+                if (last) await send(last.msg, last.id);
+              } else if (step.op === "checkpoint") {
+                await durableStore(disk, options).checkpoint();
+              } else if (step.op === "wake") {
+                await live.stop();
+                live = await boot();
+              }
 
-            // A2. Live State equals the model: decoded exactly once.
-            expect(isDeepStrictEqual(live.getState(), model)).toBe(true);
+              // A2. Live State equals the model: decoded exactly once.
+              expect(isDeepStrictEqual(live.getState(), model)).toBe(true);
 
-            // A1. A wake from a copy of the storage sees the same State, and
-            //     any work it is handed carries the value the live run saw.
-            const shadow = await driver(
-              program,
-              durableStore(copyStorage(disk), options),
-              (cmd) => {
-                if (seenLive.has(cmd.n))
-                  expect(
-                    isDeepStrictEqual(cmd.value, seenLive.get(cmd.n)),
-                  ).toBe(true);
-              },
-            );
-            expect(isDeepStrictEqual(shadow.getState(), live.getState())).toBe(
-              true,
-            );
-            await shadow.stop();
-
-            // A3. Each handler was given the decoded stored Cmd.
-            if (step.op === "set")
+              // A1. A wake from a copy of the storage sees the same State, and
+              //     any work it is handed carries the value the live run saw.
+              const shadow = await driver(
+                program,
+                durableStore(copyStorage(disk), options),
+                (cmd) => {
+                  if (seenLive.has(cmd.n))
+                    expect(
+                      isDeepStrictEqual(cmd.value, seenLive.get(cmd.n)),
+                    ).toBe(true);
+                },
+              );
               expect(
-                isDeepStrictEqual(seenLive.get(model.count), model.value),
+                isDeepStrictEqual(shadow.getState(), live.getState()),
               ).toBe(true);
+              await shadow.stop();
 
-            // A4. Only an applied step tells a listener; what it reads is the
-            //     live State.
-            if (step.op === "set") {
-              expect(heard).toBe(heardBefore + 1);
-              expect(isDeepStrictEqual(heardState, model)).toBe(true);
-            } else if (step.op !== "wake" && step.op !== "rejected") {
-              expect(heard).toBe(heardBefore);
+              // A3. Each handler was given the decoded stored Cmd.
+              if (step.op === "set")
+                expect(
+                  isDeepStrictEqual(seenLive.get(model.count), model.value),
+                ).toBe(true);
+
+              // A4. Only an applied step tells a listener; what it reads is the
+              //     live State.
+              if (step.op === "set") {
+                expect(heard).toBe(heardBefore + 1);
+                expect(isDeepStrictEqual(heardState, model)).toBe(true);
+              } else if (step.op !== "wake" && step.op !== "rejected") {
+                expect(heard).toBe(heardBefore);
+              }
             }
-          }
-          await live.stop();
-        },
-      ),
-      { numRuns: histories },
-    );
+            await live.stop();
+          },
+        ),
+        { numRuns: histories },
+      );
+    });
   });
 }

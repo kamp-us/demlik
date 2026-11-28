@@ -1,4 +1,4 @@
-// Fails when a test in any test file under packages/ or scripts/ carries a timeout of its own
+// Fails when a test in any test file, or in a fixture that declares tests, under packages/ or scripts/ carries a timeout of its own
 // (#575). A suite that needs a long timeout declares it once, on its `describe`, so a test added
 // beside its siblings inherits it; a per-test number is the slip that times a new test out on the
 // 5s default under load. Hooks, `describe` options and `expect.poll` windows are not tests.
@@ -22,6 +22,9 @@ const REPO_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 // The parity fixture's `.test.ts` files are source the CLI reads, not tests vitest runs.
 const TEST_FILES = [
   ":(glob)packages/**/*.test.*",
+  // A fixture that declares the tests its engines share (`crashContract`, `liveEqualsWake`) is a
+  // test file in all but name, so the same slip can hide there.
+  ":(glob)packages/**/*.fixture.*",
   ":(glob)scripts/**/*.test.*",
   ":(exclude)packages/code-graph/test/parity/fixture",
 ];
