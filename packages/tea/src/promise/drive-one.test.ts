@@ -220,7 +220,7 @@ describe("driveOne: one request against a stored machine", () => {
     db.rows.set("j", { row: { _tag: "queued" }, revision: 1 });
     const seen: Job[] = [];
     expect(
-      await driveOne(request(db.port("j"), []), (booted) => {
+      await driveOne(request(db.port("j"), []), (booted): JobMsg => {
         seen.push(booted);
         return { _tag: "start", worker: "from-boot" };
       }),
