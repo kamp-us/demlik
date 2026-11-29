@@ -31,12 +31,10 @@ import type {
   Transitions,
 } from "./pure/core";
 import {
-  __DEV__,
   assertDistinctCmdNames,
-  assertPureResult,
   type CellTable,
   type Cmd,
-  deepFreeze,
+  checkedStep,
   desiredSub,
   detectUpdateForm,
   foldUpdates,
@@ -1840,13 +1838,27 @@ export function tryApplyCell<S, M extends { _tag: string }, C extends Cmd>(
   state: S,
   msg: M,
 ): Outcome<readonly [S, readonly C[]], NoCellError> {
+  return tryStep<S, M, C>(machine, state, msg, (cell, s, m) => cell(s, m));
+}
+
+// Keep refusal construction shared; the caller chooses bare or checked invocation.
+function tryStep<S, M extends { _tag: string }, C extends Cmd>(
+  machine: CellTable<S, M>,
+  state: S,
+  msg: M,
+  invoke: (
+    cell: (state: S, msg: M) => readonly [S, readonly C[]],
+    state: S,
+    msg: M,
+  ) => readonly [S, readonly C[]],
+): Outcome<readonly [S, readonly C[]], NoCellError> {
   const found = lookupCell<S, M, C>(machine, state, msg);
   if (found.cell === undefined) {
     return Outcome.err(
       new NoCellError(msg._tag, found.stateName, found.acceptedTypes),
     );
   }
-  return Outcome.ok(found.cell(state, msg));
+  return Outcome.ok(invoke(found.cell, state, msg));
 }
 
 /**
@@ -1877,8 +1889,10 @@ export interface FoldRefusal<M> {
  * INDEX is the load-bearing fact. The fold stops at the first refusal (state
  * past that point is not defined) and returns it.
  *
- * Shares `foldMsgs`' dev-mode discipline: `deepFreeze` the input state,
- * `assertPureResult` the handler's return. Both compile out of production.
+ * Steps each cell through `checkedStep`, the dev checks `foldMsgs` and `run`
+ * apply. A cell that mutates its State, or returns a Promise, a non-tuple or a
+ * Cmd that holds a function, throws in development. Only a missing cell is
+ * data. The checks compile out of production.
  */
 export function tryFoldMsgs<S, M extends { _tag: string }, C extends Cmd>(
   machine: CellTable<S, M>,
@@ -1887,12 +1901,12 @@ export function tryFoldMsgs<S, M extends { _tag: string }, C extends Cmd>(
 ): Outcome<S, FoldRefusal<M>> {
   let state = base;
   for (const [index, msg] of msgs.entries()) {
-    if (__DEV__) deepFreeze(state);
-    const stepped = tryApplyCell<S, M, C>(machine, state, msg);
+    const stepped = tryStep<S, M, C>(machine, state, msg, (cell, s, m) =>
+      checkedStep(s, m, cell),
+    );
     if (stepped._tag === "Err") {
       return Outcome.err({ index, msg, error: stepped.error });
     }
-    if (__DEV__) assertPureResult(stepped.value, msg._tag);
     state = stepped.value[0];
   }
   return Outcome.ok(state);

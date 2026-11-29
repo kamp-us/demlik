@@ -63,8 +63,10 @@ transitioned) asks it.
 
 **Binding constraints.**
 
-- A new fold or step over a machine calls `applyCell`, `tryApplyCell` or `lookupCell`.
-  It does not select a cell itself, and it does not ask `matchesIdentity` beside them.
+- A new fold or step over a machine calls `applyCellChecked` (the checked step, which runs the
+  dev checks) or `tryApplyCell`. It does not select a cell itself, it does not ask
+  `matchesIdentity` beside them, and it does not call `deepFreeze` or `assertPureResult`:
+  those run only inside `checkedStep`.
 - A drop is `[state, []]`, never `null`, a throw or a refusal. A fold reports nothing:
   it has no `onError` sink. Only the engine reports an `IdentityDropNotice` and skips
   the commit.
@@ -87,6 +89,9 @@ transitioned) asks it.
   `matchesIdentity` first when it needs to.
 - The one-request step over a stored run, planned after `driveOne` was removed
   (#1037), calls `applyCell` and so inherits the drop.
+- `foldEvents` and the guided pbt fold now run the dev checks through the checked
+  step: `deepFreeze` of State before the cell, `assertPureResult` after it.
+  `tryFoldMsgs` reads the one step instead of its own copy.
 
 ## Records
 

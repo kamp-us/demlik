@@ -10,7 +10,7 @@
 
 import {
   acceptedTypes,
-  applyCell,
+  applyCellChecked,
   type Cmd,
   type Machine,
   replay,
@@ -54,7 +54,9 @@ export interface Answerer<C extends Cmd, M> {
  * dropped too, and a refused answer leaves its Cmd waiting.
  *
  * A boot or step that throws ends the list there, so a runner's own fold meets
- * the same throw and reports it as that list's failure.
+ * the same throw and reports it as that list's failure. Each step runs inside
+ * the dev checks `run` applies, so a cell that mutates its State or returns a
+ * bad result ends the list at its Msg too.
  */
 export function resolveGuided<
   S,
@@ -113,7 +115,7 @@ export function resolveGuided<
     if (answers !== null) waiting.splice(answers, 1);
     msgs.push(msg);
     try {
-      const [next, sent] = applyCell<S, M, C>(machine, state, msg);
+      const [next, sent] = applyCellChecked<S, M, C>(machine, state, msg);
       state = next;
       waiting.push(...answerable(sent));
     } catch {

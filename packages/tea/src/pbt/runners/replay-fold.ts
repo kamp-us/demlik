@@ -5,7 +5,8 @@
 // step-shaped invariants. The substrate's `replay(machine, opts)` returns
 // only final state + cumulative cmds — insufficient. We use `replay` for
 // the boot step (calls `machine.init(loaded, ctx)` faithfully) then walk
-// msgs ourselves through `applyCell`, the substrate's own cell dispatch.
+// msgs ourselves through `applyCellChecked`, the substrate's cell dispatch
+// wrapped in the dev checks `run` applies.
 //
 // Why walk cells directly instead of looping `replay` once per msg with
 // `loaded: prevState`? Because `init(loaded)` runs every call, and on
@@ -15,15 +16,15 @@
 // isolate this step's cmds. Calling the cells directly keeps the fold pure
 // and the cmds per-step exactly.
 //
-// Dispatches through `applyCell` — the single primitive `run`/`replay` use —
-// so form classification agrees with production by construction (#275).
+// Dispatches through `applyCellChecked` so form classification and the dev
+// checks agree with `run`/`replay` by construction (#275).
 //
 // `foldEvents` does NOT call `interpret`, does NOT touch a Store, does NOT
 // start Subs. The reducer surface is the contract.
 // ---------------------------------------------------------------------------
 
 import {
-  applyCell,
+  applyCellChecked,
   type Cmd,
   type Machine,
   replay,
@@ -61,6 +62,13 @@ export interface Fold<S, M, C> {
  * — i.e. `machine.init(loaded ?? null, ctx)` faithfully. Init's emitted cmds
  * are NOT included in any `Step` (they're the boot moment, not a Msg): they
  * come back as `initCmds`, on a fresh start and on a loaded state alike.
+ *
+ * Each step runs inside the dev checks `run` applies: the State is frozen
+ * before the cell, and the result is checked after it. A cell that mutates its
+ * State, or returns a Promise, a non-tuple or a Cmd that holds a function,
+ * throws here, as it does under `run`. In development, each `steps[].prev`
+ * and its entry in `states` is frozen, so a law that edits one throws too.
+ * The final State is not frozen unless a step already saw it.
  *
  * @param machine  The machine under test.
  * @param ctx      The Ctx — typically `stubCtxThrowingProxy<Ctx>()` when
@@ -108,15 +116,14 @@ export function foldEvents<
     loaded: loaded ?? null,
   });
 
-  // Per-msg dispatch goes through `applyCell` — the same primitive `run` and
-  // `replay` use — so this runner classifies the update form identically to
-  // production (`formOf` honors the `__form` tag; #275).
+  // `applyCellChecked` shares cell selection and dev checks with `run` and
+  // `replay`, so a rule-breaking cell fails at the same Msg here.
   const states: S[] = [initialState];
   const steps: Step<S, M, C>[] = [];
   let current = initialState;
 
   for (const msg of msgs) {
-    const [next, emitted] = applyCell<S, M, C>(machine, current, msg);
+    const [next, emitted] = applyCellChecked<S, M, C>(machine, current, msg);
     steps.push({ prev: current, msg, next, cmds: [...emitted] });
     states.push(next);
     current = next;
