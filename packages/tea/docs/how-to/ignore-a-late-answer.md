@@ -129,6 +129,10 @@ The engine and manual host both finish with request 3's results. `tryApplyCell`,
 folds Msgs offline sees what `run` does. The engine also reports each drop to
 `onError` as an `IdentityDropNotice`; a fold has no sink and reports nothing.
 
+To fold a mismatched answer on purpose, in a test that must reach a cell the
+engine would skip, pass the machine without its identity:
+`foldMsgs({ ...search, identity: undefined }, state, msgs)`.
+
 ## 4. When the effect is a `Cmd.define`d one
 
 A `Cmd.define`d effect settles as `<name>_ok` or `<name>_err`, and that reply
