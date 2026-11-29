@@ -21,10 +21,10 @@ import { … } from "@demlik/tea/pbt";
 | [`Fold`](#Fold) | Interface | stable | What foldEvents hands back: every state in order, one Step per Msg, the final state, and the Cmds `init` sent. |
 | [`foldEvents`](#foldEvents) | Function | stable | Fold a Msg sequence through a machine's pure reducer, returning the per-step trace, every state in order, the final state, and the Cmds `init` sent. |
 | [`GuidedCells`](#GuidedCells) | Interface | stable | What arbGuidedSequence draws from. |
-| [`journalConformance`](#journalConformance) | Variable | experimental | Check a journal driver against K1–K8 and return passed, failed or skipped cases. |
+| [`journalConformance`](#journalConformance) | Variable | experimental | Check a journal driver against K1–K10 and return passed, failed or skipped cases. |
 | [`JournalKitFactory`](#JournalKitFactory) | Type | experimental | Create isolated storage and controls for one conformance history. |
 | [`JournalKitFixture`](#JournalKitFixture) | Type | experimental | A fixture's fresh driver handles and physical interruption controls. |
-| [`KitCase`](#KitCase) | Type | experimental | The K1–K8 journal contract case identifiers. |
+| [`KitCase`](#KitCase) | Type | experimental | The K1–K10 journal contract case identifiers. |
 | [`KitOptions`](#KitOptions) | Type | experimental | Scale, clock, generation and replay options for journal conformance. |
 | [`KitResult`](#KitResult) | Type | experimental | The outcome of one named journal conformance case, with diagnostic detail. |
 | [`LawBreak`](#LawBreak) | Interface | experimental | What a broken law says. |
@@ -217,7 +217,17 @@ interface JournalKitFixture {
 ### `KitCase`
 
 ```ts
-type KitCase = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7" | "K8";
+type KitCase =
+  | "K1"
+  | "K2"
+  | "K3"
+  | "K4"
+  | "K5"
+  | "K6"
+  | "K7"
+  | "K8"
+  | "K9"
+  | "K10";
 ```
 
 <a id="KitOptions"></a>

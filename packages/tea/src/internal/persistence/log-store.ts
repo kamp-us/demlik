@@ -38,6 +38,7 @@ import {
 import {
   durableView,
   durableViewOf,
+  logStream,
   type ViewCapable,
 } from "./durable-log/format";
 import { decide, type Operation, response } from "./durable-log/operations";
@@ -93,7 +94,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   // Checkpoints copy bytes from storage, never already transformed program values.
   type Stored = { pending: Map<number, unknown>; owed: Map<number, unknown> };
   const emptyStored = (): Stored => ({ pending: new Map(), owed: new Map() });
-  const key = JSON.stringify([options.key ?? "default", "log"]);
+  const key = logStream(options.key);
   const legacyCheckpointKey = JSON.stringify([
     options.key ?? "default",
     "checkpoint",

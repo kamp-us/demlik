@@ -12,6 +12,11 @@ import type { EffectOwed, OwedEffect } from "./durable-effects";
 import type { Admission, CheckpointState } from "./projection";
 import { ok, type Result } from "./refusals";
 
+export type DecodeOptions<S, M, C> = Pick<
+  EventSourcedOptions<S, M, C>,
+  "state" | "message" | "command"
+>;
+
 function object(raw: unknown): Result<Readonly<Record<string, unknown>>> {
   return typeof raw !== "object" || raw === null || Array.isArray(raw)
     ? { _tag: "invalid_object" }
@@ -126,7 +131,7 @@ function message<M>(
 
 function record<S, M, C>(
   raw: unknown,
-  options: EventSourcedOptions<S, M, C>,
+  options: DecodeOptions<S, M, C>,
   protocol: Protocol,
 ): Result<LogRecord<S, M, C>> {
   const parsed = object(raw);
@@ -229,9 +234,15 @@ export type CheckpointMetadata = {
 
 export function decodeFrame<S, M, C>(
   bytes: string,
-  options: EventSourcedOptions<S, M, C>,
+  options: DecodeOptions<S, M, C>,
 ): Result<DecodedFrame<S, M, C>> {
-  const raw = object(JSON.parse(bytes));
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes);
+  } catch {
+    return { _tag: "invalid_object" };
+  }
+  const raw = object(json);
   if (raw._tag !== "ok") return raw;
   if (
     typeof raw.value.protocol !== "number" ||

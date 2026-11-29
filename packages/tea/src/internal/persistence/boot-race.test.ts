@@ -84,13 +84,13 @@ for (const kind of ["memory", "file"] as const)
               const wrapB: FencedJournal = {
                 ...innerB,
                 fenced: true,
-                async read(stream, after) {
+                async read(stream, after, limit) {
                   reads += 1;
                   if (reads === hookAt && !hooked) {
                     hooked = true;
                     for (let i = 0; i < nA; i++) await aTick();
                   }
-                  return innerB.read(stream, after);
+                  return innerB.read(stream, after, limit);
                 },
               };
               const B = createLogStore(wrapB, options);

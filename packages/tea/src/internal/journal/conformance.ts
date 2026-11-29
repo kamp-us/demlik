@@ -5,9 +5,20 @@ import type {
   JournalAppend,
   JournalConflict,
   JournalRead,
+  JournalRefusal,
 } from "./index";
 
-export type KitCase = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7" | "K8";
+export type KitCase =
+  | "K1"
+  | "K2"
+  | "K3"
+  | "K4"
+  | "K5"
+  | "K6"
+  | "K7"
+  | "K8"
+  | "K9"
+  | "K10";
 /** Physical controls belong to the fixture, never to a journal driver. */
 export interface JournalKitFixture {
   open(): Promise<Journal>;
@@ -66,7 +77,12 @@ type CaseContext = {
     records: Batch,
     expected: number,
   ): Promise<number>;
-  read(stream: string, after: number, fresh?: boolean): Promise<void>;
+  read(
+    stream: string,
+    after: number,
+    fresh?: boolean,
+    limit?: number,
+  ): Promise<void>;
   reopen(): Promise<void>;
   verify(): Promise<void>;
   race(
@@ -89,14 +105,23 @@ const modelRead = (
   model: JournalModel,
   stream: string,
   after: number,
-): JournalRead => {
+  limit = Number.POSITIVE_INFINITY,
+): JournalRead | JournalRefusal => {
+  if (limit !== Infinity && (!Number.isInteger(limit) || limit <= 0))
+    return {
+      _tag: "journal_io",
+      operation: "read",
+      uncertain: false,
+      message: "Journal read limit must be a positive integer or Infinity",
+    };
   const records = model.get(stream) ?? [];
   return {
     _tag: "read",
     head: records.length,
     entries: records
       .map((record, i) => ({ seq: i + 1, record }))
-      .filter((entry) => entry.seq > after),
+      .filter((entry) => entry.seq > after)
+      .slice(0, limit),
   };
 };
 const modelAppend = (
@@ -296,15 +321,35 @@ async function withModel(
   let journal: Journal;
   try {
     journal = await open();
-    const read = async (stream: string, after: number, fresh = false) => {
+    const read = async (
+      stream: string,
+      after: number,
+      fresh = false,
+      limit?: number,
+    ) => {
       const reader = fresh ? await open() : journal;
-      calls.push(`read(${JSON.stringify(stream)}, ${String(after)})`);
+      calls.push(
+        `read(${JSON.stringify(stream)}, ${String(after)}${limit === undefined ? "" : `, ${String(limit)}`})`,
+      );
       const snapshot = fixture.readStoredBytes?.bind(fixture);
       const before =
         bytesMustStay && snapshot
           ? new Uint8Array(await snapshot(stream))
           : undefined;
-      equal(await reader.read(stream, after), modelRead(model, stream, after));
+      const actual = await reader.read(stream, after, limit);
+      const expected = modelRead(model, stream, after, limit);
+      if (expected._tag === "journal_io" && actual._tag === "journal_io") {
+        const protocol = ({
+          _tag,
+          operation,
+          uncertain,
+        }: Extract<JournalRefusal, { _tag: "journal_io" }>) => ({
+          _tag,
+          operation,
+          uncertain,
+        });
+        equal(protocol(actual), protocol(expected));
+      } else equal(actual, expected);
       if (before && snapshot)
         equal(new Uint8Array(await snapshot(stream)), before);
       if (fresh) await close(reader);
@@ -492,6 +537,50 @@ async function readFrom(c: CaseContext) {
   ])
     await c.read(c.stream, after);
 }
+/** K9: limit cuts the beginning of the exclusive tail, while head stays the stream's head. */
+async function ranged(c: CaseContext) {
+  await c.append(
+    c.stream,
+    c.scale ? scaleBatch(c.scale, c.repeat) : c.script.records,
+  );
+  const head = c.model.get(c.stream)?.length ?? 0;
+  for (const after of [
+    -Infinity,
+    -1,
+    0,
+    1.5,
+    1,
+    head / 2,
+    head - 1,
+    head,
+    head + 1,
+    Infinity,
+    NaN,
+    c.script.after,
+  ])
+    for (const limit of [
+      1,
+      2,
+      3,
+      head - 1,
+      head,
+      head + 1,
+      Number.MAX_SAFE_INTEGER,
+      Number.POSITIVE_INFINITY,
+    ])
+      if (limit >= 1) await c.read(c.stream, after, false, limit);
+  await c.read(c.stream, 0, true, 2);
+}
+
+async function invalidLimits(c: CaseContext) {
+  await c.append(c.stream, c.script.records);
+  for (const limit of [-Infinity, -1, -0, 0, 0.5, 1.5, NaN, Number.MIN_VALUE]) {
+    await c.read(c.stream, 0, false, limit);
+    await c.read(c.stream, 0, true, limit);
+  }
+  await c.verify();
+}
+
 async function allOrNone(c: CaseContext) {
   const records = c.scale ? scaleBatch(3, c.repeat) : c.script.records;
   const points = c.fixture.writePoints(records);
@@ -615,6 +704,8 @@ const cases = {
   K6: { run: streams },
   K7: { run: fenced, applies: isFenced },
   K8: { run: tornTail, applies: (_, fixture) => fixture.byteFile },
+  K9: { run: ranged, applies: (journal) => journal.ranged === true },
+  K10: { run: invalidLimits, applies: (journal) => journal.ranged === true },
 } satisfies Record<KitCase, KitCheck>;
 
 export async function journalConformance(

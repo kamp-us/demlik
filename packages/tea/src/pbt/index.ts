@@ -19,7 +19,7 @@
  *     too, for Effect's `Arbitrary.checkEffect`. Experimental.
  *   - `stubCtxThrowingProxy<Ctx>()` — type-shaped Ctx value whose every access
  *     throws (PBT runs the reducer; Ctx must never be touched).
- *   - `journalConformance` — check a host-written journal driver against K1–K8
+ *   - `journalConformance` — check a host-written journal driver against K1–K10
  *     through a fixture that owns interruption and storage controls. Experimental.
  *
  * Resolves the decoupling target: PBT
@@ -31,7 +31,7 @@
 
 import * as JournalKit from "../internal/journal/conformance";
 
-/** Check a journal driver against K1–K8 and return passed, failed or skipped cases.
+/** Check a journal driver against K1–K10 and return passed, failed or skipped cases.
  * @experimental
  */
 export const journalConformance = JournalKit.journalConformance;
@@ -47,7 +47,7 @@ export type JournalKitFactory = JournalKit.JournalKitFactory;
  * @experimental
  */
 export type KitResult = JournalKit.KitResult;
-/** The K1–K8 journal contract case identifiers.
+/** The K1–K10 journal contract case identifiers.
  * @experimental
  */
 export type KitCase = JournalKit.KitCase;

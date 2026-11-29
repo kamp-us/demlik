@@ -324,8 +324,8 @@ const fileFixture =
         const heads = new Map<string, number>();
         return {
           ...journal,
-          async read(stream, after) {
-            const result = await journal.read(stream, after);
+          async read(stream, after, limit) {
+            const result = await journal.read(stream, after, limit);
             if (result._tag === "read") heads.set(stream, result.head);
             return result;
           },

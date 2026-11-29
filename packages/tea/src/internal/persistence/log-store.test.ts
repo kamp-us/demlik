@@ -13,6 +13,15 @@ boundaryContract(
 );
 
 describe("factory boundary", { timeout: 240_000 }, () => {
+  test("non-JSON stored records fail load and readLog with a durable log diagnostic", async () => {
+    const journal = memoryJournal();
+    await createLogStore(journal, options).store.commitStep(birth);
+    await journal.append(stream, ["not json"]);
+    const { store } = createLogStore(journal, options);
+    await expect(store.load()).rejects.toThrow("Invalid durable log object");
+    await expect(store.readLog()).rejects.toThrow("Invalid durable log object");
+  });
+
   test("A3: automatic checkpoint is one append; cache installs only after acknowledgement; driver calls are counted", async () => {
     const base = memoryJournal();
     const calls: {
@@ -27,9 +36,9 @@ describe("factory boundary", { timeout: 240_000 }, () => {
     let waiting = Promise.resolve();
     const driver: Journal = {
       ...base,
-      async read(s, a) {
+      async read(s, a, limit) {
         calls.push({ method: "read", stream: s, after: a });
-        return base.read(s, a);
+        return base.read(s, a, limit);
       },
       async append(s, r) {
         calls.push({ method: "append", stream: s, size: r.length });

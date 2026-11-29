@@ -61,6 +61,68 @@ describeJournalConformance("memory", memoryFixture, {
   now: () => performance.now(),
 });
 
+describe("ranged capability cases", { timeout: 120_000 }, () => {
+  it.each([
+    false,
+    true,
+  ])("K10 accepts driver refusal wording, reword=%s", async (reword) => {
+    const results = await journalConformance(
+      async () => {
+        const fixture = await memoryFixture();
+        return {
+          ...fixture,
+          async open() {
+            const journal = await fixture.open();
+            return {
+              ...journal,
+              async read(stream: string, after: number, limit?: number) {
+                const result = await journal.read(stream, after, limit);
+                return reword && result._tag === "journal_io"
+                  ? { ...result, message: "bad limit" }
+                  : result;
+              },
+            };
+          },
+        };
+      },
+      { records: 16, runs: 1, repeats: 1, now: () => performance.now() },
+    );
+    expect(results.find((row) => row.id === "K10")?.status).toBe("passed");
+    expect(results.filter((row) => row.status === "failed")).toEqual([]);
+  });
+
+  it.each([
+    true,
+    false,
+  ])("K9 and K10 run exactly when ranged is %s", async (ranged) => {
+    const results = await journalConformance(
+      async () => {
+        const fixture = await memoryFixture();
+        return {
+          ...fixture,
+          async open() {
+            const journal = await fixture.open();
+            return ranged
+              ? journal
+              : {
+                  read: (stream: string, after: number) =>
+                    journal.read(stream, after),
+                  append: journal.append.bind(journal),
+                  close: journal.close.bind(journal),
+                };
+          },
+        };
+      },
+      { records: 16, runs: 1, repeats: 1, now: () => performance.now() },
+    );
+    for (const id of ["K9", "K10"])
+      expect(results.find((row) => row.id === id)?.status).toBe(
+        ranged ? "passed" : "skipped",
+      );
+    expect(results.filter((row) => row.status === "failed")).toEqual([]);
+  });
+});
+
 /** Every unconditional mutation must fail its named case; failures from other cases are also reported. */
 const broken = {
   normalizesJson: "K1",
@@ -80,6 +142,10 @@ const broken = {
   ignoresAfter: "K2",
   slicesFromEnd: "K2",
   forgetsRowsBehindItsCache: "K2",
+  ignoresLimit: "K9",
+  limitsFromEnd: "K9",
+  limitsByOne: "K9",
+  headOfPage: "K9",
   crossesStreams: "K6",
   dropsIsolatedStream: "K6",
   acceptsStaleExpected: "K7",
@@ -159,8 +225,8 @@ const mutations = {
         message: "cleared on interrupt",
       };
     },
-    read: (stream, after) =>
-      (cleared.get(stream) ?? journal).read(stream, after),
+    read: (stream, after, limit) =>
+      (cleared.get(stream) ?? journal).read(stream, after, limit),
     appendFenced: (stream, records, expected) =>
       (cleared.get(stream) ?? journal).appendFenced(stream, records, expected),
   }),
@@ -176,7 +242,8 @@ const mutations = {
   }),
   foldsStreamCase: ({ journal }) => ({
     ...journal,
-    read: (stream, after) => journal.read(stream.toLowerCase(), after),
+    read: (stream, after, limit) =>
+      journal.read(stream.toLowerCase(), after, limit),
     append: (stream, records) => journal.append(stream.toLowerCase(), records),
     appendFenced: (stream, records, expected) =>
       journal.appendFenced(stream.toLowerCase(), records, expected),
@@ -234,8 +301,8 @@ const mutations = {
   }),
   losesOnReopen: ({ journal, opens }) => ({
     ...journal,
-    async read(stream, after) {
-      const result = await journal.read(stream, after);
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after, limit);
       return result._tag === "read" && opens() > 1 && result.head > 32
         ? { _tag: "read", head: 0, entries: [] }
         : result;
@@ -252,8 +319,8 @@ const mutations = {
   }),
   reordersRead: ({ journal, batches }) => ({
     ...journal,
-    async read(stream, after) {
-      const result = await journal.read(stream, after);
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after, limit);
       return result._tag === "read" &&
         after === 0 &&
         (batches.get(stream) ?? 0) > 2
@@ -263,12 +330,12 @@ const mutations = {
   }),
   ignoresAfter: ({ journal }) => ({
     ...journal,
-    read: (stream) => journal.read(stream, 0),
+    read: (stream, _after, limit) => journal.read(stream, 0, limit),
   }),
   slicesFromEnd: ({ journal }) => ({
     ...journal,
-    async read(stream, after) {
-      const result = await journal.read(stream, 0);
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, 0, limit);
       return result._tag === "read"
         ? { ...result, entries: result.entries.slice(after) }
         : result;
@@ -276,10 +343,38 @@ const mutations = {
   }),
   forgetsRowsBehindItsCache: ({ journal }) => ({
     ...journal,
-    async read(stream, after) {
-      const result = await journal.read(stream, after);
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after, limit);
       return result._tag === "read"
         ? { ...result, entries: result.entries.slice(-8) }
+        : result;
+    },
+  }),
+  ignoresLimit: ({ journal }) => ({
+    ...journal,
+    read: (stream, after) => journal.read(stream, after),
+  }),
+  limitsFromEnd: ({ journal }) => ({
+    ...journal,
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after);
+      return result._tag === "read" && limit !== undefined
+        ? { ...result, entries: result.entries.slice(-limit) }
+        : result;
+    },
+  }),
+  limitsByOne: ({ journal }) => ({
+    ...journal,
+    read: (stream, after, limit) =>
+      journal.read(stream, after, limit === undefined ? limit : limit + 1),
+  }),
+  headOfPage: ({ journal }) => ({
+    ...journal,
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after, limit);
+      const last = result._tag === "read" ? result.entries.at(-1) : undefined;
+      return result._tag === "read" && limit !== undefined && last
+        ? { ...result, head: last.seq }
         : result;
     },
   }),
@@ -310,15 +405,15 @@ const mutations = {
   }),
   truncatesOnRead: ({ journal, torn, truncateTail }) => ({
     ...journal,
-    async read(stream, after) {
+    async read(stream, after, limit) {
       if (torn()) truncateTail();
-      return journal.read(stream, after);
+      return journal.read(stream, after, limit);
     },
   }),
   returnsTornTail: ({ journal, torn }) => ({
     ...journal,
-    async read(stream, after) {
-      const result = await journal.read(stream, after);
+    async read(stream, after, limit) {
+      const result = await journal.read(stream, after, limit);
       return result._tag === "read" && torn()
         ? {
             ...result,
@@ -419,7 +514,7 @@ describe(
   },
 );
 
-// It runs the whole K1–K8 kit, like the broken-driver cases above, so its suite takes their
+// It runs the whole K1–K10 kit, like the broken-driver cases above, so its suite takes their
 // budget on its `describe` (#575): about 1 s alone and over 5 s when the full suite shares the CPU.
 describe("a slow but conforming driver", { timeout: 120_000 }, () => {
   it("K5 passes a driver whose append grows 3.5x by under a millisecond, as SQLite did on CI", async () => {

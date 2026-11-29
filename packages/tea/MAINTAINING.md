@@ -153,7 +153,7 @@ A driver returns each record exactly, code unit for code unit; it never parses,
 trims, normalizes or re-encodes it. Tea writes JSON text into it; a driver must
 not rely on that. `append` takes one nonempty atomic batch and acknowledges its
 exact text and assigned positions;
-`read(stream, after)` returns every stored entry whose `seq` is greater than `after`, in order, for ANY number; it never refuses a position.
+`read(stream, after)` returns every stored entry whose `seq` is greater than `after`, in order, for ANY number; it never refuses a position. A driver with `ranged: true` also honors a positive integer or `Infinity` as `limit`, returning the first `limit` entries while keeping the stream's head (K9). Invalid limits are refused with `journal_io` for `read`, `uncertain: false` (K10). Other drivers return the whole tail and the reader cuts it.
 Drivers know no log schema or rule. Refusals are tagged data; an uncertain append requires
 reopening and reading before deciding how to recover.
 
@@ -181,12 +181,12 @@ read `experimental` while the page reads `stable`. The contract types `Journal`,
 `FencedJournal`, `JournalEntry`, `JournalRead`, `JournalAppend`, `JournalRefusal`,
 `JournalConflict` and `EncodedRecord` are experimental aliases on `./persistence`;
 `memoryJournal`, including its opt-in `{ fenced: true }` widening, is experimental
-on `./mem`. The K1–K8 runner `journalConformance` and its caller types
+on `./mem`. The K1–K10 runner `journalConformance` and its caller types
 `JournalKitFixture`, `JournalKitFactory`, `KitResult`, `KitCase` and `KitOptions`
 are experimental on `./pbt`, requiring only the optional peer `fast-check`.
 `describeJournalConformance` remains internal; nothing is added to `./testing`,
 which requires `vitest` and loads without `fast-check`. The kit checks order, exclusive reads,
-atomicity, reopen, append cost, stream isolation, optional fencing and torn tails.
+atomicity, reopen, append cost, stream isolation, optional fencing, torn tails and limits on ranged reads.
 
 ## Semver policy
 

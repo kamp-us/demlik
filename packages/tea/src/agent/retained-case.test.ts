@@ -269,8 +269,8 @@ describe("the retained investigation case", { timeout: 30_000 }, () => {
     const backing = fileJournal(join(work, `corrupt-${name}`));
     const source: CaseJournal = {
       ...backing,
-      async read(stream, after) {
-        const result = await backing.read(stream, after);
+      async read(stream, after, limit) {
+        const result = await backing.read(stream, after, limit);
         return result._tag === "read" && name === "sequence"
           ? {
               ...result,

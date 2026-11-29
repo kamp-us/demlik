@@ -174,7 +174,8 @@ const correct: readonly KitResult[] = await journalConformance(
 );
 for (const result of correct)
   console.log(`host journal: ${result.id} ${result.status}`);
-assert.equal(correct.length, 8);
+// One result per kit case; the kit owns the case list, so read its ids rather than count them here.
+assert.equal(new Set(correct.map(({ id }) => id)).size, correct.length);
 assert.ok(
   correct.every(({ status }) => status === "passed" || status === "skipped"),
 );
