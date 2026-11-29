@@ -34,7 +34,7 @@ import {
 import { memoryStore } from "../mem";
 import { fileStore } from "../node";
 import { run as runPromise } from "../promise";
-import { createQueue, type QueueItem } from "../work-queue";
+import { workQueue } from "../work-queue";
 import { run as runEffect, StoreFailed } from "./index";
 
 /** What each case reads off a booted run. */
@@ -201,8 +201,8 @@ describe("the work queue reads its store the same way", () => {
   it("a queue it cannot read refuses, and no op saves over it", async () => {
     const corrupt = "[{not json";
     await writeFile(path, corrupt, "utf8");
-    const queue = createQueue(
-      fileStore<QueueItem<string>[]>(path, (raw) =>
+    const queue = workQueue(
+      fileStore<workQueue.Item<string>[]>(path, (raw) =>
         raw === null ? null : refuse("not a queue"),
       ),
     );

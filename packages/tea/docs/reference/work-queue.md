@@ -8,190 +8,81 @@ Tier: `battery`
 import { … } from "@demlik/tea/work-queue";
 ```
 
-## Exports (12)
+## Exports (1)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`claimNextOp`](#claimNextOp) | Function | battery | Claim the first pending item by flipping it to `running` and stamping `startedAt`. |
-| [`createQueue`](#createQueue) | Function | battery | Adapter that binds the pure ops to an injected `Store<QueueItem<I>[]>`. |
-| [`EnqueueInput`](#EnqueueInput) | Type | battery | Caller-facing enqueue payload. |
-| [`enqueueOp`](#enqueueOp) | Function | battery | Append a new pending item. |
-| [`markDoneOp`](#markDoneOp) | Function | battery | Done items leave the queue — completed runs live wherever the caller persists their output. |
-| [`patchItemOp`](#patchItemOp) | Function | battery | Generic single-item status transition. |
-| [`queueAdapter`](#queueAdapter) | Function | battery | The canonical `QueueAdapter<I>`, binding each verb to its blessed op. |
-| [`QueueAdapter`](#QueueAdapter) | Interface | battery | The verb interface over a `QueueItem<I>[]` slice. |
-| [`QueueItem`](#QueueItem) | Interface | battery | A single queue entry. |
-| [`QueueItemStatus`](#QueueItemStatus) | Type | battery | Where a queue item is in its lifecycle: `pending`, `running`, `done`, `failed` or `cancelled`. |
-| [`removeOp`](#removeOp) | Function | battery | Hard-delete an item regardless of status. |
-| [`resetRunningOp`](#resetRunningOp) | Function | battery | Reset every `running` item back to `pending`, clearing `startedAt`. |
+| [`workQueue`](#workQueue) | Function and namespace | battery | A work queue bound to a `Store`: enqueue work, claim the next item, mark it done, failed or cancelled, and reset whatever was running when the process went away. |
 
 ## Declarations
 
-<a id="claimNextOp"></a>
+<a id="workQueue"></a>
 
-### `claimNextOp`
-
-```ts
-function claimNextOp<I>(
-  queue: readonly QueueItem<I>[],
-  now: number,
-): { claimed: QueueItem<I>; next: QueueItem<I>[] } | null
-```
-
-<a id="createQueue"></a>
-
-### `createQueue`
+### `workQueue`
 
 ```ts
-function createQueue<I>(
-  store: Store<QueueItem<I>[]>,
-): {
-  bindOutput: (id: string, value: string) => Promise<void>;
-  claimNext: () => Promise<QueueItem<I> | null>;
-  enqueue: (input: I) => Promise<QueueItem<I>>;
-  list: () => Promise<QueueItem<I>[]>;
-  markCancelled: (id: string) => Promise<void>;
-  markDone: (id: string) => Promise<void>;
-  markFailed: (id: string, error: string) => Promise<void>;
-  removeItem: (id: string) => Promise<void>;
-  resetRunningToPending: () => Promise<void>;
-  retryItem: (id: string) => Promise<void>;
-}
-```
+function workQueue<J>(store: Store<workQueue.Item<J>[]>): workQueue.Queue<J>
 
-<a id="EnqueueInput"></a>
-
-### `EnqueueInput`
-
-```ts
-type EnqueueInput<I> = I
-```
-
-<a id="enqueueOp"></a>
-
-### `enqueueOp`
-
-```ts
-function enqueueOp<I>(
-  queue: readonly QueueItem<I>[],
-  input: I,
-  now: number,
-  id: string,
-): { item: QueueItem<I>; next: QueueItem<I>[] }
-```
-
-<a id="markDoneOp"></a>
-
-### `markDoneOp`
-
-```ts
-function markDoneOp<I>(
-  queue: readonly QueueItem<I>[],
-  id: string,
-): { changed: boolean; next: QueueItem<I>[] }
-```
-
-<a id="patchItemOp"></a>
-
-### `patchItemOp`
-
-```ts
-function patchItemOp<I>(
-  queue: readonly QueueItem<I>[],
-  id: string,
-  patch: (item: QueueItem<I>) => QueueItem<I>,
-): { changed: boolean; next: QueueItem<I>[] }
-```
-
-<a id="queueAdapter"></a>
-
-### `queueAdapter`
-
-```ts
-function queueAdapter<I>(): QueueAdapter<I>
-```
-
-<a id="QueueAdapter"></a>
-
-### `QueueAdapter`
-
-```ts
-interface QueueAdapter<I> {
+namespace workQueue {
   /**
-   * Claim the first `pending` item — flip it `running`, stamp `startedAt` to
-   * `now` — or `null` if nothing is pending.
+   * Where a queue item is in its lifecycle: `pending`, `running`, `done`,
+   * `failed` or `cancelled`.
    */
-  claim(
-    queue: readonly QueueItem<I>[],
-    now: number,
-  ): { claimed: QueueItem<I>; next: QueueItem<I>[] } | null;
-  /** Append a new `pending` item stamped `now` under `id`. */
-  enqueue(
-    queue: readonly QueueItem<I>[],
-    input: I,
-    now: number,
-    id: string,
-  ): { item: QueueItem<I>; next: QueueItem<I>[] };
-  /** Drop the item `id` from the queue (completed runs leave the queue). */
-  markDone(
-    queue: readonly QueueItem<I>[],
-    id: string,
-  ): { changed: boolean; next: QueueItem<I>[] };
+  type ItemStatus = "cancelled" | "done" | "failed" | "pending" | "running"
+
   /**
-   * Single-item transition: replace the item `id` with `patch(item)`. The
-   * closure is the only place a `QueueItem` literal is constructed, so the
-   * field shape stays out of the consumer's hands except through this verb.
+   * A single queue entry. Every field is `readonly`: a persisted slice is
+   * immutable, so a transition returns a NEW item (the ops always spread —
+   * `{ ...item, status: … }`) rather than mutating in place. This type-enforces
+   * the durability invariant the consumers already honor by convention, and
+   * keeps a slice round-trippable through JSON unchanged across a reload.
    */
-  patch(
-    queue: readonly QueueItem<I>[],
-    id: string,
-    patch: (item: QueueItem<I>) => QueueItem<I>,
-  ): { changed: boolean; next: QueueItem<I>[] };
+  interface Item<J> {
+    readonly enqueuedAt: number;
+    readonly error?: string;
+    readonly finishedAt?: number;
+    readonly id: string;
+    readonly input: J;
+    readonly output?: string;
+    readonly startedAt?: number;
+    readonly status: workQueue.ItemStatus;
+  }
+
+  /** What `workQueue(store)` returns: the queue's verbs over one `Store`. */
+  interface Queue<J> {
+    /**
+     * Attach a side-channel correlation token (a backend id, URL or trace id)
+     * to an item without changing its status.
+     */
+    bindOutput(id: string, value: string): Promise<void>;
+    /**
+     * Claim the first `pending` item: flip it to `running` and stamp
+     * `startedAt`. Resolves `null` when nothing is pending.
+     */
+    claimNext(): Promise<workQueue.Item<J> | null>;
+    /** Append `input` as a new `pending` item and return it. */
+    enqueue(input: J): Promise<workQueue.Item<J>>;
+    /** Every item in the queue, in the order it was enqueued. */
+    list(): Promise<workQueue.Item<J>[]>;
+    /** Stamp the item `cancelled`, with `finishedAt`. */
+    markCancelled(id: string): Promise<void>;
+    /** Done items leave the queue. An unknown `id` changes nothing. */
+    markDone(id: string): Promise<void>;
+    /** Stamp the item `failed`, with `finishedAt` and `error`. */
+    markFailed(id: string, error: string): Promise<void>;
+    /** Hard-delete the item, whatever its status. */
+    removeItem(id: string): Promise<void>;
+    /**
+     * Flip every `running` item back to `pending`, clearing `startedAt`. Call
+     * it at boot: whatever was running when the process went away is not
+     * running now.
+     */
+    resetRunningToPending(): Promise<void>;
+    /**
+     * Send the item back to `pending`, with `startedAt`, `finishedAt`, `error`
+     * and `output` cleared.
+     */
+    retryItem(id: string): Promise<void>;
+  }
 }
-```
-
-<a id="QueueItem"></a>
-
-### `QueueItem`
-
-```ts
-interface QueueItem<I> {
-  readonly enqueuedAt: number;
-  readonly error?: string;
-  readonly finishedAt?: number;
-  readonly id: string;
-  readonly input: I;
-  readonly output?: string;
-  readonly startedAt?: number;
-  readonly status: QueueItemStatus;
-}
-```
-
-<a id="QueueItemStatus"></a>
-
-### `QueueItemStatus`
-
-```ts
-type QueueItemStatus = "cancelled" | "done" | "failed" | "pending" | "running"
-```
-
-<a id="removeOp"></a>
-
-### `removeOp`
-
-```ts
-function removeOp<I>(
-  queue: readonly QueueItem<I>[],
-  id: string,
-): { changed: boolean; next: QueueItem<I>[] }
-```
-
-<a id="resetRunningOp"></a>
-
-### `resetRunningOp`
-
-```ts
-function resetRunningOp<I>(
-  queue: readonly QueueItem<I>[],
-): { changed: boolean; next: QueueItem<I>[] }
 ```

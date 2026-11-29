@@ -501,7 +501,7 @@ or `doStore` file rejects `ready` with a `StoreRefusedError`, not a raw
 `SyntaxError`. Update any `catch` that matched the old error.
 
 - `schemaMigrate` refuses bytes the schema rejects.
-- `createQueue` from `@demlik/tea/work-queue` throws `StoreRefusedError` on a
+- `workQueue(store)` from `@demlik/tea/work-queue` throws `StoreRefusedError` on a
   queue it can't read.
 - To show a view instead of failing, see
   [Show a "couldn't restore" view](./restore-or-refuse.md).

@@ -44,7 +44,11 @@ export interface DocModule {
 // typedoc ReflectionKind is a numeric bitflag. Only the kinds a public module
 // barrel can re-export at top level are mapped; anything else renders "Other".
 const KIND_MODULE = 2;
+const KIND_NAMESPACE = 4;
 const KIND_REFERENCE = 4194304;
+// A value an export can be (a function, an object, a class), which a namespace
+// of the same name merges with: the namespace holds the value's types.
+const VALUE_KINDS: ReadonlySet<number> = new Set([32, 64, 128]);
 const KIND_LABELS: ReadonlyMap<number, string> = new Map([
   [4, "Namespace"],
   [8, "Enum"],
@@ -160,7 +164,7 @@ export function parseTypedocModel(
     }
     if (child.kind !== KIND_MODULE) continue;
     const kids = Array.isArray(child.children) ? child.children : [];
-    const symbols: DocSymbol[] = [];
+    const entries: { sym: Record<string, unknown>; name: string }[] = [];
     for (const sym of kids) {
       if (
         !isRecord(sym) ||
@@ -171,21 +175,50 @@ export function parseTypedocModel(
           `typedoc model: a symbol on module '${child.name}' is malformed`,
         );
       }
-      // The name is the module's (that is how a consumer imports it); the kind,
-      // the TSDoc and the printed shape are the declaration's, followed through
-      // any re-export.
-      const decl = resolveReference(sym, byId);
+      entries.push({ sym, name: sym.name });
+    }
+    // The name is the module's (that is how a consumer imports it); the kind,
+    // the TSDoc and the printed shape are the declaration's, followed through
+    // any re-export.
+    const decls = entries.map(({ sym }) => resolveReference(sym, byId));
+    // `function workQueue` and `namespace workQueue` are ONE export whose types
+    // ride on it (ADR 0047, R3), but typedoc reflects them as two. The value is
+    // the row; its namespace is printed under it, never listed beside it.
+    const valueNames = new Set(
+      entries.flatMap(({ name }, i) =>
+        VALUE_KINDS.has(Number(decls[i]?.kind)) ? [name] : [],
+      ),
+    );
+    const companions = new Map<string, Record<string, unknown>>();
+    entries.forEach(({ name }, i) => {
+      const decl = decls[i];
+      if (decl?.kind === KIND_NAMESPACE && valueNames.has(name))
+        companions.set(name, decl);
+    });
+    const symbols: DocSymbol[] = [];
+    entries.forEach(({ sym, name }, i) => {
+      const decl = decls[i];
+      if (decl === undefined) return;
+      if (decl.kind === KIND_NAMESPACE && companions.get(name) === decl) return;
+      const companion = companions.get(name);
       const comment = symbolComment(decl);
+      const printed = [
+        declarationFor(name, decl),
+        companion === undefined ? null : declarationFor(name, companion),
+      ].filter((text): text is string => text !== null);
       symbols.push({
-        name: sym.name,
-        kindLabel: kindLabel(
-          typeof decl.kind === "number" ? decl.kind : sym.kind,
-        ),
+        name,
+        kindLabel:
+          companion === undefined
+            ? kindLabel(
+                typeof decl.kind === "number" ? decl.kind : Number(sym.kind),
+              )
+            : `${kindLabel(Number(decl.kind))} and namespace`,
         summary: firstSentence(commentText(comment)),
-        declaration: declarationFor(sym.name, decl),
+        declaration: printed.length === 0 ? null : printed.join("\n\n"),
         experimental: isExperimental(comment),
       });
-    }
+    });
     modules.push({
       name: child.name,
       summary: commentText(child.comment),

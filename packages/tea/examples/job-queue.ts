@@ -7,7 +7,7 @@ import {
   tryInterpret,
 } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
-import { createQueue, type QueueItem } from "@demlik/tea/work-queue";
+import { workQueue } from "@demlik/tea/work-queue";
 
 interface Job {
   readonly name: string;
@@ -50,18 +50,18 @@ type JobCmd = ClaimNext | RunJob | Complete | Requeue | DeadLetter;
 
 type Msg =
   | { _tag: "tick" }
-  | { _tag: "claimed"; item: QueueItem<Job> | null }
+  | { _tag: "claimed"; item: workQueue.Item<Job> | null }
   | { _tag: "ran_ok"; id: string; name: string }
   | { _tag: "ran_err"; id: string; name: string; error: string }
   | { _tag: "settled" };
 
 interface Ctx {
-  readonly queue: ReturnType<typeof createQueue<Job>>;
+  readonly queue: workQueue.Queue<Job>;
   readonly worker: (job: Job) => Promise<string>;
 }
 
-function memStore<I>(): Store<QueueItem<I>[]> {
-  let cell: QueueItem<I>[] = [];
+function memStore<I>(): Store<workQueue.Item<I>[]> {
+  let cell: workQueue.Item<I>[] = [];
   return {
     load: async () => cell,
     save: async (next) => {
@@ -70,7 +70,7 @@ function memStore<I>(): Store<QueueItem<I>[]> {
     migrate: (raw) => {
       if (raw === null || raw === undefined) return null;
       return Array.isArray(raw)
-        ? (raw as QueueItem<I>[])
+        ? (raw as workQueue.Item<I>[])
         : refuse("the saved queue is not a list of items");
     },
   };
@@ -208,7 +208,7 @@ export const jobQueueInterpret: Interpret<Msg, JobCmd, Ctx> = {
 };
 
 async function main() {
-  const queue = createQueue<Job>(memStore<Job>());
+  const queue = workQueue<Job>(memStore<Job>());
   const ctx: Ctx = { queue, worker: flakyWorker };
 
   await queue.enqueue({ name: "resize-avatars", payload: 12 });

@@ -56,7 +56,7 @@ export is not done until it has a row here. The list itself is pinned by
 | `./timing` | battery | call-rate: debounce, throttle, throttled input |
 | `./persistence` | battery | record a run, replay a trace, checkpoint a long-running machine; also `rowStore`, a fenced Store over one SQL row (experimental) |
 | `./paginate` | battery | the cursor walk, and the resumable end-to-end traversal over it |
-| `./work-queue` | battery | queue lifecycle over `Store<S>`: the adapter, the pure ops, the verb seam |
+| `./work-queue` | battery | queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `./jev` | battery | TypeSafe Jev (System One): the wire contract, the one `ask` Cmd over it, and the batching composition — and it breaks when that third-party wire contract does |
 | `./agent` | experimental | agent layer; the brain migration graduates it |
 | `./otel` | experimental | an agent run as OpenTelemetry spans (GenAI conventions + Langfuse's observation attributes); `@opentelemetry/api` is an optional peer, and only this entry may import it. Graduates with `./agent`, whose events it reads |
@@ -236,9 +236,12 @@ deprecated re-export is published first
    changeset is `minor` for a `stable` or `battery` subpath and its breaking-change note
    names where each thing went (`drive` from `./testing` → `./testing/promise`).
    `experimental` removes silently, as its tier allows.
-2. A collapse **moves parts, never drops them**: the grouped subpath re-exports every
-   primitive of the subpaths it replaces. Only a genuinely dead twin — a superseded
-   implementation, an inverted-name alias — is deleted, with its migration named.
+2. A collapse **moves every capability a consumer or a guide uses** to a member of the
+   concept's export, and an export with no consumer and no guide page becomes internal:
+   the code stays, the name stops being public, and the changeset names each one
+   ([ADR 0047](../../.decisions/0047-one-concept-one-export.md)). Only a genuinely dead
+   twin — a superseded implementation, an inverted-name alias — is deleted, with its
+   migration named.
 3. A `@deprecated` stamp is not a holding pattern. If the removal can land now, it lands.
 
 This section is rewritten at `1.0.0`: post-1.0, removing a `stable` subpath is a major

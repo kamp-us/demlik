@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { memoryStore } from "../../mem";
-import { createQueue, type QueueItem } from "./index";
+import { type QueueItem, workQueue } from "./index";
 import {
   claimNextOp,
   enqueueOp,
@@ -155,20 +155,20 @@ describe("work-queue ops (pure surface)", () => {
 });
 
 // ===========================================================================
-// Adapter — `createQueue(store)`, the in-process surface.
+// Adapter — `workQueue(store)`, the in-process surface.
 // ===========================================================================
 
-describe("createQueue adapter", () => {
+describe("workQueue adapter", () => {
   it("enqueue persists a pending item and list reads it back", async () => {
-    const store = memoryStore<QueueItem<Input>[]>();
-    const q = createQueue<Input>(store);
+    const store = memoryStore<workQueue.Item<Input>[]>();
+    const q = workQueue<Input>(store);
     const item = await q.enqueue("a");
     expect(item.status).toBe("pending");
     expect(await q.list()).toEqual([item]);
   });
 
   it("claimNext flips pending → running; a drained queue yields null", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     await q.enqueue("a");
     const claimed = await q.claimNext();
     expect(claimed?.status).toBe("running");
@@ -176,14 +176,14 @@ describe("createQueue adapter", () => {
   });
 
   it("markDone removes the item from the queue", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.markDone(id);
     expect(await q.list()).toEqual([]);
   });
 
   it("markFailed stamps failed + finishedAt + error", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.claimNext();
     await q.markFailed(id, "boom");
@@ -194,7 +194,7 @@ describe("createQueue adapter", () => {
   });
 
   it("markCancelled stamps cancelled + finishedAt", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.markCancelled(id);
     const [item] = await q.list();
@@ -203,7 +203,7 @@ describe("createQueue adapter", () => {
   });
 
   it("resetRunningToPending re-pends in-flight items (crash recovery)", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     await q.enqueue("a");
     await q.claimNext();
     await q.resetRunningToPending();
@@ -213,7 +213,7 @@ describe("createQueue adapter", () => {
   });
 
   it("retryItem clears terminal fields and re-pends", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.claimNext();
     await q.markFailed(id, "boom");
@@ -228,7 +228,7 @@ describe("createQueue adapter", () => {
   });
 
   it("bindOutput attaches a correlation token without changing status", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.claimNext();
     await q.bindOutput(id, "trace-123");
@@ -238,7 +238,7 @@ describe("createQueue adapter", () => {
   });
 
   it("removeItem hard-deletes the item", async () => {
-    const q = createQueue<Input>(memoryStore<QueueItem<Input>[]>());
+    const q = workQueue<Input>(memoryStore<workQueue.Item<Input>[]>());
     const { id } = await q.enqueue("a");
     await q.removeItem(id);
     expect(await q.list()).toEqual([]);
@@ -428,8 +428,8 @@ describe("durability guard — terminal slices round-trip through JSON", () => {
   });
 
   it("each terminal status, persisted via the adapter, survives a JSON reload", async () => {
-    const store = memoryStore<QueueItem<Input>[]>();
-    const q = createQueue<Input>(store);
+    const store = memoryStore<workQueue.Item<Input>[]>();
+    const q = workQueue<Input>(store);
     const failed = await q.enqueue("to-fail");
     const cancelled = await q.enqueue("to-cancel");
     await q.claimNext(); // claim the first (failed) item

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { firstSentence, parseTypedocModel } from "./typedoc-model";
 
 const KIND_MODULE = 2;
+const KIND_NAMESPACE = 4;
 const KIND_FUNCTION = 64;
 const KIND_REFERENCE = 4194304;
 
@@ -197,6 +198,63 @@ describe("parseTypedocModel — re-exports", () => {
       ],
     };
     expect(row(project)?.kindLabel).toBe("Reference");
+  });
+});
+
+describe("parseTypedocModel — a function and its namespace are one export", () => {
+  const namespace = {
+    id: 3,
+    name: "workQueue",
+    kind: KIND_NAMESPACE,
+    comment: comment("The types."),
+    children: [],
+  };
+  const fnSymbol = {
+    id: 2,
+    name: "workQueue",
+    kind: KIND_FUNCTION,
+    signatures: [{ comment: comment("Build a queue. Then use it.") }],
+  };
+  const project = (children: unknown[]) => ({
+    children: [
+      {
+        name: "work-queue",
+        kind: KIND_MODULE,
+        comment: comment("The module."),
+        children,
+      },
+    ],
+  });
+
+  it("lists one row, the function, whichever order typedoc reflects them in", () => {
+    for (const children of [
+      [namespace, fnSymbol],
+      [fnSymbol, namespace],
+    ]) {
+      const symbols = parseTypedocModel(project(children))[0]?.symbols;
+      expect(symbols).toHaveLength(1);
+      expect(symbols?.[0]).toMatchObject({
+        name: "workQueue",
+        kindLabel: "Function and namespace",
+        summary: "Build a queue.",
+        declaration: "function workQueue()\n\nnamespace workQueue {}",
+      });
+    }
+  });
+
+  it("keeps a namespace that has no value beside it as its own row", () => {
+    const symbols = parseTypedocModel(project([namespace]))[0]?.symbols;
+    expect(symbols).toHaveLength(1);
+    expect(symbols?.[0]).toMatchObject({
+      kindLabel: "Namespace",
+      declaration: "namespace workQueue {}",
+    });
+  });
+
+  it("does not merge a namespace into a value of another name", () => {
+    const other = { ...fnSymbol, id: 4, name: "other" };
+    const symbols = parseTypedocModel(project([namespace, other]))[0]?.symbols;
+    expect(symbols?.map((s) => s.name)).toEqual(["workQueue", "other"]);
   });
 });
 

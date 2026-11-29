@@ -23,6 +23,15 @@ Of `can/tea-one-fold-step`, `can/tea-checked-folds`, `can/tea-bounded-log-store`
 
 `can/tea-bounded-log-store` (commit `32eaf2b5`, ADR 0046, no pull request, not pushed) is the one still open. It changes `src/runtime-types.ts`, `src/internal/engine/loop.ts`, `src/internal/persistence/log-store.ts`, `src/internal/persistence/durable-log/{codec,format,operations,projection,refusals}.ts`, `src/node/index.ts` (+199 lines), `src/mem/durable-log.test.ts`, `docs/reference/tea.md` and `.decisions/index.md`. These slices wait for it to merge: **S42 node, S43 idempotentEffect, S44 Store, S47 defineMachine, S53 Runtime, S54 run (./promise)**. Everything else can run beside it. The index row for 0047 sits where 0046's row will land, so whichever merges second resolves one adjacent-line conflict.
 
+**Update, 2026-11-29.** `can/tea-bounded-log-store` failed review twice and is being re-planned as "one authoritative fenced stream (the log); a checkpoint locator is an unfenced hint", then rebuilt. Do not build on that branch. The slices above wait for its replacement.
+
+**The "one event log" lane** (another session) renames and deletes names on `./persistence`, `./do` and `./pbt`. Its slices are: a Durable Object journal driver, ranged reads, delta records, graduating `eventSourcedStore` and the journal types out of `@experimental` (its S5), and moving the DO host onto the one store and deleting `doEventSourcedStore` (its S7). Both sessions agreed on three rules:
+- Its S5 and S7 land before this plan's **S6 journalConformance, S40 doStore, S43 idempotentEffect and S44 Store**. Those slices re-read main and rename only what survives.
+- Its new exports start in this ADR's shape: `doStore.journal`, `Store.eventSourced`, `Store.Journal`.
+- ADR 0047's placement wins. Its graduation sets the tier promise in TSDoc, and the second ADR to land amends the first in one line.
+
+S7 sockets and S8 durableTimer are not affected.
+
 ## The order
 
 | Slice | Concept | Public consumers that break | Old names: consumer-used / guide-named / by design / internal / deleted | Codemod rows | Waits |
