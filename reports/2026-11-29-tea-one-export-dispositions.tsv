@@ -1,0 +1,1109 @@
+old_subpath	old_name	old_kind	concept_export	disposition	consumer_used	guide_named	new_home
+.	absurd	Function	defineMachine	member	1	0	defineMachine.absurd
+.	acceptedTypes	Function	defineMachine	member	1	1	machine.accepts(state)
+.	acceptsOf	Function	defineMachine	member	1	0	machine.accepts({ _tag })
+.	ack	Function	prediction	design	0	0	prediction.ack
+.	Ack	Interface	prediction	internal	0	0	internal
+.	AckPartition	Interface	prediction	internal	0	0	internal
+.	AnyCmdDef	Type	Cmd	member	1	0	Cmd.AnyDef
+.	appliedEffects	Function	idempotentEffect	member	1	1	idempotentEffect.guard
+.	AppliedEffects	Type	idempotentEffect	internal	0	0	internal
+.	AppliedEffectsEvent	Type	idempotentEffect	internal	0	0	internal
+.	AppliedEffectsGuard	Interface	idempotentEffect	member	1	0	idempotentEffect.Guard
+.	applyAppliedEvent	Function	idempotentEffect	kept	0	1	idempotentEffect.applyAppliedEvent  (suggested)
+.	applyCell	Function	defineMachine	member	1	1	machine.apply(state, msg)
+.	applyCellChecked	Function	defineMachine	member	1	0	machine.apply(state, msg)
+.	applyEffectEvent	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+.	asReducer	Function	defineMachine	member	1	1	defineMachine.reducer
+.	AsyncSchemaError	Class	Cmd	member	1	0	Cmd.AsyncSchemaError
+.	BootedRunHandle	Interface	Runtime	kept	0	1	Runtime.BootedRunHandle  (suggested)
+.	BootingRuntime	Interface	Runtime	kept	0	1	Runtime.BootingRuntime  (suggested)
+.	Branded	Type	defineMachine	internal	0	0	internal
+.	BuiltinSub	Type	Sub	internal	0	0	internal
+.	BuiltinSubType	Type	Sub	internal	0	0	internal
+.	CancelTimer	Type	Sub	internal	0	0	internal
+.	CellTable	Type	defineMachine	internal	0	0	internal
+.	Cmd	Type	Cmd	member	1	1	Cmd
+.	Cmd	Variable	Cmd	member	1	1	Cmd
+.	CmdDef	Interface	Cmd	member	1	0	Cmd.Def
+.	CmdInput	Type	Cmd	member	1	0	Cmd.Input
+.	CmdNameCollisionError	Class	Cmd	kept	0	1	Cmd.NameCollisionError  (suggested)
+.	CmdOf	Type	Cmd	member	1	1	Cmd.Of
+.	CmdValue	Type	Cmd	internal	0	0	internal
+.	CtxArg	Type	Runtime	internal	0	0	internal
+.	DeclaredErrorsOf	Type	Cmd	internal	0	0	internal
+.	defineListener	Function	Sub	design	0	0	Sub.define
+.	defineMachine	Function	defineMachine	member	1	1	defineMachine
+.	defineManagedResource	Function	Sub	kept	0	1	Sub.defineManagedResource  (suggested)
+.	DefineManagedResourceOpts	Interface	Sub	internal	0	0	internal
+.	definePort	Function	definePort	internal	0	0	internal
+.	DeletableStore	Interface	Store	member	1	0	Store.Deletable
+.	DeliveryId	Type	Cmd	internal	0	0	internal
+.	deliveryIdOf	Function	Cmd	member	1	1	Cmd.deliveryId
+.	DepKeyedSub	Type	Sub	member	1	1	Sub.Keyed
+.	describeMachine	Function	defineMachine	member	1	0	machine.describe()
+.	detectUpdateForm	Function	defineMachine	deleted:the update form is stamped once by defineMachine	0	0	deleted
+.	DispatchDiscardedError	Class	Runtime	kept	0	1	Runtime.DispatchDiscardedError  (suggested)
+.	DispatchOptions	Interface	Runtime	internal	0	0	internal
+.	DispatchSettle	Type	Runtime	internal	0	0	internal
+.	Dispose	Type	Sub	member	1	1	Sub.Dispose
+.	DisposeTimeoutNotice	Class	Runtime	internal	0	0	internal
+.	DrainTimeoutNotice	Class	Runtime	kept	0	1	Runtime.DrainTimeoutNotice  (suggested)
+.	DriveFailedError	Class	run	kept	0	1	run.DriveFailedError  (suggested)
+.	DriveStalledError	Class	run	member	1	1	run.DriveStalledError
+.	EffectApplied	Interface	idempotentEffect	internal	0	0	internal
+.	EffectConfirmed	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	EffectForgotten	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	EffectKey	Type	idempotentEffect	internal	0	0	internal
+.	EffectLedgerEvent	Type	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	EffectOwed	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	emptyApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.emptyApplied  (suggested)
+.	emptyLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+.	EngineRun	Type	Runtime	internal	0	0	internal
+.	ErrOf	Type	Cmd	internal	0	0	internal
+.	ErrorsOf	Type	Cmd	internal	0	0	internal
+.	EventSourcedOptions	Interface	Store	kept	0	1	Store.EventSourcedOptions  (suggested)
+.	EventSourceFactoryOpts	Interface	Sub	internal	0	0	internal
+.	EventSourceLifecycleType	Type	Sub	internal	0	0	internal
+.	EventSourceNamedEvents	Interface	Sub	internal	0	0	internal
+.	EventSourceReadyState	Type	Sub	internal	0	0	internal
+.	ExhaustiveTransitions	Type	defineMachine	member	1	1	defineMachine.ExhaustiveTransitions
+.	FencedRead	Interface	Store	internal	0	0	internal
+.	FencedStore	Interface	Store	member	1	1	Store.Fenced
+.	foldApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.foldApplied  (suggested)
+.	foldLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+.	foldMsgs	Function	defineMachine	member	1	1	machine.fold(base, msgs)
+.	FoldRefusal	Interface	defineMachine	internal	0	0	internal
+.	foldUpdates	Function	defineMachine	member	1	0	machine.foldUpdates(base, msgs)
+.	formOf	Function	defineMachine	member	1	0	machine.describe().form
+.	fromBroadcastChannel	Function	Sub	design	0	0	Sub.broadcastChannel
+.	fromEventSource	Function	Sub	member	1	0	Sub.eventSource
+.	fromEventTarget	Function	Sub	design	0	0	Sub.eventTarget
+.	fromInterval	Function	Sub	member	1	0	Sub.interval
+.	fromPort	Function	Sub	design	0	0	Sub.port
+.	fromReconnectingWebSocket	Function	Sub	design	0	0	Sub.reconnectingWebSocket
+.	fromTimeout	Function	Sub	member	1	1	Sub.timeout
+.	fromTransport	Function	Sub	design	0	0	Sub.transport
+.	FromTransportOpts	Interface	Sub	internal	0	0	internal
+.	fromWebSocket	Function	Sub	kept	0	1	Sub.fromWebSocket  (suggested)
+.	HandlerFamily	Interface	Runtime	internal	0	0	internal
+.	HandlersFor	Type	Runtime	internal	0	0	internal
+.	historyTracker	Function	Runtime	design	0	0	Runtime.history
+.	HistoryTracker	Interface	Runtime	internal	0	0	internal
+.	idempotentEffect	Function	idempotentEffect	member	1	1	idempotentEffect
+.	IdempotentEffect	Interface	idempotentEffect	internal	0	0	internal
+.	IdempotentOutcome	Type	idempotentEffect	internal	0	0	internal
+.	Identity	Interface	defineMachine	kept	0	1	defineMachine.Identity  (suggested)
+.	IdentityDropNotice	Class	Runtime	kept	0	1	Runtime.IdentityDropNotice  (suggested)
+.	initAck	Function	prediction	design	0	0	prediction.initAck
+.	Interpret	Type	Cmd	member	1	1	Cmd.Interpret
+.	InterpretArg	Type	Cmd	internal	0	0	internal
+.	InterpretCell	Type	Cmd	internal	0	0	internal
+.	InterpretDetached	Type	Cmd	internal	0	0	internal
+.	isApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.isApplied  (suggested)
+.	isFencedStore	Function	Store	design	0	0	Store.isFenced
+.	isLoggedStore	Function	Store	design	0	0	Store.isLogged
+.	isOwed	Function	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	liftSlice	Function	compose	member	1	1	compose.liftSlice
+.	ListenerTarget	Interface	Sub	internal	0	0	internal
+.	LogAppend	Interface	Store	internal	0	0	internal
+.	LogCommit	Interface	Store	internal	0	0	internal
+.	LogConfirmation	Interface	Store	internal	0	0	internal
+.	LogDisposition	Type	Store	internal	0	0	internal
+.	LogFailure	Interface	Store	internal	0	0	internal
+.	LoggedStore	Interface	Store	internal	0	0	internal
+.	LoggedTimer	Interface	Store	internal	0	0	internal
+.	logLedger	Function	Store	member	1	1	Store.ledger
+.	LogMessage	Interface	Store	internal	0	0	internal
+.	LogRead	Interface	Store	internal	0	0	internal
+.	LogRecord	Type	Store	internal	0	0	internal
+.	LogStep	Type	Store	internal	0	0	internal
+.	logUpdates	Function	Store	design	0	0	Store.updates
+.	Machine	Type	defineMachine	member	1	1	defineMachine.Machine
+.	MachineShape	Type	defineMachine	internal	0	0	internal
+.	MachineTypes	Type	defineMachine	internal	0	0	internal
+.	MalformedResult	Type	Cmd	internal	0	0	internal
+.	ManagedResourceBattery	Interface	Sub	internal	0	0	internal
+.	ManagedResourceSub	Type	Sub	internal	0	0	internal
+.	matchesIdentity	Function	defineMachine	kept	0	1	defineMachine.matchesIdentity  (suggested)
+.	Migrated	Type	Store	kept	0	1	Store.Migrated  (suggested)
+.	msgKeysOf	Function	defineMachine	member	1	0	machine.describe().msgs
+.	nextSeq	Function	prediction	design	0	0	prediction.nextSeq
+.	NO_ACK	Variable	prediction	design	0	0	prediction.none
+.	NoCellError	Class	defineMachine	member	1	1	defineMachine.NoCellError
+.	NoCtx	Type	Runtime	member	1	0	Runtime.NoCtx
+.	noop	Function	defineMachine	member	1	0	defineMachine.noop
+.	OkOf	Type	Cmd	internal	0	0	internal
+.	OkOfCmd	Type	Cmd	internal	0	0	internal
+.	OnError	Type	Runtime	member	1	1	Runtime.OnError
+.	Outcome	Type	Cmd	member	1	1	`Cmd.Outcome` (type), `Cmd.ok` and `Cmd.err` (values)
+.	Outcome	Variable	Cmd	member	1	1	`Cmd.Outcome` (type), `Cmd.ok` and `Cmd.err` (values)
+.	OutcomeContractError	Class	Cmd	kept	0	1	Cmd.OutcomeContractError  (suggested)
+.	OutcomeHelpers	Interface	Cmd	internal	0	0	internal
+.	owed	Function	Cmd	member	1	1	Cmd.owed
+.	Owed	Type	Cmd	member	1	0	Cmd.Owed
+.	OwedEffect	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	partitionByAck	Function	prediction	design	0	0	prediction.partition
+.	pendingEffectsLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+.	PendingEffectsLedger	Type	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	PendingEffectsRecorder	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+.	PersistedLogRecord	Interface	Store	internal	0	0	internal
+.	Port	Interface	definePort	internal	0	0	internal
+.	PortEmitter	Interface	definePort	member	1	0	definePort.Emitter
+.	PortNameCollisionError	Class	definePort	kept	0	1	definePort.PortNameCollisionError  (suggested)
+.	PromiseHandlers	Interface	Runtime	internal	0	0	internal
+.	QuiescenceTimeoutError	Class	Runtime	internal	0	0	internal
+.	readInOrder	Function	compose	member	1	1	compose.readInOrder
+.	ReadStep	Interface	compose	member	1	1	compose.ReadStep
+.	reconcile	Function	prediction	design	0	0	prediction.reconcile
+.	ReconnectingWebSocketFactoryOpts	Interface	Sub	internal	0	0	internal
+.	Reducer	Type	defineMachine	member	1	1	defineMachine.Reducer
+.	Refusal	Class	Store	member	1	1	Store.Refusal
+.	refuse	Function	Store	member	1	1	Store.refuse
+.	replay	Function	defineMachine	member	1	1	machine.replay(opts)
+.	RunHandle	Interface	Runtime	kept	0	1	Runtime.RunHandle  (suggested)
+.	RunHandlers	Type	Runtime	internal	0	0	internal
+.	RunOptions	Type	Runtime	internal	0	0	internal
+.	Runtime	Interface	Runtime	member	1	1	Runtime
+.	RuntimeDiscardedError	Class	Runtime	member	1	0	Runtime.DiscardedError
+.	RuntimeDiscardNotice	Class	Runtime	member	1	0	Runtime.DiscardNotice
+.	RuntimeErrorContext	Interface	Runtime	internal	0	0	internal
+.	RuntimeErrorPhase	Type	Runtime	kept	0	1	Runtime.ErrorPhase  (suggested)
+.	RuntimeRef	Interface	Runtime	internal	0	0	internal
+.	SaveBoundary	Type	Store	kept	0	1	Store.SaveBoundary  (suggested)
+.	Schema	Interface	Store	kept	0	1	Store.Schema  (suggested)
+.	schemaMigrate	Function	Store	kept	0	1	Store.schemaMigrate  (suggested)
+.	Seq	Type	prediction	internal	0	0	internal
+.	SeqTagged	Interface	prediction	internal	0	0	internal
+.	ServerSentEvent	Interface	Sub	member	1	0	Sub.ServerSentEvent
+.	Settled	Type	Cmd	member	1	1	Cmd.Settled
+.	SettledErr	Type	Cmd	internal	0	0	internal
+.	SettledOk	Type	Cmd	internal	0	0	internal
+.	Store	Interface	Store	member	1	1	Store
+.	StoreAndOnError	Type	Runtime	internal	0	0	internal
+.	StoreConflictError	Class	Store	member	1	1	Store.ConflictError
+.	StoreRefusedError	Class	Store	member	1	1	Store.RefusedError
+.	structuralHash	Function	Sub	member	1	0	Sub.hash
+.	Sub	Type	Sub	member	1	1	Sub
+.	SubFailedError	Class	Runtime	kept	0	1	Runtime.SubFailedError  (suggested)
+.	subId	Function	Sub	kept	0	1	Sub.Id  (suggested)
+.	SubId	Type	Sub	member	1	0	Sub.Id
+.	subIdOf	Function	Sub	member	1	1	Sub.idOf
+.	Subscribe	Type	Sub	member	1	0	Sub.Subscribe
+.	SubscribeArg	Type	Sub	internal	0	0	internal
+.	SubscribeHandler	Type	Sub	member	1	0	Sub.Handler
+.	Supervision	Type	Runtime	internal	0	0	internal
+.	SupervisionStrategy	Type	Runtime	internal	0	0	internal
+.	survivingEffects	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+.	SyncReturn	Type	defineMachine	member	1	0	defineMachine.SyncReturn
+.	Tagged	Type	defineMachine	member	1	0	defineMachine.Tagged
+.	TaggedError	Type	Cmd	member	1	1	Cmd.TaggedError
+.	tagSeq	Function	prediction	design	0	0	prediction.tag
+.	TelemetryEvent	Interface	Runtime	internal	0	0	internal
+.	TelemetrySink	Type	Runtime	internal	0	0	internal
+.	TimerDeps	Type	Sub	member	1	0	Sub.TimerDeps
+.	TimerSub	Type	Sub	member	1	1	Sub.Timer
+.	Transitions	Type	defineMachine	member	1	1	defineMachine.Transitions
+.	Transport	Interface	Sub	internal	0	0	internal
+.	TransportBattery	Interface	Sub	internal	0	0	internal
+.	TransportFactory	Type	Sub	internal	0	0	internal
+.	TransportSub	Type	Sub	internal	0	0	internal
+.	tryApplyCell	Function	defineMachine	member	1	1	machine.tryApply(state, msg)
+.	tryFoldMsgs	Function	defineMachine	kept	0	1	defineMachine.tryFoldMsgs  (suggested)
+.	tryInterpret	Function	Cmd	deleted:replaced	1	1	`Cmd.define` with a handler that returns `Cmd.ok` or `Cmd.err`; the outcome Msgs the call hand-wrote go away
+.	UndeclaredFailureError	Class	Cmd	internal	0	0	internal
+.	UnfencedStore	Type	Store	internal	0	0	internal
+.	UpdateForm	Type	defineMachine	internal	0	0	internal
+.	WebSocketFactoryOpts	Interface	Sub	internal	0	0	internal
+.	WebSocketSubData	Type	Sub	internal	0	0	internal
+.	Wired	Type	Runtime	member	1	1	Runtime.Wired
+.	wrapDetached	Function	Cmd	member	1	0	Cmd.detached
+./agent	AGENT_EVENT_TYPES	Variable	defineAgent	internal	0	0	internal
+./agent	agentBootMsg	Function	defineAgent	internal	0	0	internal
+./agent	AgentBootMsg	Type	defineAgent	internal	0	0	internal
+./agent	agentCancelMsg	Function	defineAgent	member	1	1	defineAgent.cancelMsg
+./agent	AgentCancelMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentCmd	Type	defineAgent	internal	0	0	internal
+./agent	AgentCompactErrMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentCompactionConfig	Type	defineAgent	internal	0	0	internal
+./agent	AgentCompactOkMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentCompactRunCmd	Type	defineAgent	internal	0	0	internal
+./agent	AgentConfig	Type	defineAgent	internal	0	0	internal
+./agent	AgentConfigCore	Interface	defineAgent	internal	0	0	internal
+./agent	AgentDomain	Interface	defineAgent	member	1	1	defineAgent.Domain
+./agent	AgentDomainEvent	Type	defineAgent	member	1	1	defineAgent.DomainEvent
+./agent	AgentEndedStatus	Type	defineAgent	internal	0	0	internal
+./agent	AgentEvent	Type	defineAgent	member	1	1	defineAgent.Event
+./agent	AgentEventHead	Interface	defineAgent	internal	0	0	internal
+./agent	agentEvents	Function	defineAgent	kept	0	1	defineAgent.Events  (suggested)
+./agent	AgentFailure	Type	defineAgent	internal	0	0	internal
+./agent	AgentKnob	Interface	defineAgent	internal	0	0	internal
+./agent	AgentLifecycleNote	Type	defineAgent	internal	0	0	internal
+./agent	AgentLlmErrMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentLlmOkMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentLlmRunCmd	Type	defineAgent	internal	0	0	internal
+./agent	AgentMachineMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentMessage	Type	defineAgent	member	1	1	defineAgent.Message
+./agent	AgentPrompt	Interface	defineAgent	internal	0	0	internal
+./agent	AgentRetention	Interface	defineAgent	internal	0	0	internal
+./agent	AgentSnapshotConfig	Type	defineAgent	internal	0	0	internal
+./agent	AgentState	Interface	defineAgent	kept	0	1	defineAgent.State  (suggested)
+./agent	AgentStateOf	Type	defineAgent	internal	0	0	internal
+./agent	AgentStatus	Type	defineAgent	internal	0	0	internal
+./agent	AgentTerminalFailure	Type	defineAgent	internal	0	0	internal
+./agent	AgentTimerMsg	Type	defineAgent	internal	0	0	internal
+./agent	AgentToMachine	Type	defineAgent	internal	0	0	internal
+./agent	agentTool	Function	defineAgent	kept	0	1	defineAgent.Tool  (suggested)
+./agent	AgentToolError	Type	defineAgent	internal	0	0	internal
+./agent	AgentToolSpec	Type	defineAgent	internal	0	0	internal
+./agent	AgentTurn	Interface	defineAgent	member	1	1	defineAgent.Turn
+./agent	agentTurnSchema	Variable	defineAgent	internal	0	0	internal
+./agent	AnyToolDef	Type	defineAgent	kept	0	1	defineAgent.AnyToolDef  (suggested)
+./agent	Awaiting	Type	defineAgent	kept	0	1	defineAgent.Awaiting  (suggested)
+./agent	ChildFailureReason	Type	defineAgent	internal	0	0	internal
+./agent	CompactInterpret	Type	defineAgent	internal	0	0	internal
+./agent	COMPACTION_PURPOSE	Variable	defineAgent	member	1	0	defineAgent.COMPACTION_PURPOSE
+./agent	CompactionOutputs	Interface	defineAgent	internal	0	0	internal
+./agent	CompactionPolicy	Interface	defineAgent	internal	0	0	internal
+./agent	CompactionPurpose	Type	defineAgent	internal	0	0	internal
+./agent	CompactionSummary	Interface	defineAgent	internal	0	0	internal
+./agent	compactionSummarySchema	Variable	defineAgent	internal	0	0	internal
+./agent	ContentPart	Type	defineAgent	member	1	0	defineAgent.ContentPart
+./agent	contentParts	Function	defineAgent	kept	0	1	defineAgent.contentParts  (suggested)
+./agent	Conversation	Interface	defineAgent	internal	0	0	internal
+./agent	createAgent	Function	defineAgent	deleted:second way beside defineAgent	0	1	deleted
+./agent	deadlinesSub	Function	(duplicate)	deleted:duplicate	0	1	deleted
+./agent	DeadlinesSub	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	deadlineSub	Function	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	DeadlineSub	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	defineAgent	Function	defineAgent	member	1	1	defineAgent
+./agent	DefineAgentCompaction	Type	defineAgent	member	1	1	defineAgent.Compaction
+./agent	DefineAgentConfig	Interface	defineAgent	kept	0	1	defineAgent.Config  (suggested)
+./agent	DefinedAgent	Interface	defineAgent	internal	0	0	internal
+./agent	DefinedAgentCmd	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentCtx	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentEvent	Type	defineAgent	kept	0	1	defineAgent.AgentEvent  (suggested)
+./agent	DefinedAgentInterpret	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentMachine	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentModel	Type	defineAgent	member	1	0	defineAgent.Model
+./agent	DefinedAgentMsg	Type	defineAgent	member	1	0	defineAgent.Msg
+./agent	DefinedAgentOverlay	Interface	defineAgent	internal	0	0	internal
+./agent	DefinedAgentResolvedState	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentRunOptions	Type	defineAgent	internal	0	0	internal
+./agent	DefinedAgentState	Type	defineAgent	member	1	1	defineAgent.State
+./agent	DefinedAgentWired	Type	defineAgent	internal	0	0	internal
+./agent	DomainRequired	Type	defineAgent	internal	0	0	internal
+./agent	EndedRun	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	fanOutInterpret	Function	defineAgent	internal	0	0	internal
+./agent	FILE_OMITTED	Variable	defineAgent	internal	0	0	internal
+./agent	FilePart	Interface	defineAgent	internal	0	0	internal
+./agent	IMAGE_OMITTED	Variable	defineAgent	internal	0	0	internal
+./agent	ImagePart	Interface	defineAgent	internal	0	0	internal
+./agent	InterpretOverlay	Type	defineAgent	internal	0	0	internal
+./agent	isAgentTurn	Function	defineAgent	internal	0	0	internal
+./agent	isCompactionSummary	Function	defineAgent	internal	0	0	internal
+./agent	isReservedToolName	Function	defineAgent	member	1	0	defineAgent.isReservedToolName
+./agent	isStreamingModel	Function	defineAgent	internal	0	0	internal
+./agent	isTurnUsage	Function	defineAgent	internal	0	0	internal
+./agent	LidPurpose	Type	defineAgent	internal	0	0	internal
+./agent	liftAgent	Function	defineAgent	internal	0	0	internal
+./agent	Llm	Interface	defineAgent	kept	0	1	defineAgent.Llm  (suggested)
+./agent	LlmCall	Interface	defineAgent	internal	0	0	internal
+./agent	LlmErr	Interface	defineAgent	internal	0	0	internal
+./agent	LlmFailMsg	Type	defineAgent	internal	0	0	internal
+./agent	LlmOk	Interface	defineAgent	internal	0	0	internal
+./agent	LlmRunCmd	Type	defineAgent	internal	0	0	internal
+./agent	LlmSucceedMsg	Type	defineAgent	internal	0	0	internal
+./agent	MediaReference	Interface	defineAgent	internal	0	0	internal
+./agent	MediaSource	Type	defineAgent	internal	0	0	internal
+./agent	mergeInterpret	Function	defineAgent	internal	0	0	internal
+./agent	MessageContent	Type	defineAgent	internal	0	0	internal
+./agent	MessageLoader	Type	defineAgent	internal	0	0	internal
+./agent	MissingAgentDomainError	Class	defineAgent	kept	0	1	defineAgent.MissingAgentDomainError  (suggested)
+./agent	ModelFactory	Type	defineAgent	internal	0	0	internal
+./agent	ModelPort	Type	defineAgent	kept	0	1	defineAgent.ModelPort  (suggested)
+./agent	ModelStream	Interface	defineAgent	kept	0	1	defineAgent.ModelStream  (suggested)
+./agent	MonitoredRunCmd	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	Nudge	Interface	defineAgent	internal	0	0	internal
+./agent	omitMedia	Function	defineAgent	internal	0	0	internal
+./agent	PLAIN_MODEL_MISROUTE_REASON	Variable	defineAgent	kept	0	1	defineAgent.PLAIN_MODEL_MISROUTE_REASON  (suggested)
+./agent	plainModel	Function	defineAgent	kept	0	1	defineAgent.plainModel  (suggested)
+./agent	PlainModel	Type	defineAgent	member	1	0	defineAgent.PlainModel
+./agent	renderPrompt	Function	defineAgent	member	1	0	defineAgent.renderPrompt
+./agent	ReservedToolName	Type	defineAgent	internal	0	0	internal
+./agent	ResolvedContentPart	Type	defineAgent	kept	0	1	defineAgent.ResolvedContentPart  (suggested)
+./agent	ResolvedMediaSource	Type	defineAgent	kept	0	1	defineAgent.ResolvedMediaSource  (suggested)
+./agent	resolveMediaParts	Function	defineAgent	kept	0	1	defineAgent.resolveMediaParts  (suggested)
+./agent	RunFailure	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	Schema	Interface	defineAgent	kept	0	1	defineAgent.Schema  (suggested)
+./agent	SnapshotInterpret	Type	defineAgent	internal	0	0	internal
+./agent	status	Function	defineAgent	member	1	1	defineAgent.status
+./agent	StreamingModel	Type	defineAgent	internal	0	0	internal
+./agent	subscribeDeadline	Variable	(duplicate)	deleted:duplicate	0	0	deleted
+./agent	TaggedFailure	Type	defineAgent	internal	0	0	internal
+./agent	TextPart	Interface	defineAgent	internal	0	0	internal
+./agent	tool	Function	defineAgent	member	1	1	defineAgent.tool
+./agent	TOOL_RETRY_EXHAUSTED_TAG	Variable	defineAgent	internal	0	0	internal
+./agent	TOOL_TIMEOUT_TAG	Variable	defineAgent	internal	0	0	internal
+./agent	ToolCall	Interface	defineAgent	member	1	0	defineAgent.ToolCall
+./agent	ToolCmd	Type	defineAgent	internal	0	0	internal
+./agent	ToolConstructors	Type	defineAgent	internal	0	0	internal
+./agent	ToolDef	Type	defineAgent	kept	0	1	defineAgent.ToolDef  (suggested)
+./agent	ToolError	Type	defineAgent	kept	0	1	defineAgent.ToolError  (suggested)
+./agent	ToolErrorContext	Interface	defineAgent	internal	0	0	internal
+./agent	toolErrorReason	Function	defineAgent	kept	0	1	defineAgent.toolErrorReason  (suggested)
+./agent	ToolFail	Type	defineAgent	internal	0	0	internal
+./agent	ToolFailure	Interface	defineAgent	member	1	0	defineAgent.ToolFailure
+./agent	ToolFailureOf	Type	defineAgent	internal	0	0	internal
+./agent	ToolHandler	Type	defineAgent	internal	0	0	internal
+./agent	ToolInput	Type	defineAgent	internal	0	0	internal
+./agent	ToolMsg	Type	defineAgent	internal	0	0	internal
+./agent	ToolOk	Type	defineAgent	internal	0	0	internal
+./agent	ToolOutcome	Type	defineAgent	kept	0	1	defineAgent.ToolOutcome  (suggested)
+./agent	ToolPartsOf	Type	defineAgent	internal	0	0	internal
+./agent	ToolRecord	Interface	defineAgent	internal	0	0	internal
+./agent	ToolRejectedCmd	Type	defineAgent	internal	0	0	internal
+./agent	ToolRejection	Type	defineAgent	internal	0	0	internal
+./agent	ToolResilience	Interface	defineAgent	internal	0	0	internal
+./agent	ToolResilienceError	Type	defineAgent	internal	0	0	internal
+./agent	ToolResult	Type	defineAgent	member	1	1	defineAgent.ToolResult
+./agent	ToolRetryExhausted	Interface	defineAgent	internal	0	0	internal
+./agent	toolRouter	Function	defineAgent	member	1	1	defineAgent.toolRouter
+./agent	ToolRouter	Interface	defineAgent	internal	0	0	internal
+./agent	ToolsCtx	Type	defineAgent	internal	0	0	internal
+./agent	ToolSettlement	Type	defineAgent	internal	0	0	internal
+./agent	ToolThrown	Type	defineAgent	internal	0	0	internal
+./agent	ToolTimedOut	Interface	defineAgent	internal	0	0	internal
+./agent	transcript	Function	defineAgent	kept	0	1	defineAgent.transcript  (suggested)
+./agent	Transcript	Interface	defineAgent	internal	0	0	internal
+./agent	TranscriptOutcome	Type	defineAgent	internal	0	0	internal
+./agent	TranscriptSeed	Interface	defineAgent	internal	0	0	internal
+./agent	TranscriptSnapshot	Interface	defineAgent	internal	0	0	internal
+./agent	TranscriptToolResult	Interface	defineAgent	internal	0	0	internal
+./agent	TurnChunk	Interface	defineAgent	internal	0	0	internal
+./agent	TurnUsage	Interface	defineAgent	kept	0	1	defineAgent.TurnUsage  (suggested)
+./agent	WiredToolCmd	Type	defineAgent	internal	0	0	internal
+./agent	WiredToolMsg	Type	defineAgent	internal	0	0	internal
+./devtools	diffState	Function	devtools	design	0	0	devtools.diff
+./devtools	formatDiff	Function	devtools	design	0	0	devtools.formatDiff
+./devtools	MsgLog	Function	devtools	member	1	0	devtools.MsgLog
+./devtools	MsgLogEntry	Type	devtools	internal	0	0	internal
+./devtools	MsgLogProps	Interface	devtools	internal	0	0	internal
+./devtools	StateChange	Interface	devtools	internal	0	0	internal
+./devtools	StateDiff	Function	devtools	member	1	0	devtools.StateDiff
+./devtools	StateDiffProps	Interface	devtools	internal	0	0	internal
+./devtools	StateInspector	Function	devtools	member	1	0	devtools.StateInspector
+./devtools	StateInspectorProps	Interface	devtools	internal	0	0	internal
+./devtools	useMsgHistory	Function	devtools	internal	0	0	internal
+./do	acceptCommandSocket	Function	sockets	design	0	0	sockets.acceptCommand
+./do	acceptDurableCommandSocket	Function	sockets	design	0	0	sockets.acceptDurableCommand
+./do	acceptPresenceSocket	Function	sockets	kept	0	1	sockets.acceptPresenceSocket  (suggested)
+./do	AgentHost	Interface	agentHost	member	1	1	agentHost.Host
+./do	AgentHostConfig	Type	agentHost	internal	0	0	internal
+./do	AgentHostWiring	Interface	agentHost	internal	0	0	internal
+./do	agentIsResumable	Function	agentHost	kept	0	1	agentHost.IsResumable  (suggested)
+./do	AlarmStorage	Interface	stepHost	member	1	1	stepHost.Alarm
+./do	appliedEffects	Function	idempotentEffect	member	1	1	idempotentEffect.guard
+./do	AppliedEffects	Type	idempotentEffect	internal	0	0	internal
+./do	AppliedEffectsEvent	Type	idempotentEffect	internal	0	0	internal
+./do	AppliedEffectsGuard	Interface	idempotentEffect	member	1	0	idempotentEffect.Guard
+./do	applyAppliedEvent	Function	idempotentEffect	kept	0	1	idempotentEffect.applyAppliedEvent  (suggested)
+./do	applyEffectEvent	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+./do	AttachableSocket	Interface	sockets	internal	0	0	internal
+./do	autoBoot	Function	agentHost	deleted:owed-ledger	0	1	deleted
+./do	bootResume	Function	agentHost	deleted:owed-ledger	0	1	deleted
+./do	broadcast	Function	sockets	design	0	0	sockets.broadcast
+./do	broadcastFrame	Function	sockets	kept	0	1	sockets.broadcastFrame  (suggested)
+./do	broadcastHibernatable	Function	sockets	design	0	0	sockets.broadcastHibernatable
+./do	BroadcastOptions	Interface	sockets	internal	0	0	internal
+./do	BroadcastReport	Interface	sockets	internal	0	0	internal
+./do	constantTimeEqual	Function	runToken	member	1	1	runToken.equal
+./do	createAgentHost	Function	agentHost	member	1	1	agentHost
+./do	deferredGateway	Function	stepHost	member	1	1	stepHost.gateway
+./do	DeferredGateway	Interface	stepHost	internal	0	0	internal
+./do	DeferredStepOutcome	Type	stepHost	internal	0	0	internal
+./do	DeferredStepResponse	Type	stepHost	member	1	0	stepHost.DeferredResponse
+./do	DeferResumeHook	Interface	stepHost	deleted:owed-ledger	0	0	deleted
+./do	DeferStepHostConfig	Interface	stepHost	internal	0	0	internal
+./do	DeliveryId	Type	Cmd	internal	0	0	internal
+./do	doEventLogReader	Function	doStore	member	1	1	doStore.eventLog
+./do	doEventSourcedStore	Function	doStore	member	1	1	doStore.eventSourced
+./do	doStore	Function	doStore	kept	0	1	doStore.doStore  (suggested)
+./do	DoStoreOptions	Interface	doStore	internal	0	0	internal
+./do	driveProjections	Function	projection	kept	0	1	projection.driveProjections  (suggested)
+./do	durableCommandCarrier	Function	stepHost	deleted:owed-ledger	0	1	deleted
+./do	DurableCommandCarrier	Type	stepHost	deleted:owed-ledger	0	1	deleted
+./do	durableDeferredGateway	Function	stepHost	deleted:owed-ledger	0	1	deleted
+./do	durableTimer	Function	durableTimer	kept	0	1	durableTimer.durableTimer  (suggested)
+./do	DurableTimer	Interface	durableTimer	internal	0	0	internal
+./do	DurableTimerConfig	Interface	durableTimer	internal	0	0	internal
+./do	EffectApplied	Interface	idempotentEffect	internal	0	0	internal
+./do	EffectConfirmed	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	EffectForgotten	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	EffectKey	Type	idempotentEffect	internal	0	0	internal
+./do	EffectLedgerEvent	Type	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	EffectOwed	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	emptyApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.emptyApplied  (suggested)
+./do	emptyLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+./do	EventLogHead	Interface	doStore	member	1	0	doStore.LogHead
+./do	EventLogRange	Interface	doStore	internal	0	0	internal
+./do	EventLogReader	Interface	doStore	member	1	0	doStore.LogReader
+./do	EventLogReaderOptions	Interface	doStore	kept	0	1	doStore.EventLogReaderOptions  (suggested)
+./do	EventSourcedOptions	Interface	doStore	kept	0	1	doStore.EventSourcedOptions  (suggested)
+./do	EventSourcedStore	Interface	doStore	member	1	0	doStore.EventSourced
+./do	EvidenceEncoding	Type	doStore	internal	0	0	internal
+./do	ExecutedStep	Interface	stepHost	internal	0	0	internal
+./do	ExecutedSteps	Interface	stepHost	internal	0	0	internal
+./do	ExecuteStep	Type	stepHost	member	1	0	stepHost.Execute
+./do	foldApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.foldApplied  (suggested)
+./do	foldLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+./do	FrameEvidence	Interface	doStore	member	1	0	doStore.FrameEvidence
+./do	FrameReadOptions	Interface	doStore	member	1	0	doStore.FrameReadOptions
+./do	FrameRefusal	Type	doStore	internal	0	0	internal
+./do	HibernatableCtx	Interface	sockets	internal	0	0	internal
+./do	HostOverlapError	Class	agentHost	kept	0	1	agentHost.HostOverlapError  (suggested)
+./do	idempotentEffect	Function	idempotentEffect	member	1	1	idempotentEffect
+./do	IdempotentEffect	Interface	idempotentEffect	internal	0	0	internal
+./do	IdempotentOutcome	Type	idempotentEffect	internal	0	0	internal
+./do	isApplied	Function	idempotentEffect	kept	0	1	idempotentEffect.isApplied  (suggested)
+./do	isOwed	Function	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	LogFormat	Type	doStore	member	1	0	doStore.LogFormat
+./do	mintRunToken	Function	runToken	member	1	1	runToken.mint
+./do	NextStep	Interface	stepHost	member	1	1	stepHost.NextStep
+./do	OwedEffect	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	pendingEffectsLedger	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+./do	PendingEffectsLedger	Type	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	PendingEffectsRecorder	Interface	idempotentEffect	deleted:owed-ledger	0	0	deleted
+./do	PersistedEvent	Interface	doStore	internal	0	0	internal
+./do	presenceCount	Function	sockets	kept	0	1	sockets.presenceCount  (suggested)
+./do	PresenceCtx	Interface	sockets	internal	0	0	internal
+./do	PresenceSocket	Interface	sockets	internal	0	0	internal
+./do	PresenceUpgrade	Interface	sockets	internal	0	0	internal
+./do	Projection	Interface	projection	internal	0	0	internal
+./do	ProjectionErrorContext	Interface	projection	internal	0	0	internal
+./do	ProjectionId	Interface	projection	internal	0	0	internal
+./do	projectionIdString	Function	projection	design	0	0	projection.idString
+./do	ProjectionOnError	Type	projection	internal	0	0	internal
+./do	projectionRegistry	Function	projection	design	0	0	projection.registry
+./do	ProjectionRegistry	Interface	projection	internal	0	0	internal
+./do	ProjectionRunner	Interface	projection	internal	0	0	internal
+./do	ProjectionUpdate	Interface	projection	internal	0	0	internal
+./do	readTrace	Function	doStore	kept	0	1	doStore.readTrace  (suggested)
+./do	rebuildProjection	Function	projection	design	0	0	projection.rebuild
+./do	RecordedTrace	Type	doStore	internal	0	0	internal
+./do	RecordingBreak	Interface	doStore	member	1	0	doStore.RecordingBreak
+./do	RecordingUnavailableError	Class	doStore	kept	0	1	doStore.RecordingUnavailableError  (suggested)
+./do	registerHibernatableSocket	Function	sockets	kept	0	1	sockets.registerHibernatableSocket  (suggested)
+./do	RegisterOptions	Interface	sockets	internal	0	0	internal
+./do	reissueSurvivingEffects	Function	agentHost	deleted:owed-ledger	0	1	deleted
+./do	RestoreAttempt	Interface	doStore	internal	0	0	internal
+./do	RestoreInterruptedError	Class	doStore	member	1	1	doStore.RestoreInterruptedError
+./do	ResumePort	Interface	agentHost	deleted:owed-ledger	0	0	deleted
+./do	runProjection	Function	projection	member	1	1	projection.run
+./do	runStepLoop	Function	stepHost	member	1	1	stepHost.loop
+./do	RunStepLoopConfig	Interface	stepHost	internal	0	0	internal
+./do	SseFrame	Interface	sseHub	internal	0	0	internal
+./do	SseFrameError	Class	sseHub	internal	0	0	internal
+./do	sseFromAgentEvents	Function	sseHub	kept	0	1	sseHub.FromAgentEvents  (suggested)
+./do	sseHub	Function	sseHub	member	1	1	sseHub
+./do	SseHub	Interface	sseHub	internal	0	0	internal
+./do	SseHubOptions	Interface	sseHub	internal	0	0	internal
+./do	sseProjection	Function	sseHub	kept	0	1	sseHub.Projection  (suggested)
+./do	SseStreamHub	Interface	sseHub	internal	0	0	internal
+./do	StepCtx	Interface	stepHost	internal	0	0	internal
+./do	StepEngine	Interface	stepHost	member	1	1	stepHost.Engine
+./do	stepHost	Function	stepHost	member	1	1	stepHost
+./do	StepHostConfig	Interface	stepHost	internal	0	0	internal
+./do	StepLoopCmd	Type	stepHost	internal	0	0	internal
+./do	stepLoopMachine	Function	stepHost	kept	0	1	stepHost.LoopMachine  (suggested)
+./do	StepLoopMsg	Type	stepHost	member	1	0	stepHost.LoopMsg
+./do	StepLoopOutcome	Type	stepHost	internal	0	0	internal
+./do	StepLoopState	Type	stepHost	member	1	0	stepHost.LoopState
+./do	StepOutcome	Type	stepHost	member	1	0	stepHost.Outcome
+./do	StepRequest	Interface	stepHost	member	1	0	stepHost.Request
+./do	StepResponse	Type	stepHost	internal	0	0	internal
+./do	StepResult	Interface	stepHost	kept	0	1	stepHost.Result  (suggested)
+./do	StepTransport	Type	stepHost	member	1	0	stepHost.Transport
+./do	StepWorking	Interface	stepHost	internal	0	0	internal
+./do	StoredEvent	Type	doStore	internal	0	0	internal
+./do	StoredEventRange	Interface	doStore	internal	0	0	internal
+./do	StoredEventRefusal	Type	doStore	internal	0	0	internal
+./do	StoredFrame	Type	doStore	member	1	1	doStore.StoredFrame
+./do	survivingEffects	Function	idempotentEffect	deleted:owed-ledger	0	1	deleted
+./do	TraceUnavailableReason	Type	doStore	internal	0	0	internal
+./do	WS_READY_STATE_OPEN	Variable	sockets	design	0	0	sockets.OPEN
+./effect	BridgedRun	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	CellErrors	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	CheckingSchema	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	Cmd	Type	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	Cmd	Variable	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	EffectBootingRun	Interface	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	EffectBootingRuntime	Interface	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	EffectHandlers	Interface	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	EffectHandlerTables	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	EffectInterpret	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	EffectInterpretCell	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	EffectRun	Interface	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	EffectRunner	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	EffectRunOptions	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	EffectRuntime	Interface	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	EffectSubscribe	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	InterpretServices	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	Machine	Type	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	Machine	Variable	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	run	Function	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	runIn	Function	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	spawn	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./effect	SpawnSteps	Interface	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./effect	stop	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./effect	Stopped	Class	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	StoreFailed	Class	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./effect	SubFailed	Class	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./effect	SubscribeServices	Type	(out of scope: Effect lane)	unchanged	1	0	unchanged
+./effect	tell	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./effect	TellAnswer	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./extension	BackgroundRuntimeContext	Interface	useExtension	internal	0	0	internal
+./extension	bridgeClient	Function	extension	kept	0	1	extension.bridgeClient  (suggested)
+./extension	BridgeClient	Interface	extension	internal	0	0	internal
+./extension	BridgeClientOpts	Interface	extension	internal	0	0	internal
+./extension	bridgeRuntime	Function	extension	design	0	0	extension.background
+./extension	BridgeRuntimeOpts	Interface	extension	internal	0	0	internal
+./extension	bridgeTabClient	Function	extension	design	0	0	extension.connect({ tabId })
+./extension	BridgeTabClientOpts	Interface	extension	internal	0	0	internal
+./extension	ChromeMessageOpts	Interface	extension	internal	0	0	internal
+./extension	ChromeStorageChangeOpts	Interface	extension	internal	0	0	internal
+./extension	chromeStorageStore	Function	extension	kept	0	1	extension.chromeStorageStore  (suggested)
+./extension	ChromeTabsEventOpts	Interface	extension	internal	0	0	internal
+./extension	createBackgroundRuntimeContext	Function	useExtension	kept	0	1	useExtension.createBackgroundRuntimeContext  (suggested)
+./extension	fakeChrome	Function	extension	design	0	0	extension.fake
+./extension	FakeChrome	Interface	extension	internal	0	0	internal
+./extension	fromChromeAlarm	Function	extension	design	0	0	extension.subs.alarm
+./extension	fromChromeMessage	Function	extension	design	0	0	extension.subs.message
+./extension	fromChromeStorageChange	Function	extension	design	0	0	extension.subs.storageChange
+./extension	fromChromeTabsEvent	Function	extension	design	0	0	extension.subs.tabsEvent
+./extension	passThroughMsg	Function	extension	design	0	0	extension.passThrough
+./extension	TabsEventName	Type	extension	internal	0	0	internal
+./extension	useBackgroundRuntime	Function	useExtension	kept	0	1	useExtension.useBackgroundRuntime  (suggested)
+./extension	UseBackgroundRuntimeOpts	Interface	useExtension	internal	0	0	internal
+./extension	UseBackgroundRuntimeResult	Interface	useExtension	internal	0	0	internal
+./flow	ActivityCmd	Type	workflow	internal	0	0	internal
+./flow	ActivityErr	Interface	workflow	internal	0	0	internal
+./flow	ActivityOk	Interface	workflow	internal	0	0	internal
+./flow	addItem	Function	batchWindow	design	0	0	batchWindow.add
+./flow	awaitTerminal	Function	runToTerminal	deleted:the lower layer of runToTerminal	0	0	deleted
+./flow	AwaitTerminalOptions	Interface	runToTerminal	internal	0	0	internal
+./flow	BatchWindow	Interface	batchWindow	internal	0	0	internal
+./flow	BatchWindowConfig	Interface	batchWindow	internal	0	0	internal
+./flow	batchWindowExpired	Function	batchWindow	design	0	0	batchWindow.expired
+./flow	BatchWindowExpired	Type	batchWindow	internal	0	0	internal
+./flow	BatchWindowKnob	Interface	batchWindow	internal	0	0	internal
+./flow	BatchWindowSub	Type	batchWindow	internal	0	0	internal
+./flow	CompensatingWorkflow	Interface	workflow	internal	0	0	internal
+./flow	CompensationCmd	Type	workflow	internal	0	0	internal
+./flow	CompensationErr	Interface	workflow	internal	0	0	internal
+./flow	CompensationFailedWorkflow	Interface	workflow	internal	0	0	internal
+./flow	CompensationOk	Interface	workflow	internal	0	0	internal
+./flow	CompletedStep	Interface	workflow	internal	0	0	internal
+./flow	CompletedWorkflow	Interface	workflow	internal	0	0	internal
+./flow	createBatchWindow	Function	batchWindow	design	0	0	batchWindow
+./flow	createFanOut	Function	fanOut	design	0	0	fanOut
+./flow	createMonitoredRun	Function	monitoredRun	design	0	0	monitoredRun
+./flow	createPoller	Function	poller	design	0	0	poller
+./flow	createReconciler	Function	reconciler	design	0	0	reconciler
+./flow	createSaga	Function	saga	design	0	0	saga
+./flow	createWorkflow	Function	workflow	design	0	0	workflow
+./flow	debounce	Function	(duplicate)	deleted:duplicate	1	1	debounce
+./flow	Debounced	Interface	(duplicate)	deleted:duplicate	0	0	deleted
+./flow	DeliveryId	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./flow	EffectConfirmed	Interface	(duplicate)	deleted:owed-ledger	0	0	deleted
+./flow	EffectLedgerEvent	Type	(duplicate)	deleted:owed-ledger	0	0	deleted
+./flow	EffectOwed	Interface	(duplicate)	deleted:owed-ledger	0	0	deleted
+./flow	emptyLedger	Function	(duplicate)	deleted:owed-ledger	0	1	deleted
+./flow	EndedRun	Type	monitoredRun	internal	0	0	internal
+./flow	EnqueueInput	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./flow	FailedCompensatedWorkflow	Interface	workflow	internal	0	0	internal
+./flow	FailedWorkflow	Interface	workflow	internal	0	0	internal
+./flow	FanOutConfig	Interface	fanOut	internal	0	0	internal
+./flow	FanOutDone	Interface	fanOut	internal	0	0	internal
+./flow	FanOutFailed	Interface	fanOut	internal	0	0	internal
+./flow	FanOutPorts	Interface	fanOut	internal	0	0	internal
+./flow	FanOutState	Interface	fanOut	internal	0	0	internal
+./flow	foldWorkflow	Function	workflow	design	0	0	workflow.fold
+./flow	InFlightActivity	Interface	workflow	internal	0	0	internal
+./flow	InFlightCompensation	Interface	workflow	internal	0	0	internal
+./flow	initBatchWindow	Function	batchWindow	design	0	0	batchWindow.init
+./flow	initFanOut	Function	fanOut	design	0	0	fanOut.init
+./flow	initSaga	Function	saga	design	0	0	saga.init
+./flow	isAborted	Function	saga	design	0	0	saga.isAborted
+./flow	isCommitted	Function	saga	design	0	0	saga.isCommitted
+./flow	isCompensationFailed	Function	saga	design	0	0	saga.isCompensationFailed
+./flow	isComplete	Function	fanOut	design	0	0	fanOut.isComplete
+./flow	isSettled	Function	saga	design	0	0	saga.isSettled
+./flow	liftReconciler	Function	reconciler	internal	0	0	internal
+./flow	liftRun	Function	monitoredRun	internal	0	0	internal
+./flow	MonitoredRunCmd	Type	monitoredRun	internal	0	0	internal
+./flow	MonitoredRunConfig	Interface	monitoredRun	internal	0	0	internal
+./flow	MonitoredRunState	Type	monitoredRun	internal	0	0	internal
+./flow	MonitoredRunTimerMsg	Type	monitoredRun	internal	0	0	internal
+./flow	onWindow	Function	batchWindow	design	0	0	batchWindow.onWindow
+./flow	Poller	Interface	poller	internal	0	0	internal
+./flow	PollerConfig	Interface	poller	internal	0	0	internal
+./flow	PollerDone	Type	poller	internal	0	0	internal
+./flow	PollerGaveUp	Type	poller	internal	0	0	internal
+./flow	PollerPolling	Type	poller	internal	0	0	internal
+./flow	PollerState	Type	poller	internal	0	0	internal
+./flow	PollerSub	Type	poller	internal	0	0	internal
+./flow	ReconcilePhase	Type	reconciler	internal	0	0	internal
+./flow	ReconcilerConfig	Interface	reconciler	internal	0	0	internal
+./flow	ReconcilerState	Interface	reconciler	internal	0	0	internal
+./flow	ReconcilerTimerMsg	Type	reconciler	internal	0	0	internal
+./flow	routeWorkflowMsg	Function	workflow	design	0	0	workflow.route
+./flow	RunFailure	Type	monitoredRun	internal	0	0	internal
+./flow	RunningWorkflow	Interface	workflow	internal	0	0	internal
+./flow	runToTerminal	Function	runToTerminal	member	1	1	runToTerminal
+./flow	SagaConfig	Interface	saga	internal	0	0	internal
+./flow	SagaPhase	Type	saga	internal	0	0	internal
+./flow	SagaState	Interface	saga	internal	0	0	internal
+./flow	SagaStep	Interface	saga	internal	0	0	internal
+./flow	ScanPageCmd	Type	reconciler	internal	0	0	internal
+./flow	ScanPageErrMsg	Type	reconciler	internal	0	0	internal
+./flow	ScanPageOkMsg	Type	reconciler	internal	0	0	internal
+./flow	SnapshotSavedMsg	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./flow	SnapshotWriteCmd	Type	(duplicate)	deleted:duplicate	0	0	deleted
+./flow	StageResult	Type	monitoredRun	internal	0	0	internal
+./flow	StepId	Type	saga	internal	0	0	internal
+./flow	subscribeBatchWindow	Variable	batchWindow	design	0	0	batchWindow.subscribe
+./flow	subsFor	Function	batchWindow	design	0	0	batchWindow.subsFor
+./flow	TerminalTimeoutError	Class	runToTerminal	member	1	0	runToTerminal.TimeoutError
+./flow	timerFor	Function	batchWindow	internal	0	0	internal
+./flow	Workflow	Interface	workflow	internal	0	0	internal
+./flow	WORKFLOW_MSG_TYPES	Variable	workflow	design	0	0	workflow.MSG_TYPES
+./flow	WORKFLOW_STATUSES	Variable	workflow	design	0	0	workflow.STATUSES
+./flow	workflowActivityDef	Function	workflow	design	0	0	workflow.activityDef
+./flow	WorkflowCmd	Type	workflow	internal	0	0	internal
+./flow	workflowCompensationDef	Function	workflow	design	0	0	workflow.compensationDef
+./flow	WorkflowMsg	Type	workflow	internal	0	0	internal
+./flow	WorkflowMsgType	Type	workflow	internal	0	0	internal
+./flow	WorkflowReducerStep	Interface	workflow	internal	0	0	internal
+./flow	WorkflowState	Type	workflow	internal	0	0	internal
+./flow	WorkflowStatus	Type	workflow	internal	0	0	internal
+./flow	WorkflowStep	Interface	workflow	internal	0	0	internal
+./flow	WorkflowSteps	Type	workflow	internal	0	0	internal
+./idempotency	createIntake	Function	idempotency	kept	0	1	idempotency.createIntake  (suggested)
+./idempotency	evictExpired	Function	idempotency	design	0	0	idempotency.evictExpired
+./idempotency	IdempotencyEntry	Interface	idempotency	internal	0	0	internal
+./idempotency	IdempotencyStore	Interface	idempotency	kept	0	1	idempotency.Store  (suggested)
+./idempotency	initStore	Function	idempotency	member	1	0	idempotency.init
+./idempotency	IntakeCmd	Type	idempotency	internal	0	0	internal
+./idempotency	IntakeConfig	Interface	idempotency	internal	0	0	internal
+./idempotency	IntakeEntry	Type	idempotency	internal	0	0	internal
+./idempotency	IntakeProcessCmd	Type	idempotency	internal	0	0	internal
+./idempotency	intakeProcessDef	Function	idempotency	design	0	0	idempotency.processDef
+./idempotency	IntakeReplayCmd	Type	idempotency	internal	0	0	internal
+./idempotency	intakeReplayDef	Function	idempotency	design	0	0	idempotency.replayDef
+./idempotency	IntakeState	Interface	idempotency	internal	0	0	internal
+./idempotency	recall	Function	idempotency	member	1	0	idempotency.recall
+./idempotency	remember	Function	idempotency	member	1	1	idempotency.remember
+./idempotency	seen	Function	idempotency	kept	0	1	idempotency.seen  (suggested)
+./jev	Batch	Interface	jev	internal	0	0	internal
+./jev	ClassifyBatchCmd	Type	jev	internal	0	0	internal
+./jev	ClassifyBatchConfig	Interface	jev	internal	0	0	internal
+./jev	ClassifyBatchErrMsg	Type	jev	internal	0	0	internal
+./jev	ClassifyBatchKnob	Type	jev	internal	0	0	internal
+./jev	ClassifyBatchOkMsg	Type	jev	internal	0	0	internal
+./jev	ClassifyBatchState	Interface	jev	internal	0	0	internal
+./jev	ClassifyCriteria	Type	jev	internal	0	0	internal
+./jev	classifyStatus	Function	jev	design	0	0	jev.classifyStatus
+./jev	createClassifyBatch	Function	jev	kept	0	1	jev.createClassifyBatch  (suggested)
+./jev	createJevAsk	Function	jev	kept	0	1	jev.createJevAsk  (suggested)
+./jev	decodeJevReply	Function	jev	member	1	0	jev.decodeReply
+./jev	DEFAULT_CLASSIFY_MAX_ITEMS	Variable	jev	internal	0	0	internal
+./jev	DEFAULT_JEV_MODEL	Variable	jev	member	1	0	jev.DEFAULT_MODEL
+./jev	isJevErr	Function	jev	design	0	0	jev.isErr
+./jev	isTransientJevAskErr	Function	jev	member	1	0	jev.isTransientAskErr
+./jev	ItemAnswer	Type	jev	internal	0	0	internal
+./jev	ItemQuestion	Type	jev	internal	0	0	internal
+./jev	ItemQuestions	Type	jev	internal	0	0	internal
+./jev	JEV_ENDPOINT	Variable	jev	member	1	0	jev.ENDPOINT
+./jev	JevAnswer	Type	jev	member	1	0	jev.Answer
+./jev	JevAnswerFor	Type	jev	internal	0	0	internal
+./jev	JevAnswers	Type	jev	member	1	0	jev.Answers
+./jev	JevAskCmd	Type	jev	internal	0	0	internal
+./jev	jevAskCmdDef	Function	jev	design	0	0	jev.askCmd
+./jev	JevAskConfig	Interface	jev	internal	0	0	internal
+./jev	JevAskErr	Type	jev	member	1	0	jev.AskErr
+./jev	jevAskErrOf	Function	jev	member	1	0	jev.askErrOf
+./jev	jevCallThrew	Function	jev	member	1	0	jev.callThrew
+./jev	JevChoiceAnswer	Interface	jev	member	1	0	jev.ChoiceAnswer
+./jev	JevChoiceCriteria	Type	jev	internal	0	0	internal
+./jev	JevChoiceQuestion	Interface	jev	member	1	0	jev.ChoiceQuestion
+./jev	JevCmd	Type	jev	kept	0	1	jev.Cmd  (suggested)
+./jev	JevErr	Type	jev	internal	0	0	internal
+./jev	JevFailMsg	Type	jev	internal	0	0	internal
+./jev	JevFallback	Type	jev	internal	0	0	internal
+./jev	JevHttpReply	Interface	jev	member	1	1	jev.HttpReply
+./jev	JevHttpStatus	Type	jev	internal	0	0	internal
+./jev	JevNoulAnswer	Interface	jev	member	1	0	jev.NoulAnswer
+./jev	JevNoulQuestion	Interface	jev	member	1	0	jev.NoulQuestion
+./jev	JevOk	Interface	jev	member	1	1	jev.Ok
+./jev	JevParse	Type	jev	internal	0	0	internal
+./jev	JevQuestion	Type	jev	internal	0	0	internal
+./jev	JevQuestionMap	Type	jev	member	1	0	jev.QuestionMap
+./jev	jevQuestions	Function	jev	member	1	1	jev.questions
+./jev	JevQuestionType	Type	jev	internal	0	0	internal
+./jev	JevRejected	Type	jev	internal	0	0	internal
+./jev	JevRequest	Interface	jev	member	1	1	jev.Request
+./jev	JevResponse	Interface	jev	internal	0	0	internal
+./jev	JevScoreAnswer	Interface	jev	internal	0	0	internal
+./jev	JevScoreCriteria	Type	jev	internal	0	0	internal
+./jev	JevScoreQuestion	Interface	jev	internal	0	0	internal
+./jev	JevState	Type	jev	member	1	0	jev.State
+./jev	JevSucceedMsg	Type	jev	internal	0	0	internal
+./jev	JevText	Type	jev	member	1	0	jev.Text
+./jev	JevTimerMsg	Type	jev	kept	0	1	jev.TimerMsg  (suggested)
+./jev	JevUsage	Interface	jev	member	1	0	jev.Usage
+./jev	KeyAnswer	Type	jev	internal	0	0	internal
+./jev	liftJevAsk	Function	jev	internal	0	0	internal
+./jev	offlineJevAnswer	Function	jev	design	0	0	jev.offlineAnswer
+./jev	parseAnswers	Function	jev	kept	0	1	jev.parseAnswers  (suggested)
+./jev	ResilientState	Interface	(duplicate)	deleted:duplicate	0	1	deleted
+./machine-viz	MachineVizOptions	Interface	toMermaid	internal	0	0	internal
+./machine-viz	safeId	Function	toMermaid	internal	0	0	internal
+./machine-viz	safeLabel	Function	toMermaid	internal	0	0	internal
+./machine-viz	toMermaid	Function	toMermaid	internal	0	0	internal
+./mem	memoryJournal	Variable	Store	member	1	1	Store.memoryJournal
+./mem	memoryStore	Function	Store	member	1	1	Store.memory
+./mem	MemoryStoreOptions	Interface	Store	internal	0	0	internal
+./node	fileJournal	Function	node	kept	0	1	node.fileJournal  (suggested)
+./node	FileLockBlock	Type	node	internal	0	0	internal
+./node	FileLockTimeoutError	Class	node	kept	0	1	node.FileLockTimeoutError  (suggested)
+./node	fileStore	Function	node	member	1	1	node.fileStore
+./node	FileStoreOptions	Interface	node	internal	0	0	internal
+./node	NodeSignalDeps	Type	node	internal	0	0	internal
+./node	NodeSignalSub	Type	node	internal	0	0	internal
+./node	NodeSub	Type	node	internal	0	0	internal
+./node	nodeSubscribe	Function	node	design	0	0	node.subs
+./node	NodeSubscribeBase	Interface	node	internal	0	0	internal
+./node	NodeSubscribeCtx	Interface	node	internal	0	0	internal
+./node	NodeSubscribeOpts	Interface	node	internal	0	0	internal
+./node	NodeSubscribeWithWs	Interface	node	internal	0	0	internal
+./node	NodeTimerDeps	Type	node	internal	0	0	internal
+./node	NodeTimerSub	Type	node	internal	0	0	internal
+./node	NodeWsDeps	Type	node	internal	0	0	internal
+./node	NodeWsHandlers	Interface	node	internal	0	0	internal
+./node	NodeWsRegistry	Type	node	internal	0	0	internal
+./node	NodeWsSub	Type	node	internal	0	0	internal
+./node	sendToWebSocket	Function	node	design	0	0	node.sendToWebSocket
+./otel	AgentEventSource	Interface	traceAgent	kept	0	1	traceAgent.EventSource  (suggested)
+./otel	agentSpans	Function	traceAgent	member	1	1	traceAgent.spans
+./otel	AgentSpans	Interface	traceAgent	member	1	0	traceAgent.Spans
+./otel	maskBase64DataUris	Variable	traceAgent	member	1	1	traceAgent.maskBase64
+./otel	runTraceId	Function	traceAgent	member	1	1	traceAgent.traceId
+./otel	SpanMask	Type	traceAgent	member	1	0	traceAgent.Mask
+./otel	traceAgent	Function	traceAgent	kept	0	1	traceAgent.traceAgent  (suggested)
+./otel	TraceAgentOptions	Interface	traceAgent	internal	0	0	internal
+./paginate	createPaginatedWalk	Function	paginate	design	0	0	paginate.walk
+./paginate	defaultPaginatorPolicy	Variable	paginate	design	0	0	paginate.defaultPolicy
+./paginate	drain	Function	paginate	kept	0	1	paginate.drain  (suggested)
+./paginate	FetchPageCmd	Type	paginate	internal	0	0	internal
+./paginate	initPaginator	Function	paginate	design	0	0	paginate.init
+./paginate	isDone	Function	paginate	kept	0	1	paginate.isDone  (suggested)
+./paginate	iteratePages	Function	paginate	member	1	0	paginate
+./paginate	IteratePagesConfig	Interface	paginate	internal	0	0	internal
+./paginate	liftWalk	Function	paginate	internal	0	0	internal
+./paginate	PAGE_KEY	Variable	paginate	design	0	0	paginate.PAGE_KEY
+./paginate	PageErrMsg	Type	paginate	internal	0	0	internal
+./paginate	PageOkMsg	Type	paginate	internal	0	0	internal
+./paginate	PaginatedWalkConfig	Interface	paginate	internal	0	0	internal
+./paginate	PaginatedWalkState	Interface	paginate	internal	0	0	internal
+./paginate	PaginatedWalkTimerMsg	Type	paginate	internal	0	0	internal
+./paginate	PaginatorPolicy	Interface	paginate	internal	0	0	internal
+./paginate	PaginatorState	Type	paginate	internal	0	0	internal
+./paginate	recordPage	Function	paginate	design	0	0	paginate.recordPage
+./paginate	resume	Function	paginate	kept	0	1	paginate.resume  (suggested)
+./paginate	start	Function	paginate	kept	0	1	paginate.start  (suggested)
+./parity	goldenReplay	Function	parity	member	1	1	parity.golden
+./parity	normalizeForParity	Function	parity	member	1	1	parity.normalize
+./parity	parityEqual	Function	parity	member	1	1	parity.equal
+./parity	ParitySchema	Interface	parity	kept	0	1	parity.Schema  (suggested)
+./parity	RecorderOptions	Interface	recorder	internal	0	0	internal
+./parity	Recording	Interface	parity	member	1	1	parity.Recording
+./parity	recordRun	Function	parity	member	1	1	parity.record
+./parity	Trace	Interface	recorder	member	1	1	recorder.Trace
+./pbt	AnswerCell	Interface	property	internal	0	0	internal
+./pbt	arbConstantMsg	Function	property	member	1	0	property.arb.constant
+./pbt	arbGuidedSequence	Function	property	member	1	1	property.arb.guided
+./pbt	arbMsg	Function	property	member	1	0	property.arb.msg
+./pbt	arbMsgSequence	Function	property	member	1	0	property.arb.sequence
+./pbt	arbRecordMsg	Function	property	member	1	0	property.arb.record
+./pbt	Fold	Interface	defineMachine	kept	0	1	defineMachine.Fold  (suggested)
+./pbt	foldEvents	Function	defineMachine	member	1	1	machine.trace(msgs, { ctx, loaded })
+./pbt	GuidedCells	Interface	property	internal	0	0	internal
+./pbt	journalConformance	Variable	journalConformance	kept	0	1	journalConformance.journalConformance  (suggested)
+./pbt	JournalKitFactory	Type	journalConformance	internal	0	0	internal
+./pbt	JournalKitFixture	Type	journalConformance	internal	0	0	internal
+./pbt	KitCase	Type	journalConformance	internal	0	0	internal
+./pbt	KitOptions	Type	journalConformance	internal	0	0	internal
+./pbt	KitResult	Type	journalConformance	internal	0	0	internal
+./pbt	LawBreak	Interface	law	kept	0	1	law.Break  (suggested)
+./pbt	lawInvariant	Function	law	kept	0	1	law.Invariant  (suggested)
+./pbt	lawTerminates	Function	law	kept	0	1	law.Terminates  (suggested)
+./pbt	lawTrace	Function	law	kept	0	1	law.Trace  (suggested)
+./pbt	MsgArbitraryTable	Type	property	member	1	0	property.MsgTable
+./pbt	MsgCount	Interface	property	internal	0	0	internal
+./pbt	msgTypeKeys	Function	property	design	0	0	property.msgTypeKeys
+./pbt	PropertyFailure	Class	property	internal	0	0	internal
+./pbt	propertyInvariant	Function	property	member	1	0	property.invariant
+./pbt	PropertyOpts	Interface	property	internal	0	0	internal
+./pbt	PropertyRun	Interface	property	internal	0	0	internal
+./pbt	propertyTerminates	Function	property	design	0	0	property.terminates
+./pbt	propertyTrace	Function	property	member	1	1	property.trace
+./pbt	Step	Interface	defineMachine	member	1	1	defineMachine.Step
+./pbt	stubCtxThrowingProxy	Function	property	member	1	0	property.stubCtx
+./persistence	breadcrumbsFromTrace	Function	recorder	internal	0	0	internal
+./persistence	BreadcrumbsOptions	Interface	recorder	internal	0	0	internal
+./persistence	createSnapshot	Function	snapshot	design	0	0	snapshot
+./persistence	deepEqual	Function	recorder	kept	0	1	recorder.deepEqual  (suggested)
+./persistence	EncodedRecord	Type	Store	internal	0	0	internal
+./persistence	eventSourcedStore	Function	Store	member	1	1	Store.eventSourced
+./persistence	FencedJournal	Type	Store	kept	0	1	Store.FencedJournal  (suggested)
+./persistence	Journal	Type	Store	kept	0	1	Store.Journal  (suggested)
+./persistence	JournalAppend	Type	Store	internal	0	0	internal
+./persistence	JournalConflict	Type	Store	internal	0	0	internal
+./persistence	JournalEntry	Type	Store	internal	0	0	internal
+./persistence	JournalRead	Type	Store	internal	0	0	internal
+./persistence	JournalRefusal	Type	Store	internal	0	0	internal
+./persistence	parseJSONL	Function	recorder	member	1	1	recorder.parse
+./persistence	recorder	Function	recorder	member	1	1	recorder
+./persistence	Recorder	Interface	recorder	member	1	0	recorder.Recorder
+./persistence	RecorderOptions	Interface	recorder	internal	0	0	internal
+./persistence	ReplayResult	Interface	recorder	member	1	0	recorder.Replay
+./persistence	replayStoredTrace	Function	recorder	member	1	1	recorder.replayStored
+./persistence	replayTrace	Function	recorder	member	1	1	recorder.replay
+./persistence	RowPort	Interface	Store	member	1	1	Store.RowPort
+./persistence	rowStore	Function	Store	member	1	1	Store.row
+./persistence	RowStoreOptions	Interface	Store	kept	0	1	Store.RowStoreOptions  (suggested)
+./persistence	SnapshotConfig	Interface	snapshot	internal	0	0	internal
+./persistence	SnapshotFailedMsg	Type	snapshot	internal	0	0	internal
+./persistence	SnapshotKnob	Interface	snapshot	internal	0	0	internal
+./persistence	SnapshotLoadCmd	Type	snapshot	internal	0	0	internal
+./persistence	snapshotLoadDef	Function	snapshot	design	0	0	snapshot.loadDef
+./persistence	SnapshotLoadedMsg	Type	snapshot	internal	0	0	internal
+./persistence	SnapshotLoadFailedMsg	Type	snapshot	internal	0	0	internal
+./persistence	SnapshotSavedMsg	Type	snapshot	internal	0	0	internal
+./persistence	SnapshotState	Interface	snapshot	internal	0	0	internal
+./persistence	SnapshotWriteCmd	Type	snapshot	internal	0	0	internal
+./persistence	snapshotWriteDef	Function	snapshot	design	0	0	snapshot.writeDef
+./persistence	Trace	Interface	recorder	member	1	1	recorder.Trace
+./persistence	traceAttachment	Function	recorder	member	1	0	recorder.attachment
+./persistence	TraceAttachment	Interface	recorder	internal	0	0	internal
+./persistence	TraceBreadcrumb	Interface	recorder	internal	0	0	internal
+./persistence	TraceStep	Interface	recorder	internal	0	0	internal
+./persistence	writeTrace	Function	recorder	member	1	1	recorder.write
+./promise	BootingRun	Interface	run	member	1	0	run.Handle
+./promise	driveToDone	Function	run	member	1	1	run.toDone
+./promise	DriveToDoneOptions	Type	run	kept	0	1	run.DriveToDoneOptions  (suggested)
+./promise	PromiseRunOptions	Type	run	internal	0	0	internal
+./promise	run	Function	run	member	1	1	run
+./promise	Run	Interface	run	kept	0	1	run.Run  (suggested)
+./promise	tell	Function	run	kept	0	1	rt.tell(msg), a member of the handle run.Booted
+./promise	TellAnswer	Type	Runtime	internal	0	0	internal
+./react	useMachine	Function	useMachine	member	1	1	useMachine
+./react	UseMachineOpts	Type	useMachine	internal	0	0	internal
+./react	useRuntime	Function	useRuntime	member	1	1	useRuntime
+./react	UseRuntimeOpts	Type	useRuntime	internal	0	0	internal
+./react	ViewHandle	Type	useRuntime	member	1	1	useRuntime.View
+./resilience	ArmTimer	Type	deadline	internal	0	0	internal
+./resilience	AuthedCall	Type	authedCall	internal	0	0	internal
+./resilience	AuthedCmd	Type	authedCall	internal	0	0	internal
+./resilience	AuthedConfig	Type	authedCall	internal	0	0	internal
+./resilience	AuthedState	Interface	authedCall	internal	0	0	internal
+./resilience	CacheConfig	Interface	resilientCall	internal	0	0	internal
+./resilience	CacheEntry	Interface	ttlCache	internal	0	0	internal
+./resilience	CacheEvictionDeps	Type	ttlCache	internal	0	0	internal
+./resilience	cacheEvictionSub	Function	ttlCache	design	0	0	ttlCache.evictionSub
+./resilience	CacheEvictionSub	Type	ttlCache	internal	0	0	internal
+./resilience	cacheEvictionSubscribe	Variable	ttlCache	internal	0	0	internal
+./resilience	cacheEvictMsg	Function	ttlCache	internal	0	0	internal
+./resilience	CacheEvictMsg	Interface	ttlCache	internal	0	0	internal
+./resilience	CallBudget	Interface	resilientCall	internal	0	0	internal
+./resilience	CallPhase	Type	resilientCall	internal	0	0	internal
+./resilience	canPass	Function	circuitBreaker	design	0	0	circuitBreaker.canPass
+./resilience	CircuitConfig	Interface	resilientCall	internal	0	0	internal
+./resilience	CircuitPolicy	Interface	circuitBreaker	internal	0	0	internal
+./resilience	CircuitState	Type	circuitBreaker	internal	0	0	internal
+./resilience	createAuthedCall	Function	authedCall	design	0	0	authedCall
+./resilience	createResilientCall	Function	resilientCall	kept	0	1	resilientCall.createResilientCall  (suggested)
+./resilience	createTokenRefresh	Function	tokenRefresh	member	1	0	tokenRefresh
+./resilience	deadlineExceeded	Function	deadline	kept	0	1	deadline.Exceeded  (suggested)
+./resilience	DeadlineExceeded	Type	deadline	internal	0	0	internal
+./resilience	DeadlineExceededError	Type	resilientCall	internal	0	0	internal
+./resilience	deadlineMsgType	Function	deadline	design	0	0	deadline.msgType
+./resilience	DeadlineMsgType	Type	deadline	internal	0	0	internal
+./resilience	DeadlineNameOf	Type	resilientCall	internal	0	0	internal
+./resilience	DeadlineOpts	Type	deadline	internal	0	0	internal
+./resilience	deadlines	Function	deadline	kept	0	1	deadline.s  (suggested)
+./resilience	deadlinesSub	Function	deadline	kept	0	1	deadline.sSub  (suggested)
+./resilience	DeadlinesSub	Type	deadline	internal	0	0	internal
+./resilience	deadlineSub	Function	deadline	design	0	0	deadline.sub
+./resilience	DeadlineSub	Type	deadline	internal	0	0	internal
+./resilience	DEFAULT_RESILIENT_NAME	Variable	resilientCall	design	0	0	resilientCall.DEFAULT_NAME
+./resilience	defaultCircuitPolicy	Variable	circuitBreaker	design	0	0	circuitBreaker.defaultPolicy
+./resilience	DefaultResilientName	Type	resilientCall	internal	0	0	internal
+./resilience	evictExpired	Function	ttlCache	design	0	0	ttlCache.evictExpired
+./resilience	FailMsg	Type	resilientCall	internal	0	0	internal
+./resilience	get	Function	ttlCache	kept	0	1	ttlCache.get  (suggested)
+./resilience	has	Function	ttlCache	kept	0	1	ttlCache.has  (suggested)
+./resilience	initBucket	Function	rateLimit	design	0	0	rateLimit.initBucket
+./resilience	initCache	Function	ttlCache	design	0	0	ttlCache.init
+./resilience	initCircuit	Function	circuitBreaker	design	0	0	circuitBreaker.init
+./resilience	initTokenRefresh	Function	tokenRefresh	design	0	0	tokenRefresh.init
+./resilience	initWindow	Function	rateLimit	design	0	0	rateLimit.initWindow
+./resilience	liftAuthed	Function	authedCall	internal	0	0	internal
+./resilience	liftResilience	Function	resilientCall	internal	0	0	internal
+./resilience	nextTimer	Function	deadline	design	0	0	deadline.nextTimer
+./resilience	onFailure	Function	circuitBreaker	design	0	0	circuitBreaker.onFailure
+./resilience	onSuccess	Function	circuitBreaker	design	0	0	circuitBreaker.onSuccess
+./resilience	RateLimitConfig	Interface	resilientCall	internal	0	0	internal
+./resilience	record	Function	rateLimit	kept	0	1	rateLimit.record  (suggested)
+./resilience	refill	Function	rateLimit	design	0	0	rateLimit.refill
+./resilience	refreshToken	Variable	tokenRefresh	design	0	0	tokenRefresh.refreshToken
+./resilience	refreshTokenCmd	Function	tokenRefresh	design	0	0	tokenRefresh.cmd
+./resilience	RefreshTokenCmd	Type	tokenRefresh	internal	0	0	internal
+./resilience	remaining	Function	rateLimit	kept	0	1	rateLimit.remaining  (suggested)
+./resilience	remove	Function	ttlCache	kept	0	1	ttlCache.remove  (suggested)
+./resilience	ResilientCallDeadlineConfig	Interface	resilientCall	internal	0	0	internal
+./resilience	ResilientConfig	Interface	resilientCall	internal	0	0	internal
+./resilience	ResilientDeadlineType	Type	resilientCall	internal	0	0	internal
+./resilience	ResilientErrType	Type	resilientCall	internal	0	0	internal
+./resilience	ResilientOkType	Type	resilientCall	internal	0	0	internal
+./resilience	ResilientRunType	Type	resilientCall	internal	0	0	internal
+./resilience	ResilientState	Interface	resilientCall	kept	0	1	resilientCall.ResilientState  (suggested)
+./resilience	ResilientTimerMsg	Type	resilientCall	kept	0	1	resilientCall.ResilientTimerMsg  (suggested)
+./resilience	RetryExhaustedError	Class	retry	member	1	1	retry.ExhaustedError
+./resilience	retryToSuccess	Function	retry	member	1	1	retry
+./resilience	RetryToSuccessOptions	Interface	retry	internal	0	0	internal
+./resilience	RunCmd	Type	resilientCall	internal	0	0	internal
+./resilience	runCmdDef	Function	resilientCall	design	0	0	resilientCall.cmd
+./resilience	RunCmdDef	Type	resilientCall	internal	0	0	internal
+./resilience	RunErr	Type	resilientCall	internal	0	0	internal
+./resilience	set	Function	ttlCache	kept	0	1	ttlCache.set  (suggested)
+./resilience	setTimeoutArmTimer	Function	deadline	design	0	0	deadline.armTimer
+./resilience	SettleMsg	Type	resilientCall	internal	0	0	internal
+./resilience	SettleOutcome	Type	resilientCall	internal	0	0	internal
+./resilience	SettleResult	Interface	resilientCall	kept	0	1	resilientCall.SettleResult  (suggested)
+./resilience	SlidingWindow	Interface	rateLimit	internal	0	0	internal
+./resilience	subscribeDeadline	Variable	deadline	design	0	0	deadline.subscribe
+./resilience	subscribeWith	Function	deadline	kept	0	1	deadline.subscribeWith  (suggested)
+./resilience	SucceedMsg	Type	resilientCall	internal	0	0	internal
+./resilience	Token	Interface	tokenRefresh	kept	0	1	tokenRefresh.Token  (suggested)
+./resilience	TokenBucket	Interface	rateLimit	internal	0	0	internal
+./resilience	TokenRefresh	Type	tokenRefresh	internal	0	0	internal
+./resilience	TokenRefreshConfig	Interface	tokenRefresh	internal	0	0	internal
+./resilience	TokenRefreshedMsg	Type	tokenRefresh	internal	0	0	internal
+./resilience	TokenRefreshFailedMsg	Type	tokenRefresh	internal	0	0	internal
+./resilience	TokenRefreshMsg	Type	tokenRefresh	internal	0	0	internal
+./resilience	TokenState	Interface	tokenRefresh	member	1	0	tokenRefresh.State
+./resilience	tryConsume	Function	rateLimit	design	0	0	rateLimit.tryConsume
+./resilience	TtlCache	Interface	ttlCache	internal	0	0	internal
+./resilience	Unauthorized	Type	authedCall	internal	0	0	internal
+./resilience	UnauthorizedError	Type	authedCall	internal	0	0	internal
+./retry-backoff	AnyRetryPolicy	Type	retry	member	1	1	retry.AnyPolicy
+./retry-backoff	asRng	Function	retry	member	1	0	retry.rng
+./retry-backoff	BackoffCurve	Interface	retry	member	1	1	retry.Curve
+./retry-backoff	backoffDelay	Function	retry	member	1	0	retry.backoff
+./retry-backoff	CountBound	Interface	retry	kept	0	1	retry.CountBound  (suggested)
+./retry-backoff	defaultRetryPolicy	Variable	retry	kept	0	1	retry.defaultRetryPolicy  (suggested)
+./retry-backoff	defaultRng	Variable	retry	member	1	0	retry.defaultRng
+./retry-backoff	DurationBound	Interface	retry	kept	0	1	retry.DurationBound  (suggested)
+./retry-backoff	DurationRetryPolicy	Type	retry	member	1	1	retry.DurationPolicy
+./retry-backoff	initRetry	Function	retry	member	1	1	retry.init
+./retry-backoff	Jitter	Type	retry	internal	0	0	internal
+./retry-backoff	nextDelayMs	Function	retry	member	1	1	retry.nextDelayMs
+./retry-backoff	recordFailure	Function	retry	member	1	1	retry.recordFailure
+./retry-backoff	RetryBudget	Type	retry	internal	0	0	internal
+./retry-backoff	retryElapsedMs	Function	retry	member	1	1	retry.elapsedMs
+./retry-backoff	RetryPolicy	Type	retry	member	1	1	retry.Policy
+./retry-backoff	RetryState	Interface	retry	member	1	1	retry.State
+./retry-backoff	Rng	Type	retry	internal	0	0	internal
+./retry-backoff	shouldRetry	Function	retry	member	1	1	retry.shouldRetry
+./retry-backoff	TimedRetryState	Interface	retry	member	1	1	retry.TimedState
+./retry-backoff	Unbounded	Interface	retry	kept	0	1	retry.Unbounded  (suggested)
+./retry-backoff	UnboundedRetryPolicy	Type	retry	internal	0	0	internal
+./testing	bindMachine	Function	testMachine	kept	0	1	testMachine.bindMachine  (suggested)
+./testing	BoundMachine	Interface	testMachine	internal	0	0	internal
+./testing	expectActiveSubs	Function	testMachine	member	1	0	testMachine(machine, ctx).expectActiveSubs(opts)
+./testing	expectCmdEmitted	Function	testMachine	kept	0	1	testMachine.expectCmdEmitted  (suggested)
+./testing	expectCmdSequence	Function	testMachine	design	0	0	testMachine(…).expectCmdSequence
+./testing	expectFinalState	Function	testMachine	kept	0	1	testMachine.expectFinalState  (suggested)
+./testing	expectReplayDeterministic	Function	testMachine	kept	0	1	testMachine.expectReplayDeterministic  (suggested)
+./testing	noopRuntime	Function	testMachine	design	0	0	testMachine.noopRuntime
+./testing	ReplayOpts	Interface	testMachine	internal	0	0	internal
+./testing	stateFactory	Function	testMachine	design	0	0	testMachine.stateFactory
+./testing	StateFactoryAPI	Type	testMachine	internal	0	0	internal
+./testing	StateFactoryDefaults	Type	testMachine	internal	0	0	internal
+./testing	step	Function	testMachine	member	1	1	testMachine(machine, ctx).step(state, msg)
+./testing/effect	arbSchemaGuidedSequence	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DEFAULT_MAX_ROUNDS	Variable	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	drive	Function	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./testing/effect	DriveCtxArg	Type	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DriveNoHandlerError	Class	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DriveOptions	Type	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DriveResult	Interface	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DriveRoundsExceededError	Class	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	DriveTraceEntry	Type	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	driveTraceOf	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	EffectDriveError	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	EffectDriveOptions	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	Fold	Interface	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	foldEvents	Function	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./testing/effect	LawBreak	Interface	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	lawInvariant	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	lawTerminates	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	lawTrace	Function	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	NoCmdsError	Class	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	NotEffectSchemaError	Class	(out of scope: Effect lane)	unchanged	0	1	unchanged
+./testing/effect	NothingToDrawError	Class	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	SchemaAnswersError	Type	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	SchemaGuidedOptions	Interface	(out of scope: Effect lane)	unchanged	0	0	unchanged
+./testing/effect	Step	Interface	(out of scope: Effect lane)	unchanged	1	1	unchanged
+./testing/promise	DEFAULT_MAX_ROUNDS	Variable	drive	kept	0	1	drive.DEFAULT_MAX_ROUNDS  (suggested)
+./testing/promise	drive	Function	drive	member	1	1	drive
+./testing/promise	DriveCtxArg	Type	drive	kept	0	1	drive.CtxArg  (suggested)
+./testing/promise	DriveNoHandlerError	Class	drive	kept	0	1	drive.NoHandlerError  (suggested)
+./testing/promise	DriveOptions	Type	drive	kept	0	1	drive.Options  (suggested)
+./testing/promise	DriveResult	Interface	drive	kept	0	1	drive.Result  (suggested)
+./testing/promise	DriveRoundsExceededError	Class	drive	kept	0	1	drive.RoundsExceededError  (suggested)
+./testing/promise	DriveTraceEntry	Type	drive	kept	0	1	drive.TraceEntry  (suggested)
+./testing/promise	driveTraceOf	Function	drive	kept	0	1	drive.TraceOf  (suggested)
+./timing	createThrottledInput	Function	throttledInput	member	1	0	throttledInput
+./timing	debounce	Function	debounce	member	1	1	debounce
+./timing	Debounced	Interface	debounce	internal	0	0	internal
+./timing	initThrottledInput	Function	throttledInput	design	0	0	throttledInput.init
+./timing	input	Function	throttledInput	kept	0	1	throttledInput.input  (suggested)
+./timing	onFlush	Function	throttledInput	design	0	0	throttledInput.onFlush
+./timing	PendingInput	Interface	throttledInput	internal	0	0	internal
+./timing	subscribeThrottledInput	Variable	throttledInput	design	0	0	throttledInput.subscribe
+./timing	subsFor	Function	throttledInput	design	0	0	throttledInput.subsFor
+./timing	throttle	Function	throttle	kept	0	1	throttle.throttle  (suggested)
+./timing	Throttled	Interface	throttle	internal	0	0	internal
+./timing	ThrottledInput	Interface	throttledInput	internal	0	0	internal
+./timing	ThrottledInputConfig	Type	throttledInput	internal	0	0	internal
+./timing	ThrottledInputKnob	Interface	throttledInput	internal	0	0	internal
+./timing	ThrottledInputNoCache	Interface	throttledInput	internal	0	0	internal
+./timing	throttledInputSettled	Function	throttledInput	design	0	0	throttledInput.settled
+./timing	ThrottledInputSettled	Type	throttledInput	internal	0	0	internal
+./timing	ThrottledInputSub	Type	throttledInput	internal	0	0	internal
+./timing	ThrottledInputWithCache	Interface	throttledInput	internal	0	0	internal
+./work-queue	claimNextOp	Function	workQueue	internal	0	0	internal
+./work-queue	createQueue	Function	workQueue	kept	0	1	workQueue.createQueue  (suggested)
+./work-queue	EnqueueInput	Type	workQueue	internal	0	0	internal
+./work-queue	enqueueOp	Function	workQueue	internal	0	0	internal
+./work-queue	markDoneOp	Function	workQueue	internal	0	0	internal
+./work-queue	patchItemOp	Function	workQueue	internal	0	0	internal
+./work-queue	queueAdapter	Function	workQueue	internal	0	0	internal
+./work-queue	QueueAdapter	Interface	workQueue	internal	0	0	internal
+./work-queue	QueueItem	Interface	workQueue	internal	0	0	internal
+./work-queue	QueueItemStatus	Type	workQueue	internal	0	0	internal
+./work-queue	removeOp	Function	workQueue	internal	0	0	internal
+./work-queue	resetRunningOp	Function	workQueue	internal	0	0	internal

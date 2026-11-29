@@ -47,6 +47,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0043](./0043-an-agent-keeps-its-domain-state-in-the-model-through-a-pure-fold-hook.md) | An agent keeps its domain state in the Model through a pure fold hook | Accepted | 2026-11-23 |
 | [0044](./0044-agent-ended-status-table.md) | A run has ended when its status says so: one table, read by every surface | Accepted | 2026-11-28 |
 | [0045](./0045-a-pure-fold-drops-what-the-engine-drops.md) | A pure fold drops the Msg the engine would drop, in the cell selection, as the State it arrived in | Accepted | 2026-11-28 |
+| [0047](./0047-one-concept-one-export.md) | One concept, one export: a concept's verbs are its members and its types ride on it | Accepted | 2026-11-29 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR
