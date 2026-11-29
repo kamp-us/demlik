@@ -253,7 +253,7 @@ export function storageMutations(storage: DurableStorage) {
 export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
   storage: DurableStorage,
   options: EventSourcedOptions<S, M, C>,
-): ReturnType<typeof createLogStore<S, M, C>> {
+): Omit<ReturnType<typeof createLogStore<S, M, C>>, "readFull"> {
   const state = control(storage);
   const ensure = async (): Promise<Journal> => {
     if (state.closed) throw new Dropped();
@@ -407,15 +407,13 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
     });
   return {
     store,
+    held: () => current().held(),
     inspect() {
       const active = current();
       const saved = storedLog(storage, options.key);
       return active.inspect({
         entries: saved.frames.map((record, i) => ({ seq: i + 1, record })),
         checkpoint: saved.checkpoint,
-        checkpointHead: state.checkpointHeads.get(
-          JSON.stringify([options.key ?? "default", "checkpoint"]),
-        ),
       });
     },
   };

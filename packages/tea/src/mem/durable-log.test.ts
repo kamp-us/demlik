@@ -127,17 +127,22 @@ test("manual and automatic checkpoints share an applied-message baseline and ret
   };
   await consume("one", "applied");
   const version = (await store.readLog()).version;
+  // A manual checkpoint writes nothing: it asks the next applied commit to carry one.
   expect(await store.checkpoint()).toBe(true);
   expect((await store.readLog()).version).toBe(version);
   expect(await store.checkpoint()).toBe(false);
   await consume("ignored", "ignored");
   await consume("rejected", "rejected");
   expect(await store.checkpoint()).toBe(false);
-  const baseline = (await store.readLog()).snapshot;
+  expect((await store.readLog()).snapshot).toBeNull();
   await consume("two", "applied");
+  const baseline = (await store.readLog()).snapshot;
+  expect(baseline?.through).toBeGreaterThan(0);
+  // The manual checkpoint reset the shared baseline: the cadence counts from it.
   await consume("three", "applied");
-  expect((await store.readLog()).snapshot).toEqual(baseline);
   await consume("four", "applied");
+  expect((await store.readLog()).snapshot).toEqual(baseline);
+  await consume("five", "applied");
   const log = await store.readLog();
   expect(log.snapshot?.through).toBeGreaterThan(baseline?.through ?? 0);
   expect(await store.checkpoint()).toBe(false);
@@ -146,13 +151,14 @@ test("manual and automatic checkpoints share an applied-message baseline and ret
     [2, "two"],
     [3, "three"],
     [4, "four"],
+    [5, "five"],
   ]);
   expect(
     logUpdates(log, { fromSeq: 2, toSeq: 3 }).map((row) => row.seq),
   ).toEqual([2, 3]);
   expect(logUpdates(log, { fromSeq: 3, toSeq: 2 })).toEqual([]);
   expect(logUpdates(log, { fromSeq: 9 })).toEqual([]);
-  expect((await store.appendMessage(input("one"))).appended).toBe(false);
+  expect((await store.appendMessage(input("five"))).appended).toBe(false);
   const before = copyStorage(disk);
   logUpdates(await store.readLog());
   expect(disk).toEqual(before);

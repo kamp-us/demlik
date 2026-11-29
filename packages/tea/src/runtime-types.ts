@@ -903,10 +903,19 @@ export interface LogConfirmation {
 /** An optional store capability for engine-owned durable execution. */
 export interface LoggedStore<S, M, C> extends Store<S> {
   readonly logged: true;
+  /**
+   * Read and validate the full retained history from the journal on every call,
+   * O(history) in time and memory. Recovery uses a checkpoint and its tail instead.
+   */
   readLog(): Promise<LogRead<S, M, C>>;
   appendMessage(message: LogMessage<M>): Promise<LogAppend<M>>;
   commitStep(step: LogStep<S, M, C>): Promise<LogCommit<S, C>>;
   confirmEffect(id: DeliveryId): Promise<LogConfirmation>;
+  /**
+   * Request a checkpoint with the next applied commit; resolves true when newly requested.
+   * Writes nothing by itself. A crash before that commit loses the request.
+   * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
+   */
   checkpoint(): Promise<boolean>;
 }
 /** Recognize the optional durable log capability. */
@@ -921,6 +930,10 @@ export interface EventSourcedOptions<S, M, C> {
   readonly message: Schema<M>;
   readonly command: Schema<C>;
   readonly key?: string;
+  /**
+   * Checkpoint every N applied messages (default 100). Bounds the applied tail held
+   * during a run and replayed on wake, and the minimum retained caller-id repeat window.
+   */
   readonly snapshotEvery?: number;
 }
 

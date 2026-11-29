@@ -56,6 +56,62 @@ export function emptyProjection<S, M, C>(): Projection<S, M, C> {
   };
 }
 
+/** Counters and unfinished work immediately before a checkpoint frame's applied record. */
+export type Anchor = {
+  readonly applied: number;
+  readonly baseline: number;
+  readonly through: number;
+  readonly high: DeliveryId;
+  readonly pending: readonly number[];
+  readonly owed: readonly DeliveryId[];
+};
+
+export function anchorOf<S, M, C>(p: Projection<S, M, C>): Anchor {
+  return {
+    applied: p.applied,
+    baseline: p.baseline,
+    through: p.through,
+    high: p.high,
+    pending: p.pending.map(({ seq }) => seq),
+    owed: p.owed.map(({ id }) => id),
+  };
+}
+
+export function installAnchor<S, M, C>(
+  a: {
+    readonly applied: number;
+    readonly baseline: number;
+    readonly through: number;
+    readonly high: DeliveryId;
+    readonly pending: readonly Admission<M>[];
+    readonly owed: readonly OwedEffect<C>[];
+  },
+  version: number,
+): Projection<S, M, C> | LogRefusal {
+  const ascending = (values: readonly number[]) =>
+    values.every((value, i) => i === 0 || value > (values[i - 1] as number));
+  if (
+    a.through > version ||
+    a.baseline > a.applied ||
+    !ascending(a.pending.map(({ seq }) => seq)) ||
+    a.pending.some(({ seq }) => seq > version) ||
+    !ascending(a.owed.map(({ id }) => id)) ||
+    a.owed.some(({ id }) => id > a.high)
+  )
+    return { _tag: "invalid_checkpoint_anchor" };
+  return {
+    ...emptyProjection<S, M, C>(),
+    version,
+    birth: true,
+    pending: a.pending,
+    owed: a.owed,
+    high: a.high,
+    applied: a.applied,
+    baseline: a.baseline,
+    through: a.through,
+  };
+}
+
 export type CheckpointBoundary<S, M, C> = {
   readonly admission: Admission<M>;
   readonly committed: SourceCommit<S, M, C> | null;

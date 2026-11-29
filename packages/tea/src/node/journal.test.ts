@@ -18,11 +18,17 @@ const writes = vi.hoisted(() => ({
   cut: undefined as number | undefined,
   short: false,
   zero: false,
+  readBytes: 0,
 }));
 vi.mock("node:fs", async (original) => {
   const native = await original<typeof import("node:fs")>();
   return {
     ...native,
+    readSync(...args: Parameters<typeof native.readSync>) {
+      const count = native.readSync(...args);
+      writes.readBytes += count;
+      return count;
+    },
     writeSync(fd: number, buffer: Uint8Array, offset: number, length: number) {
       if (writes.zero) return 0;
       const limit = writes.cut ?? buffer.length;
@@ -47,6 +53,7 @@ const freshDir = (): string => {
   return dir;
 };
 afterEach(() => {
+  writes.readBytes = 0;
   writes.cut = undefined;
   writes.short = false;
   writes.zero = false;
@@ -55,6 +62,64 @@ afterEach(() => {
 });
 
 describe("fileJournal", () => {
+  it("keeps a bounded cache: a stream larger than it reads back exactly at every depth, and a deep read scans from a mark", async () => {
+    const dir = freshDir();
+    const journal = fileJournal(dir);
+    const size = 8_000;
+    const record = (seq: number) =>
+      `${String(seq).padStart(6, "0")}${"x".repeat(size)}`;
+    const head = 1_200; // about 9.6 MB of characters, well past the driver's cache
+    for (let from = 0; from < head; from += 100)
+      expect(
+        await journal.append(
+          "s",
+          Array.from({ length: 100 }, (_, i) => record(from + i + 1)) as [
+            string,
+            ...string[],
+          ],
+        ),
+      ).toMatchObject({ _tag: "appended", head: from + 100 });
+    const expected = (after: number) => ({
+      _tag: "read" as const,
+      head,
+      entries: Array.from({ length: head - after }, (_, i) => ({
+        seq: after + i + 1,
+        record: record(after + i + 1),
+      })),
+    });
+    for (const after of [
+      0, 1, 255, 256, 257, 600, 675, 676, 677, 1_100, 1_199, 1_200,
+    ])
+      expect(await journal.read("s", after), `warm, after ${after}`).toEqual(
+        expected(after),
+      );
+    await journal.close();
+    // A cold handle scans the file once to learn its head, keeping a few records and a mark per 256.
+    const cold = fileJournal(dir);
+    writes.readBytes = 0;
+    expect(await cold.read("s", 1_199)).toEqual(expected(1_199));
+    const whole = writes.readBytes;
+    expect(whole).toBeGreaterThan(head * size);
+    // The newest records are cached: a read near the head touches no file.
+    writes.readBytes = 0;
+    expect(await cold.read("s", 1_190)).toEqual(expected(1_190));
+    expect(writes.readBytes).toBe(0);
+    // A read behind the cache scans from the nearest mark, not the start: it reads the records it
+    // returns and fewer than 256 more.
+    writes.readBytes = 0;
+    expect(await cold.read("s", 600)).toEqual(expected(600));
+    expect(writes.readBytes).toBeLessThanOrEqual(
+      (head - 600 + 256) * (size + 16),
+    );
+    expect(writes.readBytes).toBeLessThan(whole * 0.9);
+    // An append after all that keeps the head right.
+    expect(await cold.append("s", ["next"])).toMatchObject({ head: head + 1 });
+    expect(await cold.read("s", head)).toMatchObject({
+      entries: [{ seq: head + 1, record: "next" }],
+    });
+    await cold.close();
+  });
+
   it("stores one atomic batch frame per line without parsing its records", async () => {
     const dir = freshDir();
     const journal = fileJournal(dir);

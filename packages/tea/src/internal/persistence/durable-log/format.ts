@@ -16,14 +16,13 @@ import { type AnswerDecision, decideAnswer } from "./operations";
 import { type Projection, projectLog } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
 
-/** The State, unfinished admissions, consumed sources and deliveries needed for one boot. */
+/** The State, unfinished admissions and deliveries needed for one boot. */
 export type Recovery<S, M, C> =
   | { readonly birth: false }
   | {
       readonly birth: true;
       readonly state: S;
       readonly pending: readonly LogMessage<M>[];
-      readonly consumed: ReadonlySet<string>;
       readonly owed: readonly OwedEffect<C>[];
     };
 
@@ -42,7 +41,6 @@ export type ViewCapable<S, M, C> = {
 
 export type ViewAt<S, M, C> = {
   readonly projection: Projection<S, M, C>;
-  readonly consumed: () => ReadonlySet<string>;
   readonly admitted: (inputId: string) => LogMessage<M> | null;
 };
 
@@ -55,14 +53,14 @@ export function durableViewOf<S, M, C>(
 ): DurableView<S, M, C> {
   return {
     recover: () =>
-      read(({ projection: p, consumed }): Recovery<S, M, C> => {
+      read(({ projection: p }): Recovery<S, M, C> => {
         if (!p.birth) return { birth: false };
         const held = structuredClone({
           state: p.state as S,
           pending: p.pending.map(({ record }) => record),
           owed: p.owed,
         });
-        return { birth: true, ...held, consumed: consumed() };
+        return { birth: true, ...held };
       }),
     owes: (id) =>
       read(({ projection }) =>
@@ -70,7 +68,9 @@ export function durableViewOf<S, M, C>(
       ),
     answer: (id, inputId) =>
       read(({ projection, admitted }) =>
-        structuredClone(decideAnswer(projection.owed, id, admitted(inputId))),
+        structuredClone(
+          decideAnswer(projection.owed, id, admitted(inputId), projection.high),
+        ),
       ),
   };
 }
@@ -87,7 +87,6 @@ export function viewOf<S, M, C>(
       if (isRefusal(projection)) throw new Error(refusalMessage(projection));
       return use({
         projection,
-        consumed: () => consumedSources(log),
         admitted: (inputId) => {
           for (const { record } of log.records)
             if (record._tag === "message" && record.id === inputId)
@@ -138,25 +137,6 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
   };
   for (const { record } of log.records) visit(record, readers);
   return pendingEffectsLedger({ events });
-}
-
-/** Source IDs consumed by either an applied transition or a receipt. */
-export function consumedSources<S, M, C>(
-  log: Pick<LogRead<S, M, C>, "records">,
-): ReadonlySet<string> {
-  const consumed = new Set<string>();
-  const consume = (record: { sourceId: string }) => {
-    consumed.add(record.sourceId);
-  };
-  const readers: Cases<LogRecord<S, M, C>, void> = {
-    birth: () => {},
-    applied: consume,
-    receipt: consume,
-    message: () => {},
-    confirmed: () => {},
-  };
-  for (const { record } of log.records) visit(record, readers);
-  return consumed;
 }
 
 /** Query applied sources in commit order with inclusive, gap-free query positions. */

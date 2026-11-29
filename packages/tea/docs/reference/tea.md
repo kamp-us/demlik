@@ -1217,6 +1217,10 @@ interface EventSourcedOptions<S, M, C> {
   readonly command: Schema<C>;
   readonly key?: string;
   readonly message: Schema<M>;
+  /**
+   * Checkpoint every N applied messages (default 100). Bounds the applied tail held
+   * during a run and replayed on wake, and the minimum retained caller-id repeat window.
+   */
   readonly snapshotEvery?: number;
   readonly state: Schema<S>;
 }
@@ -1867,9 +1871,18 @@ interface LogFailure {
 interface LoggedStore<S, M, C> extends Store<S> {
   readonly logged: true;
   appendMessage(message: LogMessage<M>): Promise<LogAppend<M>>;
+  /**
+   * Request a checkpoint with the next applied commit; resolves true when newly requested.
+   * Writes nothing by itself. A crash before that commit loses the request.
+   * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
+   */
   checkpoint(): Promise<boolean>;
   commitStep(step: LogStep<S, M, C>): Promise<LogCommit<S, C>>;
   confirmEffect(id: number): Promise<LogConfirmation>;
+  /**
+   * Read and validate the full retained history from the journal on every call,
+   * O(history) in time and memory. Recovery uses a checkpoint and its tail instead.
+   */
   readLog(): Promise<LogRead<S, M, C>>;
 }
 ```

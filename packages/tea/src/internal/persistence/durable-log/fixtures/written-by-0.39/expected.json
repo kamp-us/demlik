@@ -1,0 +1,22 @@
+{
+  "writtenBy": "@demlik/tea 0.39.0 at 4e355f48",
+  "state": {
+    "count": 63,
+    "done": 63
+  },
+  "version": 316,
+  "records": 316,
+  "snapshot": {
+    "through": 314,
+    "state": {
+      "count": 63,
+      "done": 63
+    }
+  },
+  "owed": [26, 52],
+  "files": [
+    "%5b%22default%22%2c%22checkpoint%22%5d.jsonl",
+    "%5b%22default%22%2c%22log%22%5d.jsonl"
+  ],
+  "inlineCheckpoints": 6
+}

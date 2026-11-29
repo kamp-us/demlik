@@ -288,6 +288,15 @@ State, not the log's `timers` field.
 A Promise handler that has not finished can keep running after `stop()` returns;
 tea drops its late result ([ADR 0025](https://github.com/kamp-us/demlik/blob/main/.decisions/0025-stop-gives-up-on-handlers.md)).
 
+A log store keeps a wake short. The transition that crosses `snapshotEvery` applied
+messages (default 100) carries a checkpoint in its own frame, in the same append: the
+work still owed and the admissions not yet applied, beside the State that frame already
+holds. Every frame says where the newest checkpoint is, so a wake reads the newest
+record, then the checkpoint and the records after it, and while a run goes on the store
+holds only those records plus pending admissions. `readLog()` reads the whole journal
+on every call, O(history). A log whose frames name no usable checkpoint, such as one
+written before this, is read whole; its next checkpoint bounds every wake after it.
+
 ## 6. Hand long work to an external owner
 
 Use the [executable handler recipe](https://github.com/kamp-us/demlik/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
@@ -297,6 +306,8 @@ Use the [executable handler recipe](https://github.com/kamp-us/demlik/blob/main/
    external queue, await its bounded durable acknowledgement, and return `owed()`.
 2. Await dispatch and `stop()`, then read
    `logLedger(await store.readLog()).surviving()` for the still-owed Cmds and ids.
+   `readLog()` reads the whole journal, O(history), so a host that calls it on every
+   request pays that on every request; a bounded accessor for owed work is planned.
    Close the journal; this invocation has ended without producing a result Msg.
 3. On a later activation, the handler receives each surviving Cmd with the same
    id. The external receiver uses that id to ignore an already accepted handoff.
@@ -320,7 +331,10 @@ If an ordinary canonical handler reply was admitted before a crash left its deli
 owed, that first reply stands: the later call writes one confirmation record and
 does not fold another reply. Unknown ids and malformed new answers are refused
 before writing; corrected new answers may retry on the same activation. An ordinary
-caller `id` deduplicates input and does not confirm a delivery.
+caller `id` deduplicates input for a window, not for all of history: the messages
+consumed since the log's previous checkpoint, and at least the last `snapshotEvery`.
+It does not confirm a delivery. A repeat older than the window is a new message, so
+make the reducer settle what an id stands for, as the per-call recipe's deadline does.
 
 Answer-bearing log frames use protocol 3 and require this reader. Ordinary frames
 and checkpoints stay on protocol 2. Protocol-2 messages keep their previous meaning:

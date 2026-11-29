@@ -73,10 +73,11 @@ describe("answer log rules and protocol", () => {
       { _tag: "repeat" },
     ],
     ["F2 atomic reply", [delivery], 1, answer, { _tag: "repeat" }],
+    ["settled, admission behind a checkpoint", [], 1, null, { _tag: "repeat" }],
   ] as const)("pure correlation: %s", (_name, owed, id, admitted, expected) => {
     deepFreeze(owed);
-    expect(decideAnswer(owed, id, admitted)).toEqual(expected);
-    expect(decideAnswer(owed, id, admitted)).toEqual(expected);
+    expect(decideAnswer(owed, id, admitted, 1)).toEqual(expected);
+    expect(decideAnswer(owed, id, admitted, 1)).toEqual(expected);
   });
 
   it("the store's own view and the one folded from its public log answer alike, with owed work, a pending admission and an atomic answer", async () => {
@@ -113,7 +114,6 @@ describe("answer log rules and protocol", () => {
       "m2",
       messageId("answer", 1, 0),
     ]);
-    expect(recovered.birth && [...recovered.consumed]).toEqual(["m1"]);
     for (const id of [1, 2, 3, 4]) {
       expect(await own.owes(id)).toBe(id === 3);
       expect(await own.owes(id)).toEqual(await folded.owes(id));
@@ -164,10 +164,11 @@ describe("answer log rules and protocol", () => {
       _tag: "append_message" as const,
       message: answer,
       stored: null,
+      settled: false,
     });
     expect(decide(before, op, { snapshotEvery: 1 })).toEqual([
       before,
-      [{ _tag: "append_record", record: answer, checkpointThrough: null }],
+      [{ _tag: "append_record", record: answer, checkpoint: null }],
     ]);
     expect(
       decide(
@@ -241,7 +242,13 @@ describe("answer log rules and protocol", () => {
       if (frame._tag !== "ok") throw new Error("legacy frame refused");
       expect(frame.value.row.record).toEqual(JSON.parse(bytes).record);
       expect(
-        encodeFrame(frame.value.row.record, frame.value.row.seq, null, options),
+        encodeFrame(
+          frame.value.row.record,
+          frame.value.row.seq,
+          null,
+          null,
+          options,
+        ),
       ).toMatchObject({ _tag: "ok", value: { bytes } });
     }
   });
@@ -333,7 +340,7 @@ describe("answer log rules and protocol", () => {
       [ordinary, 2],
       [answer, 3],
     ] as const) {
-      const encoded = encodeFrame(record, 4, null, options);
+      const encoded = encodeFrame(record, 4, null, null, options);
       if (encoded._tag !== "ok") throw new Error("frame rejected");
       expect(JSON.parse(encoded.value.bytes).protocol).toBe(protocol);
       expect(decodeFrame(encoded.value.bytes, options)).toMatchObject({

@@ -120,6 +120,7 @@ describe("factory boundary", { timeout: 240_000 }, () => {
       operation: string,
       use: () => Promise<unknown>,
       appends: number,
+      reads = 0,
     ) => {
       calls.length = 0;
       await use();
@@ -127,7 +128,7 @@ describe("factory boundary", { timeout: 240_000 }, () => {
         reads: calls.filter((call) => call.method === "read").length,
         appends: calls.filter((call) => call.method === "append").length,
       };
-      expect(observed).toEqual({ reads: 0, appends });
+      expect(observed).toEqual({ reads, appends });
       console.info(
         JSON.stringify({ case: "operation-counts", operation, ...observed }),
       );
@@ -170,10 +171,12 @@ describe("factory boundary", { timeout: 240_000 }, () => {
       () => countedStore.confirmEffect(delivery.id),
       0,
     );
-    await count("checkpoint", () => countedStore.checkpoint(), 1);
+    // A manual checkpoint is a request for the next applied commit to carry one: no journal call.
+    await count("checkpoint", () => countedStore.checkpoint(), 0);
     await count("repeated checkpoint", () => countedStore.checkpoint(), 0);
     await count("load", () => countedStore.load(), 0);
-    await count("readLog", () => countedStore.readLog(), 0);
+    // `readLog` reads the whole log, and the sibling stream 0.39 wrote to, into a throwaway.
+    await count("readLog", () => countedStore.readLog(), 0, 2);
     const ignored = { ...admitted, id: "ignored" };
     await countedStore.appendMessage(ignored);
     await count(
