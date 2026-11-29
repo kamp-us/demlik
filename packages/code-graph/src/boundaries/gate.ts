@@ -1,6 +1,7 @@
 import path from "node:path";
 import { type Reporter, resolveBoundaryRules } from "../config.js";
 import { scopeOf, scopesUnder } from "../ratchet/scope-count.js";
+import type { Out } from "../run/out.js";
 import { analyzeBoundaries, type ScopeAnalysis, type ScopeBoundaryReport } from "./analyze.js";
 import { deployableCensus, type SiteRow } from "./deployables/census.js";
 import { workerCycles } from "./deployables/cycles.js";
@@ -8,7 +9,7 @@ import type { Deployables } from "./deployables/deployables.js";
 import { LEDGER_FILENAME } from "./ledger.js";
 import { libraryCensus } from "./libraries/census.js";
 import { libraryScopes } from "./libraries/libraries.js";
-import { type LedgerOutput, type Measured, runAccept, runGate } from "./modes/runs.js";
+import { type Measured, runAccept, runGate } from "./modes/runs.js";
 import { type Censuses, renderBoundaries } from "./render.js";
 import type { BoundaryRules } from "./rules.js";
 import { loadScope } from "./run/load.js";
@@ -24,7 +25,7 @@ export type BoundaryFlags = {
 };
 
 export type BoundaryGateArgs = BoundaryFlags &
-  LedgerOutput & {
+  Out & {
     readonly rootAbsolute: string;
     readonly repoRoot: string;
     readonly boundaryRulesFile: string | undefined;

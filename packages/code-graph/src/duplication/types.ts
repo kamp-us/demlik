@@ -3,6 +3,7 @@ import { TypeContext } from "../checker/context.js";
 import * as ts from "../engine/tsgo.js";
 import { findRepoRoot, type LoadedProject } from "../extract/project.js";
 import { globToRegExp } from "../kinds/glob.js";
+import type { TypeView } from "../modes/table.js";
 import { scopeOf } from "../ratchet/scope-count.js";
 import { collectSpread } from "../spread/collect.js";
 import { mergeSpread, type TypeSpread } from "../spread/model.js";
@@ -43,8 +44,7 @@ const ownerKey = ({ name, file, line }: TypeDeclaration): string => `${file}:${l
 
 type Branch = TypeDeclaration & { site: BranchSite };
 type Shape = TypeDeclaration & { shape: string };
-export const TYPE_VIEWS = ["builders", "twins", "branches", "spread"] as const;
-type Views = Partial<Record<(typeof TYPE_VIEWS)[number], boolean | string>>;
+type Views = Partial<Record<TypeView, boolean | string>>;
 
 function recordMembers(node: RecordDeclaration): readonly ts.TypeElement[] | null {
   if (node.typeParameters?.length) return null;
@@ -246,9 +246,9 @@ function collectTypes(
       const branch = branchAt(node, context);
       if (branch !== null) branches.push(branch);
     },
-  } satisfies Record<Exclude<keyof Views, "spread">, (node: ts.Node, inFunction: boolean) => void>;
-  const enabled = TYPE_VIEWS.filter((view) => view !== "spread")
-    .filter((view) => views[view])
+  } satisfies Record<Exclude<TypeView, "spread">, (node: ts.Node, inFunction: boolean) => void>;
+  const enabled = (Object.keys(collectors) as (keyof typeof collectors)[])
+    .filter((view) => views[view] !== undefined)
     .map((view) => collectors[view]);
   for (const { source } of context.files) {
     const walk = (node: ts.Node, inFunction: boolean): void => {
@@ -337,10 +337,10 @@ export function findTypeDuplication(
       functions: [],
     });
     try {
-      if (views.builders) {
+      if (views.builders !== undefined) {
         for (const input of componentInputs(context, ownSource)) inputs.add(ownerKey(input));
       }
-      if (views.spread) {
+      if (views.spread !== undefined) {
         spread.push(...collectSpread(context, included));
       }
       const facts = collectTypes(context, settings, views);

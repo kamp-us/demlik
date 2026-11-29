@@ -691,12 +691,20 @@ The ordinary smell gate is syntax-only unless call analysis is also requested.
 Boundary, comment, collapse, and unreachable gates use their own policies.
 Layers always gate, without needing `--ci`.
 
+**A flag that rides a mode exits 2 without it.** One line names the flag and the
+mode it needs, and says nothing was written: `--accept-crossings` needs
+`--boundaries`; `--write-ceilings` needs `--comments` or `--collapse`;
+`--accept-dead` needs `--unreachable`; `--dead-only` needs `--unreachable --ci`;
+`--reason` needs a mode that records one (`--boundaries`, `--unreachable`,
+`--accept-smells` or `--api`); `--duplication-config` needs a duplication report;
+the `--api` flags need `--api`.
+
 **A run takes one gate.** A second one would never run, so two of `--layers`,
 `--boundaries`, `--comments`, `--collapse` and `--unreachable` in a run with
 `--ci`, `--write-ceilings`, `--accept-crossings` or `--accept-dead` exit 2
 with one line naming them, before any ledger or ceilings file is read.
 `--layers` counts with or without those flags.
-`--env-keys`, `--hexagon` and `--owners` beside a gate, `--ci` or `--accept-smells` exit 2
+`--hexagon`, `--owners` and `--env-keys` beside a gate, `--ci` or `--accept-smells` exit 2
 the same way, since they run without one; `--owners` also takes neither
 `--hexagon` nor `--env-keys` beside it. A `--ci` that rides one named gate is
 not a second gate. `--api <map> --ci` and `--api <map> --accept-api` answer

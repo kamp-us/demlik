@@ -1,17 +1,9 @@
 import type { Reporter } from "../../config.js";
+import type { Out } from "../../run/out.js";
 import type { ScopeBoundaryReport } from "../analyze.js";
 import { type BoundaryLedger, readBoundaryLedger, writeBoundaryLedger } from "../ledger.js";
 import { reconcile, withAccepted } from "../reconcile.js";
 import { renderAccepted, renderLedgerGate } from "../render.js";
-
-// What a ledger mode needs of the run: where it speaks and in what shape. The gate's own arguments
-// carry these four beside the rest.
-export type LedgerOutput = {
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-  readonly json: boolean;
-  readonly pretty: boolean;
-};
 
 // The ledger the gate and `--accept-crossings` read: an absent file is an empty ledger.
 function currentLedger(file: string, report: Reporter): BoundaryLedger | null {
@@ -32,7 +24,7 @@ function currentLedger(file: string, report: Reporter): BoundaryLedger | null {
 }
 
 export type Measured = {
-  readonly args: LedgerOutput;
+  readonly args: Out;
   readonly ledgerFile: string;
   readonly under: string;
   readonly reports: readonly ScopeBoundaryReport[];

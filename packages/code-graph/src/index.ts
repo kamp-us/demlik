@@ -2,59 +2,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
-import { runApiFlags } from "./api/cli.js";
-import { runBoundaryGate } from "./boundaries/gate.js";
-import { cleanExit, defineProgram, exitWith, type Opts, outputTo } from "./cli.js";
-import { runCollapseGate } from "./collapse/gate.js";
-import { renderCollapse } from "./collapse/render.js";
-import { runCommentGate } from "./comments/gate.js";
+import { cleanExit, defineProgram, exitWith, outputTo } from "./cli.js";
 import {
-  resolveBoundaryRules,
   resolveCollapseSettings,
   resolveNodeKindRules,
   resolveThresholds,
   withEntryPresets,
 } from "./config.js";
-import { renderData } from "./data/render.js";
-import { renderFind } from "./declarations/find.js";
-import {
-  duplicationRefusal,
-  duplicationRequested,
-  readDuplicationSettings,
-  renderDuplication,
-} from "./duplication/report.js";
-import { TYPE_VIEWS } from "./duplication/types.js";
-import { loadEnvKeyReport } from "./env-keys/query.js";
+import { readDuplicationSettings } from "./duplication/report.js";
 import { findRepoRoot } from "./extract/project.js";
-import { oneGateRefusal } from "./gates/one-gate.js";
-import { runHexagon } from "./hexagon/cli.js";
-import { loadChurn, resolveChurnWindow, resolveHotspotsCliOptions } from "./hotspots/churn.js";
-import { renderHotspots } from "./hotspots/render.js";
-import { runLayerGate } from "./layers/gate.js";
-import { runOwners } from "./owners/run.js";
-import {
-  renderClusters,
-  renderCrossRuntime,
-  renderCycles,
-  renderEnvKeys,
-  renderInterfaceWidth,
-  renderKinds,
-  renderUnguarded,
-  renderUnreachable,
-} from "./render/analysis.js";
-import { renderBlast } from "./render/blast.js";
-import { runSmellGate } from "./render/ci.js";
-import { renderFile } from "./render/file.js";
-import { renderGraph } from "./render/graph.js";
-import { renderHtml } from "./render/html.js";
-import { renderPlan } from "./render/plan.js";
-import { renderSmells } from "./render/smells.js";
-import { renderSummary } from "./render/summary.js";
-import { renderTree } from "./render/tree.js";
-import { loadGraph } from "./run/graph.js";
-import { prepareSmellGate, runSmellLedgerGate, smellGateNeedsEdges } from "./smells/gate.js";
-import { isPlanAxis, type PlanAxis } from "./smells/plan.js";
-import { prepareUnreachableGate, runUnreachableGate } from "./unreachable/gate.js";
+import { decide, passesOf } from "./modes/decide.js";
+import { runAnswer } from "./modes/run.js";
+import type { Key, Opts } from "./modes/table.js";
 
 defineProgram()
   .action((targetPath: string, opts: Opts, command: Command) => {
@@ -77,299 +36,43 @@ defineProgram()
     if (thresholds === null) return;
     const fileKindRules = resolveNodeKindRules(opts.nodeKinds, cleanExit);
     if (fileKindRules === null) return;
-    const kindRules = withEntryPresets(fileKindRules, opts.entryPreset ?? [], cleanExit);
+    const kindRules = withEntryPresets(fileKindRules, opts.entryPreset, cleanExit);
     if (kindRules === null) return;
     const collapseSettings = resolveCollapseSettings(opts.collapseConfig, cleanExit);
     if (collapseSettings === null) return;
 
-    const pretty = opts.pretty === true;
-    const json = opts.json === true;
-
-    const emit = outputTo(opts.out);
-
-    const apiRun = runApiFlags(opts, {
-      rootAbsolute,
-      given: Object.keys(opts).filter((key) => command.getOptionValueSource(key) === "cli"),
-      json,
-      pretty,
-      emit,
-      report: cleanExit,
-    });
-    if (apiRun !== null) {
-      void apiRun.then(exitWith);
+    const given = new Set(
+      (Object.keys(opts) as Key[]).filter((key) => command.getOptionValueSource(key) === "cli"),
+    );
+    const decision = decide(given);
+    if (decision.kind === "refused") {
+      cleanExit(decision.message);
       return;
     }
+    const duplicationSettings = readDuplicationSettings(opts.duplicationConfig, cleanExit);
+    if (duplicationSettings === null) return;
 
-    const refusal = oneGateRefusal(opts);
-    if (refusal !== null) {
-      cleanExit(refusal);
-      return;
-    }
-    const duplicationError = duplicationRefusal(opts);
-    if (duplicationError !== null) {
-      cleanExit(duplicationError);
-      return;
-    }
-    const duplication = duplicationRequested(opts);
-    const duplicationSettings = duplication
-      ? readDuplicationSettings(opts.duplicationConfig, cleanExit)
-      : null;
-    if (duplication && duplicationSettings === null) return;
-
-    const view = { json, pretty, emit, report: cleanExit };
-    if (opts.hexagon === true) return runHexagon(rootAbsolute, view);
-    if (opts.owners === true) return exitWith(runOwners(rootAbsolute, opts.boundaryRules, view));
-
-    const repoRoot = findRepoRoot(rootAbsolute);
-    const unreachableGate = prepareUnreachableGate(opts, rootAbsolute, repoRoot, cleanExit);
-    if (unreachableGate.kind === "refused") return;
-    const smellGate = prepareSmellGate(opts, rootAbsolute, repoRoot, cleanExit);
-    if (smellGate.kind === "refused") return;
-
-    if (opts.layers === true) {
-      const code = runLayerGate({
+    const code = runAnswer(
+      {
+        opts,
+        given,
         rootAbsolute,
         repoRoot: findRepoRoot(rootAbsolute),
-        layerRulesFile: opts.layerRules,
-        emit,
-        report: cleanExit,
-        json,
-        pretty,
-      });
-      if (code !== 0) process.exitCode = code;
-      return;
-    }
-
-    if (opts.boundaries === true) {
-      const code = runBoundaryGate({
-        rootAbsolute,
-        repoRoot: findRepoRoot(rootAbsolute),
-        boundaryRulesFile: opts.boundaryRules,
-        ci: opts.ci === true,
-        writeCeilings: opts.writeCeilings === true,
-        acceptCrossings: opts.acceptCrossings === true,
-        reason: opts.reason,
-        emit,
-        report: cleanExit,
-        json,
-        pretty,
-      });
-      if (code !== 0) process.exitCode = code;
-      return;
-    }
-
-    if (opts.envKeys === true) {
-      const report = loadEnvKeyReport(rootAbsolute, findRepoRoot(rootAbsolute));
-      emit(`${renderEnvKeys(report, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.comments === true) {
-      const code = runCommentGate({
-        rootAbsolute,
-        repoRoot: findRepoRoot(rootAbsolute),
-        ci: opts.ci === true,
-        writeCeilings: opts.writeCeilings === true,
-        emit,
-        report: cleanExit,
-        json,
-        pretty,
-      });
-      if (code !== 0) process.exitCode = code;
-      return;
-    }
-
-    if (opts.collapse === true && (opts.ci === true || opts.writeCeilings === true)) {
-      const code = runCollapseGate({
-        rootAbsolute,
-        repoRoot: findRepoRoot(rootAbsolute),
-        writeCeilings: opts.writeCeilings === true,
+        out: {
+          emit: outputTo(opts.out),
+          report: cleanExit,
+          json: opts.json === true,
+          pretty: opts.pretty === true,
+        },
         thresholds,
         kindRules,
-        settings: collapseSettings,
-        emit,
-        report: cleanExit,
-        json,
-        pretty,
-      });
-      if (code !== 0) process.exitCode = code;
-      return;
-    }
-
-    if (opts.plan !== true && opts.by !== undefined && opts.by !== "rot") {
-      process.stderr.write(`warning: --by ${opts.by} has no effect without --plan.\n`);
-    }
-
-    const loadedGraph = loadGraph({
-      opts,
-      rootAbsolute,
-      repoRoot,
-      thresholds,
-      kindRules,
-      smellEdges: smellGateNeedsEdges(smellGate),
-      report: cleanExit,
-    });
-    if (loadedGraph === null) return;
-    const { graph, loaded: syntaxProject } = loadedGraph;
-
-    if (unreachableGate.kind === "prepared") {
-      const out = { emit, report: cleanExit, json, pretty };
-      exitWith(runUnreachableGate(unreachableGate.gate, graph, out));
-      return;
-    }
-
-    if (smellGate.kind === "prepared") {
-      exitWith(runSmellLedgerGate(smellGate.gate, graph, { emit, json, pretty }));
-      return;
-    }
-
-    if (opts.ci === true) {
-      exitWith(runSmellGate(graph, opts.failOn, opts.max));
-      return;
-    }
-
-    if (opts.html === true) {
-      emit(renderHtml(graph));
-      return;
-    }
-
-    if (opts.graph === true) {
-      emit(`${renderGraph(graph, pretty)}\n`);
-      return;
-    }
-
-    if (opts.collapse === true) {
-      emit(`${renderCollapse(graph, rootAbsolute, collapseSettings, json, pretty)}\n`);
-      return;
-    }
-    if (duplicationSettings !== null) {
-      try {
-        const rules =
-          TYPE_VIEWS.some((view) => opts[view]) && opts.boundaryRules !== undefined
-            ? resolveBoundaryRules(opts.boundaryRules, cleanExit)
-            : undefined;
-        if (rules === null) return;
-        emit(
-          `${renderDuplication(syntaxProject, graph, duplicationSettings, opts, rules?.compositionRoots)}\n`,
-        );
-      } catch (error) {
-        cleanExit(error instanceof Error ? error.message : String(error));
-      }
-      return;
-    }
-
-    if (opts.unreachable === true) {
-      emit(`${renderUnreachable(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.unguarded === true) {
-      emit(`${renderUnguarded(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.clusters === true) {
-      emit(`${renderClusters(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.interfaceWidth === true) {
-      emit(`${renderInterfaceWidth(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.cycles === true) {
-      emit(`${renderCycles(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.kinds === true) {
-      emit(`${renderKinds(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.crossRuntime === true) {
-      emit(`${renderCrossRuntime(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.data === true) {
-      emit(`${renderData(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.hotspots === true) {
-      const resolved = resolveHotspotsCliOptions(
-        opts.hotspotsDays ?? "90",
-        opts.hotspotsLimit ?? "20",
-        cleanExit,
-      );
-      if (resolved === null) return;
-      const window = resolveChurnWindow(resolved.days, opts.hotspotsSince);
-      const churn = loadChurn(rootAbsolute, window);
-      if (churn === null) {
-        cleanExit(
-          `${rootAbsolute} is not inside a git repository (or git is unavailable); --hotspots needs git history.`,
-        );
-        return;
-      }
-      emit(`${renderHotspots(graph, churn, window, resolved.limit, json, pretty)}\n`);
-      return;
-    }
-
-    if (typeof opts.blast === "string") {
-      const { stdout, warning, exitCode } = renderBlast(graph, opts.blast, json, pretty);
-      if (warning) process.stderr.write(`${warning}\n`);
-      if (stdout !== null) emit(`${stdout}\n`);
-      if (exitCode !== 0) process.exitCode = exitCode;
-      return;
-    }
-
-    if (typeof opts.find === "string") {
-      const { stdout, warning, exitCode } = renderFind(graph, opts.find, pretty);
-      if (warning) process.stderr.write(`${warning}\n`);
-      if (stdout !== null) emit(`${stdout}\n`);
-      if (exitCode !== 0) process.exitCode = exitCode;
-      return;
-    }
-
-    if (typeof opts.file === "string") {
-      const { stdout, warning } = renderFile(graph, rootAbsolute, opts.file, pretty);
-      if (warning) process.stderr.write(`${warning}\n`);
-      if (stdout !== null) emit(`${stdout}\n`);
-      return;
-    }
-
-    if (opts.plan === true) {
-      const requested = opts.by ?? "rot";
-      let axis: PlanAxis = "rot";
-      if (isPlanAxis(requested)) {
-        axis = requested;
-      } else {
-        process.stderr.write(`warning: unknown --by axis "${requested}"; falling back to "rot".\n`);
-      }
-      if (axis === "impact" && graph.provenance.pass !== "edges") {
-        cleanExit("--by impact needs the call graph; add --edges");
-        return;
-      }
-      emit(`${renderPlan(graph, axis, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.smells === true) {
-      emit(`${renderSmells(graph, json, pretty)}\n`);
-      return;
-    }
-
-    if (opts.tree === true) {
-      if (json) {
-        emit(`${renderGraph(graph, pretty)}\n`);
-        return;
-      }
-      emit(`${renderTree(graph)}\n`);
-      return;
-    }
-
-    emit(`${renderSummary(graph, pretty)}\n`);
+        collapseSettings,
+        duplicationSettings,
+        passes: passesOf(given),
+      },
+      decision,
+    );
+    if (typeof code === "number") exitWith(code);
+    else void code.then(exitWith);
   })
   .parse();

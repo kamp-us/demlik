@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Reporter } from "../config.js";
 import { assembleGraphWithEdges } from "../extract/assemble.js";
 import { loadEdgeProject } from "../extract/project.js";
 import type { NodeKindRules } from "../kinds/rules.js";
@@ -13,23 +12,20 @@ import {
   scopesUnder,
 } from "../ratchet/scope-count.js";
 import { stableStringify } from "../render/json.js";
+import type { Out } from "../run/out.js";
 import type { Thresholds } from "../schema.js";
 import { isCandidateFunction } from "./candidates.js";
 import { CEILINGS_FILENAME, renderPartialTwinRatchet } from "./ceilings.js";
 import { findPartialTwins } from "./partial.js";
 import type { CollapseSettings } from "./settings.js";
 
-export type CollapseGateArgs = {
+export type CollapseGateArgs = Out & {
   readonly rootAbsolute: string;
   readonly repoRoot: string;
   readonly writeCeilings: boolean;
   readonly thresholds: Thresholds;
   readonly kindRules: NodeKindRules;
   readonly settings: CollapseSettings;
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-  readonly json: boolean;
-  readonly pretty: boolean;
 };
 
 function countPartialTwins(scopeAbsolute: string, args: CollapseGateArgs): number {

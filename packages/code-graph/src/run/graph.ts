@@ -1,4 +1,3 @@
-import type { Opts } from "../cli.js";
 import type { Reporter } from "../config.js";
 import type { AnalysisOptions } from "../extract/analysis.js";
 import {
@@ -15,49 +14,42 @@ import {
   loadEdgeProject,
 } from "../extract/project.js";
 import type { NodeKindRules } from "../kinds/rules.js";
+import type { Pass } from "../modes/row.js";
 import type { Graph, Thresholds } from "../schema.js";
 
 type GraphRun = {
   rootAbsolute: string;
   repoRoot: string;
-  opts: Opts;
+  // What the run asks of the analysis, read from the flags it was given (modes/decide.ts).
+  passes: ReadonlySet<Pass>;
   thresholds: Thresholds;
   kindRules: NodeKindRules;
-  smellEdges: boolean;
   report: Reporter;
 };
 
-function selectedAnalysis({ opts, kindRules, repoRoot }: GraphRun): AnalysisOptions | null {
-  const reach = opts.unreachable === true || opts.unguarded === true;
-  const kinds = opts.kinds === true || reach || opts.collapse === true;
-  const clusters = opts.clusters === true;
-  const crossRuntime = opts.crossRuntime === true || kinds || clusters;
-  const interfaceWidth = opts.interfaceWidth === true;
+function selectedAnalysis({ passes, kindRules, repoRoot }: GraphRun): AnalysisOptions | null {
+  const crossRuntime = passes.has("crossRuntime");
+  const interfaceWidth = passes.has("interfaceWidth");
   return crossRuntime || interfaceWidth
-    ? { crossRuntime, kinds, reach, clusters, interfaceWidth, kindRules, repoRoot }
+    ? {
+        crossRuntime,
+        kinds: passes.has("kinds"),
+        reach: passes.has("reach"),
+        clusters: passes.has("clusters"),
+        interfaceWidth,
+        kindRules,
+        repoRoot,
+      }
     : null;
 }
 
-function needsEdges({ opts, smellEdges }: GraphRun, analysis: AnalysisOptions | null): boolean {
-  return [
-    opts.edges,
-    opts.deep,
-    typeof opts.blast === "string",
-    typeof opts.find === "string",
-    opts.html,
-    opts.cycles,
-    analysis !== null,
-    smellEdges,
-  ].some((given) => given === true);
-}
-
 export function loadGraph(args: GraphRun): { graph: Graph; loaded: LoadedProject } | null {
-  const { opts, rootAbsolute, repoRoot, thresholds, report } = args;
+  const { passes, rootAbsolute, repoRoot, thresholds, report } = args;
   const analysis = selectedAnalysis(args);
-  const scope: EdgeScope = opts.deep === true ? "deep" : "package";
-  const data: DataOptions | null = opts.data === true ? { repoRoot } : null;
-  const fields: NodeFields = { headers: opts.headers === true };
-  if (!needsEdges(args, analysis)) {
+  const scope: EdgeScope = passes.has("deep") ? "deep" : "package";
+  const data: DataOptions | null = passes.has("data") ? { repoRoot } : null;
+  const fields: NodeFields = { headers: passes.has("headers") };
+  if (!passes.has("edges")) {
     const loaded = loadCheapProject(rootAbsolute);
     return { loaded, graph: assembleGraph(loaded, thresholds, data, fields) };
   }

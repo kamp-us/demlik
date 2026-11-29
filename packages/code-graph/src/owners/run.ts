@@ -2,9 +2,10 @@ import { bindingsOnly } from "../boundaries/deployables/deployables.js";
 import type { RunReader } from "../boundaries/run/reads.js";
 import { readRun } from "../boundaries/run/reads.js";
 import { ALL_TABLES } from "../boundaries/tables/tables.js";
-import { type Reporter, resolveBoundaryRules } from "../config.js";
+import { resolveBoundaryRules } from "../config.js";
 import { findRepoRoot } from "../extract/project.js";
 import { scopeOf, scopesUnder } from "../ratchet/scope-count.js";
+import type { Out } from "../run/out.js";
 import { type OwnersReport, renderOwners } from "./render.js";
 import { ownersOfScope } from "./scope.js";
 
@@ -19,20 +20,13 @@ const OWNERS_READER: RunReader = {
   tables: () => ALL_TABLES,
 };
 
-export type OwnersOutput = {
-  readonly json: boolean;
-  readonly pretty: boolean;
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-};
-
 // `code-graph <path> --owners --boundary-rules <file>`: who owns each table, binding and technology
 // of the declared scopes under the path, and who reaches into them. A view, never a gate: it exits 0
 // whatever the scopes hold, and 2 only where the gate would refuse to read the rules or a scope.
 export function runOwners(
   rootAbsolute: string,
   boundaryRulesFile: string | undefined,
-  out: OwnersOutput,
+  out: Out,
   repoRoot: string = findRepoRoot(rootAbsolute),
 ): number {
   const rules = resolveBoundaryRules(boundaryRulesFile, out.report);
