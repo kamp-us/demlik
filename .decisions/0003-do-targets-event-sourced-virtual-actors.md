@@ -15,6 +15,8 @@ still needs. Records the *target* ADR [0002](./0002-do-host-layer.md)'s host
 layer is building toward. The long-form canon is
 [`.patterns/tea/durable-actors.md`](../.patterns/tea/durable-actors.md).
 
+**The long-form canon is deleted:** `.patterns/tea/durable-actors.md` left with the owed ledger it taught, in the "one concept, one export" restructure of `@demlik/tea` (slice P0). This ADR is now the record of the target; the link above names a file that no longer exists.
+
 ## Context
 
 ADR [0002](./0002-do-host-layer.md) committed to a *host layer, not a framework*

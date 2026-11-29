@@ -91,8 +91,7 @@ Effect.persist(Cleared).thenRun((s: State) => subscriber ! s).thenStop()
 **Gotchas:**
 - The state passed to `thenRun`/`thenReply` is the state *after* all persisted events were folded in.
 - Side effects run at-most-once and are skipped if the persist fails — they are not replayed on
-  recovery. End-of-recovery side effects belong in the `RecoveryCompleted` signal handler (see
-  [recovery.md](./recovery.md)).
+  recovery. End-of-recovery side effects belong in the `RecoveryCompleted` signal handler.
 - Putting a side effect *before* `persist` (e.g. in the body of the handler) risks running it even
   when the persist later fails.
 
@@ -179,5 +178,4 @@ case EndTask(t)                 => Effect.persist(TaskEnded(t)).thenUnstashAll()
 ## See also
 
 - [event-handler.md](./event-handler.md) — the `(State, Event) => State` fold that the persisted events drive
-- [recovery.md](./recovery.md) — why side effects are suppressed on replay and where end-of-recovery effects go
 - [snapshotting.md](./snapshotting.md) — bounding replay cost once the event log grows

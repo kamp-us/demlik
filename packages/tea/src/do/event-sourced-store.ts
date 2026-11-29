@@ -24,8 +24,8 @@
  *   3. On activation REBUILDS state by FOLDING the log on top of the latest
  *      snapshot. The fold starts directly from a snapshot; without one it
  *      starts from fresh init. One reducer step per logged Msg follows, with
- *      no Cmd handlers executed: **side effects are suppressed on replay**
- *      (recovery.md). This is the same primitive `foldEvents` / the recorder
+ *      no Cmd handlers executed: **side effects are suppressed on replay**.
+ *      This is the same primitive `foldEvents` / the recorder
  *      use; it is reused here, not reinvented (ADR 0003: "the fold already
  *      exists; wire it to Store").
  *
@@ -36,7 +36,7 @@
  * and `snapshotEvery` counts only Msgs, so a recording snapshots, restores and
  * reads (`doEventLogReader`) like the log of Msgs it contains.
  *
- * The "recovered/ready" signal (recovery.md `RecoveryCompleted`) is delivered
+ * The "recovered/ready" signal (Akka's `RecoveryCompleted`) is delivered
  * exactly once per activation via `onReady`, EVEN for a fresh actor with an
  * empty log, and is documented to be idempotent (it may fire again on a later
  * activation, so the handler must tolerate repeats).
@@ -253,7 +253,7 @@ export interface EventSourcedOptions<S, M> extends EventLogReaderOptions<M> {
    * Take a snapshot every N appended events (count-based retention, mirrors
    * Akka `RetentionCriteria.snapshotEvery`). A snapshot bounds how many events
    * replay on the next activation — it never changes the fold's result, only
-   * its length (recovery.md). Must be >= 1. Default 100.
+   * its length. Must be >= 1. Default 100.
    */
   readonly snapshotEvery?: number;
   /**
@@ -272,7 +272,7 @@ export interface EventSourcedOptions<S, M> extends EventLogReaderOptions<M> {
    */
   readonly parse?: (raw: unknown) => S | null;
   /**
-   * End-of-recovery hook (recovery.md `RecoveryCompleted`). Fires EXACTLY ONCE
+   * End-of-recovery hook (Akka's `RecoveryCompleted`). Fires EXACTLY ONCE
    * per activation, after the fold completes, carrying the recovered state —
    * even when the log was empty (fresh actor). It may fire again on a later
    * activation, so it MUST be idempotent. Side effects that belong "once after
@@ -441,7 +441,7 @@ export interface EventSourcedStore<S, M> {
    * Stream the persisted event log in `seq` order, optionally bounded by an
    * inclusive {@link EventLogRange}. This is the PUBLIC read side of the
    * event-sourced write model — the surface replay / projection / audit
-   * consumers (CQRS reads, recovery.md / projections.md) read through, instead
+   * consumers (CQRS reads, projections) read through, instead
    * of mirroring the store's private `@@es/evt/` key convention.
    *
    * The log is APPEND-ONLY and is never truncated by snapshotting (a snapshot

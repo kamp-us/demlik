@@ -53,4 +53,4 @@ They are one global ADR sequence, indexed in [`.decisions/`](https://github.com/
 - [ADR 0016 — Removal lands in a minor at 0.x](https://github.com/kamp-us/demlik/blob/main/.decisions/0016-removal-lands-in-a-minor-at-0x.md) — why there is no deprecation holding pattern while the package is pre-1.0.
 - [ADR 0017 — Fencing is an optional `Store` widening](https://github.com/kamp-us/demlik/blob/main/.decisions/0017-fencing-is-an-optional-store-widening.md) — why refusing a second live writer added an interface instead of changing `Store<S>`.
 - [ADR 0018 — `runInterpret` stays serial](https://github.com/kamp-us/demlik/blob/main/.decisions/0018-tool-overlap-inside-the-cmd-handler.md) — the ordering guarantee behind [Cmd or Sub](./cmd-or-sub.md), and why concurrent interpret was rejected.
-- [TEA discipline & patterns](https://github.com/kamp-us/demlik/blob/main/.patterns/tea/patterns/README.md) — the conceptual canon the library implements.
+- [TEA discipline & patterns](https://github.com/kamp-us/demlik/blob/main/.patterns/tea/tea-discipline.md) — the rules every machine here is held to, and the canon the library implements.

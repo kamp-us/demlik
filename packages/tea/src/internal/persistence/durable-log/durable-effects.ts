@@ -36,8 +36,8 @@
  * On activation (replay completion), `survivingEffects(ledger)` returns the
  * owed-but-unconfirmed entries to re-fire, ordered by their monotonic id. The
  * re-fire is a SIDE EFFECT DERIVED from the surviving ledger — never stored
- * separately, never fired during replay (recovery.md: add to the ledger during
- * recovery; let recovery-END re-emit the survivors).
+ * separately, never fired during replay (add to the ledger during recovery; let
+ * recovery-END re-emit the survivors).
  *
  * Anti-patterns this file refuses (mirroring durable-effects.md):
  *   - A side-table ledger persisted apart from the events. The events ARE the

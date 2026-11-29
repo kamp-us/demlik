@@ -217,6 +217,5 @@ def setDeliverySnapshot(snapshot: AtLeastOnceDeliverySnapshot): Unit = {
 ## See also
 
 - [durable-effects.md](./durable-effects.md) — the classic `AtLeastOnceDelivery` trait this API succeeds; the in-line unconfirmed map there becomes the externalized `DurableProducerQueue` here.
-- [recovery.md](./recovery.md) — `LoadState` at producer startup is the recovery re-emit step for the durable queue.
 - [event-sourcing.md](./event-sourcing.md) — `EventSourcedProducerQueue` is itself an `EventSourcedBehavior`; its `MessageSent`/`Confirmed` events are an instance of the write model.
 - [snapshotting.md](./snapshotting.md) — `getDeliverySnapshot`/`setDeliverySnapshot` snapshot the ledger to bound replay cost.

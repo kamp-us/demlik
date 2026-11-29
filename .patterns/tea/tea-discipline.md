@@ -18,7 +18,7 @@
 
 This is the **what** of TEA discipline. The **canon** of operations, and the why behind it, lives in `elm-canon.md`. The **invariants** (1–8, cited throughout) live in `tea-invariants.md`. This doc is the bridge between principle and code.
 
-**Canonical TEA patterns** — `.patterns/tea/patterns/` — 17 pattern files grounded in the official Elm guide, elm-spa-example, elm-community examples, and Elm Radio. Read them for the universal TEA answers; read this doc for how we apply them in this codebase. Start a new machine from `.patterns/tea/machine-template.ts`.
+**Canonical TEA** — `elm-canon.md` maps each Elm/TEA concept to its `@demlik/tea` expression, and `tea-invariants.md` holds the eight properties. Read them for the universal TEA answers; read this doc for how we apply them in this codebase. Start a new machine from `.patterns/tea/machine-template.ts`, which shows a `_tag` State, the transitions form and `Cmd.define`.
 
 ---
 

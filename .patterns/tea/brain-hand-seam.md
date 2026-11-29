@@ -94,6 +94,5 @@ Do this to **one** tangled module at a time — never the whole repo at once.
 ## See also
 
 - ADR 0009 (in the originating monorepo) — the decision this pattern serves.
-- [`durable-actors.md`](./durable-actors.md) — the TEA substrate the brain runs on (event-sourced virtual actors).
 - [`tea-invariants.md`](./tea-invariants.md) — the purity/effects-as-data invariants the brain must hold.
 - `packages/audit` (in the originating monorepo) — the end-to-end worked reference.

@@ -1033,7 +1033,7 @@ interface EventSourcedOptions<S, M> extends EventLogReaderOptions<M> {
     readonly restoreAttempt?: string;
   };
   /**
-   * End-of-recovery hook (recovery.md `RecoveryCompleted`). Fires EXACTLY ONCE
+   * End-of-recovery hook (Akka's `RecoveryCompleted`). Fires EXACTLY ONCE
    * per activation, after the fold completes, carrying the recovered state —
    * even when the log was empty (fresh actor). It may fire again on a later
    * activation, so it MUST be idempotent. Side effects that belong "once after
@@ -1119,7 +1119,7 @@ interface EventSourcedOptions<S, M> extends EventLogReaderOptions<M> {
    * Take a snapshot every N appended events (count-based retention, mirrors
    * Akka `RetentionCriteria.snapshotEvery`). A snapshot bounds how many events
    * replay on the next activation — it never changes the fold's result, only
-   * its length (recovery.md). Must be >= 1. Default 100.
+   * its length. Must be >= 1. Default 100.
    */
   readonly snapshotEvery?: number;
 }
@@ -1174,7 +1174,7 @@ interface EventSourcedStore<S, M> {
    * Stream the persisted event log in `seq` order, optionally bounded by an
    * inclusive EventLogRange. This is the PUBLIC read side of the
    * event-sourced write model — the surface replay / projection / audit
-   * consumers (CQRS reads, recovery.md / projections.md) read through, instead
+   * consumers (CQRS reads, projections) read through, instead
    * of mirroring the store's private `@@es/evt/` key convention.
    *
    * The log is APPEND-ONLY and is never truncated by snapshotting (a snapshot

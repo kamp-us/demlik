@@ -1,7 +1,7 @@
 /**
  * Event-sourced `doEventSourcedStore` — property + example tests.
  *
- * The load-bearing property (recovery.md / ADR 0003): rebuilding state by
+ * The load-bearing property (ADR 0003): rebuilding state by
  * folding the log on the latest snapshot after a simulated DO eviction yields
  * the SAME state as (a) the never-evicted live runtime and (b) a snapshot-only
  * fold of the same Msg sequence. The fold is the substrate's `replay`, so this

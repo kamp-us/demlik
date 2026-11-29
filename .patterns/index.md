@@ -16,21 +16,18 @@ The rules a `@demlik/tea` machine is held to, and the theory behind them.
 | [tea/elm-canon.md](./tea/elm-canon.md) | The concept-by-concept mapping from Elm/TEA to the `@demlik/tea` packages | You know the Elm idea and need its TypeScript expression here |
 | [tea/naming-style.md](./tea/naming-style.md) | What to call the State / Msg / Cmd / Sub variants the canon defines | Naming the variants of a new machine's unions |
 | [tea/brain-hand-seam.md](./tea/brain-hand-seam.md) | Separating the pure reducer from the adapters that do IO — the untangling recipe | Pulling a tangled feature apart, or placing a new effect |
-| [tea/durable-actors.md](./tea/durable-actors.md) | The event-sourced virtual-actor target for `@demlik/tea/do` | Building or extending a Durable-Object-backed machine |
 | [tea/client-prediction.md](./tea/client-prediction.md) | Client-side prediction + server reconciliation over one reducer | Building an optimistic-UI or real-time client over a machine |
-| [tea/sensei-journal.md](./tea/sensei-journal.md) | Append-only log of mistakes and right shapes observed in TEA work | Starting a TEA task — recognise the shape before re-deriving it |
 
-`tea/machine-template.ts` sits beside these: the skeleton a new machine is copied from, not a doc.
+`tea/machine-template.ts` sits beside these, and is not a doc: it is the shape a new machine starts from, with a `_tag` State, the transitions form and `Cmd.define`.
 
 ## Prior-art corpora
 
-Two mined reference implementations, each with its own index. They teach someone else's pattern —
+Mined reference implementations, with an index of their own. They teach someone else's pattern —
 the mapping back to a pure reducer is an inline gloss, never product code.
 
 | Corpus | What it covers | Read when |
 |---|---|---|
-| [tea/patterns/](./tea/patterns/README.md) | The Elm Architecture as a discipline, grounded in the Elm guide, elm/browser, raj, elm-ts, Lustre and Iced — 17 numbered docs plus a citation list | You want the standard an implementation is measured against, independent of this repo |
-| [tea-do/](./tea-do/index.md) | Event sourcing, durable effects, projections and reentrancy, mined from Akka Persistence Typed and Microsoft Orleans — 11 docs | Designing the durable/event-sourced side of `@demlik/tea/do` |
+| [tea-do/](./tea-do/index.md) | Event sourcing, durable effects, projections and reentrancy, mined from Akka Persistence Typed and Microsoft Orleans — 10 docs | Designing the durable/event-sourced side of `@demlik/tea/do` |
 
 ## When to add a new pattern doc here
 

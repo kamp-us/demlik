@@ -35,7 +35,8 @@
  * Sub system. The agent's Sub type stays exactly `DeadlinesSub` — there is no
  * competing DO-native Sub variant to union in, and the host needs none. This is
  * the single transport model for `@demlik/tea/do` (#52); see
- * `.patterns/tea/durable-actors.md` for the host-layer north star.
+ * `.decisions/0003-do-targets-event-sourced-virtual-actors.md` for the host-layer
+ * north star.
  */
 
 export {

@@ -2,10 +2,11 @@
 
 The pattern for **client-side prediction + server reconciliation** — the
 Gambetta/Valve authoritative-server netcode loop — expressed over a `@demlik/tea`
-machine. Where [`durable-actors.md`](./durable-actors.md) is the north star for the
-*server* (a durable virtual actor folding events), this doc is the north star for
-the *client*: predict locally for zero-latency feedback, treat the server as the
-source of truth, and reconcile the two with **one reducer running on both sides**.
+machine. Where [ADR 0003](../../.decisions/0003-do-targets-event-sourced-virtual-actors.md)
+records the target for the *server* (a durable virtual actor folding events), this
+doc is the north star for the *client*: predict locally for zero-latency feedback,
+treat the server as the source of truth, and reconcile the two with **one reducer
+running on both sides**.
 
 Read this when you are building a real-time client (a game, a collaborative
 cursor, any optimistic-UI surface) over a tea machine and you want the prediction
