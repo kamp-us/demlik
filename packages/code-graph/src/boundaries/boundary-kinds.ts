@@ -61,9 +61,8 @@ export type KindRow = {
   // relative path out of the workspace, whatever the file is named. B11 and B18 hold no file. B20
   // exists for the test role: it judges a test, and no other file. B22 and B23 do not judge a test,
   // which seeds the tables it runs against. B25 replaces B4 for a file under an interpreter root, so
-  // it judges a test as B4 does. B24 leaves a test alone, as Binclusive's F17 does
-  // (Binclusive/monorepo#8540): it reads only `ports.ts` and adapter files, and a test that imports a
-  // covered module is no adapter for the technology.
+  // it judges a test as B4 does. B24 leaves a test alone: it reads only `ports.ts` and adapter
+  // files, and a test that imports a covered module is no adapter for the technology.
   readonly judgesTestFiles: boolean;
   // The opt-in list that holds the kind, or null when no list does: another key (`interpreters`,
   // `compositionRoots`) or the declared place switches it.

@@ -9,6 +9,7 @@ import { runCollapseGate } from "./collapse/gate.js";
 import { renderCollapse } from "./collapse/render.js";
 import { runCommentGate } from "./comments/gate.js";
 import {
+  resolveBoundaryRules,
   resolveCollapseSettings,
   resolveNodeKindRules,
   resolveThresholds,
@@ -18,9 +19,11 @@ import { renderData } from "./data/render.js";
 import { renderFind } from "./declarations/find.js";
 import {
   duplicationRefusal,
+  duplicationRequested,
   readDuplicationSettings,
   renderDuplication,
 } from "./duplication/report.js";
+import { TYPE_VIEWS } from "./duplication/types.js";
 import { loadEnvKeyReport } from "./env-keys/query.js";
 import { findRepoRoot } from "./extract/project.js";
 import { oneGateRefusal } from "./gates/one-gate.js";
@@ -107,11 +110,11 @@ defineProgram()
       cleanExit(duplicationError);
       return;
     }
-    const duplicationSettings =
-      opts.clones || opts.clumps
-        ? readDuplicationSettings(opts.duplicationConfig, cleanExit)
-        : null;
-    if ((opts.clones || opts.clumps) && duplicationSettings === null) return;
+    const duplication = duplicationRequested(opts);
+    const duplicationSettings = duplication
+      ? readDuplicationSettings(opts.duplicationConfig, cleanExit)
+      : null;
+    if (duplication && duplicationSettings === null) return;
 
     const view = { json, pretty, emit, report: cleanExit };
     if (opts.hexagon === true) return runHexagon(rootAbsolute, view);
@@ -240,7 +243,18 @@ defineProgram()
       return;
     }
     if (duplicationSettings !== null) {
-      emit(`${renderDuplication(syntaxProject, graph, duplicationSettings, opts)}\n`);
+      try {
+        const rules =
+          TYPE_VIEWS.some((view) => opts[view]) && opts.boundaryRules !== undefined
+            ? resolveBoundaryRules(opts.boundaryRules, cleanExit)
+            : undefined;
+        if (rules === null) return;
+        emit(
+          `${renderDuplication(syntaxProject, graph, duplicationSettings, opts, rules?.compositionRoots)}\n`,
+        );
+      } catch (error) {
+        cleanExit(error instanceof Error ? error.message : String(error));
+      }
       return;
     }
 

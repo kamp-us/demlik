@@ -6,7 +6,15 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCheapProject } from "../extract/project.js";
 import { nodeField } from "../syntax/file.js";
-import { CLONE_FILES, CLUMP_FILES, POSITIONAL_CALLS } from "./acceptance.fixture.js";
+import {
+  BRANCH_FILES,
+  BUILDER_FILES,
+  CLONE_FILES,
+  CLUMP_FILES,
+  COMPOSITION_ROOT_FILES,
+  POSITIONAL_CALLS,
+  TWIN_FILES,
+} from "./acceptance.fixture.js";
 import { siteOf } from "./scan.js";
 import { argumentValues } from "./values.js";
 
@@ -43,6 +51,1268 @@ function report(root: string, ...flags: string[]) {
 
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
+
+it.each([
+  "Row",
+  "Partial<Row>",
+  "OptionalRow",
+  "SomeOptional",
+  "Row & { a: 1 }",
+])("excludes updates spreading %s values", (spreadType) => {
+  const root = fixture({
+    "tsconfig.json": "{}",
+    "model.ts":
+      'export type Row = { a: number; b: string; c: number }; export type OptionalRow = Partial<Row>; export type SomeOptional = Omit<Row, "b"> & Partial<Pick<Row, "b">>;',
+    "a.ts": `import type { Row } from "./model"; export function update(r: ${spreadType}, a: number): Row { return { ...r, a, b: "b", c: 1 }; }`,
+    "b.ts": `import type { Row } from "./model"; export function update(r: ${spreadType}, a: number): Row { return { ...r, a, b: "b", c: 1 }; }`,
+  });
+  expect(report(root, "--builders").builders).toEqual([]);
+  for (const file of ["a.ts", "b.ts"]) {
+    fs.writeFileSync(
+      path.join(root, file),
+      'import type { Row } from "./model"; export function build(a: number, b: string, c: number): Row { return { a, b, c }; }',
+    );
+  }
+  expect(report(root, "--builders").builders).toMatchObject([
+    { name: "Row", files: ["a.ts", "b.ts"] },
+  ]);
+});
+
+it.each([
+  "...(cond ? { d: 1 } : {})",
+  "...(d === undefined ? {} : { d })",
+  "...extra",
+  "...partial",
+  "...unrelated",
+  "...mapped",
+])("counts fresh builds with optional or unrelated fields: %s", (spread) => {
+  const build = `import type { Trace } from "./model"; export function build(cond: boolean, d?: number): Trace { const extra: { e: number } = { e: 1 }; const partial: Pick<Trace, "a"> = { a: 1 }; const unrelated: { a: number; b: number; c: number; d?: number } = { a: 1, b: 2, c: 3 }; const mapped: { [K in keyof Trace]: K extends "d" ? Trace[K] : string } = { a: "a", b: "b", c: "c" }; return { ${spread}, a: 1, b: 2, c: 3 }; }`;
+  expect(
+    report(
+      fixture({
+        "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+        "model.ts": "export interface Trace { a: number; b: number; c: number; d?: number }",
+        "a.ts": build,
+        "b.ts": build,
+      }),
+      "--builders",
+    ).builders,
+  ).toMatchObject([{ name: "Trace", files: ["a.ts", "b.ts"] }]);
+});
+
+it.each([
+  "fixture.ts",
+  "test-d.ts",
+])("excludes .%s support files from type reports by default", (suffix) => {
+  const root = fixture({
+    ...BUILDER_FILES,
+    "a.ts": BUILDER_FILES["a.ts"],
+    "b.ts": "",
+    "c.ts": "",
+    [`support.${suffix}`]: BUILDER_FILES["a.ts"],
+  });
+  expect(report(root, "--builders").builders).toEqual([]);
+});
+
+describe("type branch reports", () => {
+  it("excludes composition-root switches only when boundary rules are supplied", () => {
+    const root = fixture({
+      ...BRANCH_FILES,
+      "a.ts": BRANCH_FILES["b.ts"],
+      "boundary-rules.json": JSON.stringify({
+        compositionRoots: ["b.ts"],
+        testFiles: ["**/*.test.ts"],
+      }),
+    });
+    expect(report(root, "--branches").branches).toMatchObject([
+      { name: "Shape", files: ["a.ts", "b.ts"], sites: [{ via: "switch" }, { via: "switch" }] },
+    ]);
+    expect(
+      report(root, "--branches", "--boundary-rules", path.join(root, "boundary-rules.json"))
+        .branches,
+    ).toEqual([]);
+    fs.writeFileSync(path.join(root, "c.ts"), BRANCH_FILES["b.ts"]);
+    expect(
+      report(root, "--branches", "--boundary-rules", path.join(root, "boundary-rules.json"))
+        .branches,
+    ).toMatchObject([{ name: "Shape", files: ["a.ts", "c.ts"], outside: ["a.ts", "c.ts"] }]);
+  });
+
+  it.each([
+    ["string", false],
+    ['string | "a"', false],
+    ['"a" | (string & {})', false],
+    ['"a" | 1', false],
+    ['"a" | "b"', true],
+    ["Kind", true],
+  ])("counts comparisons and switches only for closed string union %s", (type, counted) => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts": `type Kind = "a" | "b"; export interface Value { name: ${type} }`,
+      "a.ts":
+        'import type { Value } from "./model"; export const a = (v: Value) => v.name === "a";',
+      "b.ts":
+        'import type { Value } from "./model"; export const b = (v: Value) => v.name !== "a";',
+      "c.ts":
+        'import type { Value } from "./model"; export function c(v: Value) { switch (v.name) { case "a": return 1; default: return 2; } }',
+    });
+    expect(report(root, "--branches").branches).toEqual(
+      counted ? [expect.objectContaining({ name: "Value", files: ["a.ts", "b.ts", "c.ts"] })] : [],
+    );
+  });
+
+  it("reports comparisons and switches across files in JSON and human output", () => {
+    const root = fixture(BRANCH_FILES);
+    expect(report(root, "--branches").branches).toEqual([
+      {
+        name: "Shape",
+        file: "model.ts",
+        line: 1,
+        files: ["a.ts", "b.ts"],
+        outside: ["a.ts", "b.ts"],
+        sites: [
+          { file: "a.ts", line: 2, via: "compare" },
+          { file: "b.ts", line: 2, via: "switch" },
+        ],
+      },
+    ]);
+    const human = run(root, "--branches");
+    expect(human.status).toBe(0);
+    expect(human.stderr).toBe("");
+    expect(human.stdout).toContain("type branches: 1");
+    expect(human.stdout).toContain("Shape (model.ts:1): 2 files, 2 sites, 2 outside");
+    expect(human.stdout).toContain("a.ts:2 compare");
+    expect(human.stdout).toContain("b.ts:2 switch");
+  });
+
+  it("counts all equality operators, either literal side and no-substitution templates", () => {
+    const root = fixture({
+      ...BRANCH_FILES,
+      "a.ts": [
+        'import type { Shape } from "./model";',
+        'export const a = (s: Shape) => s.kind !== "a";',
+        'export const b = (s: Shape) => "a" === s.kind;',
+        'export const c = (s: Shape) => s.kind == "a";',
+        'export const d = (s: Shape) => "a" != s.kind;',
+        'export const e = (s: Shape) => "a" !== s.kind;',
+        "export const f = (s: Shape) => s.kind === `a`;",
+      ].join("\n"),
+    });
+    expect(report(root, "--branches").branches[0].sites).toEqual([
+      { file: "a.ts", line: 2, via: "compare" },
+      { file: "a.ts", line: 3, via: "compare" },
+      { file: "a.ts", line: 4, via: "compare" },
+      { file: "a.ts", line: 5, via: "compare" },
+      { file: "a.ts", line: 6, via: "compare" },
+      { file: "a.ts", line: 7, via: "compare" },
+      { file: "b.ts", line: 2, via: "switch" },
+    ]);
+  });
+
+  it.each([
+    ['shape?.kind === "a"', false],
+    ['shape && shape.kind === "a"', true],
+  ])("resolves a nullable owner only when the property remains closed: %s", (expression, counted) => {
+    const root = fixture({
+      ...BRANCH_FILES,
+      "a.ts": [
+        'import type { Shape } from "./model";',
+        `export const isA = (shape: Shape | undefined) => ${expression};`,
+      ].join("\n"),
+    });
+    expect(report(root, "--branches").branches).toEqual(
+      counted ? [expect.objectContaining({ name: "Shape", files: ["a.ts", "b.ts"] })] : [],
+    );
+  });
+
+  it.each([
+    [
+      "the declaring file",
+      {
+        "a.ts": "",
+        "b.ts": "",
+        "model.ts": `${BRANCH_FILES["model.ts"]}\nexport const isA = (s: Shape) => s.kind === "a";\nexport const isB = (s: Shape) => s.kind !== "b";`,
+      },
+    ],
+    ["one consumer file", { "b.ts": "" }],
+    ["a test file", { "b.ts": "", "b.test.ts": BRANCH_FILES["b.ts"] }],
+    ["a generated file", { "b.ts": "", "b.graphql.ts": BRANCH_FILES["b.ts"] }],
+    [
+      "anonymous object types",
+      {
+        "model.ts": "",
+        "a.ts": 'export const isA = (s: { kind: "a" | "b" }) => s.kind === "a";',
+        "b.ts": 'export const isB = (s: { kind: "a" | "b" }) => s.kind !== "b";',
+      },
+    ],
+    [
+      "a dependency type",
+      {
+        "model.ts": 'export type { Shape } from "./node_modules/lib/index";',
+        "node_modules/lib/index.ts": BRANCH_FILES["model.ts"],
+      },
+    ],
+    [
+      "a declaration-only type",
+      {
+        "model.ts": 'export type { Shape } from "./contract";',
+        "contract.d.ts": BRANCH_FILES["model.ts"],
+      },
+    ],
+    [
+      "an ambiguous union",
+      {
+        "model.ts":
+          'export interface Shape { kind: "a" | "b" }\nexport interface Other { kind: "c" }',
+        "a.ts":
+          'import type { Shape, Other } from "./model"; export const isA = (s: Shape | Other) => s.kind === "a";',
+        "b.ts":
+          'import type { Shape, Other } from "./model"; export const isB = (s: Shape | Other) => s.kind !== "b";',
+      },
+    ],
+  ])("leaves branches in %s silent", (_label, files) => {
+    expect(report(fixture({ ...BRANCH_FILES, ...files }), "--branches").branches).toEqual([]);
+  });
+
+  it("excludes dependency owners after resolving source symlinks", () => {
+    const root = fixture({
+      ...BRANCH_FILES,
+      "model.ts": 'export type { Shape } from "./linked";',
+      "node_modules/lib/index.ts": BRANCH_FILES["model.ts"],
+    });
+    fs.symlinkSync(path.join(root, "node_modules/lib/index.ts"), path.join(root, "linked.ts"));
+    expect(report(root, "--branches").branches).toEqual([]);
+  });
+
+  it("reports an owner outside the scanned folder", () => {
+    const root = fixture({
+      "contract/model.ts": BRANCH_FILES["model.ts"],
+      "app/tsconfig.json": "{}",
+      "app/a.ts": BRANCH_FILES["a.ts"].replace('"./model"', '"../contract/model"'),
+      "app/b.ts": BRANCH_FILES["b.ts"].replace('"./model"', '"../contract/model"'),
+    });
+    expect(report(path.join(root, "app"), "--branches").branches).toMatchObject([
+      {
+        name: "Shape",
+        file: "../contract/model.ts",
+        files: ["a.ts", "b.ts"],
+        outside: ["a.ts", "b.ts"],
+      },
+    ]);
+  });
+
+  it("uses type-view exclusions and permits configured files without restricting property names", () => {
+    const root = fixture({
+      ...BRANCH_FILES,
+      "b.ts": "",
+      "b.test.ts": BRANCH_FILES["b.ts"],
+      "b.graphql.ts": BRANCH_FILES["b.ts"],
+      "settings.json": JSON.stringify({
+        testFilePatterns: [],
+        generatedFilePatterns: [],
+        discriminantKeys: [],
+        minProperties: 99,
+      }),
+    });
+    expect(
+      report(root, "--branches", "--duplication-config", path.join(root, "settings.json"))
+        .branches[0].files,
+    ).toEqual(["a.ts", "b.graphql.ts", "b.test.ts"]);
+  });
+
+  it("sorts by files then sites and counts each workspace's sites once", () => {
+    const config = JSON.stringify({
+      compilerOptions: { strict: true, paths: { "@model": ["../shared/model.ts"] } },
+    });
+    const root = fixture({
+      "shared/tsconfig.json": "{}",
+      "shared/model.ts": [
+        'export interface Wide { tag: "a" | "b" }',
+        'export interface Busy { tag: "a" | "b" }',
+        'export interface Small { tag: "a" | "b" }',
+        'export const local = (s: Wide) => s.tag === "a";',
+      ].join("\n"),
+      "first/tsconfig.json": config,
+      "second/tsconfig.json": config,
+      ...Object.fromEntries(
+        ["first", "second"].map((workspace) => [
+          `${workspace}/use.ts`,
+          [
+            'import type { Wide, Busy, Small } from "@model";',
+            'export const wide = (s: Wide) => s.tag === "a";',
+            'export const busy = (s: Busy) => [s.tag === "a", s.tag !== "b"];',
+            'export const small = (s: Small) => s.tag === "a";',
+          ].join("\n"),
+        ]),
+      ),
+    });
+    const result = report(root, "--branches");
+    expect(
+      result.branches.map(
+        ({
+          name,
+          files,
+          outside,
+          sites,
+        }: {
+          name: string;
+          files: string[];
+          outside: string[];
+          sites: unknown[];
+        }) => ({ name, files: files.length, outside: outside.length, sites: sites.length }),
+      ),
+    ).toEqual([
+      { name: "Wide", files: 3, outside: 2, sites: 3 },
+      { name: "Busy", files: 2, outside: 2, sites: 4 },
+      { name: "Small", files: 2, outside: 2, sites: 2 },
+    ]);
+    expect(run(root, "--branches", "--json").stdout).toBe(run(root, "--branches", "--json").stdout);
+  });
+});
+
+describe("type builder reports", () => {
+  const model = "export interface T { a: number; b: number; c: number }";
+  const use = 'import type { T } from "./model"; export const use = (t: T) => t;';
+
+  it.each([
+    "Partial<{ a: number; b: number; c: number }>",
+    "{ a?: number; b?: number; c?: number }",
+  ])("excludes patch owners while reporting full records: %s", (patch) => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "settings.json": '{"minProperties":1}',
+      "model.ts": [
+        `export type Patch = ${patch};`,
+        "export type Full = { a: number; b: number; c: number };",
+        "export type Mixed = { a: number | undefined; b?: number; c?: number };",
+      ].join("\n"),
+      "a.ts": [
+        'import type { Patch, Full, Mixed } from "./model";',
+        "export const patch = (n: number): Patch => ({ a: n });",
+        "export const full = (n: number): Full => ({ a: n, b: n, c: n });",
+        "export const mixed = (n: number): Mixed => ({ a: n });",
+      ].join("\n"),
+      "b.ts": [
+        'import type { Patch, Full, Mixed } from "./model";',
+        "export const patch = (n: number): Patch => ({ b: n, c: n });",
+        "export const full = (n: number): Full => ({ a: n + 1, b: n, c: n });",
+        "export const mixed = (n: number): Mixed => ({ a: n, b: n });",
+      ].join("\n"),
+    });
+    expect(
+      report(root, "--builders", "--duplication-config", path.join(root, "settings.json")).builders,
+    ).toEqual([
+      expect.objectContaining({ name: "Full", files: ["a.ts", "b.ts"] }),
+      expect.objectContaining({ name: "Mixed", files: ["a.ts", "b.ts"] }),
+    ]);
+  });
+
+  it("leaves standalone builders of component array and property inputs silent", () => {
+    const build = [
+      'import type { Tile, Empty, Message } from "./ui";',
+      "const fmt = (n: number) => String(n);",
+      `export const tiles = (n: number): Tile[] => [{ label: "A", value: \`\${n}\`, caption: fmt(n) }];`,
+      `export const empty = (n: number): Empty => ({ icon: "add", title: \`\${n}\`, description: fmt(n) });`,
+      `export const message = (n: number): Message => ({ icon: "add", title: \`\${n}\`, description: fmt(n) });`,
+    ].join("\n");
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true,"jsx":"preserve"}}',
+      "ui.tsx": [
+        "export interface Tile { label: string; value: string; caption: string }",
+        "export interface Empty { icon: string; title: string; description: string }",
+        "export interface Message { icon: string; title: string; description: string }",
+        "export function Quad({ tiles }: { tiles: readonly Tile[] }) { return <div /> }",
+        "export function Register(props: { empty: Empty }) { return props.empty.title ? <p /> : <span /> }",
+        "export function describe(props: { empty: Message }) { return props.empty.title; }",
+      ].join("\n"),
+      "a.tsx": build,
+      "b.tsx": build,
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name: "Message", files: ["a.tsx", "b.tsx"] }),
+    ]);
+  });
+
+  it.each([
+    ["direct input", "export function View(props: Input) { return <p>Text</p>; }", false],
+    ["arrow input", "export const View = (props: Input) => (<p />);", false],
+    [
+      "function expression input",
+      "export const View = function (props: Input) { return (<>Text</>); };",
+      false,
+    ],
+    [
+      "conditional arrow",
+      "export const View = (props: Input) => props.title ? (<p />) : null;",
+      false,
+    ],
+    [
+      "branch return",
+      "export function View(props: Input) { if (props.title) return (<p />); return null; }",
+      false,
+    ],
+    [
+      "tuple property",
+      "export const View = (props: { rows: readonly [number, Input] }) => <p />;",
+      false,
+    ],
+    ["mutable array property", "export const View = (props: { rows: Input[] }) => <p />;", false],
+    ["optional property", "export const View = (props: { row?: Input }) => <p />;", false],
+    [
+      "inherited property",
+      "interface Base { row: Input } interface Props extends Base {} export const View = (props: Props) => <p />;",
+      false,
+    ],
+    [
+      "mapped property",
+      'type Props = Readonly<Pick<{ row: Input; other: number }, "row">>; export const View = (props: Props) => <p />;',
+      false,
+    ],
+    [
+      "array alias property",
+      "type Rows = ReadonlyArray<Input>; export const View = (props: { rows: Rows }) => <p />;",
+      false,
+    ],
+    [
+      "union input properties",
+      "export const View = (props: { row: Input } | { title: string }) => <p />;",
+      false,
+    ],
+    [
+      "union array and tuple property",
+      "export const View = (props: { rows: Input[] | readonly [Input, number] }) => <p />;",
+      false,
+    ],
+    ["string return", "export function View(props: Input) { return props.title; }", true],
+    [
+      "nested component",
+      "export function View(props: Input) { const Inner = () => <p />; return props.title; }",
+      true,
+    ],
+    [
+      "nested method",
+      "export function View(props: Input) { const inner = { render() { return <p />; } }; return props.title; }",
+      true,
+    ],
+    [
+      "JSX in call",
+      "declare function text(value: unknown): string; export function View(props: Input) { return text(<p />); }",
+      true,
+    ],
+    [
+      "second parameter",
+      "export function View(first: number, props: Input) { return <p />; }",
+      true,
+    ],
+    [
+      "unannotated parameter",
+      'export const View = (props = { icon: "x", title: "T", description: "D" }) => <p />;',
+      true,
+    ],
+    ["method input", "export const views = { render(props: Input) { return <p />; } };", true],
+    ["deep property", "export const View = (props: { nested: { row: Input } }) => <p />;", true],
+  ])("recognizes component inputs by declared ownership: %s", (_label, component, counted) => {
+    const build = `import type { Input } from "./model"; export const build = (n: number): Input => ({ icon: "add", title: \`\${n}\`, description: String(n) });`;
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true,"jsx":"preserve"}}',
+      "model.tsx": "export interface Input { icon: string; title: string; description: string }",
+      "ui.tsx": `import type { Input } from "./model"; ${component}`,
+      "a.tsx": build,
+      "b.tsx": build,
+    });
+    expect(report(root, "--builders").builders).toEqual(
+      counted ? [expect.objectContaining({ name: "Input", files: ["a.tsx", "b.tsx"] })] : [],
+    );
+  });
+
+  it("preserves declared projection ownership when recognizing component inputs", () => {
+    const build = [
+      'import type { Full, Draft } from "./model";',
+      `export const full = (n: number): Full => ({ icon: "add", title: \`\${n}\`, description: String(n) });`,
+      `export const draft = (n: number): Draft => ({ icon: "add", title: \`\${n}\`, description: String(n) });`,
+    ].join("\n");
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true,"jsx":"preserve"}}',
+      "model.tsx":
+        "export interface Full { icon: string; title: string; description: string } export type Draft = NonNullable<Full>;",
+      "ui.tsx":
+        'import type { Draft } from "./model"; export const View = (props: Draft) => <p />;',
+      "a.tsx": build,
+      "b.tsx": build,
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name: "Full", files: ["a.tsx", "b.tsx"] }),
+    ]);
+  });
+
+  it.each([
+    [".", false],
+    ["build", true],
+  ])("shares component inputs across tsconfigs only within the analyzed source: %s", (scope, counted) => {
+    const build = `import type { Input } from "../model"; export const build = (n: number): Input => ({ icon: "add", title: \`\${n}\`, description: String(n) });`;
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true,"jsx":"preserve"}}',
+      "model.tsx": "export interface Input { icon: string; title: string; description: string }",
+      "ui/tsconfig.json": '{"extends":"../tsconfig.json"}',
+      "ui/view.tsx":
+        'import type { Input } from "../model"; export const View = (props: Input) => <p />;',
+      "build/tsconfig.json": '{"extends":"../tsconfig.json"}',
+      "build/a.tsx": build,
+      "build/b.tsx": build,
+    });
+    expect(report(path.join(root, scope), "--builders").builders).toEqual(
+      counted ? [expect.objectContaining({ name: "Input", files: ["a.tsx", "b.tsx"] })] : [],
+    );
+  });
+
+  it.each([
+    'Pick<Full, "a" | "b" | "c">',
+    'Omit<Full, "d">',
+    "Partial<Full>",
+    "Readonly<Full>",
+    "Required<Full>",
+    "NonNullable<Full>",
+  ])("credits the named projection Draft = %s to its own declaration", (projection) => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts": [
+        "export interface Full { a: number; b: number; c: number }",
+        `export type Draft = ${projection};`,
+      ].join("\n"),
+      "a.ts":
+        'import type { Draft } from "./model"; export const a = (n: number): Draft => ({ a: n, b: n, c: n });',
+      "b.ts":
+        'import type { Full } from "./model"; export const b = (n: number): Full => ({ a: n, b: n, c: n });',
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+    fs.writeFileSync(
+      path.join(root, "c.ts"),
+      'import type { Draft } from "./model"; export const c = (n: number): Draft => ({ a: n, b: n, c: n });',
+    );
+    expect(report(root, "--builders").builders).toEqual(
+      projection === "Partial<Full>"
+        ? []
+        : [
+            expect.objectContaining({
+              name: "Draft",
+              file: "model.ts",
+              line: 2,
+              files: ["a.ts", "c.ts"],
+            }),
+          ],
+    );
+  });
+
+  it.each([
+    "export function build(n: number): Draft { return { a: n, b: n, c: n }; }",
+    "export const build = (n: number) => { const value: Draft = { a: n, b: n, c: n }; return value; };",
+    "export const build = (n: number) => ({ a: n, b: n, c: n } satisfies Draft);",
+    "declare function use(value: Draft): Draft; export const build = (n: number) => use({ a: n, b: n, c: n });",
+    "export const build = (n: number) => { const box: { value: Draft } = { value: { a: n, b: n, c: n } }; return box; };",
+    "export const build = (n: number) => { const values: Draft[] = [{ a: n, b: n, c: n }]; return values; };",
+    "export const build: (n: number) => Draft = (n) => ({ a: n, b: n, c: n });",
+  ])("preserves a projection erased by the checker in contextual syntax: %s", (build) => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts":
+        "export interface Full { a: number; b: number; c: number } export type Draft = NonNullable<Full>;",
+      "a.ts": `import type { Draft } from "./model"; ${build}`,
+      "b.ts":
+        'import type { Full } from "./model"; export const build = (n: number): Full => ({ a: n, b: n, c: n });',
+      "c.ts":
+        'import type { Draft } from "./model"; export const build = (n: number): Draft => ({ a: n, b: n, c: n });',
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name: "Draft", files: ["a.ts", "c.ts"] }),
+    ]);
+  });
+
+  it.each([
+    ['Pick<Full, "a" | "b" | "c" | "d">', "; e: number"],
+    ['Omit<Full, "e">', "; e: number"],
+    ["Partial<Full>", ""],
+    ["Readonly<Full>", ""],
+    ["Required<Full>", ""],
+    ["NonNullable<Full>", ""],
+  ])("keeps the port rule for a named projection Store = %s", (projection, extra) => {
+    const build = [
+      'import type { Store } from "./model";',
+      "const f = () => {};",
+      "export const build = (n: number): Store => ({ a: f, b: f, c: n, d: n });",
+      "export const contextual = (n: number) => { const value: Store = { a: f, b: f, c: n, d: n }; return value; };",
+    ].join("\n");
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts": [
+        `export interface Full { a: () => void; b?: () => void; c: number; d: number${extra} }`,
+        `export type Store = ${projection};`,
+      ].join("\n"),
+      "a.ts": build,
+      "b.ts": build,
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it("excludes port owners by declared call signatures while reporting computed rows", () => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts": [
+        "export type Store = { a: () => void; b: () => void; c: () => void };",
+        "export type HalfStore = { a: () => void; b: () => void; c: number; d: number };",
+        "export type Row = { a: number; b: number; c: number };",
+        "export type OpaqueRow = { a: unknown; b: unknown; c: number };",
+        "export type OptionalStore = { a: () => void; b?: () => void; c: number; d: number };",
+      ].join("\n"),
+      "a.ts": [
+        'import type { Store, HalfStore, Row, OpaqueRow, OptionalStore } from "./model";',
+        "const f = () => {};",
+        "export const optional = (n: number): OptionalStore => ({ a: f, b: f, c: n, d: n });",
+        "export const store = (): Store => ({ a: f, b: f, c: f });",
+        "export const half = (n: number): HalfStore => ({ a: f, b: f, c: n, d: n });",
+        "export const row = (n: number): Row => ({ a: n, b: n + 1, c: n * 2 });",
+        "export const opaque = (n: number): OpaqueRow => ({ a: () => {}, b: () => {}, c: n });",
+      ].join("\n"),
+      "b.ts": [
+        'import type { Store, HalfStore, Row, OpaqueRow, OptionalStore } from "./model";',
+        "export const optional = (n: number): OptionalStore => ({ a: () => {}, c: n, d: n * 2 });",
+        'const refuse = () => { throw new Error("unavailable"); };',
+        "const handler = () => refuse;",
+        "export const store = (): Store => ({ a: () => {}, b: () => {}, c: () => {} });",
+        "export const half = (n: number): HalfStore => ({ a: refuse, b: refuse, c: n, d: n });",
+        "export const fromCalls = (): Store => ({ a: handler(), b: handler(), c: handler() });",
+        "export const row = (n: number): Row => ({ a: n * 2, b: n - 1, c: n });",
+        "export const opaque = (n: number): OpaqueRow => ({ a: () => {}, b: () => {}, c: n });",
+      ].join("\n"),
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name: "OpaqueRow", files: ["a.ts", "b.ts"] }),
+      expect.objectContaining({ name: "Row", files: ["a.ts", "b.ts"] }),
+    ]);
+  });
+
+  it.each([
+    ['{ key: "k", header: "H", cell: (r: { x: string }) => r.x }', false],
+    [`{ key: "k", header: \`H\${n}\`, cell: \`C\` }`, false],
+    ['{ key: "k", header: "H", cell: <span>Cell</span> }', false],
+    ['{ key: "k", header: "H", cell: <span /> }', false],
+    ['{ key: "k", header: "H", cell: (<span />) }', false],
+    ['{ key: "k", header: "H", cell: <span /> as unknown }', false],
+    ['{ key: "k", header: "H", cell: <span /> satisfies unknown }', false],
+    [
+      '{ key: ("k" as const), header: "H", cell: ((<span />) as unknown) satisfies unknown }',
+      false,
+    ],
+    ['{ key: "k", header: "H", cell: <>Cell</> }', false],
+    ['{ key: "k", header: "H", cell: function () { return n; } }', false],
+    ['{ key: "k", header: "H", cell() { return n; } }', false],
+    ["{ key: n, header: n, cell: n }", true],
+    ['{ key: "k", header: "H", cell: (n as number satisfies number) }', true],
+    ['{ key: "k", header: "H", cell: 1 }', true],
+    ['{ key: "k", header: "H", cell: true }', true],
+    ['{ key: "k", header: "H", cell: String(n) }', true],
+    ['{ key: "k", header: "H", cell: Math.PI }', true],
+    ['{ ...{ key: n }, header: "H", cell: "C" }', true],
+  ])("distinguishes declared content from computed record values: %s", (literal, counted) => {
+    const build = `import type { Column } from "./model"; export const build = (n: number): Column => (${literal});`;
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"jsx":"preserve"}}',
+      "model.ts": "export interface Column { key: unknown; header: unknown; cell: unknown }",
+      "a.tsx": build,
+      "b.tsx": build,
+    });
+    expect(report(root, "--builders").builders).toEqual(
+      counted ? [expect.objectContaining({ name: "Column", files: ["a.tsx", "b.tsx"] })] : [],
+    );
+  });
+
+  it("leaves a port built by an adapter and wired in a declared composition root silent", () => {
+    const root = fixture(COMPOSITION_ROOT_FILES);
+    expect(
+      report(root, "--builders", "--boundary-rules", path.join(root, "boundary-rules.json"))
+        .builders,
+    ).toEqual([]);
+  });
+
+  it("reports the same port wiring without boundary rules", () => {
+    const root = fixture(COMPOSITION_ROOT_FILES);
+    expect(report(root, "--builders").builders).toEqual([
+      {
+        name: "StoragePort",
+        file: "feature/ports.ts",
+        line: 1,
+        files: ["configurator.ts", "feature/adapters/driven/postgres.ts"],
+        sites: [
+          { file: "configurator.ts", line: 3 },
+          { file: "feature/adapters/driven/postgres.ts", line: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it("reports two non-root builds while excluding the composition root's site", () => {
+    const root = fixture({
+      ...COMPOSITION_ROOT_FILES,
+      "feature/adapters/driven/secondary.ts":
+        COMPOSITION_ROOT_FILES["feature/adapters/driven/postgres.ts"],
+    });
+    expect(
+      report(root, "--builders", "--boundary-rules", path.join(root, "boundary-rules.json"))
+        .builders,
+    ).toEqual([
+      {
+        name: "StoragePort",
+        file: "feature/ports.ts",
+        line: 1,
+        files: ["feature/adapters/driven/postgres.ts", "feature/adapters/driven/secondary.ts"],
+        sites: [
+          { file: "feature/adapters/driven/postgres.ts", line: 2 },
+          { file: "feature/adapters/driven/secondary.ts", line: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it("credits an intersection build only to members that hold most of its properties", () => {
+    const ports = [
+      "export interface P { p1: number; p2: number }",
+      "export interface Q { q1: number; q2: number }",
+      "export interface R { r1: number; r2: number }",
+    ].join("\n");
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "ports.ts": ports,
+      "a.ts":
+        'import type { P, Q, R } from "./ports"; export const f = (n: number): P & Q & R => ({ p1: n, p2: n, q1: n, q2: n, r1: n, r2: n });',
+      "b.ts":
+        'import type { P, Q, R } from "./ports"; export const g = (n: number): P & Q & R => ({ p1: n, p2: n, q1: n, q2: n, r1: n, r2: n });',
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it("keeps a projection of one type with an extra field as that type's build", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": "export interface U { a: number; b: number; c: number; d: number }",
+      "a.ts":
+        'import type { U } from "./model"; export const f = (n: number): U => ({ a: n, b: n, c: n, d: n });',
+      "b.ts":
+        'import type { U } from "./model"; export const g = (n: number): Pick<U, "a" | "b" | "c"> & { e?: number } => ({ a: n, b: n, c: n, e: n });',
+    });
+    expect(report(root, "--builders").builders).toMatchObject([
+      { name: "U", files: ["a.ts", "b.ts"] },
+    ]);
+  });
+
+  it("leaves a type silent when every build is a call argument", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": model,
+      "use.ts": use,
+      "a.ts":
+        'import { use } from "./use"; export const f = (x: number) => use({ a: x, b: x, c: x });',
+      "b.ts":
+        'import { use } from "./use"; export const g = (y: number) => use({ a: y, b: y, c: y });',
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it("treats a literal inside a conditional argument as an argument", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": model,
+      "use.ts": 'import type { T } from "./model"; export const use = (t: T | undefined) => t;',
+      "a.ts":
+        'import { use } from "./use"; export const f = (x: number, on: boolean) => use(on ? undefined : { a: x, b: x, c: x });',
+      "b.ts":
+        'import { use } from "./use"; export const g = (y: number, on: boolean) => use(on ? undefined : { a: y, b: y, c: y });',
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it("reports a type built standalone in one file and as an argument in another", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": model,
+      "use.ts": use,
+      "a.ts":
+        'import type { T } from "./model"; export const f = (x: number): T => ({ a: x, b: x, c: x });',
+      "b.ts":
+        'import { use } from "./use"; export const g = (y: number) => use({ a: y, b: y, c: y });',
+    });
+    expect(report(root, "--builders").builders).toMatchObject([
+      { name: "T", files: ["a.ts", "b.ts"] },
+    ]);
+  });
+
+  it("reports a type declared outside the scanned folder that the folder builds in two files", () => {
+    const root = fixture({
+      "contract/model.ts": "export interface Shared { a: number; b: number; c: number }",
+      "app/tsconfig.json": "{}",
+      "app/a.ts":
+        'import type { Shared } from "../contract/model"; export const build = (): Shared => ({ a: 1, b: 2, c: 3 });',
+      "app/b.ts":
+        'import type { Shared } from "../contract/model"; export const build = (): Shared => ({ a: 3, b: 2, c: 1 });',
+    });
+    const [builder, ...rest] = report(path.join(root, "app"), "--builders").builders;
+    expect(rest).toEqual([]);
+    expect(builder).toMatchObject({
+      name: "Shared",
+      files: ["a.ts", "b.ts"],
+      sites: [
+        { file: "a.ts", line: 1 },
+        { file: "b.ts", line: 1 },
+      ],
+    });
+    expect(builder.file).toMatch(/contract\/model\.ts$/);
+  });
+
+  it("leaves a type declared under node_modules silent", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "node_modules/lib/index.ts": "export interface Vendor { a: number; b: number; c: number }",
+      "a.ts":
+        'import type { Vendor } from "./node_modules/lib/index"; export const build = (): Vendor => ({ a: 1, b: 2, c: 3 });',
+      "b.ts":
+        'import type { Vendor } from "./node_modules/lib/index"; export const build = (): Vendor => ({ a: 3, b: 2, c: 1 });',
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it.each(["&", "|"])("credits named %s compositions to their declared alias", (operator) => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": [
+        "export interface Left { a: number; b: number; c: number }",
+        "export interface Right { d: number; e: number; f: number }",
+        `export type Pair = Left ${operator} Right;`,
+      ].join("\n"),
+      "a.ts":
+        'import type { Pair } from "./model"; export const build = (): Pair => ({ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 });',
+      "b.ts":
+        'import type { Pair } from "./model"; export const build = (): Pair => ({ a: 6, b: 5, c: 4, d: 3, e: 2, f: 1 });',
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      {
+        name: "Pair",
+        file: "model.ts",
+        line: 3,
+        files: ["a.ts", "b.ts"],
+        sites: [
+          { file: "a.ts", line: 1 },
+          { file: "b.ts", line: 1 },
+        ],
+      },
+    ]);
+  });
+
+  it("resolves all six utility wrappers to their first type argument's owner", () => {
+    const wrappers = [
+      'Pick<Value, "a" | "b" | "c">',
+      'Omit<Value, "d">',
+      "Partial<Value>",
+      "Readonly<Value>",
+      "Required<Value>",
+      "NonNullable<Value>",
+    ];
+    const builds = [
+      'import type { Value } from "./model";',
+      ...wrappers.map(
+        (type, index) => `export const build${index} = (): ${type} => ({ a: 1, b: 2, c: 3 });`,
+      ),
+    ].join("\n");
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": "export interface Value { a: number; b: number; c: number; d?: string }",
+      "a.ts": builds,
+      "b.ts": builds,
+    });
+    const result = report(root, "--builders");
+    expect(result.builders).toHaveLength(1);
+    expect(result.builders[0]).toMatchObject({ name: "Value", files: ["a.ts", "b.ts"] });
+    expect(result.builders[0].sites).toHaveLength(12);
+  });
+
+  it("ignores parameter defaults and anonymous contextual records outside function bodies", () => {
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts": "export interface Value { a: number; b: number; c: number }",
+      "a.ts": [
+        'import type { Value } from "./model";',
+        "export function first(value: Value = { a: 1, b: 2, c: 3 }) { return value; }",
+        "export function anonymous(): { a: number; b: number; c: number } { return { a: 1, b: 2, c: 3 }; }",
+      ].join("\n"),
+      "b.ts": [
+        'import type { Value } from "./model";',
+        "export function second(value: Value = { a: 4, b: 5, c: 6 }) { return value; }",
+        "export const anonymous = (): { a: number; b: number; c: number } => ({ a: 4, b: 5, c: 6 });",
+      ].join("\n"),
+    });
+    expect(report(root, "--builders").builders).toEqual([]);
+  });
+
+  it("finds six contextual builds across three files while excluding declarations, ports and test data", () => {
+    const root = fixture(BUILDER_FILES);
+    const result = report(root, "--builders");
+    expect(result.builders).toEqual([
+      {
+        name: "RecordValue",
+        file: "model.ts",
+        line: 1,
+        files: ["a.ts", "b.ts", "c.ts"],
+        sites: [
+          { file: "a.ts", line: 2 },
+          { file: "a.ts", line: 3 },
+          { file: "b.ts", line: 3 },
+          { file: "b.ts", line: 4 },
+          { file: "c.ts", line: 2 },
+          { file: "c.ts", line: 3 },
+        ],
+      },
+    ]);
+    expect(run(root, "--builders", "--json").stdout).toBe(run(root, "--builders", "--json").stdout);
+    const human = run(root, "--builders");
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain("RecordValue (model.ts:1): 3 files, 6 sites");
+    expect(human.stdout).toContain("b.ts:3");
+  });
+
+  it("separates union discriminants and reports the same member built in two files", () => {
+    const root = fixture({
+      ...BUILDER_FILES,
+      "c.ts": [
+        'import type { Message } from "./model";',
+        'export const message = (): Message => ({ "kind": "ready", a: 5, b: 6 });',
+      ].join("\n"),
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name: "RecordValue", files: ["a.ts", "b.ts"] }),
+      {
+        name: "Message{kind=ready}",
+        file: "model.ts",
+        line: 2,
+        files: ["a.ts", "c.ts"],
+        sites: [
+          { file: "a.ts", line: 4 },
+          { file: "c.ts", line: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    ["immutable", []],
+    [
+      "missing",
+      [expect.objectContaining({ name: "Refusal{reason=missing}", files: ["a.ts", "b.ts"] })],
+    ],
+  ])("derives a reason discriminant from the owner when the second reason is %s", (reason, expected) => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts":
+        'export type Refusal = { reason: "missing" | "immutable"; at: number; by: string };',
+      "a.ts":
+        'import type { Refusal } from "./model"; export const build = (n: number): Refusal => ({ reason: "missing", at: n, by: String(n) });',
+      "b.ts": `import type { Refusal } from "./model"; export const build = (n: number): Refusal => ({ reason: "${reason}", at: n, by: String(n) });`,
+    });
+    expect(report(root, "--builders").builders).toEqual(expected);
+  });
+
+  it.each([
+    [
+      'export type Refusal = { reason: "missing" | "immutable"; detail: "first" | "second"; at: number };',
+      '{ detail: "first", reason: "missing", at: n }',
+      '{ detail: "second", reason: "missing", at: n }',
+      "Refusal{reason=missing}",
+    ],
+    [
+      'export type Refusal = { reason: "missing" | "immutable"; kind: string; at: number };',
+      '{ reason: "missing", kind: "refused", at: n }',
+      '{ reason: "immutable", kind: "refused", at: n }',
+      "Refusal{kind=refused}",
+    ],
+    [
+      'interface Base { reason: "missing" | "immutable" } export interface Refusal extends Base { at: number; by: string }',
+      '{ reason: "missing", at: n, by: String(n) }',
+      '{ reason: "missing", at: n, by: String(n) }',
+      "Refusal{reason=missing}",
+    ],
+    [
+      'type Full = { reason: "missing" | "immutable"; at: number; by: string; extra: number }; export type Refusal = Omit<Full, "extra">;',
+      '{ reason: "missing", at: n, by: String(n) }',
+      '{ reason: "missing", at: n, by: String(n) }',
+      "Refusal{reason=missing}",
+    ],
+    ...["string", '"missing" | number', '"missing" | "immutable" | undefined', '"missing"'].map(
+      (type) => [
+        `export type Refusal = { reason: ${type}; at: number; by: string };`,
+        '{ reason: "missing", at: n, by: String(n) }',
+        '{ reason: "missing", at: n, by: String(n) }',
+        "Refusal",
+      ],
+    ),
+    [
+      'export type Refusal = { reason: "missing" | "immutable"; at: number; by: string };',
+      '{ reason: n ? "missing" : "immutable", at: n, by: String(n) }',
+      '{ reason: n ? "missing" : "immutable", at: n, by: String(n) }',
+      "Refusal",
+    ],
+  ])("uses declared discriminants and preserves configured precedence: %s", (model, first, second, name) => {
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "model.ts": model,
+      "a.ts": `import type { Refusal } from "./model"; export const build = (n: number): Refusal => (${first});`,
+      "b.ts": `import type { Refusal } from "./model"; export const build = (n: number): Refusal => (${second});`,
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      expect.objectContaining({ name, files: ["a.ts", "b.ts"] }),
+    ]);
+  });
+});
+
+describe("shape twin reports", () => {
+  it.each([
+    [2, {}, 0],
+    [3, {}, 1],
+    [3, { minProperties: 4 }, 0],
+    [2, { minProperties: 2 }, 1],
+  ])("reports %i-property shapes with settings %j as %i twins", (properties, settings, count) => {
+    const members = ["start: number", "end: number", "step: number"]
+      .slice(0, properties)
+      .join("; ");
+    const root = fixture({
+      "tsconfig.json": '{"compilerOptions":{"strict":true}}',
+      "a.ts": `export interface First { ${members} }`,
+      "b.ts": `export type Second = { ${members} };`,
+      "settings.json": JSON.stringify(settings),
+    });
+    expect(
+      report(root, "--twins", "--duplication-config", path.join(root, "settings.json")).twins,
+    ).toHaveLength(count);
+  });
+
+  it("matches interface and alias property shapes across files, ignoring readonly and property order", () => {
+    const root = fixture(TWIN_FILES);
+    expect(report(root, "--twins").twins).toEqual([
+      {
+        shape: "x:number; y:number; z:string",
+        files: ["a.ts", "b.ts"],
+        decls: [
+          { name: "P", file: "a.ts", line: 1 },
+          { name: "Q", file: "b.ts", line: 1 },
+        ],
+      },
+    ]);
+    const human = run(root, "--twins");
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain("shape twins: 1");
+    expect(human.stdout).toContain("x:number; y:number; z:string");
+    expect(human.stdout).toContain("P (a.ts:1)");
+    expect(human.stdout).toContain("Q (b.ts:1)");
+  });
+});
+
+describe("type duplication report boundaries", () => {
+  it.each([
+    "configurat?r.{ts,tsx}",
+    "app/configurat?r.{ts,tsx}",
+  ])("matches composition-root glob %s from a nested analysis scope", (glob) => {
+    const root = fixture({
+      "pnpm-workspace.yaml": "packages: [app]",
+      ...Object.fromEntries(
+        Object.entries(COMPOSITION_ROOT_FILES).map(([file, text]) => [`app/${file}`, text]),
+      ),
+      "boundary-rules.json": JSON.stringify({
+        compositionRoots: [glob],
+        testFiles: ["**/*.test.ts"],
+      }),
+    });
+    expect(
+      report(
+        path.join(root, "app"),
+        "--builders",
+        "--boundary-rules",
+        path.join(root, "boundary-rules.json"),
+      ).builders,
+    ).toEqual([]);
+  });
+
+  it("keeps shape twins in composition-root files", () => {
+    const root = fixture({
+      ...TWIN_FILES,
+      "boundary-rules.json": JSON.stringify({
+        compositionRoots: ["{a,b}.ts"],
+        testFiles: ["**/*.test.ts"],
+      }),
+    });
+    const baseline = report(root, "--twins").twins;
+    expect(baseline.length).toBeGreaterThan(0);
+    expect(
+      report(root, "--twins", "--boundary-rules", path.join(root, "boundary-rules.json")).twins,
+    ).toEqual(baseline);
+  });
+
+  it.each([
+    "--builders",
+    "--twins",
+    "--branches",
+  ])("refuses invalid boundary rules for %s through the shared resolver", (flag) => {
+    const root = fixture({
+      ...COMPOSITION_ROOT_FILES,
+      "boundary-rules.json": '{"compositionRoots":["{"]}',
+    });
+    const result = run(root, flag, "--boundary-rules", path.join(root, "boundary-rules.json"));
+    expect(result).toMatchObject({ status: 2, stdout: "" });
+    expect(result.stderr).toContain('"compositionRoots" entry "{" is not a valid glob');
+  });
+
+  it("excludes every default test and generated file pattern from both type views", () => {
+    const excluded = [
+      "sample.test.ts",
+      "sample.spec.ts",
+      "__fixtures__/sample.ts",
+      "__tests__/sample.ts",
+      "fixtures/sample.ts",
+      "test-helpers/sample.ts",
+      "fakes/sample.ts",
+      "fake-sample.ts",
+      "in-memory-sample.ts",
+      "stub-sample.ts",
+      "sample-test-worker.ts",
+      "sample.stories.tsx",
+      "mocks.ts",
+      "src/testing.ts",
+      "__mocks__/sample.ts",
+      "test/sample.ts",
+      "sample.d.ts",
+      "sample.graphql.ts",
+      "__generated__/sample.ts",
+      ".next/sample.ts",
+    ];
+    const root = fixture({
+      "tsconfig.json": "{}",
+      "model.ts":
+        "export interface Hidden { a: number; b: number; c: number }\nexport interface Twin { left: number; right: string }",
+      "a.ts":
+        'import type { Hidden } from "./model"; export const build = (): Hidden => ({ a: 1, b: 2, c: 3 });',
+      ...Object.fromEntries(
+        excluded.map((file) => [
+          file,
+          [
+            `import type { Hidden } from "${file.includes("/") ? "../" : "./"}model";`,
+            "export const build = (): Hidden => ({ a: 4, b: 5, c: 6 });",
+            "export type TwinCopy = { left: number; right: string };",
+          ].join("\n"),
+        ]),
+      ),
+    });
+    expect(report(root, "--builders", "--twins")).toMatchObject({ builders: [], twins: [] });
+  });
+
+  it("combines all five reports across tsconfigs without changing syntax findings", () => {
+    const root = fixture({
+      ...BUILDER_FILES,
+      ...Object.fromEntries(
+        Object.entries(BRANCH_FILES).map(([file, text]) => [`branches/${file}`, text]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(TWIN_FILES).map(([file, text]) => [`shapes/${file}`, text]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(CLONE_FILES).map(([file, text]) => [`clones/${file}`, text]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(CLUMP_FILES).map(([file, text]) => [`calls/${file}`, text]),
+      ),
+    });
+    const result = report(root, "--builders", "--twins", "--branches", "--clones", "--clumps");
+    const syntax = report(root, "--clones", "--clumps");
+    expect(result.builders).toHaveLength(1);
+    expect(result.twins).toHaveLength(1);
+    expect(result.branches).toHaveLength(1);
+    expect(result.clones.length).toBeGreaterThan(0);
+    expect(result.clumps.length).toBeGreaterThan(0);
+    expect(result.clones).toEqual(syntax.clones);
+    expect(result.clumps).toEqual(syntax.clumps);
+    expect(result.repeatedArguments).toEqual(syntax.repeatedArguments);
+    expect(syntax.settings).toEqual({
+      cloneMinNodes: 14,
+      cloneMinFiles: 3,
+      cloneIgnoreIdentifiers: false,
+      cloneIgnoreLiterals: false,
+      clumpMinValues: 3,
+      clumpMinSites: 3,
+    });
+    expect(run(root, "--builders", "--twins", "--json").stdout).toBe(
+      run(root, "--builders", "--twins", "--json").stdout,
+    );
+  });
+
+  it("resolves each workspace's path aliases and counts each site once", () => {
+    const config = JSON.stringify({
+      compilerOptions: { paths: { "@model": ["../shared/model.ts"] } },
+    });
+    const root = fixture({
+      "shared/tsconfig.json": "{}",
+      "shared/model.ts": "export interface Value { a: number; b: string; c: boolean }",
+      "first/tsconfig.json": config,
+      "first/build.ts":
+        'import type { Value } from "@model"; export const build = (): Value => ({ a: 1, b: "a", c: true });',
+      "second/tsconfig.json": config,
+      "second/build.ts":
+        'import type { Value } from "@model"; export const build = (): Value => ({ a: 2, b: "b", c: false });',
+    });
+    expect(report(root, "--builders").builders).toEqual([
+      {
+        name: "Value",
+        file: "shared/model.ts",
+        line: 1,
+        files: ["first/build.ts", "second/build.ts"],
+        sites: [
+          { file: "first/build.ts", line: 1 },
+          { file: "second/build.ts", line: 1 },
+        ],
+      },
+    ]);
+  });
+
+  it("uses strict partial settings for property floors and file exclusions", () => {
+    const root = fixture({ ...BUILDER_FILES, "settings.json": '{"minProperties":4}' });
+    const flags = ["--builders", "--duplication-config", path.join(root, "settings.json")];
+    expect(report(root, ...flags).builders).toEqual([]);
+    fs.writeFileSync(
+      path.join(root, "settings.json"),
+      JSON.stringify({
+        testFilePatterns: [],
+        generatedFilePatterns: [],
+        discriminantKeys: [],
+      }),
+    );
+    const result = report(root, ...flags);
+    expect(result.settings.minProperties).toBe(3);
+    expect(result.builders.map((builder: { name: string }) => builder.name)).toEqual([
+      "RecordValue",
+      "Ignored",
+    ]);
+  });
+
+  it.each([
+    "--builders",
+    "--twins",
+    "--branches",
+  ])("refuses gates and invalid settings for %s before writing", (flag) => {
+    const root = fixture({ ...BUILDER_FILES, "bad.json": '{"minProperty":3}' });
+    expect(run(root, flag, "--ci")).toMatchObject({ status: 2, stdout: "" });
+    expect(run(root, flag, "--duplication-config", path.join(root, "bad.json"))).toMatchObject({
+      status: 2,
+      stdout: "",
+    });
+    fs.writeFileSync(path.join(root, "bad.json"), '{"testFilePatterns":["{"]}');
+    const invalid = run(root, flag, "--duplication-config", path.join(root, "bad.json"));
+    expect(invalid.status).toBe(2);
+    expect(invalid.stderr.trim().split("\n")).toHaveLength(1);
+    expect(fs.readdirSync(root).some((file) => file.startsWith(".code-graph"))).toBe(false);
+  });
 });
 
 describe("expression clone reports", () => {
