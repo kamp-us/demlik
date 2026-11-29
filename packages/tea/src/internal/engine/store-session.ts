@@ -2,7 +2,7 @@
 import type { DeliveryId } from "../../pure/core";
 import type { LoggedStore, Store } from "../../runtime-types";
 import { isLoggedStore, StoreRefusedError } from "../../runtime-types";
-import { deliveryIsOwed } from "../persistence/durable-log/format";
+import { viewOf } from "../persistence/durable-log/format";
 
 /** A failed durable mutation, carried to the engine edge with its original cause. */
 export class LogWriteFailure {
@@ -18,23 +18,21 @@ export function storeSession<S, M, C>(
   const logged: LoggedStore<S, M, C> = store;
   let tail: Promise<unknown> = Promise.resolve();
   let failed: LogWriteFailure | undefined;
+  const view = viewOf(logged);
+  const refusing = async <T>(read: () => Promise<T>, what: string) => {
+    try {
+      return await read();
+    } catch (cause) {
+      throw new StoreRefusedError(what, { cause });
+    }
+  };
   return {
-    async owes(id: DeliveryId) {
-      try {
-        return await deliveryIsOwed(logged, id);
-      } catch (cause) {
-        throw new StoreRefusedError("durable ledger could not be read", {
-          cause,
-        });
-      }
-    },
-    async read() {
-      try {
-        return await logged.readLog();
-      } catch (cause) {
-        throw new StoreRefusedError("durable log could not be read", { cause });
-      }
-    },
+    owes: (id: DeliveryId) =>
+      refusing(() => view.owes(id), "durable ledger could not be read"),
+    recover: () =>
+      refusing(() => view.recover(), "durable log could not be read"),
+    answer: (id: DeliveryId, inputId: string) =>
+      refusing(() => view.answer(id, inputId), "durable log could not be read"),
     write<T>(use: (store: LoggedStore<S, M, C>) => Promise<T>): Promise<T> {
       const next = tail.then(async () => {
         if (failed) throw failed;

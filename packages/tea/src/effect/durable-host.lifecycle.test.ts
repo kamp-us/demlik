@@ -11,6 +11,7 @@ import {
 import {
   createStorage,
   durableStore,
+  withoutView,
 } from "../internal/persistence/durable-store.fixture";
 import type { LoggedStore } from "../runtime-types";
 import { StoreRefusedError } from "../runtime-types";
@@ -69,8 +70,9 @@ test("Effect logged read and write failures keep their operation and cause, and 
       Effect.gen(function* () {
         const inner = durableStore(createStorage(), options);
         const readCause = new Error("read");
+        // A custom store: the engine has only its public log to read.
         const unreadable: LoggedStore<State, Msg, Upload> = {
-          ...inner,
+          ...withoutView(inner),
           readLog: async () => {
             throw readCause;
           },

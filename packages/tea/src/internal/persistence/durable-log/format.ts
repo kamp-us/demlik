@@ -9,29 +9,94 @@ import type {
 import type {
   EffectLedgerEvent,
   EffectOwed,
-  PendingEffectsLedger,
+  OwedEffect,
 } from "./durable-effects";
-import { isOwed, pendingEffectsLedger } from "./durable-effects";
+import { pendingEffectsLedger } from "./durable-effects";
+import { type AnswerDecision, decideAnswer } from "./operations";
+import { type Projection, projectLog } from "./projection";
+import { isRefusal, refusalMessage } from "./refusals";
 
-/** Internal query of the store's existing live ledger, without copying history. */
-export const readDeliveryLedger: unique symbol = Symbol(
-  "tea.readDeliveryLedger",
-);
-export type DeliveryLedgerReader<C> = {
-  readonly [readDeliveryLedger]: () => Promise<PendingEffectsLedger<C>>;
+/** The State, unfinished admissions, consumed sources and deliveries needed for one boot. */
+export type Recovery<S, M, C> =
+  | { readonly birth: false }
+  | {
+      readonly birth: true;
+      readonly state: S;
+      readonly pending: readonly LogMessage<M>[];
+      readonly consumed: ReadonlySet<string>;
+      readonly owed: readonly OwedEffect<C>[];
+    };
+
+/** Engine reads of a logged store; `readLog` remains the public full copy of history. */
+export type DurableView<S, M, C> = {
+  recover(): Promise<Recovery<S, M, C>>;
+  owes(id: DeliveryId): Promise<boolean>;
+  answer(id: DeliveryId, inputId: string): Promise<AnswerDecision<C>>;
 };
 
-/** Custom stores can supply only the public log capability. */
-export async function deliveryIsOwed<S, M, C>(
-  store: LoggedStore<S, M, C> & Partial<DeliveryLedgerReader<C>>,
-  id: DeliveryId,
-): Promise<boolean> {
-  const read = store[readDeliveryLedger];
-  const ledger =
-    read === undefined
-      ? logLedger(await store.readLog()).ledger()
-      : await read.call(store);
-  return isOwed(ledger, id);
+/** Internal capability of a store that keeps a projection. */
+export const durableView: unique symbol = Symbol("tea.durableView");
+export type ViewCapable<S, M, C> = {
+  readonly [durableView]: DurableView<S, M, C>;
+};
+
+export type ViewAt<S, M, C> = {
+  readonly projection: Projection<S, M, C>;
+  readonly consumed: () => ReadonlySet<string>;
+  readonly admitted: (inputId: string) => LogMessage<M> | null;
+};
+
+/**
+ * The three reads over one instant of the source. `read` runs `use` synchronously while the
+ * source cannot change; clone the values here before user code can hold or mutate them.
+ */
+export function durableViewOf<S, M, C>(
+  read: <T>(use: (at: ViewAt<S, M, C>) => T) => Promise<T>,
+): DurableView<S, M, C> {
+  return {
+    recover: () =>
+      read(({ projection: p, consumed }): Recovery<S, M, C> => {
+        if (!p.birth) return { birth: false };
+        const held = structuredClone({
+          state: p.state as S,
+          pending: p.pending.map(({ record }) => record),
+          owed: p.owed,
+        });
+        return { birth: true, ...held, consumed: consumed() };
+      }),
+    owes: (id) =>
+      read(({ projection }) =>
+        projection.owed.some((entry) => entry.id === id),
+      ),
+    answer: (id, inputId) =>
+      read(({ projection, admitted }) =>
+        structuredClone(decideAnswer(projection.owed, id, admitted(inputId))),
+      ),
+  };
+}
+
+/** Use the store's projection view, or fold its public log for each custom-store read. */
+export function viewOf<S, M, C>(
+  store: LoggedStore<S, M, C> & Partial<ViewCapable<S, M, C>>,
+): DurableView<S, M, C> {
+  return (
+    store[durableView] ??
+    durableViewOf(async (use) => {
+      const log = await store.readLog();
+      const projection = projectLog(log);
+      if (isRefusal(projection)) throw new Error(refusalMessage(projection));
+      return use({
+        projection,
+        consumed: () => consumedSources(log),
+        admitted: (inputId) => {
+          for (const { record } of log.records)
+            if (record._tag === "message" && record.id === inputId)
+              return record;
+          return null;
+        },
+      });
+    })
+  );
 }
 
 type Cases<R extends { _tag: string }, T> = {
@@ -51,24 +116,6 @@ export function messageId(
   ...parts: readonly (string | number)[]
 ): string {
   return JSON.stringify([kind, ...parts]);
-}
-
-/** Read committed State fields; never invoke historical reducers or init. */
-export function committedState<S, M, C>(log: LogRead<S, M, C>): S | null {
-  let state: S | null = log.snapshot?.state ?? null;
-  const install = (record: { state: S }) => {
-    state = record.state;
-  };
-  const readers: Cases<LogRecord<S, M, C>, void> = {
-    birth: install,
-    applied: install,
-    message: () => {},
-    receipt: () => {},
-    confirmed: () => {},
-  };
-  for (const { seq, record } of log.records)
-    if (seq > (log.snapshot?.through ?? 0)) visit(record, readers);
-  return state;
 }
 
 /** Restore the single delivery ledger, including its consumed high-water mark. */
@@ -95,7 +142,7 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
 
 /** Source IDs consumed by either an applied transition or a receipt. */
 export function consumedSources<S, M, C>(
-  log: LogRead<S, M, C>,
+  log: Pick<LogRead<S, M, C>, "records">,
 ): ReadonlySet<string> {
   const consumed = new Set<string>();
   const consume = (record: { sourceId: string }) => {
@@ -110,21 +157,6 @@ export function consumedSources<S, M, C>(
   };
   for (const { record } of log.records) visit(record, readers);
   return consumed;
-}
-
-/** Unconsumed sources, in durable admission order. */
-export function pendingMessages<S, M, C>(
-  log: LogRead<S, M, C>,
-): readonly LogMessage<M>[] {
-  const consumed = consumedSources(log);
-  const readers: Cases<LogRecord<S, M, C>, readonly LogMessage<M>[]> = {
-    birth: () => [],
-    applied: () => [],
-    receipt: () => [],
-    confirmed: () => [],
-    message: (record) => (consumed.has(record.id) ? [] : [record]),
-  };
-  return log.records.flatMap(({ record }) => visit(record, readers));
 }
 
 /** Query applied sources in commit order with inclusive, gap-free query positions. */
