@@ -287,8 +287,9 @@ Reference: [`Reducer`](./reference/tea.md#Reducer) and
 
 ## verb
 
-One of a battery's plain functions. It takes the battery's slice and returns
-the next slice with the Cmds it wants run. `liftSlice` from `@demlik/tea` takes
-a verb's result.
+A [member](#member) that acts: a function on a [concept](#concept)'s export,
+such as `machine.apply` or `workQueue(store).enqueue`. A battery's verbs take
+the battery's slice and return the next slice with the Cmds it wants run;
+`liftSlice` from `@demlik/tea` takes a verb's result.
 Reference: [`liftSlice`](./reference/tea.md#liftSlice). Why:
 [what each import is allowed to do to you](./explanation/export-tiers.md).
