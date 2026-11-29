@@ -150,4 +150,4 @@ attached — rather than absorbed by a cell that had to exist.
 - [Why failures are values and bugs are throws](./errors-as-data.md) — why
   `NoCellError` is a throw and not a tagged value in Model.
 - [Build your first machine](../tutorial/build-your-first-machine.md) — the
-  reducer form, end to end.
+  transitions form, end to end.

@@ -58,12 +58,14 @@ object `{ _tag: "fetch_file", path: "package.json" }`.
 ## Give the Model a place for failure
 
 The first lesson's download could only succeed. This one can fail, so the Model
-gets a `failed` phase that carries the reason:
+gets a `failed` state that carries the reason:
 
 ```ts
 type State =
-  | { readonly phase: "idle" | "downloading" | "done" }
-  | { readonly phase: "failed"; readonly reason: string };
+  | { readonly _tag: "idle" }
+  | { readonly _tag: "downloading" }
+  | { readonly _tag: "done" }
+  | { readonly _tag: "failed"; readonly reason: string };
 
 type Msg = { readonly _tag: "start"; readonly path: string };
 ```
@@ -72,25 +74,53 @@ type Msg = { readonly _tag: "start"; readonly path: string };
 
 ## Return the Cmd from `update`
 
-List the Cmd under `cmds`, then return it from the `start` cell in the list
+List the Cmd under `cmds`, then return it from the `start` cells in the list
 that was empty in the first lesson:
 
 ```ts
 const downloader = defineMachine({
   types: { model: {} as State, msg: {} as Msg },
   cmds: [fetchFile],
-  init: (loaded) => [loaded ?? { phase: "idle" }, []],
+  init: (loaded) => [loaded ?? { _tag: "idle" }, []],
   update: {
-    start: (_s, m) => [{ phase: "downloading" }, [fetchFile({ path: m.path })]],
-    fetch_file_ok: (_s) => [{ phase: "done" }, []],
-    fetch_file_err: (_s, m) => [{ phase: "failed", reason: m.error._tag }, []],
+    idle: {
+      start: (_s, m) => [
+        { _tag: "downloading" },
+        [fetchFile({ path: m.path })],
+      ],
+    },
+    downloading: {
+      fetch_file_ok: (_s) => [{ _tag: "done" }, []],
+      fetch_file_err: (_s, m) => [
+        { _tag: "failed", reason: m.error._tag },
+        [],
+      ],
+    },
+    done: {
+      start: (_s, m) => [
+        { _tag: "downloading" },
+        [fetchFile({ path: m.path })],
+      ],
+    },
+    failed: {
+      start: (_s, m) => [
+        { _tag: "downloading" },
+        [fetchFile({ path: m.path })],
+      ],
+    },
   },
 });
 ```
 
-Listing `fetchFile` under `cmds` gives `update` two more cells to fill:
-`fetch_file_ok` for the success Msg and `fetch_file_err` for the failure Msg.
-You did not add them to `Msg`, and leaving either cell out is a compile error.
+Listing `fetchFile` under `cmds` gives the machine two more Msgs to handle:
+`fetch_file_ok` for the success and `fetch_file_err` for the failure. You did not
+add them to `Msg`.
+
+Read the table as a list of what each state accepts. `fetch_file_ok` and
+`fetch_file_err` sit only under `downloading`, the one state that is waiting for
+the file, so a reply that arrives anywhere else is refused. `start` sits under
+`idle`, `done` and `failed`, the three states a download can begin from, and not
+under `downloading`, so a second `start` while one is running is refused too.
 
 `update` is still pure. The `start` cell does not read a file. It returns a
 Cmd that says "read this file", and moves the Model to `downloading`.
@@ -128,7 +158,7 @@ produced. Print each one, then start two downloads: a file that exists, and one
 that does not.
 
 ```ts
-runtime.observe((msg, state) => console.log(msg._tag, "->", state.phase));
+runtime.observe((msg, state) => console.log(msg._tag, "->", state._tag));
 
 await runtime.dispatch({ _tag: "start", path: "package.json" });
 await runtime.dispatch({ _tag: "start", path: "missing.json" });
@@ -151,7 +181,7 @@ start -> downloading
 fetch_file_ok -> done
 start -> downloading
 fetch_file_err -> failed
-{ phase: 'failed', reason: 'not_found' }
+{ _tag: 'failed', reason: 'not_found' }
 ```
 
 Read it top to bottom. You dispatched `start` and nothing else. The first
@@ -197,21 +227,45 @@ List it in the machine:
 +  cmds: [fetchFile, saveFile],
 ```
 
-Return it from the `fetch_file_ok` cell, and move `done` to the new
-`save_file_ok` cell:
+A reply from the save belongs to a state that is waiting for it, so give the
+machine one:
 
 ```diff
--    fetch_file_ok: (_s) => [{ phase: "done" }, []],
-+    fetch_file_ok: (_s, m) => [
-+      { phase: "downloading" },
-+      [saveFile({ path: "copy.json", text: m.value.text })],
-+    ],
-+    save_file_ok: (_s) => [{ phase: "done" }, []],
-+    save_file_err: (_s, m) => [{ phase: "failed", reason: m.error._tag }, []],
+   | { readonly _tag: "downloading" }
++  | { readonly _tag: "saving" }
+   | { readonly _tag: "done" }
+```
+
+Return the new Cmd from the `fetch_file_ok` cell, which now moves to `saving`
+instead of `done`:
+
+```diff
+     downloading: {
+-      fetch_file_ok: (_s) => [{ _tag: "done" }, []],
++      fetch_file_ok: (_s, m) => [
++        { _tag: "saving" },
++        [saveFile({ path: "copy.json", text: m.value.text })],
++      ],
+       fetch_file_err: (_s, m) => [
 ```
 
 The success Msg carries what the handler passed to `ok`, as `m.value`. That is
 how the text gets from the first effect to the second.
+
+Add the row for the new state. Its two cells are the replies to `saveFile`, and
+only `saving` accepts them:
+
+```diff
++    saving: {
++      save_file_ok: (_s) => [{ _tag: "done" }, []],
++      save_file_err: (_s, m) => [
++        { _tag: "failed", reason: m.error._tag },
++        [],
++      ],
++    },
+     done: {
+       start: (_s, m) => [
+```
 
 Add the handler:
 
@@ -241,11 +295,11 @@ Node prints:
 
 ```text
 start -> downloading
-fetch_file_ok -> downloading
+fetch_file_ok -> saving
 save_file_ok -> done
 start -> downloading
 fetch_file_err -> failed
-{ phase: 'failed', reason: 'not_found' }
+{ _tag: 'failed', reason: 'not_found' }
 ```
 
 The first download now runs two effects in order: the fetch, then the save.

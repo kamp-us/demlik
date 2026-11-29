@@ -24,16 +24,16 @@ const ONE_EFFECT = `start -> downloading
 fetch_file_ok -> done
 start -> downloading
 fetch_file_err -> failed
-{ phase: 'failed', reason: 'not_found' }
+{ _tag: 'failed', reason: 'not_found' }
 `;
 
 /** What it must say the finished program prints: two effects, then the failure. */
 const TWO_EFFECTS = `start -> downloading
-fetch_file_ok -> downloading
+fetch_file_ok -> saving
 save_file_ok -> done
 start -> downloading
 fetch_file_err -> failed
-{ phase: 'failed', reason: 'not_found' }
+{ _tag: 'failed', reason: 'not_found' }
 `;
 
 /** Every block of the page that puts code in the reader's file, in page order. */
