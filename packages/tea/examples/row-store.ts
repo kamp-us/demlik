@@ -87,11 +87,19 @@ const store: FencedStore<Ticket> & DeletableStore<Ticket> = rowStore(
   options,
 );
 
+/**
+ * One request. A fenced run reports a lost fence or a failing handler to
+ * `onError`, not to `dispatch`, so the request collects what it heard and
+ * throws it: an empty sink would lose a second writer (ADR 0031).
+ */
 async function request(by: string): Promise<void> {
+  const failures: unknown[] = [];
   const booting = run(ticket, {
     store: rowStore(boundRow(table, "t1"), options),
     boot: "restored",
-    onError: () => {},
+    onError: (error) => {
+      failures.push(error);
+    },
   });
   const rt = await booting.ready;
   try {
@@ -99,6 +107,8 @@ async function request(by: string): Promise<void> {
   } finally {
     await rt.stop();
   }
+  if (failures.length > 0)
+    throw new AggregateError(failures, `claim by ${by} failed`);
 }
 
 await request("w1");

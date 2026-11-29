@@ -107,6 +107,7 @@ const PAGES: readonly Page[] = [
       "process-tree-effect.ts",
     ],
   },
+  { path: "docs/how-to/turn-a-lifecycle-into-a-machine.md" },
 ];
 
 const pageOf = (path: string): Page => {

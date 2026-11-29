@@ -13,6 +13,15 @@ guides use are each defined in the [glossary](../glossary.md).
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
   `@demlik/tea/testing/promise`, and `store.migrate`'s `Refusal`.
 
+## Adopt tea in existing code
+
+- [Turn an existing lifecycle into a machine](./turn-a-lifecycle-into-a-machine.md) —
+  list the writers, states and guards a status field already has, name the
+  hidden states, write the moves as one transitions table whose missing cells
+  refuse, pick the host that owns the save (`applyCell`, `rowStore`,
+  `useMachine`, `doStore`), delete the old writers, and prove the port with
+  parity, `drive` and a law.
+
 ## Run a machine somewhere
 
 - [Ignore an answer that arrives too late](./ignore-a-late-answer.md) — keep

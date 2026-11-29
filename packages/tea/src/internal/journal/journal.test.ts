@@ -409,37 +409,41 @@ describe(
   },
 );
 
-it("K5 passes a driver whose append grows 3.5x by under a millisecond, as SQLite did on CI", async () => {
-  const clock = { ticks: 0 };
-  const results = await journalConformance(
-    async () => {
-      const fixture = await memoryFixture();
-      return {
-        ...fixture,
-        async open() {
-          const journal = await fixture.open();
-          return {
-            ...journal,
-            // The CI run that failed: 0.22 ms at 10 records, 0.77 ms at 10,000
-            // (3.5x), the cost of a deeper index, not of reading the log.
-            async append(
-              stream: string,
-              records: readonly [string, ...string[]],
-            ) {
-              const prior = await journal.read(stream, 0);
-              clock.ticks += 0.22;
-              if (prior._tag === "read" && prior.head >= 1000)
-                clock.ticks += 0.55;
-              return journal.append(stream, records);
-            },
-          };
-        },
-      };
-    },
-    { records: 64, now: () => clock.ticks, repeats: 1 },
-  );
-  const k5 = results.find((result) => result.id === "K5");
-  expect(k5?.status, k5?.detail).toBe("passed");
+// It runs the whole K1–K8 kit, like the broken-driver cases above, so its suite takes their
+// budget on its `describe` (#575): about 1 s alone and over 5 s when the full suite shares the CPU.
+describe("a slow but conforming driver", { timeout: 120_000 }, () => {
+  it("K5 passes a driver whose append grows 3.5x by under a millisecond, as SQLite did on CI", async () => {
+    const clock = { ticks: 0 };
+    const results = await journalConformance(
+      async () => {
+        const fixture = await memoryFixture();
+        return {
+          ...fixture,
+          async open() {
+            const journal = await fixture.open();
+            return {
+              ...journal,
+              // The CI run that failed: 0.22 ms at 10 records, 0.77 ms at 10,000
+              // (3.5x), the cost of a deeper index, not of reading the log.
+              async append(
+                stream: string,
+                records: readonly [string, ...string[]],
+              ) {
+                const prior = await journal.read(stream, 0);
+                clock.ticks += 0.22;
+                if (prior._tag === "read" && prior.head >= 1000)
+                  clock.ticks += 0.55;
+                return journal.append(stream, records);
+              },
+            };
+          },
+        };
+      },
+      { records: 64, now: () => clock.ticks, repeats: 1 },
+    );
+    const k5 = results.find((result) => result.id === "K5");
+    expect(k5?.status, k5?.detail).toBe("passed");
+  });
 });
 
 it("refuses a racing expected head on shared memory storage", async () => {
