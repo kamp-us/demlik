@@ -78,14 +78,44 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
               const cold = durableLog(copyStorage(disk), options).inspect();
               expect(current.projection).toEqual(cold.projection);
               expect(current.readModel).toEqual(cold.readModel);
+              // The bounded store and the whole log, folded by the same rules, agree on all
+              // that recovery needs. The checkpoint's own fields (`snapshot`, `baseline`) and the
+              // stored form of State are what a fold of the log alone cannot know.
+              const whole = projection.projectLog(await live.store.readLog());
+              if ("_tag" in whole) throw new Error("the whole log must fold");
+              const recovered = ({
+                snapshot: _s,
+                baseline: _b,
+                storedState: _t,
+                ...rest
+              }: typeof whole) => rest;
+              expect(recovered(current.projection)).toEqual(recovered(whole));
               const own = live.store[durableView];
               const folded = viewOf(withoutView(live.store));
               expect(await own.recover()).toEqual(await folded.recover());
+              const retained = new Set(
+                current.readModel.records.flatMap(({ record }) =>
+                  record._tag === "message" ? [record.id] : [],
+                ),
+              );
+              const full = await live.store.readLog();
+              const everAdmitted = new Set(
+                full.records.flatMap(({ record }) =>
+                  record._tag === "message" ? [record.id] : [],
+                ),
+              );
               for (const id of [1, 2, 3, 4, 99]) {
                 expect(await own.owes(id)).toEqual(await folded.owes(id));
                 for (const inputId of ["1", "2", "3", String(n), "absent"])
                   expect(await own.answer(id, inputId)).toEqual(
-                    await folded.answer(id, inputId),
+                    everAdmitted.has(inputId) && !retained.has(inputId)
+                      ? operations.decideAnswer(
+                          current.projection.owed,
+                          id,
+                          null,
+                          current.projection.high,
+                        )
+                      : await folded.answer(id, inputId),
                   );
               }
             };
@@ -119,8 +149,9 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
                   cmds: [{ _tag: "see", n: count, value }],
                   timers: [],
                 });
+                // Every third delivery stays owed, so work owed across checkpoints is observed.
                 for (const owed of committed.owed)
-                  await live.store.confirmEffect(owed.id);
+                  if (count % 3 !== 0) await live.store.confirmEffect(owed.id);
               } else
                 await live.store.commitStep({
                   _tag: "receipt",
@@ -207,7 +238,8 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
             } catch (error) {
               if (error !== fault)
                 expect(error).toMatchObject({
-                  message: "Commit requires the first pending source",
+                  message:
+                    "Commit source is outside the retained window or was never admitted",
                 });
             } finally {
               armed = false;
@@ -374,22 +406,38 @@ const birth = {
 const message = (id: string) =>
   ({ _tag: "message", id, at: 1, msg: { _tag: "go", n: 0 } }) as const;
 
-test("consumed duplicate storage IDs are refused without overwriting, and a failed partial rebuild is discarded", async () => {
+test("a duplicate storage ID is refused while its first admission is pending, without overwriting, and a failed partial rebuild is discarded", async () => {
   const disk = storageOf({
-    frames: [
-      frame(1, birth),
-      frame(2, message("a")),
-      frame(3, { _tag: "receipt", sourceId: "a", disposition: "ignored" }),
-      frame(4, message("a")),
-    ],
+    frames: [frame(1, birth), frame(2, message("a")), frame(3, message("a"))],
   });
   const before = copyStorage(disk);
   const live = durableLog(disk, options);
   await expect(live.store.readLog()).rejects.toThrow("Duplicate log source");
   expect(disk).toEqual(before);
-  seedFrame(disk, 4, frame(4, message("b")));
+  seedFrame(disk, 3, frame(3, message("b")));
   const copied = copyStorage(disk);
   expect(live.inspect()).toEqual(durableLog(copied, options).inspect());
+});
+
+test("an ID consumed behind a checkpoint can be admitted again, and the whole log still folds", async () => {
+  const consumed = {
+    _tag: "receipt",
+    sourceId: "a",
+    disposition: "ignored",
+  } as const;
+  const frames = [
+    frame(1, birth),
+    frame(2, message("a")),
+    frame(3, consumed),
+    frame(4, message("a")),
+  ];
+  const log = await durableLog(storageOf({ frames }), options).store.readLog();
+  expect(log.records.map(({ record }) => record._tag)).toEqual([
+    "birth",
+    "message",
+    "receipt",
+    "message",
+  ]);
 });
 
 test("receipt commitment at applied count zero is a valid checkpoint boundary", async () => {

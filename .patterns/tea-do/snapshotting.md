@@ -101,6 +101,42 @@ EventSourcedBehavior[Command, Event, State](persistenceId, emptyState, commandHa
 - A snapshot store must be configured; without one, saving a snapshot fails at the point of the first
   snapshot, not at startup.
 
+## The TEA mapping: one fenced stream, and a checkpoint rides in its frame
+
+`eventSourcedStore` writes only the log stream. The applied commit that takes a checkpoint
+carries its `snapshot`, an `anchor` of the counters and unfinished work immediately before
+that record, and `checkpointAt` naming its own sequence. Subsequent frames carry the newest
+checkpoint position known to the writer. The pure cadence/manual table and `anchorOf` live
+in `packages/tea/src/internal/persistence/durable-log/operations.ts` and
+`packages/tea/src/internal/persistence/durable-log/projection.ts`; the store serializes their
+answer from retained stored forms, so schema transforms run once per value.
+
+`packages/tea/src/internal/persistence/log-store.ts` probes the log head, follows the newest
+frame's pointer and installs the checkpoint anchor before folding the frame and tail. An
+unusable pointer or anchor falls back to the retained whole log; a valid stale pointer
+replays more. The sibling checkpoint stream is read only in whole-log recovery for old
+logs. Acknowledging a checkpoint trims the live read model to the same records a cold
+recovery loads. `readLog()` always reads the entire history into a throwaway recovery.
+
+Only a log append advances the writer's expected head. `checkpoint()` merely requests that
+the next applied commit carry a checkpoint and performs no write. Anything stored outside
+the log must remain an unfenced hint: failure changes no store state, and staleness or torn
+bytes are detected against the log. The second-fence failure and the reason manual
+checkpoints changed are recorded in
+[ADR 0046](../../.decisions/0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md).
+
+A fenced write-path change ships with
+`packages/tea/src/internal/persistence/writer-interleaving.test.ts`: two fenced handles,
+every append point and outcome (`ok`, refused, lost acknowledgement), and takeover before,
+during or after. It asserts no rival transition is lost, a stale writer is refused, the
+rightful owner is never poisoned, only the log is written, and a cold wake equals the full
+fold. `packages/tea/src/internal/persistence/durable-log/rules.test.ts` compares live and
+cold projections and read models with full-log folds, leaving work owed across checkpoints.
+
+**Smell to remember:** a checkpoint or index written to another fenced stream, or a catch
+around such a write that clears the log store's cache. The failed second stream is removed;
+its error paths are not hardened into another fence.
+
 ## Decision guide
 
 | Situation | Approach | Why |
@@ -134,6 +170,7 @@ EventSourcedBehavior[Command, Event, State](persistenceId, emptyState, commandHa
 | Expecting `snapshotWhen` to also prune old snapshots/events | Only count-based retention deletes; predicate snapshots accumulate unless deletion is requested |
 | Assuming a snapshot lands exactly every N events when persisting batches | A multi-event persist snapshots after the whole batch, so the count drifts past N |
 | Relying on a snapshot store without configuring one | Startup succeeds, but the first snapshot save fails at runtime |
+| Writing a checkpoint to a second stream the writer fences too | A conflict, refusal or lost acknowledgement on that write can touch the log fence; keep the checkpoint in its transition's atomic append |
 
 ## See also
 

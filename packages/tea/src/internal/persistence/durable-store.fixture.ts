@@ -58,7 +58,6 @@ type Control = {
   resource?: FixtureJournal;
   handle?: Journal;
   ready?: Promise<void>;
-  checkpointHeads: Map<string, number>;
   snapshot?: Promise<Capture>;
 };
 const controls = new WeakMap<DurableStorage, Control>();
@@ -84,7 +83,6 @@ class Disk extends Map<string, string> implements DurableStorage {
       generation: 0,
       selection,
       tail: Promise.resolve(),
-      checkpointHeads: new Map(),
     });
     for (const [key, bytes] of entries) this.seed(key, bytes);
   }
@@ -129,10 +127,6 @@ export function storageOf(
     control(storage).disk.seed(
       `${observationKey(log.name)}/checkpoint`,
       log.checkpoint,
-    );
-    control(storage).checkpointHeads.set(
-      JSON.stringify([log.name ?? "default", "checkpoint"]),
-      1,
     );
   }
   return storage;
@@ -201,7 +195,6 @@ export function copyStorage(
   const original = control(storage);
   const copy = new Disk(original.disk, write, original.selection);
   const target = control(copy);
-  target.checkpointHeads = new Map(original.checkpointHeads);
   const resource = original.resource;
   if (resource) {
     // Capture precedes later writes even when the driver's reads yield before observing storage.
@@ -253,7 +246,7 @@ export function storageMutations(storage: DurableStorage) {
 export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
   storage: DurableStorage,
   options: EventSourcedOptions<S, M, C>,
-): ReturnType<typeof createLogStore<S, M, C>> {
+): Omit<ReturnType<typeof createLogStore<S, M, C>>, "readFull"> {
   const state = control(storage);
   const ensure = async (): Promise<Journal> => {
     if (state.closed) throw new Dropped();
@@ -313,7 +306,6 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
       log: (seq: number) => (seq === 1 ? root : `${root}/${seq}`),
       checkpoint: () => `${root}/checkpoint`,
     } satisfies Record<typeof kind, (seq: number) => string>;
-    if (kind === "checkpoint") state.checkpointHeads.set(stream, ack.head);
     for (const entry of ack.entries)
       state.disk.set(labels[kind](entry.seq), entry.record);
   };
@@ -407,15 +399,13 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
     });
   return {
     store,
+    held: () => current().held(),
     inspect() {
       const active = current();
       const saved = storedLog(storage, options.key);
       return active.inspect({
         entries: saved.frames.map((record, i) => ({ seq: i + 1, record })),
         checkpoint: saved.checkpoint,
-        checkpointHead: state.checkpointHeads.get(
-          JSON.stringify([options.key ?? "default", "checkpoint"]),
-        ),
       });
     },
   };

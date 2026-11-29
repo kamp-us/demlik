@@ -582,7 +582,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         "log. Dispatch the cancel Msg yourself.",
     );
   }
-  const consumed = new Set<string>();
   const turns = new Map<
     string,
     { admitted: Promise<void>; folded: Promise<void> }
@@ -1146,7 +1145,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     source: LogMessage<M>,
     recovering = false,
   ): Promise<readonly OwedEffect<C>[]> {
-    if (!session || consumed.has(source.id)) return [];
+    if (!session) return [];
     if (state === undefined) throw new Error("@demlik/tea: runtime not booted");
     if (session.poisoned()) throw session.poisoned();
     let transition: Transition<S, C> | null;
@@ -1165,7 +1164,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           },
         }),
       );
-      consumed.add(source.id);
       throw error;
     }
     if (transition === null) {
@@ -1176,7 +1174,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           disposition: "ignored",
         }),
       );
-      consumed.add(source.id);
       return [];
     }
     const [next, cmds] = transition;
@@ -1196,7 +1193,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const ext of extensions) ext.saveFailed?.(next, error);
       throw error;
     }
-    consumed.add(source.id);
     state = committed.state;
     if (!recovering)
       await publishLogged(
@@ -1271,7 +1267,8 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     const admitted = appended.then(() => {});
     // Reserve the turn synchronously; append acknowledgement never waits for a fold.
     const folded = enqueueStep(msg, origin, async () => {
-      await stepLogged((await appended).entry.record);
+      const ack = await appended;
+      if (ack.appended) await stepLogged(ack.entry.record);
     });
     const turn = { admitted, folded };
     turns.set(inputId, turn);
@@ -1381,7 +1378,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         );
         return;
       }
-      for (const sourceId of recovered.consumed) consumed.add(sourceId);
       state = recovered.state;
       // Pending sources can owe new work; hand it out only after all sources are consumed.
       const surviving = [...recovered.owed];

@@ -310,10 +310,44 @@ export function fileJournal(
   dir: string,
   options: { readonly fenced?: boolean } = {},
 ): Journal | FencedJournal {
-  const streams = new Map<
-    string,
-    { end: number; tail: number; rows: JournalEntry[] }
-  >();
+  const CACHED_UNITS = 4 << 20;
+  const MARK_EVERY = 256;
+  const SCAN_CHUNK = 1 << 20;
+  type Cached = {
+    end: number;
+    tail: number;
+    head: number;
+    rows: (JournalEntry | undefined)[];
+    start: number;
+    weight: number;
+    marks: { readonly records: number; readonly byte: number }[];
+  };
+  const fresh = (): Cached => ({
+    end: 0,
+    tail: 0,
+    head: 0,
+    rows: [],
+    start: 0,
+    weight: 0,
+    marks: [],
+  });
+  const streams = new Map<string, Cached>();
+  const keep = (info: Cached, entry: JournalEntry): void => {
+    info.rows.push(entry);
+    info.weight += entry.record.length;
+    while (info.weight > CACHED_UNITS && info.rows.length - info.start > 1) {
+      info.weight -= (info.rows[info.start] as JournalEntry).record.length;
+      info.rows[info.start++] = undefined;
+    }
+    if (info.start >= 1024 && info.start * 2 >= info.rows.length) {
+      info.rows = info.rows.slice(info.start);
+      info.start = 0;
+    }
+  };
+  const mark = (info: Cached, byte: number): void => {
+    if (info.head - (info.marks.at(-1)?.records ?? 0) >= MARK_EVERY)
+      info.marks.push({ records: info.head, byte });
+  };
   const fileNameOf = (stream: string) =>
     `${Array.from(Buffer.from(stream), (byte) => {
       const char = String.fromCharCode(byte);
@@ -340,11 +374,79 @@ export function fileJournal(
         };
 
   journalFs.mkdirSync(dir, { recursive: true });
-  function refresh(stream: string) {
-    const info = streams.get(stream) ?? { end: 0, tail: 0, rows: [] };
-    let fd: number;
+  // Keep only the current chunk and the incomplete frame while scanning storage.
+  function scan(
+    stream: string,
+    from: number,
+    until: number,
+    frame: (records: readonly string[], at: number) => void,
+  ): { end: number; tail: number } {
+    const fd = journalFs.openSync(path(stream), "r");
     try {
-      fd = journalFs.openSync(path(stream), "r");
+      const size = Math.min(journalFs.fstatSync(fd).size, until);
+      if (size < from) throw corruption("Storage shrank behind a reader");
+      let end = from;
+      let position = from;
+      let pending: Buffer = Buffer.alloc(0);
+      while (position < size) {
+        const chunk = Buffer.alloc(Math.min(SCAN_CHUNK, size - position));
+        let offset = 0;
+        while (offset < chunk.length) {
+          const count = journalFs.readSync(
+            fd,
+            chunk,
+            offset,
+            chunk.length - offset,
+            position + offset,
+          );
+          if (count === 0) throw new Error("Unexpected storage end");
+          offset += count;
+        }
+        position += chunk.length;
+        const bytes = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+        let start = 0;
+        for (
+          let lf = bytes.indexOf(10);
+          lf !== -1;
+          lf = bytes.indexOf(10, start)
+        ) {
+          let text: string;
+          try {
+            text = new TextDecoder("utf-8", { fatal: true }).decode(
+              bytes.subarray(start, lf),
+            );
+          } catch {
+            throw corruption("Invalid UTF-8 storage frame");
+          }
+          const records: unknown = JSON.parse(text);
+          if (
+            !Array.isArray(records) ||
+            records.length === 0 ||
+            !records.every((value: unknown) => typeof value === "string")
+          )
+            throw corruption("Invalid storage frame");
+          frame(records as string[], end);
+          end += lf + 1 - start;
+          start = lf + 1;
+        }
+        pending = Buffer.from(bytes.subarray(start));
+      }
+      return { end, tail: size - end };
+    } finally {
+      journalFs.closeSync(fd);
+    }
+  }
+  function refresh(stream: string): Cached {
+    const info = streams.get(stream) ?? fresh();
+    try {
+      const { end, tail } = scan(stream, info.end, Infinity, (records, at) => {
+        mark(info, at);
+        for (const record of records) keep(info, { seq: ++info.head, record });
+      });
+      info.end = end;
+      info.tail = tail;
+      streams.set(stream, info);
+      return info;
     } catch (error) {
       if (
         error instanceof Error &&
@@ -353,62 +455,40 @@ export function fileJournal(
         info.end === 0
       )
         return info;
+      streams.delete(stream);
       throw error;
     }
-    try {
-      const size = journalFs.fstatSync(fd).size;
-      if (size < info.end) throw corruption("Storage shrank behind a reader");
-      const raw = Buffer.alloc(size - info.end);
-      let offset = 0;
-      while (offset < raw.length) {
-        const count = journalFs.readSync(
-          fd,
-          raw,
-          offset,
-          raw.length - offset,
-          info.end + offset,
-        );
-        if (count === 0) throw new Error("Unexpected storage end");
-        offset += count;
-      }
-      const end = raw.lastIndexOf(10) + 1;
-      const added: JournalEntry[] = [];
-      let text: string;
-      try {
-        text = new TextDecoder("utf-8", { fatal: true }).decode(
-          raw.subarray(0, end),
-        );
-      } catch {
-        throw corruption("Invalid UTF-8 storage frame");
-      }
-      for (const line of text.split("\n").slice(0, -1)) {
-        const frame: unknown = JSON.parse(line);
-        if (
-          !Array.isArray(frame) ||
-          frame.length === 0 ||
-          !frame.every((value: unknown) => typeof value === "string")
-        ) {
-          throw corruption("Invalid storage frame");
-        }
-        for (const record of frame)
-          added.push({ seq: info.rows.length + added.length + 1, record });
-      }
-      for (const entry of added) info.rows.push(entry);
-      info.end += end;
-      info.tail = raw.length - end;
-      streams.set(stream, info);
-      return info;
-    } finally {
-      journalFs.closeSync(fd);
-    }
+  }
+  function behind(stream: string, after: number, info: Cached): JournalEntry[] {
+    let from: Cached["marks"][number] | undefined;
+    for (const mark of info.marks) if (mark.records <= after) from = mark;
+    const entries: JournalEntry[] = [];
+    let seq = from?.records ?? 0;
+    scan(stream, from?.byte ?? 0, info.end, (records) => {
+      for (const record of records)
+        if (++seq > after) entries.push({ seq, record });
+    });
+    return entries;
   }
   const base: Journal = {
     async read(stream, after) {
       try {
-        const { rows } = refresh(stream);
-        const start =
-          after < rows.length ? Math.max(0, Math.floor(after)) : rows.length;
-        return { _tag: "read", head: rows.length, entries: rows.slice(start) };
+        const info = refresh(stream);
+        const first = info.head - (info.rows.length - info.start);
+        const from = Math.max(0, Math.floor(after));
+        return {
+          _tag: "read",
+          head: info.head,
+          entries:
+            from >= first
+              ? (info.rows.slice(
+                  info.start +
+                    Math.min(from - first, info.rows.length - info.start),
+                ) as JournalEntry[])
+              : from < first
+                ? behind(stream, from, info)
+                : [],
+        };
       } catch (error) {
         return refusal(error, "read");
       }
@@ -418,7 +498,7 @@ export function fileJournal(
       try {
         const info = refresh(stream);
         const entries = records.map((record, i) => ({
-          seq: info.rows.length + i + 1,
+          seq: info.head + i + 1,
           record,
         }));
         const bytes = Buffer.from(`${JSON.stringify(records)}\n`);
@@ -440,11 +520,13 @@ export function fileJournal(
         } finally {
           journalFs.closeSync(fd);
         }
-        for (const entry of entries) info.rows.push(entry);
+        mark(info, info.end);
+        for (const entry of entries) keep(info, entry);
+        info.head += entries.length;
         info.end += bytes.length;
         info.tail = 0;
         streams.set(stream, info);
-        return { _tag: "appended", head: info.rows.length, entries };
+        return { _tag: "appended", head: info.head, entries };
       } catch (error) {
         streams.delete(stream);
         return refusal(error, "append", uncertain);
@@ -462,7 +544,7 @@ export function fileJournal(
       let attempted = false;
       try {
         return await withFileLock(dir, `${path(stream)}.lock`, async () => {
-          const head = refresh(stream).rows.length;
+          const head = refresh(stream).head;
           if (expected !== head)
             return { _tag: "journal_conflict", expected, head };
           attempted = true;

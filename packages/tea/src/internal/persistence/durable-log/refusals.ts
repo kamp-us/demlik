@@ -15,6 +15,7 @@ const messages = {
   invalid_confirmation: "Invalid confirmation",
   unknown_record: "Unknown durable log record",
   invalid_checkpoint_boundary: "Invalid checkpoint boundary",
+  invalid_checkpoint_anchor: "Invalid checkpoint anchor",
   invalid_source_receipt: "Invalid source receipt",
   invalid_ordering: "Invalid durable log ordering",
   duplicate_birth_record: "Duplicate birth",
@@ -24,6 +25,8 @@ const messages = {
   unsupported_log_protocol: "Unsupported durable log protocol",
   invalid_committed_record: "Invalid committed record",
   not_first_pending_source: "Commit requires the first pending source",
+  commit_outside_window:
+    "Commit source is outside the retained window or was never admitted",
   unsupported_checkpoint_protocol: "Unsupported checkpoint protocol",
   admission_before_birth: "A log requires birth before admission",
   birth_on_nonempty_log: "Duplicate birth",

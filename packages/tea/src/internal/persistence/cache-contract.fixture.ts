@@ -27,6 +27,12 @@ const message = (id: string) => ({
   at: 0,
   msg: { _tag: "go" as const },
 });
+/** A first call on an empty log reads the log's head and the sibling stream 0.39 wrote checkpoints to. */
+const EMPTY_READS = 2;
+/** A first call on a log with no checkpoint: its head, its newest record, all of it, the sibling stream. */
+const UNANCHORED_READS = 4;
+/** `readLog` recovers the whole history into a throwaway: the log and the sibling stream. */
+const FULL_READS = 2;
 function counted(base: Journal) {
   const calls = { reads: 0, appends: 0 };
   const driver: Journal = {
@@ -78,7 +84,7 @@ export function cacheContract(
         : eventSourcedStore(c.driver, options);
       try {
         await live.commitStep(birth);
-        expect(c.calls.reads).toBe(2);
+        expect(c.calls.reads).toBe(EMPTY_READS);
         c.clear();
         for (let i = 0; i < 1000; i++) {
           await live.appendMessage(message(String(i)));
@@ -93,7 +99,7 @@ export function cacheContract(
         expect(c.calls).toEqual({ reads: 0, appends: 2000 });
         expect(await live.load()).toEqual({ n: 1000 });
         expect((await live.readLog()).records).toHaveLength(2001);
-        expect(c.calls).toEqual({ reads: 0, appends: 2000 });
+        expect(c.calls).toEqual({ reads: FULL_READS, appends: 2000 });
         console.info(JSON.stringify({ case: "loaded-1000", name, ...c.calls }));
         await live.appendMessage(message("checkpoint"));
         c.clear();
@@ -151,7 +157,7 @@ export function cacheContract(
             });
             const recovered = await first.readLog();
             expect(recovered.records).toHaveLength(2);
-            expect(c.calls).toEqual({ reads: 2, appends: 1 });
+            expect(c.calls).toEqual({ reads: FULL_READS, appends: 1 });
             expect(recovered).toEqual(
               await eventSourcedStore(other, options).readLog(),
             );
@@ -232,13 +238,13 @@ export function cacheContract(
           ).rejects.toMatchObject({ cause: refusal });
           expect(c.calls.reads).toBe(0);
           const recovered = await live.readLog();
-          expect(c.calls.reads).toBe(2);
+          expect(c.calls.reads).toBe(FULL_READS);
           expect(recovered.records).toHaveLength(applied ? 2 : 1);
           expect(recovered).toEqual(
             await eventSourcedStore(base, options).readLog(),
           );
           await live.appendMessage(message("after-recovery"));
-          expect(c.calls.reads).toBe(2);
+          expect(c.calls.reads).toBe(FULL_READS + UNANCHORED_READS);
         } finally {
           await fixture.close();
         }

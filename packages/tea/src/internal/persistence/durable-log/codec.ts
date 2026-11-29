@@ -1,4 +1,5 @@
 /** Protocol bytes and schema decoding stay at the storage boundary. */
+import type { DeliveryId } from "../../../pure/core";
 import type {
   EventSourcedOptions,
   LoggedTimer,
@@ -7,8 +8,8 @@ import type {
   PersistedLogRecord,
   Schema,
 } from "../../../runtime-types";
-import type { EffectOwed } from "./durable-effects";
-import type { CheckpointState } from "./projection";
+import type { EffectOwed, OwedEffect } from "./durable-effects";
+import type { Admission, CheckpointState } from "./projection";
 import { ok, type Result } from "./refusals";
 
 function object(raw: unknown): Result<Readonly<Record<string, unknown>>> {
@@ -79,6 +80,18 @@ function timer<M>(raw: unknown, schema: Schema<M>): Result<LoggedTimer<M>> {
   });
 }
 
+function owedEvent<C>(raw: unknown, schema: Schema<C>): Result<EffectOwed<C>> {
+  const parsed = object(raw);
+  if (parsed._tag !== "ok") return parsed;
+  const event = parsed.value;
+  if (event._tag !== "effect_owed") return { _tag: "invalid_owed_event" };
+  const id = integer(event.id, 1);
+  if (id._tag !== "ok") return id;
+  const effect = value(schema, event.effect);
+  if (effect._tag !== "ok") return effect;
+  return ok({ _tag: "effect_owed", id: id.value, effect: effect.value });
+}
+
 type Protocol = 2 | 3;
 const protocols = {
   2: () => ok(undefined),
@@ -124,17 +137,7 @@ function record<S, M, C>(
   const work = () => {
     const state = value(options.state, r.state);
     if (state._tag !== "ok") return state;
-    const owed = array(r.owed, (raw): Result<EffectOwed<C>> => {
-      const parsed = object(raw);
-      if (parsed._tag !== "ok") return parsed;
-      const e = parsed.value;
-      if (e._tag !== "effect_owed") return { _tag: "invalid_owed_event" };
-      const id = integer(e.id, 1);
-      if (id._tag !== "ok") return id;
-      const effect = value(options.command, e.effect);
-      if (effect._tag !== "ok") return effect;
-      return ok({ _tag: "effect_owed", id: id.value, effect: effect.value });
-    });
+    const owed = array(r.owed, (raw) => owedEvent(raw, options.command));
     if (owed._tag !== "ok") return owed;
     const timers = array(r.timers, (raw) => timer(raw, options.message));
     if (timers._tag !== "ok") return timers;
@@ -214,6 +217,7 @@ function record<S, M, C>(
 
 export type DecodedFrame<S, M, C> = {
   readonly row: PersistedLogRecord<LogRecord<S, M, C>>;
+  readonly storedRecord: Readonly<Record<string, unknown>>;
   readonly storedState: unknown;
   readonly snapshot: Result<CheckpointMetadata | null>;
 };
@@ -247,15 +251,22 @@ export function decodeFrame<S, M, C>(
   const snapshot = checkpointMetadata(raw.value.snapshot ?? null);
   return ok({
     row: { seq: seq.value, record: decoded.value },
+    storedRecord: stored.value,
     storedState: stored.value.state,
     snapshot,
   });
 }
 
+export type FrameCheckpoint = {
+  readonly through: number;
+  readonly anchor: StoredAnchor;
+};
+
 export function encodeFrame<S, M, C>(
   entry: LogRecord<S, M, C>,
   seq: number,
-  checkpointThrough: number | null,
+  checkpoint: FrameCheckpoint | null,
+  checkpointAt: number | null,
   options: EventSourcedOptions<S, M, C>,
 ): Result<DecodedFrame<S, M, C> & { readonly bytes: string }> {
   const protocol =
@@ -269,11 +280,17 @@ export function encodeFrame<S, M, C>(
   const raw = JSON.parse(bytes) as {
     readonly record: unknown;
     snapshot: unknown;
+    anchor?: unknown;
+    checkpointAt?: number;
   };
   const stored = object(raw.record);
   if (stored._tag !== "ok") return stored;
-  if (checkpointThrough !== null) {
-    raw.snapshot = { through: checkpointThrough, state: stored.value.state };
+  if (checkpoint !== null || checkpointAt !== null) {
+    if (checkpoint !== null) {
+      raw.snapshot = { through: checkpoint.through, state: stored.value.state };
+      raw.anchor = checkpoint.anchor;
+    }
+    if (checkpointAt !== null) raw.checkpointAt = checkpointAt;
     bytes = JSON.stringify(raw);
   }
   const decoded = record(stored.value, options, protocol);
@@ -282,6 +299,7 @@ export function encodeFrame<S, M, C>(
   return ok({
     bytes,
     row: { seq, record: decoded.value },
+    storedRecord: stored.value,
     storedState: stored.value.state,
     snapshot,
   });
@@ -318,12 +336,117 @@ export function checkpointState<S>(
     : { _tag: "state_rejected" };
 }
 
-export function encodeCheckpoint(
-  through: number,
-  storedState: unknown,
-): string {
-  return JSON.stringify({
-    protocol: 2,
-    snapshot: { through, state: storedState },
+/** Stored forms keep schema transforms from running a second time on checkpointed work. */
+export type StoredAnchor = {
+  readonly applied: number;
+  readonly baseline: number;
+  readonly through: number;
+  readonly high: DeliveryId;
+  readonly pending: readonly {
+    readonly seq: number;
+    readonly record: unknown;
+  }[];
+  readonly owed: readonly unknown[];
+  readonly settled: readonly { readonly id: string; readonly seq: number }[];
+};
+
+export type DecodedAnchor<M, C> = {
+  readonly applied: number;
+  readonly baseline: number;
+  readonly through: number;
+  readonly high: DeliveryId;
+  readonly pending: readonly Admission<M>[];
+  readonly owed: readonly OwedEffect<C>[];
+  readonly settled: StoredAnchor["settled"];
+  readonly stored: StoredAnchor;
+};
+
+export function framePointer(bytes: string | undefined): number | undefined {
+  if (bytes === undefined) return undefined;
+  try {
+    const raw = object(JSON.parse(bytes));
+    if (raw._tag !== "ok") return undefined;
+    const at = integer(raw.value.checkpointAt, 1);
+    return at._tag === "ok" ? at.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function frameAnchor(bytes: string): unknown {
+  try {
+    const raw = object(JSON.parse(bytes));
+    return raw._tag === "ok" ? raw.value.anchor : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function decodeAnchor<S, M, C>(
+  raw: unknown,
+  options: EventSourcedOptions<S, M, C>,
+): Result<DecodedAnchor<M, C>> {
+  const parsed = object(raw);
+  if (parsed._tag !== "ok") return parsed;
+  const a = parsed.value;
+  const applied = integer(a.applied);
+  if (applied._tag !== "ok") return applied;
+  const baseline = integer(a.baseline);
+  if (baseline._tag !== "ok") return baseline;
+  const through = integer(a.through);
+  if (through._tag !== "ok") return through;
+  const high = integer(a.high);
+  if (high._tag !== "ok") return high;
+  const pending = array(a.pending, (raw): Result<Admission<M>> => {
+    const entry = object(raw);
+    if (entry._tag !== "ok") return entry;
+    const seq = integer(entry.value.seq, 1);
+    if (seq._tag !== "ok") return seq;
+    const stored = object(entry.value.record);
+    if (stored._tag !== "ok") return stored;
+    const decoded = record(
+      stored.value,
+      options,
+      stored.value.answerTo === undefined ? 2 : 3,
+    );
+    if (decoded._tag !== "ok") return decoded;
+    return decoded.value._tag === "message"
+      ? ok({ seq: seq.value, record: decoded.value })
+      : { _tag: "invalid_checkpoint_anchor" };
+  });
+  if (pending._tag !== "ok") return pending;
+  const owed = array(a.owed, (raw): Result<OwedEffect<C>> => {
+    const event = owedEvent(raw, options.command);
+    return event._tag === "ok"
+      ? ok({ id: event.value.id, effect: event.value.effect })
+      : event;
+  });
+  if (owed._tag !== "ok") return owed;
+  const settled = array(a.settled, (raw) => {
+    const entry = object(raw);
+    if (entry._tag !== "ok") return entry;
+    const id = identity(entry.value.id);
+    if (id._tag !== "ok") return id;
+    const seq = integer(entry.value.seq, 1);
+    return seq._tag === "ok" ? ok({ id: id.value, seq: seq.value }) : seq;
+  });
+  if (settled._tag !== "ok") return settled;
+  return ok({
+    applied: applied.value,
+    baseline: baseline.value,
+    through: through.value,
+    high: high.value,
+    pending: pending.value,
+    owed: owed.value,
+    settled: settled.value,
+    stored: {
+      applied: applied.value,
+      baseline: baseline.value,
+      through: through.value,
+      high: high.value,
+      pending: a.pending as StoredAnchor["pending"],
+      owed: a.owed as StoredAnchor["owed"],
+      settled: settled.value,
+    },
   });
 }

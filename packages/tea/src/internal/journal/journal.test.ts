@@ -79,6 +79,7 @@ const broken = {
   reordersRead: "K1",
   ignoresAfter: "K2",
   slicesFromEnd: "K2",
+  forgetsRowsBehindItsCache: "K2",
   crossesStreams: "K6",
   dropsIsolatedStream: "K6",
   acceptsStaleExpected: "K7",
@@ -270,6 +271,15 @@ const mutations = {
       const result = await journal.read(stream, 0);
       return result._tag === "read"
         ? { ...result, entries: result.entries.slice(after) }
+        : result;
+    },
+  }),
+  forgetsRowsBehindItsCache: ({ journal }) => ({
+    ...journal,
+    async read(stream, after) {
+      const result = await journal.read(stream, after);
+      return result._tag === "read"
+        ? { ...result, entries: result.entries.slice(-8) }
         : result;
     },
   }),

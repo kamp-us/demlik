@@ -134,10 +134,14 @@ export function receiptContract(
     const program = programFor();
     const live = await driver(program, store);
     for (let n = 0; n < 4; n += 1) await live.dispatch({ _tag: "apply" });
-    const stable = live.getState();
     await sendReceipt(live, "ignore");
-    if (kind === "manual")
-      expect(await durableStore(disk, options).checkpoint()).toBe(true);
+    if (kind === "manual") {
+      // A manual checkpoint rides on the next applied commit, past the trailing receipt.
+      expect(await store.checkpoint()).toBe(true);
+      await live.dispatch({ _tag: "apply" });
+    }
+    const stable = live.getState();
+    await live.stop(); // the last commit is durable once the run has stopped
     const frames = records(disk);
     const lastAppliedMessage = frames
       .filter(
@@ -162,7 +166,7 @@ export function receiptContract(
       durableStore(copyStorage(disk), options),
     );
     expect(wake.getState()).toEqual(stable);
-    expect(wake.getState()).toEqual({ n: 9 });
+    expect(wake.getState()).toEqual({ n: kind === "manual" ? 11 : 9 });
     await wake.stop();
     await live.stop();
   });

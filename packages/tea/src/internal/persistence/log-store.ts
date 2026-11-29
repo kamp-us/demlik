@@ -5,6 +5,7 @@ import {
   type EventSourcedOptions,
   type FencedStore,
   type LoggedStore,
+  type LogRead,
   type LogRecord,
   type LogStep,
   type PersistedLogRecord,
@@ -14,7 +15,6 @@ import {
 import type {
   FencedJournal,
   Journal,
-  JournalAppend,
   JournalConflict,
   JournalEntry,
   JournalRead,
@@ -23,28 +23,27 @@ import type {
 import {
   type CheckpointMetadata,
   checkpointState,
+  type DecodedAnchor,
   type DecodedFrame,
+  decodeAnchor,
   decodeCheckpoint,
   decodeFrame,
-  encodeCheckpoint,
   encodeFrame,
+  frameAnchor,
+  framePointer,
   integer,
+  type StoredAnchor,
 } from "./durable-log/codec";
 
 import {
-  consumedSources,
   durableView,
   durableViewOf,
   type ViewCapable,
 } from "./durable-log/format";
-import {
-  decide,
-  type Operation,
-  response,
-  type Write,
-} from "./durable-log/operations";
+import { decide, type Operation, response } from "./durable-log/operations";
 import {
   type Admission,
+  type Anchor,
   type Birth,
   type CheckpointBoundary,
   type CheckpointInput,
@@ -52,6 +51,7 @@ import {
   type FoldBoundary,
   type FoldInput,
   fold,
+  installAnchor,
   installCheckpoint,
   type Projection,
   type SourceCommit,
@@ -63,9 +63,12 @@ import {
   refusalMessage,
 } from "./durable-log/refusals";
 
+type Recovery = "anchored" | "full";
+
 export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   journal: Journal,
   options: EventSourcedOptions<S, M, C> & { readonly fenced?: boolean },
+  recovery: Recovery = "anchored",
 ) {
   type Row = PersistedLogRecord<LogRecord<S, M, C>>;
   type SourcePlace = {
@@ -74,17 +77,24 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     readonly appliedCount: number | null;
   };
   type ReadModel = {
-    records: Row[];
+    rows: Map<number, Row>;
+    admissions: Map<number, SourcePlace>;
+    settled: Map<string, number>;
     places: Map<string, SourcePlace>;
     appliedCount: number;
   };
   const emptyModel = (): ReadModel => ({
-    records: [],
+    rows: new Map(),
+    admissions: new Map(),
+    settled: new Map(),
     places: new Map(),
     appliedCount: 0,
   });
+  // Checkpoints copy bytes from storage, never already transformed program values.
+  type Stored = { pending: Map<number, unknown>; owed: Map<number, unknown> };
+  const emptyStored = (): Stored => ({ pending: new Map(), owed: new Map() });
   const key = JSON.stringify([options.key ?? "default", "log"]);
-  const checkpointKey = JSON.stringify([
+  const legacyCheckpointKey = JSON.stringify([
     options.key ?? "default",
     "checkpoint",
   ]);
@@ -93,10 +103,10 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     throw new Error("snapshotEvery must be a positive safe integer");
   let projection: Projection<S, M, C> = emptyProjection();
   let readModel = emptyModel();
-  let checkpointHead = 0;
-  let checkpointText: string | undefined;
+  let stored = emptyStored();
+  let checkpointWanted = false;
+  let checkpointAt = 0;
   let expected: number | undefined;
-  let expectedCheckpoint: number | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(use: () => Promise<T>): Promise<T> => {
     const next = tail.then(use);
@@ -113,8 +123,12 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     if (isRefusal(result)) throw new Error(refusalMessage(result));
     return result;
   };
+  const indexPlace = (id: string, place: SourcePlace): void => {
+    readModel.places.set(id, place);
+    readModel.admissions.set(place.admission, place);
+  };
   const admissionAt = (seq: number): Admission<M> | null => {
-    const row = readModel.records[seq - 1];
+    const row = readModel.rows.get(seq);
     return row?.record._tag === "message"
       ? { seq: row.seq, record: row.record }
       : null;
@@ -124,8 +138,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     return place === undefined ? null : admissionAt(place.admission);
   };
   const sourceCommitAt = (seq: number | null): SourceCommit<S, M, C> | null => {
-    const record =
-      seq === null ? undefined : readModel.records[seq - 1]?.record;
+    const record = seq === null ? undefined : readModel.rows.get(seq)?.record;
     return record?._tag === "applied" || record?._tag === "receipt"
       ? record
       : null;
@@ -133,7 +146,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const checkpointSource = (through: number): CheckpointBoundary<S, M, C> => {
     const admission = admissionAt(through);
     if (admission === null) return null;
-    const place = readModel.places.get(admission.record.id);
+    const place = readModel.admissions.get(through);
     return place === undefined
       ? null
       : {
@@ -153,7 +166,19 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       ? null
       : { ...metadata, source: checkpointSource(metadata.through) };
 
-  const indexRecord = (row: Row): Admission<M> | null => {
+  const settledAfter = (): readonly (readonly [string, number])[] => {
+    const closed = [...readModel.places].flatMap(([id, place]) =>
+      place.commit === null ? [] : [[id, place.commit] as const],
+    );
+    return [...readModel.settled, ...closed].slice(
+      -Math.max(every, closed.length),
+    );
+  };
+
+  const indexRecord = (
+    row: Row,
+    storedRecord: Readonly<Record<string, unknown>>,
+  ): Admission<M> | null => {
     type Cases = {
       [K in LogRecord<S, M, C>["_tag"]]: (
         record: Extract<LogRecord<S, M, C>, { _tag: K }>,
@@ -162,40 +187,53 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     const commitment = (record: SourceCommit<S, M, C>): null => {
       const place = readModel.places.get(record.sourceId);
       if (place !== undefined)
-        readModel.places.set(record.sourceId, {
+        indexPlace(record.sourceId, {
           ...place,
           commit: row.seq,
           appliedCount: readModel.appliedCount,
         });
       return null;
     };
+    const keepWork = (record: { readonly owed: readonly { id: number }[] }) => {
+      const written = storedRecord.owed as readonly unknown[];
+      record.owed.forEach(({ id }, i) => {
+        stored.owed.set(id, written[i]);
+      });
+    };
     const index = {
-      birth: () => null,
+      birth: (record) => {
+        keepWork(record);
+        return null;
+      },
       message: (record) => {
         const previous = readModel.places.get(record.id);
-        readModel.places.set(record.id, {
+        indexPlace(record.id, {
           admission: row.seq,
           commit: null,
           appliedCount: null,
         });
-        return previous === undefined ? null : admissionAt(previous.admission);
+        stored.pending.set(row.seq, storedRecord);
+        return previous === undefined || previous.commit !== null
+          ? null
+          : admissionAt(previous.admission);
       },
       applied: (record) => {
         readModel.appliedCount += 1;
+        keepWork(record);
         return commitment(record);
       },
       receipt: commitment,
       confirmed: () => null,
     } satisfies Cases;
     const previous = index[row.record._tag](row.record as never);
-    readModel.records.push(row);
+    readModel.rows.set(row.seq, row);
     return previous;
   };
   const add = (frame: DecodedFrame<S, M, C>): FoldInput<S, M, C> => {
     const input = {
       row: frame.row,
       storedState: frame.storedState,
-      stored: indexRecord(frame.row),
+      stored: indexRecord(frame.row, frame.storedRecord),
     };
     if (frame.snapshot._tag !== "ok")
       return { ...input, snapshot: null, checkpointRefusal: frame.snapshot };
@@ -204,7 +242,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const apply = (inputs: Iterable<FoldInput<S, M, C> | LogRefusal>): void => {
     [projection] = requireVerb(fold(projection, inputs, boundary));
   };
-  const acceptCheckpoint = (bytes: string): void => {
+  const acceptLegacyCheckpoint = (bytes: string): void => {
     const checkpoint = checkpointInput(requireValue(decodeCheckpoint(bytes)));
     projection = requireVerb(
       installCheckpoint(projection, checkpoint, boundary),
@@ -235,31 +273,98 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     }
     apply(inputs());
   };
-  const reset = (): void => {
+  const resetModel = (): void => {
     projection = emptyProjection();
     readModel = emptyModel();
-    checkpointHead = 0;
-    checkpointText = undefined;
-    loaded = true;
+    stored = emptyStored();
+  };
+  const trim = (
+    through: number,
+    keep: ReadonlySet<number>,
+    settled: StoredAnchor["settled"],
+  ): void => {
+    readModel.settled = new Map(settled.map(({ id, seq }) => [id, seq]));
+    const gone = (seq: number) => seq < through && !keep.has(seq);
+    for (const seq of readModel.rows.keys())
+      if (gone(seq)) readModel.rows.delete(seq);
+    for (const [id, place] of readModel.places)
+      if (gone(place.admission)) readModel.places.delete(id);
+    for (const seq of readModel.admissions.keys())
+      if (gone(seq)) readModel.admissions.delete(seq);
+    for (const seq of stored.pending.keys())
+      if (gone(seq)) stored.pending.delete(seq);
+    const owed = new Set(projection.owed.map(({ id }) => id));
+    for (const id of stored.owed.keys())
+      if (!owed.has(id)) stored.owed.delete(id);
+  };
+  const install = (a: DecodedAnchor<M, C>, version: number): void => {
+    projection = requireVerb(installAnchor<S, M, C>(a, version));
+    readModel.appliedCount = a.applied;
+    readModel.settled = new Map(a.settled.map(({ id, seq }) => [id, seq]));
+    a.pending.forEach((admission, i) => {
+      readModel.rows.set(admission.seq, admission);
+      indexPlace(admission.record.id, {
+        admission: admission.seq,
+        commit: null,
+        appliedCount: null,
+      });
+      stored.pending.set(admission.seq, a.stored.pending[i]?.record);
+    });
+    a.owed.forEach(({ id }, i) => {
+      stored.owed.set(id, a.stored.owed[i]);
+    });
+  };
+  const adopt = (entries: readonly JournalEntry[]): boolean => {
+    const entry = entries[0];
+    const raw = entry === undefined ? undefined : frameAnchor(entry.record);
+    if (entry === undefined || raw === undefined) return false;
+    try {
+      install(requireValue(decodeAnchor(raw, options)), entry.seq - 1);
+      accept(entries);
+      if (readModel.rows.get(entry.seq)?.record._tag === "applied") {
+        checkpointAt = entry.seq;
+        return true;
+      }
+    } catch {}
+    resetModel();
+    return false;
+  };
+  const readOf = async (
+    stream: string,
+    after: number,
+  ): Promise<JournalRead> => {
+    const result = await journal.read(stream, after);
+    if (result._tag !== "read") edge(result);
+    return result as JournalRead;
   };
   const read = async (): Promise<void> => {
     if (loaded) return;
     try {
-      reset();
-      const current = await journal.read(key, projection.version);
-      if (current._tag !== "read") edge(current);
-      const read = current as JournalRead;
-      expected = read.head;
-      accept(read.entries);
-      const checkpoint = await journal.read(checkpointKey, checkpointHead);
-      if (checkpoint._tag !== "read") edge(checkpoint);
-      const saved = checkpoint as JournalRead;
-      expectedCheckpoint = saved.head;
-      for (const entry of saved.entries) {
-        acceptCheckpoint(entry.record);
-        checkpointText = entry.record;
+      resetModel();
+      checkpointAt = 0;
+      let window: JournalRead | undefined;
+      if (recovery === "anchored") {
+        const head = await readOf(key, Number.MAX_SAFE_INTEGER);
+        if (head.head === 0) window = head;
+        else {
+          const newest = await readOf(key, head.head - 1);
+          const at = framePointer(newest.entries.at(-1)?.record);
+          if (at !== undefined && at <= newest.head) {
+            const from =
+              at === newest.head ? newest : await readOf(key, at - 1);
+            if (adopt(from.entries)) window = from;
+          }
+        }
       }
-      checkpointHead = saved.head;
+      if (window === undefined || projection.version === 0) {
+        window ??= await readOf(key, 0);
+        accept(window.entries);
+        const legacy = await readOf(legacyCheckpointKey, 0);
+        for (const entry of legacy.entries)
+          acceptLegacyCheckpoint(entry.record);
+      }
+      expected = window.head;
+      loaded = true;
     } catch (error) {
       loaded = false;
       throw error;
@@ -268,139 +373,160 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
 
   type Input =
     | LogStep<S, M, C>
-    | Extract<Operation<S, M, C>, { _tag: "confirm_effect" | "checkpoint" }>
-    | Omit<Extract<Operation<S, M, C>, { _tag: "append_message" }>, "stored">;
-  const operation = (input: Input): Operation<S, M, C> => {
+    | Omit<Extract<Operation<S, M, C>, { _tag: "checkpoint" }>, "requested">
+    | Extract<Operation<S, M, C>, { _tag: "confirm_effect" }>
+    | Omit<
+        Extract<Operation<S, M, C>, { _tag: "append_message" }>,
+        "stored" | "settled"
+      >;
+  const operation = async (input: Input): Promise<Operation<S, M, C>> => {
     type Cases = {
       [K in Input["_tag"]]: (
         input: Extract<Input, { _tag: K }>,
-      ) => Operation<S, M, C>;
+      ) => Operation<S, M, C> | Promise<Operation<S, M, C>>;
     };
-    const sourceCommit = (sourceId: string): SourceCommit<S, M, C> | null => {
+    const sourceCommit = async (
+      sourceId: string,
+    ): Promise<SourceCommit<S, M, C> | null> => {
       const place = readModel.places.get(sourceId);
-      return sourceCommitAt(place?.commit ?? null);
+      const seq =
+        place === undefined ? readModel.settled.get(sourceId) : place.commit;
+      if (seq === undefined || seq === null) return null;
+      const retained = sourceCommitAt(seq);
+      if (retained !== null) return retained;
+      const read = await readOf(key, seq - 1);
+      const entry = read.entries[0];
+      if (entry?.seq !== seq)
+        throw new Error("A retained commitment is missing");
+      const record = requireValue(decodeFrame(entry.record, options)).row
+        .record;
+      if (
+        (record._tag !== "applied" && record._tag !== "receipt") ||
+        record.sourceId !== sourceId
+      )
+        throw new Error("Invalid retained commitment");
+      return record;
     };
     const facts = {
       append_message: (op) => ({
         _tag: "append_message",
         message: op.message,
         stored: admittedAs(op.message.id),
+        settled: readModel.settled.has(op.message.id),
       }),
       birth: (step) => {
-        const record = readModel.records[0]?.record;
+        const record = readModel.rows.get(1)?.record;
         const committed: Birth<S, M, C> | null =
           record?._tag === "birth" ? record : null;
         return { _tag: "birth", step, committed };
       },
-      applied: (step) => ({
+      applied: async (step) => ({
         _tag: "applied",
         step,
-        committed: sourceCommit(step.sourceId),
+        committed: await sourceCommit(step.sourceId),
+        manual: checkpointWanted,
       }),
-      receipt: (step) => ({
+      receipt: async (step) => ({
         _tag: "receipt",
         step,
-        committed: sourceCommit(step.sourceId),
+        committed: await sourceCommit(step.sourceId),
       }),
       confirm_effect: (op) => ({
         _tag: "confirm_effect",
         id: requireValue(integer(op.id, 1)),
       }),
-      checkpoint: (op) => op,
+      checkpoint: () => ({ _tag: "checkpoint", requested: checkpointWanted }),
     } satisfies Cases;
     return facts[input._tag](input as never);
+  };
+  const storedAnchor = (anchor: Anchor): StoredAnchor => {
+    const form = (map: ReadonlyMap<number, unknown>, id: number): unknown => {
+      if (!map.has(id))
+        throw new Error("A checkpoint's stored form is missing");
+      return map.get(id);
+    };
+    return {
+      applied: anchor.applied,
+      baseline: anchor.baseline,
+      through: anchor.through,
+      high: anchor.high,
+      pending: anchor.pending.map((seq) => ({
+        seq,
+        record: form(stored.pending, seq),
+      })),
+      owed: anchor.owed.map((id) => form(stored.owed, id)),
+      settled: settledAfter().map(([id, seq]) => ({ id, seq })),
+    };
   };
   const mutate = async <K extends Input["_tag"]>(
     input: Input & { readonly _tag: K },
   ) => {
     await read();
     const before = projection;
-    const op = operation(input) as Operation<S, M, C> & { readonly _tag: K };
+    const op = (await operation(input)) as Operation<S, M, C> & {
+      readonly _tag: K;
+    };
     const [, writes] = requireVerb(
       decide(projection, op, { snapshotEvery: every }),
     );
-    let stored: Row | null = null;
     const prepareResponse = (row: Row | null) =>
       structuredClone(
         requireVerb(response<S, M, C, K>(before, op, row, writes)),
       );
-    let prepared: ReturnType<typeof prepareResponse> | undefined;
     let writeStarted = false;
-    type Plan = {
-      readonly stream: string;
-      readonly bytes: string;
-      readonly expected: number;
-      readonly acknowledge: (ack: JournalAppend) => void;
-    };
-    const interpreters = {
-      append_record: (
-        write: Extract<Write<S, M, C>, { _tag: "append_record" }>,
-      ): Plan => {
-        const frame = requireValue(
+    try {
+      let newest = checkpointAt;
+      let stamped: StoredAnchor | undefined;
+      const frames = writes.map((write, i) => {
+        const seq = projection.version + 1 + i;
+        if (write.checkpoint !== null) {
+          newest = seq;
+          stamped = storedAnchor(write.checkpoint.anchor);
+        }
+        return requireValue(
           encodeFrame(
             write.record,
-            projection.version + 1,
-            write.checkpointThrough,
+            seq,
+            write.checkpoint === null || stamped === undefined
+              ? null
+              : { through: write.checkpoint.through, anchor: stamped },
+            newest === 0 ? null : newest,
             options,
           ),
         );
-        prepared = prepareResponse(frame.row);
-        return {
-          stream: key,
-          bytes: frame.bytes,
-          expected: expected ?? 0,
-          acknowledge(ack) {
-            expected = ack.head;
-            accept(ack.entries);
-            stored = readModel.records.at(-1) ?? null;
-            prepared = undefined;
-          },
-        };
-      },
-      write_checkpoint: (
-        write: Extract<Write<S, M, C>, { _tag: "write_checkpoint" }>,
-      ): Plan => ({
-        stream: checkpointKey,
-        bytes: encodeCheckpoint(write.through, write.storedState),
-        expected: expectedCheckpoint ?? 0,
-        acknowledge(ack) {
-          expectedCheckpoint = ack.head;
-          for (const entry of ack.entries) {
-            acceptCheckpoint(entry.record);
-            checkpointText = entry.record;
-          }
-          checkpointHead = ack.head;
-        },
-      }),
-    } satisfies Record<Write<S, M, C>["_tag"], (write: never) => Plan>;
-
-    try {
-      const plans = writes.map((write) =>
-        interpreters[write._tag](write as never),
-      );
-      const first = plans[0];
-      if (first) {
-        // Current pure verbs produce at most one write; the batch remains the unit of I/O.
-        if (plans.some((plan) => plan.stream !== first.stream))
-          throw new Error("Write crosses streams");
-        const batch: [string, ...string[]] = [
-          first.bytes,
-          ...plans.slice(1).map((plan) => plan.bytes),
-        ];
-        writeStarted = true;
-        const ack =
-          options.fenced === true
-            ? await (journal as FencedJournal).appendFenced(
-                first.stream,
-                batch,
-                first.expected,
-              )
-            : await journal.append(first.stream, batch);
-        if (ack._tag !== "appended") edge(ack);
-        if (ack._tag !== "appended") throw new Error("unreachable");
-        first.acknowledge(ack);
+      });
+      const first = frames[0];
+      if (!first) return prepareResponse(null);
+      // Refuse an unbuildable response before starting the append.
+      prepareResponse(first.row);
+      const batch: [string, ...string[]] = [
+        first.bytes,
+        ...frames.slice(1).map((frame) => frame.bytes),
+      ];
+      writeStarted = true;
+      const ack =
+        options.fenced === true
+          ? await (journal as FencedJournal).appendFenced(
+              key,
+              batch,
+              expected ?? 0,
+            )
+          : await journal.append(key, batch);
+      if (ack._tag !== "appended") edge(ack);
+      if (ack._tag !== "appended") throw new Error("unreachable");
+      expected = ack.head;
+      accept(ack.entries);
+      const written = readModel.rows.get(ack.head) ?? null;
+      const checkpoint = writes.find(
+        (write) => write.checkpoint !== null,
+      )?.checkpoint;
+      if (checkpoint && stamped) {
+        checkpointWanted = false;
+        checkpointAt = newest;
+        if (recovery === "anchored")
+          trim(newest, new Set(checkpoint.anchor.pending), stamped.settled);
       }
-      return prepared ?? prepareResponse(stored);
+      return prepareResponse(written);
     } catch (error) {
       if (writeStarted) loaded = false;
       throw error;
@@ -413,11 +539,19 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       await read();
       return use({
         projection,
-        consumed: () => consumedSources(readModel),
         admitted: (id) => admittedAs(id)?.record ?? null,
       });
     }),
   );
+  const readFull = async (): Promise<LogRead<S, M, C>> => {
+    await read();
+    return {
+      version: projection.version,
+      records: [...readModel.rows.values()],
+      snapshot: projection.snapshot,
+      timers: projection.timers,
+    };
+  };
   const store: LoggedStore<S, M, C> & ViewCapable<S, M, C> = {
     [durableView]: view,
     logged: true,
@@ -432,15 +566,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     },
     migrate: schemaMigrate(options.state),
     readLog() {
-      return serial(async () => {
-        await read();
-        return structuredClone({
-          version: projection.version,
-          records: readModel.records,
-          snapshot: projection.snapshot,
-          timers: projection.timers,
-        });
-      });
+      return serial(async () =>
+        structuredClone(
+          await createLogStore(journal, options, "full").readFull(),
+        ),
+      );
     },
     async appendMessage(message) {
       return serial(() => mutate({ _tag: "append_message", message }));
@@ -452,7 +582,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       return serial(() => mutate({ _tag: "confirm_effect", id }));
     },
     async checkpoint() {
-      return serial(() => mutate({ _tag: "checkpoint" }));
+      return serial(async () => {
+        const requested = await mutate({ _tag: "checkpoint" });
+        if (requested) checkpointWanted = true;
+        return requested;
+      });
     },
   };
   return {
@@ -476,41 +610,52 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
             },
           })
         : store,
-    // Trusted synchronous fixture inspection shares this decoder and index, never a second reader.
+    readFull,
+    held: () => ({
+      records: readModel.rows.size,
+      places: readModel.places.size,
+      settled: readModel.settled.size,
+    }),
+    // Fixture inspection uses the production recovery path.
     inspect: (seed?: {
       entries: readonly JournalEntry[];
       checkpoint?: string;
-      checkpointHead?: number;
     }) => {
       if (seed) {
-        const rebuilding = !loaded;
         try {
-          if (rebuilding) reset();
-          accept(
-            seed.entries.filter((entry) => entry.seq > projection.version),
-          );
-          if (seed.checkpoint && seed.checkpoint !== checkpointText) {
-            acceptCheckpoint(seed.checkpoint);
-            checkpointText = seed.checkpoint;
-          }
-          checkpointHead = seed.checkpointHead ?? 0;
-          if (rebuilding) {
+          if (!loaded) {
+            resetModel();
+            checkpointAt = 0;
+            const at = framePointer(seed.entries.at(-1)?.record);
+            if (
+              recovery !== "anchored" ||
+              at === undefined ||
+              !adopt(seed.entries.slice(at - 1))
+            ) {
+              accept(seed.entries);
+              if (seed.checkpoint) acceptLegacyCheckpoint(seed.checkpoint);
+            }
+            loaded = true;
             expected = projection.version;
-            expectedCheckpoint = checkpointHead;
-          }
+          } else
+            accept(
+              seed.entries.filter((entry) => entry.seq > projection.version),
+            );
         } catch (error) {
           loaded = false;
           throw error;
         }
       }
-      return structuredClone({ projection, readModel }) as {
-        readonly projection: Projection<S, M, C>;
-        readonly readModel: {
-          readonly records: readonly Row[];
-          readonly places: ReadonlyMap<string, SourcePlace>;
-          readonly appliedCount: number;
-        };
-      };
+      return structuredClone({
+        projection,
+        readModel: {
+          records: [...readModel.rows.values()],
+          places: readModel.places,
+          admissions: readModel.admissions,
+          settled: readModel.settled,
+          appliedCount: readModel.appliedCount,
+        },
+      });
     },
   };
 }
