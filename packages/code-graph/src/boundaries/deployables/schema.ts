@@ -1,17 +1,12 @@
 import { z } from "zod";
-import type { BoundaryKind } from "../violation.js";
+import { type KindsOf, kindsOf } from "../boundary-kinds.js";
 
 // The rules across deployables. A rules file turns each on by naming it in
 // `acrossDeployables`; a kind it does not name does not run, so a release that adds a kind never
 // fails the merge gate of a repo that did not ask for it.
-export const DEPLOYABLE_KINDS = [
-  "binding-outside-driven-adapter",
-  "worker-call-cycle",
-  "relative-import-crosses-workspace",
-  "package-import-crosses-deployable",
-] as const satisfies readonly BoundaryKind[];
+export const DEPLOYABLE_KINDS = kindsOf("deployable");
 
-export type DeployableKind = (typeof DEPLOYABLE_KINDS)[number];
+export type DeployableKind = KindsOf<"deployable">;
 
 // `{ "<scope>": { "<binding>": ["<scope-relative owner file>", …] } }`: which driven adapters may
 // use a binding. Read where the file is read (`deployableDeclarationIssue`) and where the scope is

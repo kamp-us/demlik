@@ -1,53 +1,14 @@
 import { stableStringify } from "../render/json.js";
 import type { ScopeBoundaryReport } from "./analyze.js";
+import { type Advice, crossingOf, KINDS } from "./boundary-kinds.js";
 import { type DeployableCensus, deployableCensusLines } from "./deployables/census.js";
 import { type BoundaryLedgerEntry, LEDGER_FILENAME, ledgerKey, ledgerTargetOf } from "./ledger.js";
 import { censusLines, type LibraryCensus } from "./libraries/census.js";
 import type { Reconciliation } from "./reconcile.js";
 import { type TableCensus, tableCensusLines } from "./tables/census.js";
-import { type BoundaryKind, type BoundaryViolation, crossingOf, noteOf } from "./violation.js";
+import { type BoundaryViolation, noteOf } from "./violation.js";
 
 export type BoundaryRender = { readonly stdout: string; readonly exitCode: number };
-
-// Which fix advice a kind's failure adds: `feature` is always printed, and the hexagonal, impure,
-// library, deployable, shape, table, interpreter and test blocks only when a kind that needs
-// them fails.
-type Advice =
-  | "feature"
-  | "hexagonal"
-  | "impure"
-  | "library"
-  | "deployable"
-  | "package"
-  | "shape"
-  | "table"
-  | "interpreter"
-  | "test";
-
-// Each kind's rule label, and the advice it adds.
-const KINDS = {
-  "cross-feature": { rule: "B1", advice: "feature" },
-  "lib-imports-feature": { rule: "B3", advice: "feature" },
-  "outside-imports-feature-internal": { rule: "B4", advice: "feature" },
-  "application-imports-adapter": { rule: "B6", advice: "hexagonal" },
-  impure: { rule: "B7", advice: "impure" },
-  "driving-reaches-driven": { rule: "B8", advice: "hexagonal" },
-  "unknown-zone": { rule: "B10", advice: "hexagonal" },
-  "library-undeclared": { rule: "B11", advice: "library" },
-  "library-imports-up": { rule: "B12", advice: "library" },
-  "adapter-library-imported-outside-driven": { rule: "B14", advice: "library" },
-  "index-not-exports-only": { rule: "B15", advice: "shape" },
-  "application-import-outside-allowlist": { rule: "B16", advice: "shape" },
-  "binding-outside-driven-adapter": { rule: "B17", advice: "deployable" },
-  "worker-call-cycle": { rule: "B18", advice: "deployable" },
-  "relative-import-crosses-workspace": { rule: "B19", advice: "deployable" },
-  "package-import-crosses-deployable": { rule: "B21", advice: "package" },
-  "table-declared-outside-tables": { rule: "B22", advice: "table" },
-  "table-written-outside-owner": { rule: "B23", advice: "table" },
-  "test-reaches-composition-root": { rule: "B20", advice: "test" },
-  "technology-outside-interpreter": { rule: "B24", advice: "interpreter" },
-  "interpreter-imports-feature": { rule: "B25", advice: "interpreter" },
-} as const satisfies Record<BoundaryKind, { rule: string; advice: Advice }>;
 
 // An impure use, a binding and an entry are their own target: no import specifier was written for
 // them.

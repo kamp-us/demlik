@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { z } from "zod";
 import { stableStringify } from "../render/json.js";
-import { type BoundaryKind, CROSSINGS } from "./violation.js";
+import { BOUNDARY_KINDS, KINDS } from "./boundary-kinds.js";
 
 export { type BoundaryRules, BoundaryRulesSchema } from "./rules.js";
 
@@ -10,42 +10,9 @@ export { type BoundaryRules, BoundaryRulesSchema } from "./rules.js";
 // is gone, so the file only shrinks unless someone adds to it by name and with a reason.
 export const LEDGER_FILENAME = "boundary-ledger.json";
 
-export const BOUNDARY_KINDS = Object.keys(CROSSINGS) as BoundaryKind[];
+export { BOUNDARY_KINDS };
 
-// Whether a kind can cross to something that is not a file of the scope: a bare import
-// (`application-import-outside-allowlist`), an impure global or world library (`impure`), a worker
-// binding (`binding-outside-driven-adapter`), a table (`table-declared-outside-tables`,
-// `table-written-outside-owner`), a technology a file reaches (`technology-outside-interpreter`) or
-// an entry (`unknown-zone` of a feature, `index-not-exports-only` of an entry file,
-// `library-undeclared` of a package, `worker-call-cycle` of workers). Every other kind names its
-// target file, or for an import of a library (`library-imports-up`,
-// `adapter-library-imported-outside-driven`) or of another workspace
-// (`relative-import-crosses-workspace`, `package-import-crosses-deployable`) its directory.
-const MAY_HAVE_NO_FILE = {
-  "adapter-library-imported-outside-driven": false,
-  "application-import-outside-allowlist": true,
-  "application-imports-adapter": false,
-  "binding-outside-driven-adapter": true,
-  "cross-feature": false,
-  "driving-reaches-driven": false,
-  impure: true,
-  "index-not-exports-only": true,
-  "interpreter-imports-feature": false,
-  "lib-imports-feature": false,
-  "library-imports-up": false,
-  "library-undeclared": true,
-  "outside-imports-feature-internal": false,
-  "relative-import-crosses-workspace": false,
-  "package-import-crosses-deployable": false,
-  "table-declared-outside-tables": true,
-  "table-written-outside-owner": true,
-  "technology-outside-interpreter": true,
-  "test-reaches-composition-root": false,
-  "unknown-zone": true,
-  "worker-call-cycle": true,
-} as const satisfies Record<BoundaryKind, boolean>;
-
-const NO_FILE_KINDS = BOUNDARY_KINDS.filter((kind) => MAY_HAVE_NO_FILE[kind]).join(", ");
+const NO_FILE_KINDS = BOUNDARY_KINDS.filter((kind) => KINDS[kind].mayHaveNoFile).join(", ");
 
 const EntrySchema = z
   .object({
@@ -57,7 +24,7 @@ const EntrySchema = z
     reason: z.string().min(1).optional(),
   })
   .strict()
-  .refine((entry) => entry.to !== null || MAY_HAVE_NO_FILE[entry.kind], {
+  .refine((entry) => entry.to !== null || KINDS[entry.kind].mayHaveNoFile, {
     message:
       "only a bare-specifier import, an impure use, a technology or a feature's entry may have a null `to` " +
       `(kinds ${NO_FILE_KINDS})`,

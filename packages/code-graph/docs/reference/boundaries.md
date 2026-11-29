@@ -628,7 +628,8 @@ exit 2 before writing.
 File movers can preserve ledger identities with
 [`@demlik/code-graph/boundaries`](./library.md#boundaries).
 
-Source: [base rules](../../src/boundaries/rules.ts),
+Source: [kind registry](../../src/boundaries/boundary-kinds.ts),
+[base rules](../../src/boundaries/rules.ts),
 [library schema](../../src/boundaries/libraries/schema.ts),
 [shape schema](../../src/boundaries/shape/schema.ts),
 [deployable schema](../../src/boundaries/deployables/schema.ts),

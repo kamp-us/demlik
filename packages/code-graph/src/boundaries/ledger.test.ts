@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { crossingOf, KINDS, type KindRegistry, type KindRow, kindsOf } from "./boundary-kinds.js";
 import {
   BOUNDARY_KINDS,
   type BoundaryLedger,
@@ -17,7 +18,7 @@ import {
   serializeBoundaryLedger,
   writeBoundaryLedger,
 } from "./ledger.js";
-import { crossingOf } from "./violation.js";
+import type { BoundaryKind } from "./violation.js";
 
 const S = "apps/web";
 
@@ -470,6 +471,76 @@ describe("the rules schema the entry publishes", () => {
   it("rejects the keys that were deleted, with no alias", () => {
     for (const key of ["layout", "contracts"]) {
       expect(BoundaryRulesSchema.safeParse({ [key]: {} }).success, key).toBe(false);
+    }
+  });
+});
+
+const RULES = { features: { "apps/web": ["orders"] } };
+const KEYS = {
+  shape: "applicationShape",
+  table: "tableOwnership",
+  deployable: "acrossDeployables",
+} as const;
+
+describe("the kind registry has a row, with every fact, for each kind", () => {
+  it("accepts a complete registry", () => {
+    const complete: KindRegistry = { ...KINDS };
+    expect(Object.keys(complete)).toEqual(BOUNDARY_KINDS);
+  });
+
+  it("refuses a registry that lacks a row", () => {
+    const { "cross-feature": _row, ...rest } = KINDS;
+    // @ts-expect-error a BoundaryKind with no row
+    const missing: KindRegistry = rest;
+    expect(Object.keys(missing)).toHaveLength(BOUNDARY_KINDS.length - 1);
+  });
+
+  it("refuses a row that lacks a fact", () => {
+    const { advice: _advice, ...rest } = KINDS["cross-feature"];
+    // @ts-expect-error a row with no advice
+    const row: KindRow = rest;
+    expect(row.rule).toBe("B1");
+  });
+
+  it("refuses a row with a fact the type does not allow", () => {
+    // @ts-expect-error an advice no block prints
+    const row: KindRow = { ...KINDS["cross-feature"], advice: "nowhere" };
+    expect(row.advice).toBe("nowhere");
+  });
+
+  it("refuses a new kind that has no row yet", () => {
+    type WithNewKind = Record<BoundaryKind | "brand-new-kind", KindRow>;
+    // @ts-expect-error the union grew and the registry did not
+    const stale: WithNewKind = KINDS;
+    expect(stale["cross-feature"].rule).toBe("B1");
+  });
+});
+
+describe("what the rows say", () => {
+  it("numbers each rule once, and never reuses a retired number", () => {
+    const rules = BOUNDARY_KINDS.map((kind) => KINDS[kind].rule);
+    expect(new Set(rules).size).toBe(rules.length);
+    for (const retired of ["B2", "B5", "B9", "B13"]) expect(rules).not.toContain(retired);
+  });
+
+  it("answers the crossing from the row", () => {
+    expect(BOUNDARY_KINDS.map((kind) => crossingOf({ kind }))).toEqual(
+      BOUNDARY_KINDS.map((kind) => KINDS[kind].crossing),
+    );
+  });
+
+  it.each(
+    Object.entries(KEYS),
+  )("lists the %s family in rule order, and its rules key takes exactly those kinds", (family, key) => {
+    const listed = kindsOf(family as keyof typeof KEYS);
+    expect(listed).toEqual(
+      BOUNDARY_KINDS.filter((kind) => KINDS[kind].family === family).sort(
+        (a, b) => Number(KINDS[a].rule.slice(1)) - Number(KINDS[b].rule.slice(1)),
+      ),
+    );
+    for (const kind of BOUNDARY_KINDS) {
+      const taken = BoundaryRulesSchema.safeParse({ ...RULES, [key]: [kind] }).success;
+      expect(taken, `${key} takes ${kind}`).toBe(listed.includes(kind as never));
     }
   });
 });

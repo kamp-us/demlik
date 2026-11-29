@@ -1,6 +1,6 @@
 // What a boundary verdict is: one variant per rule (B1-B25, with B2, B5, B9 and B13 retired and not
-// reused), and the table that says what kind of crossing each is. `analyze.ts` judges a scope into
-// these; the ledger and the report read them.
+// reused). `analyze.ts` judges a scope into these; the ledger and the report read them. Every other
+// fact about a kind is its row in `boundary-kinds.ts`.
 
 // An import of a file of the importer's own feature, judged by the importer's zone.
 export type ZoneEdge = {
@@ -211,41 +211,6 @@ export type BoundaryViolation =
     };
 
 export type BoundaryKind = BoundaryViolation["kind"];
-
-// What a crossing is: an import edge, an impure use (a row of `IMPURE_GLOBALS` used or opened, a
-// world library imported, a worker binding used, a table constructor called, a table written), a
-// technology a file reaches that is not its own to reach (named, with no import specifier of its
-// own), or an entry (a feature's, a package under a library root, a loop of workers, an entry file
-// that holds more than re-exports) that no rule places.
-type Crossing = "import" | "impure" | "technology" | "entry";
-
-export const CROSSINGS = {
-  "adapter-library-imported-outside-driven": "import",
-  "application-import-outside-allowlist": "import",
-  "application-imports-adapter": "import",
-  "binding-outside-driven-adapter": "impure",
-  "cross-feature": "import",
-  "driving-reaches-driven": "import",
-  impure: "impure",
-  "index-not-exports-only": "entry",
-  "interpreter-imports-feature": "import",
-  "lib-imports-feature": "import",
-  "library-imports-up": "import",
-  "library-undeclared": "entry",
-  "outside-imports-feature-internal": "import",
-  "relative-import-crosses-workspace": "import",
-  "package-import-crosses-deployable": "import",
-  "table-declared-outside-tables": "impure",
-  "table-written-outside-owner": "impure",
-  "technology-outside-interpreter": "technology",
-  "test-reaches-composition-root": "import",
-  "unknown-zone": "entry",
-  "worker-call-cycle": "entry",
-} as const satisfies Record<BoundaryKind, Crossing>;
-
-export function crossingOf(entry: { readonly kind: BoundaryKind }): Crossing {
-  return CROSSINGS[entry.kind];
-}
 
 // What a report row says beside its identity that the ledger entry never holds: the data write that
 // voids a read allowance (B8), and the feature that owns a table written from outside it (B23).

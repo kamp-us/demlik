@@ -1,15 +1,12 @@
 import { z } from "zod";
-import type { BoundaryKind } from "../violation.js";
+import { type KindsOf, kindsOf } from "../boundary-kinds.js";
 
 // The two rules about the shape of a hexagonal feature's own files. A rules file turns each on by
 // naming it in `applicationShape`; a kind it does not name does not run, so a release that adds a
 // kind never fails the merge gate of a repo that did not ask for it.
-export const SHAPE_KINDS = [
-  "index-not-exports-only",
-  "application-import-outside-allowlist",
-] as const satisfies readonly BoundaryKind[];
+export const SHAPE_KINDS = kindsOf("shape");
 
-export type ShapeKind = (typeof SHAPE_KINDS)[number];
+export type ShapeKind = KindsOf<"shape">;
 
 // `{ "<scope>": { driven: ["<scope-relative file>", …], decidedBy?: ["<library type>", …] } }`: the
 // driven files a driving adapter may import beside a library of one of these types, which is where

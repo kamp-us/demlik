@@ -2,53 +2,20 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type BoundaryRepo, boundaryRepo } from "../../test-helpers/boundary-repo.js";
 import { crossingsOf, ledgerOf, sorted } from "../../test-helpers/library-report.js";
 import { SHOP_TSCONFIG, SHOP_TYPES, shopManifests } from "../../test-helpers/shop-workspace.js";
+import { BOUNDARY_KINDS, KINDS } from "../boundary-kinds.js";
 import type { BoundaryKind, BoundaryViolation } from "../violation.js";
 import { isTestFile, judgedInTestFile } from "./test-role.js";
 
-// One sample verdict per kind. `satisfies Record<BoundaryKind, …>` fails to compile here for a kind
-// the table of `test-role.ts` has a row for and this list lacks, as it does there.
-const sample = (kind: string): BoundaryViolation =>
+// One sample verdict per kind, built from the registry so a kind added there is sampled too.
+const sample = (kind: BoundaryKind): BoundaryViolation =>
   ({ kind, from: "a.ts", to: null, specifier: "x", typeOnly: false }) as BoundaryViolation;
-const SAMPLES = {
-  "cross-feature": sample("cross-feature"),
-  "lib-imports-feature": sample("lib-imports-feature"),
-  "outside-imports-feature-internal": sample("outside-imports-feature-internal"),
-  "application-imports-adapter": sample("application-imports-adapter"),
-  impure: sample("impure"),
-  "driving-reaches-driven": sample("driving-reaches-driven"),
-  "unknown-zone": sample("unknown-zone"),
-  "library-undeclared": sample("library-undeclared"),
-  "library-imports-up": sample("library-imports-up"),
-  "adapter-library-imported-outside-driven": sample("adapter-library-imported-outside-driven"),
-  "index-not-exports-only": sample("index-not-exports-only"),
-  "application-import-outside-allowlist": sample("application-import-outside-allowlist"),
-  "binding-outside-driven-adapter": sample("binding-outside-driven-adapter"),
-  "worker-call-cycle": sample("worker-call-cycle"),
-  "relative-import-crosses-workspace": sample("relative-import-crosses-workspace"),
-  "package-import-crosses-deployable": sample("package-import-crosses-deployable"),
-  "table-declared-outside-tables": sample("table-declared-outside-tables"),
-  "table-written-outside-owner": sample("table-written-outside-owner"),
-  "test-reaches-composition-root": sample("test-reaches-composition-root"),
-  "technology-outside-interpreter": sample("technology-outside-interpreter"),
-  "interpreter-imports-feature": sample("interpreter-imports-feature"),
-} as const satisfies Record<BoundaryKind, BoundaryViolation>;
 
-describe("the table of kinds a test file is judged by", () => {
-  it("keeps B1, B3, B4, B11, B12, B14, B18-B20 and B25, and drops B6-B8, B10, B15-B17 and B22-B24", () => {
-    const kept = judgedInTestFile(Object.values(SAMPLES)).map((v) => v.kind);
-    expect(kept).toEqual([
-      "cross-feature",
-      "lib-imports-feature",
-      "outside-imports-feature-internal",
-      "library-undeclared",
-      "library-imports-up",
-      "adapter-library-imported-outside-driven",
-      "worker-call-cycle",
-      "relative-import-crosses-workspace",
-      "package-import-crosses-deployable",
-      "test-reaches-composition-root",
-      "interpreter-imports-feature",
-    ]);
+describe("the kinds a test file is judged by", () => {
+  it("are exactly the kinds whose row says so", () => {
+    const kept = judgedInTestFile(BOUNDARY_KINDS.map(sample)).map((v) => v.kind);
+    expect(kept).toEqual(BOUNDARY_KINDS.filter((kind) => KINDS[kind].judgesTestFiles));
+    expect(kept).toContain("cross-feature");
+    expect(kept).not.toContain("impure");
   });
 
   it("matches a glob against the scope-relative path", () => {
