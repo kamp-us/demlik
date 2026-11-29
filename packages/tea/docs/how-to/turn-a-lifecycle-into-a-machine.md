@@ -157,7 +157,7 @@ Where the State lives decides how the machine runs:
 | The State lives in | Run it with | Guide |
 |---|---|---|
 | A use case that loads and saves it | `applyCell` / `tryApplyCell`, as in step 4 | this page |
-| One SQL row, written by stateless requests | `rowStore` with `boot: "restored"`, one `driveOne` per request | [`rowStore`](../reference/persistence.md#rowStore) |
+| One SQL row, written by stateless requests | `rowStore` with `boot: "restored"`, one `run` per request | [`rowStore`](../reference/persistence.md#rowStore) |
 | A React component | `useMachine` | [Drive a machine from React](./drive-from-react.md) |
 | A Durable Object | `doStore` | [Deploy an agent to a Durable Object](./deploy-an-agent-to-a-durable-object.md) |
 | A log you can append to | `eventSourcedStore` | [Make a machine durable](./make-durable.md) |
@@ -175,7 +175,7 @@ import {
   type RowStoreOptions,
   rowStore,
 } from "@demlik/tea/persistence";
-import { driveOne, run } from "@demlik/tea/promise";
+import { run } from "@demlik/tea/promise";
 
 const jobColumns = z.union([
   z
@@ -204,39 +204,47 @@ const jobRow: RowStoreOptions<Job> = {
   fenced: true,
 };
 
-/** One request: boot from the row, apply one Msg, settle, stop. */
-function sendToJob(port: RowPort, msg: JobMsg): Promise<Job> {
-  return driveOne(
-    run(job, {
-      store: rowStore(port, jobRow),
-      boot: "restored",
-      interpret: {
-        stop_worker: async (_cmd, { ok }) => ok({}),
-      },
-      // The sink hears what no caller can: a final save at `stop()` that loses too.
-      onError: (error) => console.error("job run", error),
-    }),
-    msg,
-  );
+/** One request: boot from the row, apply one Msg, save, stop. */
+async function sendToJob(port: RowPort, msg: JobMsg): Promise<Job> {
+  const failures: unknown[] = [];
+  const runtime = await run(job, {
+    store: rowStore(port, jobRow),
+    boot: "restored",
+    interpret: {
+      stop_worker: async (_cmd, { ok }) => ok({}),
+    },
+    onError: (error) => {
+      failures.push(error);
+    },
+  }).ready;
+  let state: Job;
+  try {
+    await runtime.dispatch(msg);
+    state = runtime.getState();
+  } finally {
+    await runtime.stop();
+  }
+  if (failures.length > 0)
+    throw new AggregateError(failures, `job request ${msg._tag} failed`);
+  return state;
 }
 ```
 
-The `stop_worker` handler is where your real call to the worker goes.
-`driveOne` resolves once the dispatch settles, the Cmd's answer included, so the
-row already reads `ended` when `sendToJob` returns. It stops the run on every
-path, and it rejects with what failed instead of leaving it in `onError`:
+The `stop_worker` handler is where your real call to the worker goes. `dispatch`
+resolves after the step settles, the Cmd's answer included, so the row already
+reads `ended` when `sendToJob` returns.
 
-- **A Msg the stored State refuses** rejects with `NoCellError`, and the row is
-  unchanged.
-- **A handler that throws** rejects with that throw. The cell already moved the
-  row to `cancelling` and saved it, and a throw is not a `stop_worker_err`, so
-  the row stays there. A failure you can name belongs in the Cmd's `err` list,
-  returned with `err(...)`. A row left in `cancelling` is what a sweep finds and
-  sends the stop again.
+Two failures reach `onError` rather than the Model, so the request has to hand
+them back to its caller; an empty `onError` loses both:
+
+- **A handler that throws.** The cell already moved the row to `cancelling` and
+  saved it; the throw is not a `stop_worker_err`, so the row stays there. A
+  failure you can name belongs in the Cmd's `err` list, returned with `err(...)`.
+  A row left in `cancelling` is what a sweep finds and sends the stop again.
 - **A second writer.** Two requests that read the same revision both decide, and
-  the row's revision lets only the first save land. The second rejects with
-  `StoreConflictError`. Run that request again: it re-reads the row, and the
-  machine answers from the State that won.
+  the row's revision lets only the first save land. The second `dispatch`
+  rejects with `StoreConflictError`. Run that request again: it re-reads the row,
+  and the machine answers from the State that won.
 
 ## 6. Delete the old path in the same change
 

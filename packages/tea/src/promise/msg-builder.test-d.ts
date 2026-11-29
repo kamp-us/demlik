@@ -1,11 +1,11 @@
-// Type-level test: `driveToDone` and `driveOne` take the Msg to start with, or a
+// Type-level test: `driveToDone` takes the Msg to start with, or a
 // function that builds it from the booted State, and the built Msg keeps its
 // literal `_tag` without a return annotation. Compiled by `pnpm typecheck`;
 // every `@ts-expect-error` must sit on a line that fails.
 
 import { z } from "zod";
 import { Cmd, defineMachine } from "../index";
-import { driveOne, driveToDone, run } from "./index";
+import { driveToDone, run } from "./index";
 
 type Job =
   | { readonly _tag: "queued" }
@@ -37,10 +37,6 @@ const isRunning = (s: Job) => s._tag === "running";
 // ── PASS ─────────────────────────────────────────────────────────────────────
 
 // A builder that reads the booted State, with no return annotation.
-export const oneBuilt: Promise<Job> = driveOne(handle(), (booted) => ({
-  _tag: "start",
-  worker: booted._tag,
-}));
 export const doneBuilt: Promise<Job> = driveToDone(
   handle(),
   (booted) => ({ _tag: "start", worker: booted._tag }),
@@ -48,17 +44,16 @@ export const doneBuilt: Promise<Job> = driveToDone(
 );
 
 // A builder that picks between two Msgs.
-export const onePicked = driveOne(handle(), (booted) =>
-  booted._tag === "queued"
-    ? { _tag: "start", worker: "w" }
-    : { _tag: "cancel" },
+export const donePicked = driveToDone(
+  handle(),
+  (booted) =>
+    booted._tag === "queued"
+      ? { _tag: "start", worker: "w" }
+      : { _tag: "cancel" },
+  isRunning,
 );
 
 // The plain Msg form is unchanged.
-export const onePlain: Promise<Job> = driveOne(handle(), {
-  _tag: "start",
-  worker: "w",
-});
 export const donePlain: Promise<Job> = driveToDone(
   handle(),
   { _tag: "start", worker: "w" },
@@ -67,18 +62,24 @@ export const donePlain: Promise<Job> = driveToDone(
 
 // ── FAIL ─────────────────────────────────────────────────────────────────────
 
-// @ts-expect-error — "nope" is not a Msg of this machine.
-export const oneWrongBuilt = driveOne(handle(), (_b) => ({ _tag: "nope" }));
 export const doneWrongBuilt = driveToDone(
   handle(),
   // @ts-expect-error — "nope" is not a Msg of this machine.
   (_b) => ({ _tag: "nope" }),
   isRunning,
 );
-// @ts-expect-error — `start` needs its `worker`.
-export const oneMissingField = driveOne(handle(), (_b) => ({ _tag: "start" }));
-// @ts-expect-error — "nope" is not a Msg of this machine.
-export const oneWrongPlain = driveOne(handle(), { _tag: "nope" });
+export const doneMissingField = driveToDone(
+  handle(),
+  // @ts-expect-error — `start` needs its `worker`.
+  (_b) => ({ _tag: "start" }),
+  isRunning,
+);
+export const doneWrongPlain = driveToDone(
+  handle(),
+  // @ts-expect-error — "nope" is not a Msg of this machine.
+  { _tag: "nope" },
+  isRunning,
+);
 
 // ── A richer Msg: literal fields beside the tag, arrays, nesting ─────────────
 // A literal-union field and a numeric literal beside the tag must keep their
@@ -105,32 +106,32 @@ const box = defineMachine({
 });
 const boxRun = () => run(box, {});
 const names: string[] = ["a"];
+const isBusy = (s: Box) => s._tag === "busy";
 
-export const literalFields = driveOne(boxRun(), (_b) => ({
-  _tag: "add",
-  items: [],
-  mode: "fast",
-  meta: { by: "x", n: 1 },
-}));
-export const picked = driveOne(boxRun(), (b) =>
-  b._tag === "idle"
-    ? { _tag: "add", items: names, mode: "slow", meta: { by: "x", n: 2 } }
-    : { _tag: "clear" },
+export const picked = driveToDone(
+  boxRun(),
+  (b) =>
+    b._tag === "idle"
+      ? { _tag: "add", items: names, mode: "slow", meta: { by: "x", n: 2 } }
+      : { _tag: "clear" },
+  isBusy,
 );
 export const literalFieldsDone = driveToDone(
   boxRun(),
   (_b) => ({ _tag: "add", items: [], mode: "fast", meta: { by: "x", n: 1 } }),
-  (s) => s._tag === "busy",
+  isBusy,
 );
-export const wrongMode = driveOne(
+export const wrongMode = driveToDone(
   boxRun(),
   // @ts-expect-error — "warp" is not a mode
   (_b) => ({ _tag: "add", items: [], mode: "warp", meta: { by: "x", n: 1 } }),
+  isBusy,
 );
-export const wrongItems = driveOne(
+export const wrongItems = driveToDone(
   boxRun(),
   // @ts-expect-error — items holds strings
   (_b) => ({ _tag: "add", items: [1], mode: "fast", meta: { by: "x", n: 1 } }),
+  isBusy,
 );
 
 // ── A class Msg keeps its private members ───────────────────────────────────
@@ -147,9 +148,15 @@ const classy = defineMachine({
   init: (loaded) => [loaded ?? { _tag: "idle" }, []],
   update: { idle: {}, busy: {} },
 });
-export const classBuilt = driveOne(run(classy, {}), () => new Start());
-export const classForged = driveOne(
+const always = () => true;
+export const classBuilt = driveToDone(
+  run(classy, {}),
+  () => new Start(),
+  always,
+);
+export const classForged = driveToDone(
   run(classy, {}),
   // @ts-expect-error — an object without `#worker` is not a `Start`
   () => ({ _tag: "start", worker: Start.prototype.worker }),
+  always,
 );
