@@ -668,7 +668,7 @@ Agents copy the template and the tutorials, so the canon they copy teaches the s
 
 ### S52 — Cmd (`.`)
 
-- **Note.** deletes `tryInterpret`; `Outcome` becomes `Cmd.ok` and `Cmd.err`; the public `Cmd` is composed from the internal helpers that `./effect` spreads, so `Cmd.make` keeps its shape; also rewrites `.patterns/tea/elm-canon.md` and `tea-invariants.md`, which name `tryInterpret`
+- **Note.** deletes `tryInterpret`; `Outcome` becomes `Cmd.ok` and `Cmd.err`; the public `Cmd` is composed from the internal helpers that `./effect` spreads, so `Cmd.make` keeps its shape
 - **Waits on.** nothing; starts from `main`.
 - **Files touched** (`packages/tea/`): barrels `src/index.ts`; declaring files `src/pure/` (core.ts); `src/` (runtime-types.ts); their colocated `*.test.ts` and `*.test-d.ts`.
 - **Guides and docs that name an old export** (37): `AGENTS.md`, `README.md`, `docs/explanation/cmd-or-sub.md`, `docs/explanation/durability-model.md`, `docs/explanation/errors-as-data.md`, `docs/explanation/export-tiers.md`, `docs/explanation/index.md`, `docs/how-to/add-resilience.md`, `docs/how-to/ask-jev-a-typed-question.md`, `docs/how-to/compose-two-battery-slices.md`, `docs/how-to/drive-from-react.md`, `docs/how-to/find-a-wrong-machine-with-a-law.md`, `docs/how-to/hand-wire-a-resilient-call.md`, `docs/how-to/handle-a-tool-failure.md`, and 23 more.
