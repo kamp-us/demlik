@@ -61,3 +61,12 @@ library `pure` flag.**
 ## Records
 
 no vocabulary impact
+
+## Amendments
+
+- **2026-11-28 — the crossing table is now one column of a registry.** `BOUNDARY_KINDS` derives
+  from the keys of `KINDS` in `packages/code-graph/src/boundaries/boundary-kinds.ts`, which holds
+  every per-kind fact (rule id, crossing, advice, may-have-no-file, judges-test-files, opt-in
+  family) as one row per kind, `satisfies Record<BoundaryKind, KindRow>`. The Consequence above
+  ("derived from the crossing table, so a new kind cannot be left out of the list") holds for all
+  six facts. The decision is unchanged.
