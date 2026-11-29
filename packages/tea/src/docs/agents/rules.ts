@@ -25,10 +25,11 @@ export const rules: readonly Rule[] = [
   },
   {
     when: "You step the machine yourself and must ignore late answers",
-    use: "matchesIdentity, applyCell",
+    use: "applyCell",
     from: "@demlik/tea",
     page: "docs/how-to/ignore-a-late-answer.md#3-step-the-machine-in-your-own-host",
-    instead: "a custom filter; call matchesIdentity before applyCell",
+    instead:
+      "a custom filter in front of applyCell; applyCell drops the Msgs the machine's identity drops",
   },
   {
     when: "Save to your own database or ledger that can append atomically and read in order",

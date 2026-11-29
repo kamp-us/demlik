@@ -79,20 +79,17 @@ const fixed = await answersOutOfOrder(search);
 // #endregion identity
 
 // #region manual
-import { applyCell, matchesIdentity } from "@demlik/tea";
-
-function step(state: State, msg: Msg): readonly [State, readonly Find[]] {
-  return matchesIdentity(search.identity, state, msg)
-    ? applyCell<State, Msg, Find>(search, state, msg)
-    : [state, []];
-}
+import { applyCell } from "@demlik/tea";
 
 let [manual] = search.init(null, undefined);
 for (const query of ["t", "te", "tea"]) {
-  [manual] = step(manual, { _tag: "search", query });
+  [manual] = applyCell<State, Msg, Find>(search, manual, {
+    _tag: "search",
+    query,
+  });
 }
 for (const request of [3, 2, 1]) {
-  [manual] = step(manual, {
+  [manual] = applyCell<State, Msg, Find>(search, manual, {
     _tag: "answer",
     request,
     results: [`result ${request}`],
@@ -102,7 +99,7 @@ for (const request of [3, 2, 1]) {
 // #endregion manual
 
 // #region defined
-import { Cmd as Command } from "@demlik/tea";
+import { Cmd as Command, matchesIdentity } from "@demlik/tea";
 import { z } from "zod";
 
 const find = Command.define("find", {
@@ -158,5 +155,14 @@ describe("docs/how-to/ignore-a-late-answer.md — it runs", () => {
     expect(matchesIdentity(definedSearch.identity, latestState, newReply)).toBe(
       true,
     );
+  });
+
+  it("steps a Cmd.define'd reply by hand the same way: the older one changes nothing", () => {
+    const stepped = applyCell(definedSearch, latestState, oldReply);
+    expect(stepped[0]).toBe(latestState);
+    expect(stepped[1]).toEqual([]);
+    expect(applyCell(definedSearch, latestState, newReply)[0].results).toEqual([
+      "result 3",
+    ]);
   });
 });

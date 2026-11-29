@@ -1,7 +1,7 @@
 ---
 id: 0006
 title: Client-prediction fold seam + runtime-free import boundary
-status: amended-in-part by [0028](0028-restored-init-may-resume.md)
+status: amended-in-part by [0028](0028-restored-init-may-resume.md), [0045](0045-a-pure-fold-drops-what-the-engine-drops.md)
 date: 2026-06-27
 tags: []
 ---
@@ -11,6 +11,10 @@ tags: []
 **Restored initialization is amended by [0028](./0028-restored-init-may-resume.md):**
 the init-passthrough requirement and replay throw described below are historical.
 The client-prediction seam and runtime-free boundary still stand.
+
+**The agreement with `run` now covers `identity`, per [0045](./0045-a-pure-fold-drops-what-the-engine-drops.md):**
+the fold drops a Msg the machine's `identity` would drop, in the same cell
+selection that reads the update form. Everything else below stands.
 
 **Amended in part by the closing sweep (#51):** the `@demlik/tea/pure` **subpath**
 is closed — the runtime-free surface publishes as named exports of the root

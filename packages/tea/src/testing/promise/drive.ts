@@ -44,7 +44,8 @@ import {
  * those folds emitted. A Msg a handler returns — or fires through its injected
  * `dispatch` — is pending for the next round. A machine that emits no Cmd for
  * its seed Msg therefore settles in ONE round and never awaits a handler at
- * all. Subs are not run.
+ * all. Subs are not run. A Msg the machine's `identity` would drop under `run`
+ * is folded as nothing, as it is there, and stays in the trace.
  *
  * A `Cmd.define`d Cmd's handler is held to the engine's contract (ADR 0021):
  * its outcome is minted into `_ok` / `_err`, and a `_ok` / `_err` it builds and

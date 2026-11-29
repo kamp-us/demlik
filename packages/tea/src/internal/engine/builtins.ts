@@ -4,7 +4,7 @@
  * from its options through {@link builtinExtensions}, which fixes their order.
  */
 
-import type { AnyCmdDef, Identity, Port } from "../../pure/core";
+import type { AnyCmdDef, CellTable, Identity, Port } from "../../pure/core";
 import {
   checkedStep,
   cmdContractOver,
@@ -51,7 +51,7 @@ type AnyExtension<S, M, C> = ExtensionFactory<S, M, C>;
  */
 export function supervision<S, M extends { _tag: string }, C>(
   declared: Supervision<S, M> | undefined,
-  machine: CellTable,
+  machine: CellTable<S, M>,
 ): AnyExtension<S, M, C> {
   const policy =
     declared === undefined
@@ -84,9 +84,6 @@ export function supervision<S, M extends { _tag: string }, C>(
   });
 }
 
-/** The part of a machine that says which cell a `(state, msg)` pair selects. */
-type CellTable = Parameters<typeof lookupCell>[0];
-
 /**
  * A `NoCellError` is a refusal only when the machine really has no cell for
  * this `(state, msg)`: then nothing ran, and the error is the lookup's own. A
@@ -94,7 +91,7 @@ type CellTable = Parameters<typeof lookupCell>[0];
  * child machine by hand) is that reducer failing, and stays supervised.
  */
 function isRefusal<S, M extends { _tag: string }>(
-  machine: CellTable,
+  machine: CellTable<S, M>,
   error: unknown,
   state: S,
   msg: M,
@@ -111,7 +108,10 @@ function isRefusal<S, M extends { _tag: string }>(
  * identity, or a State that has none yet, always proceeds. The drop is no
  * transition, and it RESOLVES the dispatch — a mis-addressed Msg is not the
  * caller's error — so it is reported as an `IdentityDropNotice` (warn by
- * default) or the caller could not tell "applied" from "discarded".
+ * default) or the caller could not tell "applied" from "discarded". The pure
+ * folds (`applyCell` and everything over it) ask the same `matchesIdentity`
+ * through `lookupCell` and treat a drop as the cell that changes nothing; this
+ * is the engine's half of it, the part that reports and skips the commit.
  *
  * Sits INSIDE {@link supervision}, so a throwing `ofMsg` / `ofState` is reported
  * and supervised exactly like a reducer throw (spike #264 run 3).
@@ -552,8 +552,7 @@ export function builtinExtensions<
   C,
   E extends { _tag: string },
 >(
-  machine: CellTable & {
-    readonly identity?: Identity<S, M>;
+  machine: CellTable<S, M> & {
     readonly cmds?: readonly AnyCmdDef[];
   },
   opts: BuiltinOptions<S, M, E>,
