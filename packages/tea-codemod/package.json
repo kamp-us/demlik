@@ -1,0 +1,45 @@
+{
+  "name": "@demlik/tea-codemod",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Moves a codebase from tea's many exports to its one export per concept: rewrites every old import and call it knows, and lists the ones it cannot rewrite for a hand edit.",
+  "homepage": "https://github.com/kamp-us/demlik/tree/main/packages/tea-codemod",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/demlik.git",
+    "directory": "packages/tea-codemod"
+  },
+  "bugs": {
+    "url": "https://github.com/kamp-us/demlik/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Can Sirin",
+  "type": "module",
+  "bin": {
+    "tea-codemod": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "lint": "biome check src test scripts package.json",
+    "lint:worktree": "biome check src test scripts package.json",
+    "table": "node scripts/render-table.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "jscodeshift": "catalog:"
+  },
+  "devDependencies": {
+    "@types/jscodeshift": "catalog:",
+    "@types/node": "catalog:",
+    "tsup": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
