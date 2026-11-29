@@ -1,6 +1,6 @@
 // What a boundary verdict is: one variant per rule (B1-B25, with B2, B5, B9 and B13 retired and not
 // reused), and the table that says what kind of crossing each is. `analyze.ts` judges a scope into
-// these; the ledger, the report and the migration read them.
+// these; the ledger and the report read them.
 
 // An import of a file of the importer's own feature, judged by the importer's zone.
 export type ZoneEdge = {
