@@ -41,8 +41,7 @@ type State =
 type Msg =
   | { _tag: "fetch_requested" }
   | { _tag: "fetch_timed_out" }
-  | { _tag: "tick"; time: number }
-  | { _tag: "visibility_changed"; visible: boolean };
+  | { _tag: "tick"; time: number };
 
 // ---------------------------------------------------------------------------
 // 3. Cmd — one-shot effects, declared once with `Cmd.define`: its name, the
@@ -66,10 +65,9 @@ type Commands = CmdOf<typeof fetchData>;
 //    `Sub<type, deps>`: `deps` is the plain data its runner reads. The runtime
 //    derives each running Sub's id from `{ _tag, deps }` — never hand-written.
 //    The built-in `timer` needs no entry here.
+//    An always-on Sub's Msg needs a cell in every row: put it on a phase-less slice or in the reducer form.
 // ---------------------------------------------------------------------------
-type Subs =
-  | Sub<"heartbeat", { readonly everyMs: number }>
-  | Sub<"visibility", { readonly watch: "document" }>;
+type Subs = Sub<"heartbeat", { readonly everyMs: number }>;
 
 // ---------------------------------------------------------------------------
 // 5. Ctx — injected dependencies (sibling runtime refs, config, etc.)
@@ -112,10 +110,6 @@ export const machine = defineMachine({
         { _tag: "loading" },
         [fetchData({ url: DATA_URL })],
       ],
-      // `visibility` is always on, so its Msg reaches every State, and every row
-      // accepts it. A Sub gated by State (`heartbeat`) reaches only the rows its
-      // `deps` turn it on in.
-      visibility_changed: (s) => [s, Cmd.none],
     },
 
     // Only `loading` is waiting for the fetch, so only `loading` takes its two
@@ -132,7 +126,6 @@ export const machine = defineMachine({
       ],
       // The `timer` Sub below sends this after ten seconds in `loading`.
       fetch_timed_out: (_s) => [{ _tag: "error", reason: "timeout" }, Cmd.none],
-      visibility_changed: (s) => [s, Cmd.none],
     },
 
     ready: {
@@ -142,10 +135,6 @@ export const machine = defineMachine({
       ],
       // The `heartbeat` Sub is on only while `ready`, so only `ready` takes it.
       tick: (_s) => [{ _tag: "loading" }, [fetchData({ url: DATA_URL })]],
-      visibility_changed: (s, m) =>
-        m.visible
-          ? [{ _tag: "loading" }, [fetchData({ url: DATA_URL })]]
-          : [s, Cmd.none],
     },
 
     error: {
@@ -153,7 +142,6 @@ export const machine = defineMachine({
         { _tag: "loading" },
         [fetchData({ url: DATA_URL })],
       ],
-      visibility_changed: (s) => [s, Cmd.none],
     },
   },
 
@@ -164,12 +152,8 @@ export const machine = defineMachine({
   //      Deps changed → stop the old one, start the new one
   //      Deps null → stop
   //
-  //    Always-on: input streams that must not miss events (constant deps).
-  //    State-gated: things that cost resources or are situational.
+  //    State-gated: a Sub runs only in the States whose rows accept its Msg.
   subs: [
-    // Always-on: visibility matters in any State. Name the parameter even though
-    // `deps` ignores it, for the reason a cell does.
-    { _tag: "visibility", deps: (_state) => ({ watch: "document" }) },
     // State-gated: only tick when ready (costs a timer)
     {
       _tag: "heartbeat",
@@ -220,15 +204,5 @@ export const subscribe: Subscribe<Msg, Subs, Ctx> = {
       sub.deps.everyMs,
     );
     return () => clearInterval(id);
-  },
-
-  visibility: (_sub, _ctx, dispatch) => {
-    const handler = () =>
-      dispatch({
-        _tag: "visibility_changed",
-        visible: document.visibilityState === "visible",
-      });
-    document.addEventListener("visibilitychange", handler);
-    return () => document.removeEventListener("visibilitychange", handler);
   },
 };
