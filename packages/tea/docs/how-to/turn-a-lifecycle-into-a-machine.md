@@ -116,6 +116,12 @@ const job = defineMachine({
 });
 ```
 
+Each cell names its state parameter, `(_s) =>`, even when it does not read it.
+A cell with no parameter is typed before `defineMachine` has read `types`, so
+the literals it returns widen (`"ended"` to `string`) and the call is refused.
+Naming the parameter, or passing every type argument
+(`defineMachine<Job, JobMsg>(…)`), avoids that.
+
 Every row is required, so a new state you add later does not compile until you
 say what it accepts. To force a decision on every (state, Msg) pair while you
 review the port, annotate the table with `ExhaustiveTransitions` for that review
