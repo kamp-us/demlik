@@ -1,5 +1,5 @@
 #!/bin/bash
-# The fail cases of brief 08-SA2, as code. Run with WT=<worktree root> from anywhere; it works in packages/tea.
+# The fail cases of the bounded log store (ADR 0046), as code. Run with WT=<worktree root> from anywhere; it works in packages/tea.
 # Each mutation is one edit; the script runs the tests that must catch it, prints which test files fail
 # (a mutant that fails none SURVIVED), and restores every file it touched.
 # Usage from the repo root: WT="$PWD" packages/tea/scripts/log-store-mutations.sh M1 M2 ... M17

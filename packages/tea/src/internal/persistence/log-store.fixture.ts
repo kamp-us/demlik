@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
+import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
+import { doJournal } from "../../do/do-journal";
 import { defineMachine, StoreConflictError } from "../../index";
 import { fileJournal } from "../../node";
 import { sqliteJournal } from "../../node/turn-journal.fixture";
@@ -45,16 +47,19 @@ export function boundaryContract(
   runMachine: BoundaryDriver,
 ): void {
   describe("factory boundary", { timeout: 240_000 }, () => {
-    for (const kind of ["memory", "file", "sqlite"])
+    for (const kind of ["memory", "file", "sqlite", "do"])
       test(`A6 ${kind} ${engine}: stale writer refused through the existing logged failure path`, async () => {
         const dir = mkdtempSync(join(tmpdir(), "tea-log-store-"));
         const shared = memoryJournal({ fenced: true });
+        const fake = fakeDoSqlStorage();
         const open = (): FencedJournal =>
           kind === "memory"
             ? shared
-            : kind === "file"
-              ? fileJournal(dir, { fenced: true })
-              : sqliteJournal(join(dir, "journal.db"), () => {});
+            : kind === "do"
+              ? doJournal(fake.storage)
+              : kind === "file"
+                ? fileJournal(dir, { fenced: true })
+                : sqliteJournal(join(dir, "journal.db"), () => {});
         const ja = open(),
           jb = open();
         const a = eventSourcedStore(ja, { ...options, fenced: true }),
@@ -87,6 +92,7 @@ export function boundaryContract(
         } finally {
           await ja.close();
           if (jb !== ja) await jb.close();
+          fake.dispose();
           rmSync(dir, { recursive: true, force: true });
         }
       });

@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
+import { doJournal } from "../../do/do-journal";
 import { defineMachine } from "../../index";
 import { memoryJournal } from "../../mem";
 import { fileJournal } from "../../node";
@@ -50,7 +52,7 @@ const machine = () =>
     },
   });
 
-type Kind = "memory" | "file";
+type Kind = "memory" | "file" | "do";
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0))
@@ -63,6 +65,14 @@ function storage(kind: Kind) {
     return {
       handle: (): FencedJournal => shared,
       cold: (): Journal => shared,
+    };
+  }
+  if (kind === "do") {
+    // Two handles of one Durable Object's SQLite storage, and a third a wake would open.
+    const fake = fakeDoSqlStorage();
+    return {
+      handle: (): FencedJournal => doJournal(fake.storage),
+      cold: (): Journal => doJournal(fake.reopen().storage),
     };
   }
   const dir = mkdtempSync(join(tmpdir(), "tea-interleave-"));
@@ -196,7 +206,7 @@ async function checkpointsRideTheirFrames(journal: Journal) {
   }
 }
 
-describe.each(["memory", "file"] as const)(
+describe.each(["memory", "file", "do"] as const)(
   "%s journal, fenced: writer-interleaving matrix",
   { timeout: 120_000 },
   (kind) => {
@@ -271,81 +281,90 @@ describe("the failures the reviews reproduced", { timeout: 120_000 }, () => {
       onError: () => {},
     }).ready;
 
-  for (const failure of ["none", "refused", "lost_ack"] as const)
-    it(`swallow-rebase: A's append fails (${failure}); B takes over and writes; A's next dispatch is refused and the log is B's`, async () => {
-      const disk = storage("file");
-      const a = writer(disk.handle());
-      const live = await openWith(a);
-      await live.dispatch({ _tag: "tick", by: "a" });
-      // Its commit append, the frame that carries the checkpoint, is the one that fails.
-      if (failure !== "none") a.arm(failure, 1);
-      expect(
-        await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
-      ).toBe(failure !== "none");
-      const b = writer(disk.handle());
-      const rival = await openWith(b);
-      for (let i = 0; i < 5; i++)
-        await rival.dispatch({ _tag: "tick", by: "b" });
-      expect(
-        await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
-      ).toBe(true);
-      const whole = await settled(disk.cold());
-      expect(whole.state).toEqual({ a: 2, b: 5 });
-    });
-
-  it("fence: B takes over during A's append: A's next write is refused and B's transitions survive; after A's whole transition, the same", async () => {
-    for (const where of ["during", "after"] as const) {
-      const disk = storage("file");
-      const a = writer(disk.handle());
-      const b = writer(disk.handle());
-      const live = await openWith(a);
-      const takeOver = async () => {
+  for (const kind of ["file", "do"] as const) {
+    for (const failure of ["none", "refused", "lost_ack"] as const)
+      it(`${kind}: swallow-rebase: A's append fails (${failure}); B takes over and writes; A's next dispatch is refused and the log is B's`, async () => {
+        const disk = storage(kind);
+        const a = writer(disk.handle());
+        const live = await openWith(a);
+        await live.dispatch({ _tag: "tick", by: "a" });
+        // Its commit append, the frame that carries the checkpoint, is the one that fails.
+        if (failure !== "none") a.arm(failure, 1);
+        expect(
+          await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
+        ).toBe(failure !== "none");
+        const b = writer(disk.handle());
         const rival = await openWith(b);
         for (let i = 0; i < 5; i++)
           await rival.dispatch({ _tag: "tick", by: "b" });
-      };
-      await live.dispatch({ _tag: "tick", by: "a" });
-      if (where === "during") a.arm("ok", 1, takeOver);
-      expect(
-        await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
-      ).toBe(where === "during");
-      if (where === "after") await takeOver();
-      expect(
-        await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
-      ).toBe(true);
-      expect((await settled(disk.cold())).state?.b).toBe(5);
-    }
-  });
+        expect(
+          await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
+        ).toBe(true);
+        const whole = await settled(disk.cold());
+        expect(whole.state).toEqual({ a: 2, b: 5 });
+      });
 
-  it("a manual checkpoint through a second fenced store, while the first activation is live, refuses nobody and writes nothing", async () => {
-    const disk = storage("file");
-    const a = writer(disk.handle());
-    const second = writer(disk.handle());
-    const live = await run(machine(), {
-      store: eventSourcedStore(a.journal, {
+    it(`${kind}: fence: B takes over during A's append: A's next write is refused and B's transitions survive; after A's whole transition, the same`, async () => {
+      for (const where of ["during", "after"] as const) {
+        const disk = storage(kind);
+        const a = writer(disk.handle());
+        const b = writer(disk.handle());
+        const live = await openWith(a);
+        const takeOver = async () => {
+          const rival = await openWith(b);
+          for (let i = 0; i < 5; i++)
+            await rival.dispatch({ _tag: "tick", by: "b" });
+        };
+        await live.dispatch({ _tag: "tick", by: "a" });
+        if (where === "during") a.arm("ok", 1, takeOver);
+        expect(
+          await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
+        ).toBe(where === "during");
+        if (where === "after") await takeOver();
+        expect(
+          await rejects(() => live.dispatch({ _tag: "tick", by: "a" })),
+        ).toBe(true);
+        expect((await settled(disk.cold())).state?.b).toBe(5);
+      }
+    });
+  }
+
+  for (const kind of ["file", "do"] as const)
+    it(`${kind}: a manual checkpoint through a second fenced store, while the first activation is live, refuses nobody and writes nothing`, async () => {
+      const disk = storage(kind);
+      const a = writer(disk.handle());
+      const second = writer(disk.handle());
+      const live = await run(machine(), {
+        store: eventSourcedStore(a.journal, {
+          ...options,
+          snapshotEvery: 100,
+          fenced: true,
+        }),
+        onError: () => {},
+      }).ready;
+      await live.dispatch({ _tag: "tick", by: "a" });
+      const before = (await disk.cold().read(logKey, 0)) as { head: number };
+      const other = eventSourcedStore(second.journal, {
         ...options,
         snapshotEvery: 100,
         fenced: true,
-      }),
-      onError: () => {},
-    }).ready;
-    await live.dispatch({ _tag: "tick", by: "a" });
-    const before = (await disk.cold().read(logKey, 0)) as { head: number };
-    const other = eventSourcedStore(second.journal, {
-      ...options,
-      snapshotEvery: 100,
-      fenced: true,
+      });
+      expect(await other.checkpoint()).toBe(true);
+      expect(second.appended).toEqual([]);
+      expect(
+        ((await disk.cold().read(logKey, 0)) as { head: number }).head,
+      ).toBe(before.head);
+      await live.dispatch({ _tag: "tick", by: "a" });
+      expect((await settled(disk.cold())).state).toEqual({ a: 2, b: 0 });
     });
-    expect(await other.checkpoint()).toBe(true);
-    expect(second.appended).toEqual([]);
-    expect(((await disk.cold().read(logKey, 0)) as { head: number }).head).toBe(
-      before.head,
-    );
-    await live.dispatch({ _tag: "tick", by: "a" });
-    expect((await settled(disk.cold())).state).toEqual({ a: 2, b: 0 });
-  });
 
-  describe.each(["memory", "file", "fileFenced"] as const)("%s", (kind) => {
+  describe.each([
+    "memory",
+    "file",
+    "fileFenced",
+    "doFenced",
+  ] as const)("%s", (kind) => {
+    const fenced = kind === "fileFenced" || kind === "doFenced";
     for (const failure of ["refused", "lost_ack"] as const)
       it(`failed-checkpoint: a ${failure} append of the frame that carries a checkpoint fails that call and nothing else; the next wake is right`, async () => {
         const disk =
@@ -354,16 +373,21 @@ describe("the failures the reviews reproduced", { timeout: 120_000 }, () => {
                 const j = memoryJournal();
                 return { open: (): Journal => j };
               })()
-            : (() => {
-                const dir = mkdtempSync(join(tmpdir(), "tea-fc-"));
-                dirs.push(dir);
-                return {
-                  open: (): Journal =>
-                    kind === "fileFenced"
-                      ? fileJournal(dir, { fenced: true })
-                      : fileJournal(dir),
-                };
-              })();
+            : kind === "doFenced"
+              ? (() => {
+                  const fake = fakeDoSqlStorage();
+                  return { open: (): Journal => doJournal(fake.storage) };
+                })()
+              : (() => {
+                  const dir = mkdtempSync(join(tmpdir(), "tea-fc-"));
+                  dirs.push(dir);
+                  return {
+                    open: (): Journal =>
+                      kind === "fileFenced"
+                        ? fileJournal(dir, { fenced: true })
+                        : fileJournal(dir),
+                  };
+                })();
         let fault: Outcome = "ok";
         const base = disk.open();
         const flaky = (records: readonly string[]) =>
@@ -390,7 +414,7 @@ describe("the failures the reviews reproduced", { timeout: 120_000 }, () => {
                   fault === "lost_ack" ? base.append(s, r) : Promise.resolve(),
                 )
               : base.append(s, r),
-          ...(kind === "fileFenced"
+          ...(fenced
             ? {
                 fenced: true,
                 appendFenced: (
@@ -410,7 +434,7 @@ describe("the failures the reviews reproduced", { timeout: 120_000 }, () => {
         } as unknown as Journal;
         const live = createLogStore(journal, {
           ...options,
-          ...(kind === "fileFenced" ? { fenced: true } : {}),
+          ...(fenced ? { fenced: true } : {}),
         }).store;
         await live.commitStep({
           _tag: "birth",
