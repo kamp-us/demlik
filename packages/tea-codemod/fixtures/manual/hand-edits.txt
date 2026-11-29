@@ -1,0 +1,2 @@
+3: `tryInterpret` has no mechanical rewrite: `Cmd.define` with a handler that returns `Cmd.ok` or `Cmd.err`; the outcome Msgs the call hand-wrote go away
+4: `tryInterpret` has no mechanical rewrite: `Cmd.define` with a handler that returns `Cmd.ok` or `Cmd.err`; the outcome Msgs the call hand-wrote go away

@@ -1,0 +1,1 @@
+6: `Outcome` is used as a value other than `.ok` or `.err`

@@ -68,6 +68,15 @@ failure tags.
 Reference: [`Cmd`](./reference/tea.md#Cmd). Why:
 [Cmd or Sub](./explanation/cmd-or-sub.md).
 
+## concept
+
+One noun a user holds. Each concept has exactly one export, that export is the
+only way to use it, and nothing else is exported beside it. Its verbs are its
+[members](#member), and its types, errors and constants ride on it. A machine is
+a concept, and so is a Store.
+Why:
+[ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md).
+
 ## ctx
 
 The value you pass to `run` as `ctx`, handed to `init`, to every handler and to
@@ -161,6 +170,18 @@ The plain object `defineMachine` from `@demlik/tea` returns: an `init`, an
 no engine. Its type is `Machine`.
 Reference: [`defineMachine`](./reference/tea.md#defineMachine). Why:
 [which update form, and what a missing cell means](./explanation/pick-an-update-form.md).
+
+## member
+
+A verb, value, type or error that hangs on a [concept](#concept)'s export. You
+import the one export and write the member after it: `machine.apply(state, msg)`
+is a verb, `Store.ConflictError` is an error, and `workQueue.Item<J>` is a type.
+A verb or value is a member when a consumer imports it, a guide names it, or the
+concept cannot be used without it. A type rides on the export when a member's
+signature names it. Everything else is internal: the code stays and the name
+stops being public.
+Why:
+[ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md).
 
 ## Model
 
@@ -266,8 +287,9 @@ Reference: [`Reducer`](./reference/tea.md#Reducer) and
 
 ## verb
 
-One of a battery's plain functions. It takes the battery's slice and returns
-the next slice with the Cmds it wants run. `liftSlice` from `@demlik/tea` takes
-a verb's result.
+A [member](#member) that acts: a function on a [concept](#concept)'s export,
+such as `machine.apply` or `workQueue(store).enqueue`. A battery's verbs take
+the battery's slice and return the next slice with the Cmds it wants run;
+`liftSlice` from `@demlik/tea` takes a verb's result.
 Reference: [`liftSlice`](./reference/tea.md#liftSlice). Why:
 [what each import is allowed to do to you](./explanation/export-tiers.md).
