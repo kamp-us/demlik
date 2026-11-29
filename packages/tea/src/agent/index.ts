@@ -145,9 +145,7 @@ import {
   dedupeByCallId,
   foldSummary,
   freshConversation,
-  isSettled,
   NO_USAGE,
-  requireAwaiting,
   toCompactRunCmd,
   withStateDefaults,
   withTurnUsage,
@@ -163,8 +161,8 @@ import {
   mergeInterpret,
   type SnapshotInterpret,
 } from "./machine";
-import { isMidRun } from "./mid-run";
 import { brainHandler } from "./model";
+import { isMidRun, isSettled, requireAwaiting } from "./status-table";
 import {
   type AnyToolDef,
   fanOutInterpret,

@@ -665,6 +665,11 @@ interface AgentKnob<
   readonly currentStage: (s: AgentStateOf<Stage, P, O, R, D>) => Stage | undefined;
   readonly fail: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmErrMsg<P>, at: number], D>;
   readonly init: () => AgentStateOf<Stage, P, O, R, D>;
+  /**
+   * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
+   * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
+   * `terminal`.
+   */
   readonly isSettled: (s: AgentStateOf<Stage, P, O, R, D>) => boolean;
   readonly onTimer: AgentVerb1<Stage, P, O, R, TC, [msg: LlmTimerMsg], D>;
   /**

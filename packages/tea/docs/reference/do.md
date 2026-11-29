@@ -310,7 +310,9 @@ interface AgentHostWiring<
   readonly run: EngineRun<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
-   * Defaults to the agent's own terminal phases (`done` / `failed`).
+   * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
+   * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
+   * `run.phase` stays `running`) or `cancelled`.
    */
   readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
   /**

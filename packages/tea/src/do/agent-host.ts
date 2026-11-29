@@ -15,6 +15,7 @@ import {
   agentEvents,
   status,
 } from "../agent/index";
+import { isSettled } from "../agent/status-table";
 import type {
   BootedRunHandle,
   Cmd,
@@ -152,7 +153,9 @@ export interface AgentHostWiring<
   readonly ctx: Ctx;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
-   * Defaults to the agent's own terminal phases (`done` / `failed`).
+   * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
+   * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
+   * `run.phase` stays `running`) or `cancelled`.
    */
   readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
   /**
@@ -328,15 +331,9 @@ export function createAgentHost<
 
   const sse = sseHub<Frame>();
   const now = config.now ?? Date.now;
-  // Every terminal phase, `cancelled` included: a run stopped from outside has
-  // ended, so `done()` must resolve on it rather than wait for a `done` that is
-  // not coming.
-  const isTerminal =
-    config.terminal ??
-    ((s: S) =>
-      s.run.phase === "done" ||
-      s.run.phase === "failed" ||
-      s.run.phase === "cancelled");
+  // The agent's one answer to "has the run ended": `done`, `failed` by either
+  // failure channel, or `cancelled`. Read off `status`, never off `run.phase`.
+  const isTerminal = config.terminal ?? isSettled;
 
   type Booted = BootedRunHandle<S, Msg, E>;
   // One build's record, made before the build runs. The handle lands the moment
