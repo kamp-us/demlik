@@ -746,6 +746,9 @@ describe("a step that shares a list with its prev", () => {
 
   it("reads none of its items, with failOnNeverActed on or off", () => {
     const { items, reads } = countedList(100);
+    // Pre-freeze the shared list so only the comparison's reads are counted.
+    for (const item of items) Object.freeze(item);
+    Object.freeze(items);
     const machine = holding({ n: 0, items });
 
     const off = propertyTrace(machine, {}, heldMsgs, () => true, { seed: 1 });

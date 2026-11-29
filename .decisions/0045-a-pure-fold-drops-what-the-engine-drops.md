@@ -87,6 +87,9 @@ transitioned) asks it.
   `matchesIdentity` first when it needs to.
 - The one-request step over a stored run, planned after `driveOne` was removed
   (#1037), calls `applyCell` and so inherits the drop.
+- `foldEvents` and the guided pbt fold now run the dev checks through the checked
+  step: `deepFreeze` of State before the cell, `assertPureResult` after it.
+  `tryFoldMsgs` reads the one step instead of its own copy.
 
 ## Records
 
