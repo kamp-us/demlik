@@ -1,0 +1,5 @@
+---
+"@demlik/tea": patch
+---
+
+A work queue claims each job once and loses no update when callers overlap. `workQueue(store)` used to read the list, change it and save it with nothing between the read and the save, so two calls in flight at once both read the same list and the second save overwrote the first: `Promise.all([q.claimNext(), q.claimNext()])` claimed one job twice, and two `q.enqueue(...)` calls lost one job. Now every operation on one queue, `list()` included, runs after the one before it, so many workers can share a queue in one process. Over a fenced store (`{ fenced: true }` on `memoryStore` and `fileStore`) the same holds across processes: a save that loses the compare-and-swap reloads the list and runs the operation again, up to 8 times, then throws the last `StoreConflictError`. A queue the store holds but cannot read still throws `StoreRefusedError` and is never saved over. An unfenced store shared by several processes stays single-writer; pass `{ fenced: true }` to share a queue across processes. No export changes.
