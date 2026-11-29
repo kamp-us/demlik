@@ -1,0 +1,410 @@
+[
+  {
+    "actor": "Machine author",
+    "goal": "Define a machine from init, update, subs and Cmds, with its Model, Msg and Cmd types inferred from what it declares",
+    "owner": "defineMachine",
+    "status": "old"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Step a machine by hand one Msg at a time, with State, Msg and Cmd typed by the machine, and ask what it accepts in a State",
+    "owner": "defineMachine",
+    "status": "old"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Fold a list of Msgs through a machine to its final State, its Cmds and its per-step trace, without running any effect",
+    "owner": "defineMachine",
+    "status": "old"
+  },
+  {
+    "actor": "Tool author",
+    "goal": "Read a machine's shape as data: its update form, its Msg types and what each State accepts",
+    "owner": "defineMachine",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Check that a value received from outside is a tea machine before running it",
+    "owner": "defineMachine",
+    "status": "new"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Put a Msg on another run's line from a Cmd handler without waiting for it",
+    "owner": "run",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Check a rule a machine must keep on every list of Msgs, with a plain function over one fold",
+    "owner": "law",
+    "status": "old"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Declare a typed effect with its input, result schema and declared failures, and build the Cmd list an update cell returns",
+    "owner": "Cmd",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Write the handler for a Cmd that returns its outcome, hands the work to an external owner, or runs detached",
+    "owner": "Cmd",
+    "status": "old"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Watch the outside world for as long as the Model asks: timers, sockets, event sources, ports, resources",
+    "owner": "Sub",
+    "status": "old"
+  },
+  {
+    "actor": "Program author",
+    "goal": "Declare a typed port that one runtime emits on and another listens to",
+    "owner": "definePort",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Know what a running machine reports when it stops, drops a Msg, fails a save or loses a Sub",
+    "owner": "Runtime",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Save and restore a run's Model through one Store, in memory, fenced, deletable or as an event-sourced log",
+    "owner": "Store",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Keep a run's Model in one SQL row behind a fence",
+    "owner": "Store",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Apply an external effect once per business key and say whether this call applied it",
+    "owner": "idempotentEffect",
+    "status": "old"
+  },
+  {
+    "actor": "Client author",
+    "goal": "Keep inputs the server has not acknowledged and fold them over the latest server snapshot",
+    "owner": "prediction",
+    "status": "old"
+  },
+  {
+    "actor": "Battery author",
+    "goal": "Put a battery slice's result back into the host Model and read a composed answer in order",
+    "owner": "compose",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Run a machine on the Promise engine and drive it to a terminal State",
+    "owner": "run",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Run a machine on the Effect engine with the caller's Layers, and run child machines under a parent",
+    "owner": "run",
+    "status": "old"
+  },
+  {
+    "actor": "UI author",
+    "goal": "Own a run of a machine for the lifetime of a React component mount",
+    "owner": "useMachine",
+    "status": "old"
+  },
+  {
+    "actor": "UI author",
+    "goal": "Render a run that something else owns, from either engine's run",
+    "owner": "useRuntime",
+    "status": "old"
+  },
+  {
+    "actor": "Extension author",
+    "goal": "Run a machine in a Chrome extension's background and reach it from a popup, side panel or content script",
+    "owner": "extension",
+    "status": "old"
+  },
+  {
+    "actor": "Extension UI author",
+    "goal": "Read a background machine's State and dispatch to it from a React surface",
+    "owner": "useExtension",
+    "status": "old"
+  },
+  {
+    "actor": "Node host author",
+    "goal": "Persist a run to a file, run Node Subs and write to a Node socket",
+    "owner": "node",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Host a durable agent in a Durable Object: wake, resume, reset and read its result",
+    "owner": "agentHost",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Persist a run in Durable Object storage and read its event log without waking it",
+    "owner": "doStore",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Serve and drive the pull carrier: a Durable Object hands steps to a runner that executes them",
+    "owner": "stepHost",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Serve a live stream of server-sent events with named events, keepalive and a replay snapshot",
+    "owner": "sseHub",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Accept command and presence WebSockets on a Durable Object, broadcast frames and survive hibernation",
+    "owner": "sockets",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Fold a run's event stream into a read model and rebuild it from the start",
+    "owner": "projection",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Schedule a durable alarm that a Durable Object wakes for",
+    "owner": "durableTimer",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Mint a per-run capability token and compare tokens in constant time",
+    "owner": "runToken",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Replay Msgs against a machine and assert its final State, Cmds and active Subs",
+    "owner": "testMachine",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Drive a machine against its real Promise handlers until it settles",
+    "owner": "drive",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Drive a machine against its real Effect handlers until it settles",
+    "owner": "drive",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Draw Msg lists whose answers come from each Cmd's own schema, for Effect's property checker",
+    "owner": "arbSchemaGuidedSequence",
+    "status": "old"
+  },
+  {
+    "actor": "Test author",
+    "goal": "Find a wrong machine by generating Msg sequences and asserting invariants, traces and termination",
+    "owner": "property",
+    "status": "old"
+  },
+  {
+    "actor": "Driver author",
+    "goal": "Check a journal driver against the shared conformance cases",
+    "owner": "journalConformance",
+    "status": "old"
+  },
+  {
+    "actor": "Agent author",
+    "goal": "Build an agent from a model, tools and instructions and run it to its finished state",
+    "owner": "defineAgent",
+    "status": "old"
+  },
+  {
+    "actor": "Operator",
+    "goal": "See an agent run as OpenTelemetry spans in Langfuse or any backend",
+    "owner": "traceAgent",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Retry a call with backoff and jitter until it succeeds or its bound is spent, or keep the retry state in a Model",
+    "owner": "retry",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Harden one call with a deadline, retries, a breaker and a rate limit together",
+    "owner": "resilientCall",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Stop calling a failing dependency until it recovers",
+    "owner": "circuitBreaker",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Hold calls to a rate with a token bucket or a sliding window",
+    "owner": "rateLimit",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Cache a result with a time to live and evict what expired",
+    "owner": "ttlCache",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Keep an access token fresh and share one refresh among callers",
+    "owner": "tokenRefresh",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Call an API with a token and refresh it once on a 401",
+    "owner": "authedCall",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Fail a call that outlives its deadline",
+    "owner": "deadline",
+    "status": "old"
+  },
+  {
+    "actor": "UI author",
+    "goal": "Coalesce a burst of calls into one",
+    "owner": "debounce",
+    "status": "old"
+  },
+  {
+    "actor": "UI author",
+    "goal": "Let at most one call through per interval",
+    "owner": "throttle",
+    "status": "old"
+  },
+  {
+    "actor": "UI author",
+    "goal": "Throttle a typing input and settle it on idle",
+    "owner": "throttledInput",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Collect items into windows and flush each window once",
+    "owner": "batchWindow",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Run one activity over many items with bounded concurrency",
+    "owner": "fanOut",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Run one job to a result under a monitor with timers and a queue",
+    "owner": "monitoredRun",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Poll a source until it is done or gives up",
+    "owner": "poller",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Scan pages and reconcile what a source holds against what we hold",
+    "owner": "reconciler",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Run steps with compensation when one fails",
+    "owner": "saga",
+    "status": "old"
+  },
+  {
+    "actor": "Flow author",
+    "goal": "Run a durable multi-step workflow with activities and compensations",
+    "owner": "workflow",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Run a machine until a State is terminal, or fail with a timeout",
+    "owner": "runToTerminal",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Dedupe by key, cache the result and replay it to duplicates",
+    "owner": "idempotency",
+    "status": "old"
+  },
+  {
+    "actor": "Handler author",
+    "goal": "Walk a paginated API to its end, as an iterator or as a resumable walk inside a machine",
+    "owner": "paginate",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Run a work queue over a Store: enqueue, claim, finish and reset what a crash left running",
+    "owner": "workQueue",
+    "status": "old"
+  },
+  {
+    "actor": "Operator",
+    "goal": "Record a run, replay a trace against a machine, write it back into a Store and attach it to a crash report",
+    "owner": "recorder",
+    "status": "old"
+  },
+  {
+    "actor": "Host author",
+    "goal": "Checkpoint a long-running machine and recover from the checkpoint",
+    "owner": "snapshot",
+    "status": "old"
+  },
+  {
+    "actor": "Machine author",
+    "goal": "Ask TypeSafe Jev typed questions and read typed answers, one at a time or in batches",
+    "owner": "jev",
+    "status": "old"
+  },
+  {
+    "actor": "Migration author",
+    "goal": "Record a run and replay it as a golden to prove two implementations agree",
+    "owner": "parity",
+    "status": "old"
+  },
+  {
+    "actor": "Developer",
+    "goal": "Inspect a run's State and Msg log in the page, and diff two States",
+    "owner": "devtools",
+    "status": "old"
+  },
+  {
+    "actor": "Developer",
+    "goal": "Draw a machine as a Mermaid state diagram",
+    "owner": "toMermaid",
+    "status": "old"
+  }
+]
