@@ -3,7 +3,11 @@
 //   1. add its variant to `violation.ts`;
 //   2. add its row to `ROWS`: `satisfies KindRegistry` does not compile until every fact is given;
 //   3. write the judge that emits it, and, only if its failure needs advice nobody prints yet,
-//      the `Advice` name below and its lines in `ADVICE_LINES` of `render.ts`.
+//      the `Advice` name below and its lines in `ADVICE_LINES` of `render.ts`;
+//   4. a `deployable` kind also needs its rows in `FILE_JUDGES` (`deployables/judge.ts`) and
+//      `READS_WORKER_CONFIGS` (`deployables/deployables.ts`), which the compiler points at;
+//   5. document it in its section of `docs/reference/boundaries.md` and in SPEC.md's
+//      `--boundaries` row, which no check enforces.
 // The ledger's kind list and its null-`to` rule, the failure report, the test-file role and the
 // rules file's opt-in lists all read these rows. None of them keeps a list of kinds of its own.
 import type { BoundaryKind } from "./violation.js";
@@ -66,7 +70,7 @@ export type KindRow = {
   readonly family: Family | null;
 };
 
-export type KindRegistry = Record<BoundaryKind, KindRow>;
+export type KindRegistry = Readonly<Record<BoundaryKind, KindRow>>;
 
 // One row per kind, in the order `BOUNDARY_KINDS` has always listed them: the ledger's refusals
 // print the kinds in this order. A new row goes at the end.
