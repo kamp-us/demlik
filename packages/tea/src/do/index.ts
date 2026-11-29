@@ -26,7 +26,8 @@
  *          alarm.
  *      One model: the transport lives outside the Sub system, bridged into
  *      `dispatch` by the gateway. See `./host`'s module doc for the full rationale
- *      and `.patterns/tea/durable-actors.md` for the host-layer north star.
+ *      and `.decisions/0003-do-targets-event-sourced-virtual-actors.md` for the
+ *      host-layer north star.
  *
  * (Historical note: this module previously also shipped `do_ws` / `do_alarm`
  * Subs + a `doSubscribe` registry. Because `toMachine` fixes the agent machine's

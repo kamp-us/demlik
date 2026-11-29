@@ -164,4 +164,3 @@ public class AGrain : Grain, IAGrain { /* ... */ }
 
 - [reentrancy.md](./reentrancy.md) — the serial gate (`MayInvokeRequest`/`_blockingRequest`) this deadlock falls out of, and every opt-in in full
 - [durable-effects.md](./durable-effects.md) — outbound effects also flow one-at-a-time through the single-writer activation
-- [recovery.md](./recovery.md) — the replay-time analogue of single-writer serialization

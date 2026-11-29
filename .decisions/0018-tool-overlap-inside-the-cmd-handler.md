@@ -13,6 +13,8 @@ wall-clock parallelism for an agent's tool calls is allowed to live. Transcribes
 ruling on [#163](https://github.com/kamp-us/demlik/issues/163), recorded at
 [`issuecomment-5598546621`](https://github.com/kamp-us/demlik/issues/163#issuecomment-5598546621).
 
+**The invariants link is deleted:** `.patterns/tea/patterns/01-invariants.md` left in the "one concept, one export" restructure of `@demlik/tea` (slice P0); the serial-interpret guarantee it cites is now explained in [Cmd or Sub](../packages/tea/docs/explanation/cmd-or-sub.md). Everything else here stands.
+
 **What this decides:** the kernel's interpret loop runs one transition's Cmds one at a time and
 will never interleave them; real overlap between an agent's tool calls belongs inside the
 tool-launch Cmd's own handler; and `toolConcurrency`'s documentation is narrowed to the dispatch

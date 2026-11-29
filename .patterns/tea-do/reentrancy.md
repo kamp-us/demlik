@@ -220,4 +220,3 @@ id is checked against the activation's active sections.
 
 - [reentrancy-deadlock.md](./reentrancy-deadlock.md) — the A→B→A cycle on a non-reentrant grain, why it hangs, and the rule it implies
 - [durable-effects.md](./durable-effects.md) — the same single-writer activation drives one effect at a time through its outbound ledger
-- [recovery.md](./recovery.md) — replay folds events through one writer; the serial discipline is the live-time analogue

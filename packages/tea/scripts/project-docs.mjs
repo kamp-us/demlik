@@ -17,7 +17,7 @@
 // sync by hand.
 //
 // Links are rewritten HERE rather than in a remark plugin because the trees are
-// re-parented on the way in (`.patterns/tea` becomes `/patterns/tea/`), so a
+// re-parented on the way in (`docs/explanation` becomes `/explanation/`), so a
 // relative link's meaning depends on the source layout, which only this script
 // knows. `starlight-links-validator` is the build-failing gate on the result.
 
@@ -81,9 +81,9 @@ function routeFor(destRelPath) {
 }
 
 /**
- * `README.md` is an index page by convention in the pattern trees; Starlight
- * routes on `index`. Normalise on the way out so `.patterns/tea/patterns/README.md`
- * becomes `/patterns/tea/patterns/`.
+ * `README.md` is an index page by convention in the doc trees; Starlight
+ * routes on `index`. Normalise on the way out so `docs/explanation/README.md`
+ * becomes `/explanation/`.
  * @param {string} relPath
  */
 const normaliseIndex = (relPath) =>
@@ -165,8 +165,8 @@ function rewriteLinks(body, srcFileAbs, dangling) {
 
       const isMarkdown = /\.mdx?$/i.test(target);
       const isExplicitlyRelative = /^\.\.?\//.test(target);
-      // A bare `14-ports-interop.md` is a sibling link and just as common in these
-      // docs as `./14-ports-interop.md`. Anything else without a `./` prefix is
+      // A bare `cmd-or-sub.md` is a sibling link and just as common in these
+      // docs as `./cmd-or-sub.md`. Anything else without a `./` prefix is
       // not confidently a path, so leave it alone rather than invent a link.
       if (!isExplicitlyRelative && !isMarkdown) return match;
 

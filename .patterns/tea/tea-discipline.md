@@ -18,7 +18,7 @@
 
 This is the **what** of TEA discipline. The **canon** of operations, and the why behind it, lives in `elm-canon.md`. The **invariants** (1–8, cited throughout) live in `tea-invariants.md`. This doc is the bridge between principle and code.
 
-**Canonical TEA patterns** — `.patterns/tea/patterns/` — 17 pattern files grounded in the official Elm guide, elm-spa-example, elm-community examples, and Elm Radio. Read them for the universal TEA answers; read this doc for how we apply them in this codebase. Start a new machine from `.patterns/tea/machine-template.ts`.
+**Canonical TEA** — `elm-canon.md` maps each Elm/TEA concept to its `@demlik/tea` expression, and `tea-invariants.md` holds the eight properties. Read them for the universal TEA answers; read this doc for how we apply them in this codebase. Start a new machine from `.patterns/tea/machine-template.ts`, which shows a `_tag` State, the transitions form and `Cmd.define`.
 
 ---
 
@@ -71,41 +71,53 @@ Every commit message in TEA work cites the invariants it strengthens (e.g., `[in
 
 ---
 
-## Rule 2 — Msg arm vs log honestly (the most-violated rule)
+## Rule 2 — Declare the failure, or let it be a bug (the most-violated rule)
 
-**Failures that affect state become Msg arms. Fire-and-forget Cmds log honestly.**
+**A failure the machine can act on is declared in the Cmd's `err: [...]` and arrives as the minted `<name>_err` Msg. A failure with no next move is left undeclared, and it is a bug.**
 
-Agents over-engineer this constantly. The discipline is: **does the reducer need to do something with the failure?** If yes, Msg arm. If no, log honestly at the boundary.
+Agents over-engineer this constantly. The discipline is: **does the machine have a next move for the failure?** If yes, declare it. If no, leave it undeclared. Two rulings decide it:
+
+> "A recoverable failure — one with a sensible next move (retry, re-login, give up) — is DATA: a `{ _tag }` value folded into Model, never thrown. A throw is reserved for a contract breach — the code itself is wrong and there is no next move."
+> — [ADR 0011](../../.decisions/0011-errors-as-data.md)
+
+> "A `Cmd.define`d handler returns an outcome, and only the engine turns that outcome into the Cmd's `<name>_ok` or `<name>_err` Msg." … "An undeclared failure is never an `_err` Msg. A throw, a defect or an undeclared tag goes to the error sink, as 0011 rules for a contract breach."
+> — [ADR 0021](../../.decisions/0021-handler-outcome-becomes-the-msg.md)
+
+So a handler never hand-writes the Msg for its failure. It returns `err({ _tag })` with one of the tags the Cmd declared, and the engine mints `<name>_err`. That Msg's `m.error._tag` is one of the declared tags, or `"malformed_result"` when the handler's `ok(...)` value fails the `ok` schema, so every `Cmd.define`d Cmd can settle with `<name>_err`, even with `err: []`. The State waiting for the Cmd handles both `<name>_ok` and `<name>_err`; a missing cell refuses the Msg with `NoCellError`.
 
 ### Decision tree
 
 ```
 A Cmd handler can fail. What do you do?
 
-├─ Can the reducer take meaningful action on the failure?
-│   ├─ YES → Add a Msg variant. Dispatch the Msg on failure.
-│   │        The reducer's cell decides the next state.
-│   │        Example: debugger:attach_failed → bail to idle.
+├─ Does the machine have a next move for the failure?
+│   ├─ YES → Declare it. Add the tag to the Cmd's `err: [...]`; the handler
+│   │        returns `err({ _tag })`; the engine mints `<name>_err`.
+│   │        Handle `<name>_err` in the State that waits for the Cmd.
+│   │        Example: `charge_card` with `err: ["declined"]` — the `paying`
+│   │        State's `charge_card_err` cell moves to `refused`.
 │   │
-│   └─ NO  → Log honestly at the boundary. No Msg arm.
-│            Distinguish benign errors (expected at teardown) from
-│            real failures (logged loudly via console.warn / Sentry).
-│            Example: detach_debugger at teardown — reducer has
-│            nothing to do with the failure, just log it.
+│   └─ NO  → Leave it undeclared. The handler does not return it. Classify
+│            the benign errors expected at teardown in the handler and
+│            swallow them; log the real ones loudly (console.warn / Sentry)
+│            or let them throw to `onError`. A failure nobody acts on is a
+│            bug to see, not a Msg to fold.
+│            Example: `release_stock` at teardown — the machine is already
+│            past caring, so a rejected release has no `err` tag.
 ```
 
-### Apply when:
+### Apply when (declare the failure):
 
-- The failure changes what the machine should do next. The reducer's cell needs to react. → Msg arm.
-- The Cmd is mid-flight in a meaningful state and its failure is informative for the next decision. → Msg arm.
+- The failure changes what the machine should do next. The State waiting for the Cmd gets a `<name>_err` cell, and that cell decides the next State.
+- The Cmd is mid-flight in a meaningful State and its failure is informative for the next decision.
 
-### Don't apply when:
+### Don't apply when (leave it undeclared):
 
-- The Cmd is fire-and-forget teardown (detach, close, cleanup). The reducer is already past caring.
+- The Cmd is fire-and-forget teardown (detach, close, cleanup). The machine is already past caring.
 - The Cmd is best-effort mid-handler (re-attach during a navigation). The next operation will surface real failures on its own.
-- The failure is about an external state we don't control and don't need to model. Boundary log is enough.
+- The failure is about an external state we don't control and don't need to model. A boundary log is enough.
 
-### How to distinguish errors at the boundary (not Msg arms)
+### How to distinguish errors at the boundary (not `err` tags)
 
 Many chrome APIs reject promises for both benign and real conditions ("already detached" vs "permission denied"). Boundary handlers should classify:
 
@@ -134,13 +146,15 @@ The classifier is **exported** for unit testing. The set of "noop substrings" is
 
 ### Exemplar commits
 
+These predate `Cmd.define`. The Msg arm each one adds is today the minted `<name>_err`, and each log-honesty split is today an undeclared failure.
+
 - `61a20d6d9` — `debugger:attach_failed` Msg arm. CRITICAL failure (audit can't run without debugger). Reducer's cell bails to idle, emits `tearDownAudit`.
 - `8d3608485` — `detach_debugger` log honesty. NON-CRITICAL teardown. No Msg arm. Classifier exported.
 - `9b247021f` — `forward_tool` re-attach log honesty. Best-effort mid-handler. No Msg arm.
 
-### Anti-pattern (from today's audit)
+### Anti-pattern (from an audit)
 
-The smart-to-dumb audit's first proposal added Msg arms for `detach_debugger` and `forward_tool` re-attach. That was wrong — those are fire-and-forget. The TEA gate filtered them down to log-honesty splits.
+The smart-to-dumb audit's first proposal declared a failure, so a `<name>_err` Msg, for `detach_debugger` and the `forward_tool` re-attach. That was wrong — those are fire-and-forget, and a declared failure forces a cell for something nobody acts on. The TEA gate filtered them down to log-honesty splits.
 
 ---
 
@@ -243,12 +257,13 @@ Cmds are data. The `interpret` handler PERFORMS. The reducer EMITS.
 ### Apply:
 
 - Side effects (chrome API calls, WS sends, timer starts) live ONLY in `interpret`. The reducer never calls chrome or sends WS messages.
-- Cmds are pure data: `{ _tag, ...fields }`. No closures, no functions.
-- Cmd handlers are async and return `Promise<M | readonly M[] | void>` — one follow-up Msg, a list of them, or nothing (on the Effect engine, `Effect.Effect<M | readonly M[] | void, unknown, R>`). A returned list is dispatched in order, the way Elm's `Cmd.batch` answers with several Msgs; return it rather than looping over a dispatch by hand (#324). Follow-ups are enqueued for the next tick. A `Cmd.define`d Cmd's handler is the exception: it returns an outcome or nothing, never a Msg, and the engine mints `<name>_ok` / `<name>_err` (ADR 0021).
-- If a Cmd handler fails, see Rule 2 for whether to dispatch a Msg arm or log.
+- Declare each Cmd once with `Cmd.define`: its name, `input`, `ok` and the tags in `err`. A Cmd is pure data, `{ _tag, ...input }`, built by the constructor. No closures, no functions.
+- A Cmd handler is async and returns `ok(...)`, `err({ _tag })` or nothing: an outcome, never a Msg. The engine mints `<name>_ok` / `<name>_err` from it and dispatches that Msg (ADR 0021: "A `Cmd.define`d handler returns an outcome, and only the engine turns that outcome into the Cmd's `<name>_ok` or `<name>_err` Msg."). The State waiting for the Cmd handles them; no other State takes them.
+- If a Cmd handler fails, see Rule 2: declare the failure in `err` and return `err(...)`, or leave it undeclared.
 
 ### Don't:
 
+- Don't hand-write the Msg a Cmd settles with (`fetch_succeeded`, `fetch_failed`), and don't dispatch one from a handler.
 - Don't pack closures or functions into Cmd payloads.
 - Don't perform side effects in the reducer or in Sub handlers (Sub handlers OBSERVE; they dispatch Msgs).
 - Don't make Cmds carry state the reducer should own.
@@ -270,7 +285,7 @@ The audit pattern we used twice (yesterday + today). Every cell should be readab
 | A | Cross-cell trust without state | Move the trust into a state field |
 | B | Closure-scope id/value trust | Track in state, check on return |
 | C | Timing / ordering trust | Payload-based determinism, or pin the substrate contract |
-| D | Silent error swallow | Either Msg arm (Rule 2) or log honestly (Rule 2) |
+| D | Silent error swallow | Either declare the failure in `err` and handle `<name>_err` (Rule 2), or classify the benign and log the rest honestly (Rule 2) |
 | E | Duplication-as-coupling | Extract a named helper (Rule 3, only if 3+) |
 | F | Defensive code for impossible cases | Trust the type system; delete the branch |
 
@@ -300,7 +315,7 @@ The hardest rule for agents. **Sometimes the current pattern is correct.**
 ### Don't refactor when:
 
 - **The dependency is on a substrate contract pinned by a test.** Trust + test = sufficient. Adding a comment at the cell is fine; adding another test is noise.
-- **The Cmd is fire-and-forget.** Don't add Msg arms (Rule 2).
+- **The Cmd is fire-and-forget.** Don't declare a failure for it (Rule 2).
 - **The duplication is < 3.** Don't extract helpers (Rule 3).
 - **The boundary parser silently falls back to a safe default.** Boundary parsers SHOULD be defensive — `parseBackgroundState` returning `null` for invalid input and `chromeStorageStore` booting fresh is correct.
 - **The handler swallows errors that are genuinely benign.** Detach at teardown swallowing "already detached" IS correct; the fix is distinguishing benign from real (Rule 2), not removing the catch.
@@ -309,9 +324,9 @@ The hardest rule for agents. **Sometimes the current pattern is correct.**
 ### Anti-pattern from today's audit
 
 The audit agent suggested:
-- Msg arms for `detach_debugger` and `forward_tool` re-attach. **Rule 2 says no.**
+- A declared failure (`err` tag) for `detach_debugger` and `forward_tool` re-attach. **Rule 2 says no.**
 - Emitting full audit state on every transition for hypothetical future consumers. **YAGNI.**
-- A `tool:queueing_error` Msg arm for the tool-executor guard. **Rule 2 says no; pin the contract via PBT instead.**
+- A `tool:queueing_error` failure the machine folds for the tool-executor guard. **Rule 2 says no; pin the contract via PBT instead.**
 
 The TEA gate caught these. This doc exists so future agents catch them automatically.
 
@@ -367,9 +382,9 @@ The agent's first response must be a brief (5–8 bullets) demonstrating it read
 
 - **Cell** — One entry in the `Transitions` table or `Reducer` record. A pure function `(state, msg) → (state, cmds)`.
 - **Cmd** — Data describing a one-shot effect. Performed by `interpret`. Examples: `send_ws`, `attach_debugger`, `close_audit_window`.
-- **Msg arm** — A new variant in the Msg union representing a typed event. Adding one forces every (state._tag × Msg variant) cell to handle it.
+- **Msg arm** — A variant in the Msg union representing a typed event. A State that does not accept it leaves the cell out and refuses it; adding one asks a cell only of the States that accept it.
 - **Sub** — Long-lived subscription (WebSocket, chrome.alarms). Spawned/torn down by the substrate's reconcile loop. Observes external events and dispatches Msgs.
-- **Fire-and-forget** — A Cmd whose failure doesn't affect state. Examples: detach at teardown, close-window. Log honestly; no Msg arm.
+- **Fire-and-forget** — A Cmd whose failure doesn't affect state. Examples: detach at teardown, close-window. Leave the failure undeclared: classify the benign, log the rest; no `err` tag.
 - **Property test** — A `fast-check`-driven test that asserts an invariant holds across generated input sequences. Owned by `@demlik/tea/pbt`.
 - **Non-local reasoning** — A cell that requires knowledge of other cells to be evaluated. The primary anti-pattern this doc exists to eliminate.
 - **Closure-scope trust** — A cell or handler that relies on a value being correct because of where the value came from (dispatch chain origin, function arg), not because of any local check. See Rule 6 Pattern B.

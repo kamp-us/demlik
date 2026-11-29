@@ -72,7 +72,7 @@ put it in, by which time the window it was meant to keep open has already closed
 ## The right version: a payment window as a Sub
 
 The window is not work the machine asked for; it is a thing the machine is
-*watching* while it sits in the `awaiting_payment` phase. That is a Sub, and the
+*watching* while it sits in the `awaiting_payment` state. That is a Sub, and the
 machine declares it as data: an entry in `subs` that names the Sub's `_tag` and
 the slice of state it depends on (`deps`). The engine reads both the Sub's
 identity and its on/off gate out of that slice: non-null means on, `null` (or
@@ -86,8 +86,8 @@ it starts.
 import { defineMachine } from "@demlik/tea";
 
 type VendingState =
-  | { readonly phase: "idle" }
-  | { readonly phase: "awaiting_payment"; readonly saleId: string };
+  | { readonly _tag: "idle" }
+  | { readonly _tag: "awaiting_payment"; readonly saleId: string };
 
 type VendingMsg =
   | { readonly _tag: "sale_started"; readonly saleId: string }
@@ -95,23 +95,30 @@ type VendingMsg =
 
 const vendingMachine = defineMachine({
   types: { model: {} as VendingState, msg: {} as VendingMsg },
-  init: (loaded) => [loaded ?? { phase: "idle" }, []],
+  init: (loaded) => [loaded ?? { _tag: "idle" }, []],
   update: {
-    sale_started: (_s, m) => [
-      { phase: "awaiting_payment", saleId: m.saleId },
-      [],
-    ],
-    // A window that expires after its sale ended closes nothing.
-    payment_window_expired: (s, m) =>
-      s.phase === "awaiting_payment" && s.saleId === m.saleId
-        ? [{ phase: "idle" }, []]
-        : [s, []],
+    idle: {
+      sale_started: (_s, m) => [
+        { _tag: "awaiting_payment", saleId: m.saleId },
+        [],
+      ],
+    },
+    awaiting_payment: {
+      // A new sale replaces this one; its `saleId` restarts the window.
+      sale_started: (_s, m) => [
+        { _tag: "awaiting_payment", saleId: m.saleId },
+        [],
+      ],
+      // A window that belongs to a replaced sale closes nothing.
+      payment_window_expired: (s, m) =>
+        s.saleId === m.saleId ? [{ _tag: "idle" }, []] : [s, []],
+    },
   },
   subs: [
     {
       _tag: "timer",
       deps: (s) =>
-        s.phase === "awaiting_payment"
+        s._tag === "awaiting_payment"
           ? {
               ms: 30_000,
               msg: { _tag: "payment_window_expired", saleId: s.saleId },
@@ -123,10 +130,10 @@ const vendingMachine = defineMachine({
 ```
 
 Entering `awaiting_payment` starts the timer. Coins fold while it runs, because
-nothing is holding the loop. Taking payment — or cancelling — moves `phase` off
-`awaiting_payment`, `deps` goes `null`, and the engine stops the timer, so it is
-cleared without a single line of teardown in a reducer. Start a second sale and
-the `saleId` in `deps` changes, so the old window is stopped and a fresh one
+nothing is holding the loop. Taking payment — or cancelling — moves the machine
+out of `awaiting_payment`, `deps` goes `null`, and the engine stops the timer, so
+it is cleared without a single line of teardown in `update`. Start a second sale
+and the `saleId` in `deps` changes, so the old window is stopped and a fresh one
 started.
 
 Anything that is not a plain countdown — a poll, a socket, a sensor — is a Sub
@@ -142,8 +149,8 @@ import { run } from "@demlik/tea/promise";
 type JobPoll = Sub<"job_poll", { readonly jobId: string }>;
 
 type JobState =
-  | { readonly phase: "idle" }
-  | { readonly phase: "waiting"; readonly jobId: string };
+  | { readonly _tag: "idle" }
+  | { readonly _tag: "waiting"; readonly jobId: string };
 
 type JobMsg =
   | { readonly _tag: "job_started"; readonly jobId: string }
@@ -151,15 +158,19 @@ type JobMsg =
 
 const jobs = defineMachine({
   types: { model: {} as JobState, msg: {} as JobMsg, sub: {} as JobPoll },
-  init: (loaded) => [loaded ?? { phase: "idle" }, []],
+  init: (loaded) => [loaded ?? { _tag: "idle" }, []],
   update: {
-    job_started: (_s, m) => [{ phase: "waiting", jobId: m.jobId }, []],
-    poll_due: (s) => [s, []],
+    idle: {
+      job_started: (_s, m) => [{ _tag: "waiting", jobId: m.jobId }, []],
+    },
+    waiting: {
+      poll_due: (s) => [s, []],
+    },
   },
   subs: [
     {
       _tag: "job_poll",
-      deps: (s) => (s.phase === "waiting" ? { jobId: s.jobId } : null),
+      deps: (s) => (s._tag === "waiting" ? { jobId: s.jobId } : null),
     },
   ],
 });

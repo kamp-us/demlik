@@ -127,4 +127,3 @@ trait SourceProvider[Offset, Envelope] {
 
 - [delivery-semantics.md](./delivery-semantics.md) — *when* the offset is stored relative to the handler decides at-least/exactly/at-most-once
 - [projections.md](./projections.md) — the `SourceProvider` that produces these offsets
-- [recovery.md](./recovery.md) — the write-side analogue: replay-from-position on restart

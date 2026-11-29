@@ -25,7 +25,7 @@ const msgs: Msg[] = [
 
 const { state, cmds } = replay(downloader, { msgs, ctx: undefined });
 
-expect(state.phase).toBe("done");
+expect(state._tag).toBe("done");
 expect(cmds).toEqual([]); // this machine emits no effects
 ```
 
@@ -49,7 +49,7 @@ import { expectCmdEmitted, expectFinalState } from "@demlik/tea/testing";
 expectFinalState(
   downloader,
   { msgs, ctx: undefined },
-  { phase: "done", received: 3, total: 3 },
+  { _tag: "done", total: 3 },
 );
 
 expectCmdEmitted(
@@ -88,7 +88,7 @@ last two messages, and the trace still replays:
 ```ts
 import { recorder, replayTrace } from "@demlik/tea/persistence";
 
-const live = run(downloader, { terminal: (s) => s.phase === "done" });
+const live = run(downloader, { terminal: (s) => s._tag === "done" });
 const rec = recorder(live, { window: 2 });
 await live.ready;
 for (const msg of msgs) await live.dispatch(msg);
@@ -127,7 +127,7 @@ import {
 } from "@demlik/tea/do";
 import { writeTrace } from "@demlik/tea/persistence";
 
-const kept = run(downloader, { terminal: (s) => s.phase === "done" });
+const kept = run(downloader, { terminal: (s) => s._tag === "done" });
 const capture = recorder(kept, { captureSteps: true, window: 2 });
 await kept.ready;
 for (const msg of msgs) await kept.dispatch(msg);

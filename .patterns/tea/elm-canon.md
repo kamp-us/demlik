@@ -23,7 +23,7 @@ The repo runs The Elm Architecture as substrate — not as inspiration. The
 
 | Package | Role | Analogue in Elm |
 |---|---|---|
-| `@demlik/tea` | Pure substrate. `Machine`, `Runtime`, `Cmd`, `Sub`, `Port`, `Store`, `run`, `tryInterpret`. | The unwritten "core" of Elm's runtime system. |
+| `@demlik/tea` | Pure substrate. `Machine`, `Runtime`, `Cmd` and `Cmd.define`, `Sub`, `Port`, `Store`, `run`. | The unwritten "core" of Elm's runtime system. |
 | `@demlik/tea/react` | React host. `useMachine`, `useRuntime` on `useSyncExternalStore`. | `Browser.element` / `Browser.document`. |
 | `@demlik/tea/extension` | Chrome extension cross-context bridge. `bridgeRuntime`, `bridgeClient`, `bridgeTabClient`, `useBackgroundRuntime`. | Has no Elm analogue — ports + custom transport. |
 | `@demlik/tea/do` | Cloudflare Durable Object adapter. `doStore`, `doSubscribe` with alarm + websocket Sub variants. | No analogue — server-side persistent runtime. |
@@ -224,7 +224,7 @@ before the first transition.
 ```ts
 init: (loaded, ctx) => {
   if (loaded !== null) return [loaded, []];
-  return [{ phase: "loading" }, [{ _tag: "http_get", url: "..." }]];
+  return [{ _tag: "loading" }, [httpGet({ url: "..." })]];   // `httpGet`: section 2.4
 }
 ```
 
@@ -256,38 +256,56 @@ Our `Cmd` is a tagged union:
 ```ts
 // packages/tea/src/index.ts
 export type Cmd<T extends string = string> = { _tag: T };
-
-// concrete:
-type AppCmd =
-  | { _tag: "http_get"; url: string; into: (result: Outcome<string, HttpError>) => Msg }
-  | { _tag: "log"; line: string };
 ```
 
-The `into` callback plays the role of Elm's `expectString GotText` — it
-lets the Cmd carry "what Msg do I become when I'm done?" alongside the
-input.
+`Cmd.define` declares each one: its name, the shape of its input, the shape
+of what it gives back, and the tags it can fail with. The machine lists them
+in `cmds`:
 
-A handler in `interpret` runs the actual work:
+```ts
+const httpGet = Cmd.define("http_get", {
+  input: z.object({ url: z.string() }),
+  ok: z.object({ text: z.string() }),
+  err: ["http_error"],
+});
+
+const log = Cmd.define("log", {
+  input: z.object({ line: z.string() }),
+  ok: z.object({}),
+  err: [],
+});
+
+// in defineMachine: cmds: [httpGet, log]
+```
+
+Elm's `expectString GotText` tucks the Msg constructor into the Cmd. Ours
+puts it in the Cmd's name: `httpGet` settles as the Msgs `http_get_ok`
+(carrying `value`, the shape `ok` names) and `http_get_err` (carrying
+`error`, one of the tags `err` lists or `malformed_result`, when the handler's
+`ok(...)` value fails the `ok` schema). Every declared Cmd can settle with
+`_err`, even with `err: []`, so the State waiting for it handles both. They are folded into the machine's
+Msg for you, so you never write them. No closure rides inside the Cmd.
+
+A handler in `interpret` runs the actual work, and returns an outcome with
+`ok(...)` or `err(...)`. The engine turns it into the Msg and dispatches it:
 
 ```ts
 interpret: {
-  http_get: tryInterpret(
-    async (cmd, ctx) => fetch(cmd.url).then(r => r.text()),
-    (text, cmd) => cmd.into(Outcome.ok(text)),
-    (err, cmd) => cmd.into(Outcome.err(toHttpError(err))),
-  ),
-  log: async (cmd, _ctx) => {
+  http_get: async (cmd, { ok, err }) => {
+    const res = await fetch(cmd.url).catch(() => null);
+    return res?.ok ? ok({ text: await res.text() }) : err({ _tag: "http_error" });
+  },
+  log: async (cmd) => {
     console.log(cmd.line);
-    // returning void means no follow-up Msg
+    // returning nothing means no follow-up Msg
   },
 }
 ```
 
-`tryInterpret` is our Railway-style sugar (see Section 4.6) over a
-`try` / `catch`. It guarantees the handler never rejects — the success or
-failure both become a Msg the update function can case on. A `Cmd.define`d
-Cmd needs no sugar: its handler returns an `Outcome` and the engine mints the
-Msg ([ADR 0021](../../.decisions/0021-handler-outcome-becomes-the-msg.md)).
+A handler returns a failure rather than throwing it. A throw, or an `err`
+with a tag the Cmd did not declare, goes to `onError` and settles nothing.
+The handler's contract is
+[ADR 0021](../../.decisions/0021-handler-outcome-becomes-the-msg.md).
 
 ### 2.5 `Sub` — continuous sources of Msgs
 
@@ -325,12 +343,12 @@ subs: [
   {
     _tag: "timer",
     deps: (state) =>
-      state.phase === "running" ? { ms: 1000, msg: { _tag: "tick" } } : null,
+      state._tag === "running" ? { ms: 1000, msg: { _tag: "tick" } } : null,
   },
   {
     _tag: "ws",
     deps: (state) =>
-      state.phase === "running" ? { socketId: state.socketId } : null,
+      state._tag === "running" ? { socketId: state.socketId } : null,
   },
 ],
 
@@ -365,19 +383,26 @@ The Result type Elm uses for HTTP:
 GotText (Result Http.Error String)
 ```
 
-We use the core's plain `Outcome` record (ADR 0021), so tea names no
-`Result` library:
+The `Result` is the `Cmd.define` itself: the handler returns `ok(...)` or
+`err(...)`, and the engine mints the Msgs `http_get_ok` and `http_get_err`
+(ADR 0021), so tea names no `Result` library. With the `httpGet` of 2.4,
+the Model is the three-variant union and `update` is a table keyed by state
+then Msg. Only `loading` waits for the answer, so only `loading` has cells
+for it:
 
 ```ts
-import type { Outcome } from "@demlik/tea";
+type State =
+  | { _tag: "loading" }
+  | { _tag: "success"; text: string }
+  | { _tag: "failure" };
 
-type Msg = { tag: "got_text"; result: Outcome<string, HttpError> };
-
-update: (state, msg) => {
-  if (msg.tag !== "got_text") return [state, []];
-  return msg.result._tag === "Ok"
-    ? [{ phase: "success", text: msg.result.value }, []]
-    : [{ phase: "failure" }, []];
+update: {
+  loading: {
+    http_get_ok: (_s, m) => [{ _tag: "success", text: m.value.text }, []],
+    http_get_err: (_s) => [{ _tag: "failure" }, []],
+  },
+  success: {},
+  failure: {},
 }
 ```
 
@@ -402,9 +427,10 @@ quoteDecoder =
 Http.expectJson GotQuote quoteDecoder
 ```
 
-Our equivalent: a zod schema at the boundary. The decoder turns unknown
-bytes into a parsed domain type or a parse error, and `tryInterpret` turns
-either into an `Outcome`:
+Our equivalent: a zod schema at the boundary, and it is the Cmd's `ok`
+schema. The decoder turns unknown bytes into a parsed domain type or a
+parse error, and the engine turns either into the Cmd's `_ok` or `_err`
+Msg:
 
 ```ts
 import { z } from "zod";
@@ -417,18 +443,25 @@ const Quote = z.object({
 });
 type Quote = z.infer<typeof Quote>;
 
+const getQuote = Cmd.define("http_get_quote", {
+  input: z.object({ url: z.string() }),
+  ok: Quote,
+  err: ["http_error"],
+});
+
 interpret: {
-  http_get_quote: tryInterpret(
-    async (cmd, ctx) => Quote.parse(await fetch(cmd.url).then(r => r.json())),
-    (quote, cmd) => cmd.into(Outcome.ok(quote)),
-    (err, cmd) => cmd.into(Outcome.err(toHttpError(err))),
-  ),
+  http_get_quote: async (cmd, { ok, err }) => {
+    const res = await fetch(cmd.url).catch(() => null);
+    return res?.ok ? ok(await res.json()) : err({ _tag: "http_error" });
+  },
 }
 ```
 
 This is the pattern named in `docs/design-patterns.md` as **Parse, Don't
 Validate**. Raw `unknown` never propagates past the Cmd handler — by the
-time the Msg reaches `update`, the payload is the parsed domain type.
+time the Msg reaches `update`, the payload is the parsed domain type. A
+body that fails `Quote` is not thrown: it settles as `http_get_quote_err`
+with the error `malformed_result`, a Msg the machine already has a cell for.
 
 ### 2.8 Effects: Random
 
@@ -443,13 +476,18 @@ Two parts: a `Generator` (pure description of "an int between 1 and 6")
 and `Random.generate` which lifts a Generator into a Cmd that fires a Msg
 with the produced value.
 
-Ours is one tagged Cmd plus a host-supplied randomness source on `ctx`:
+Ours is one declared Cmd plus a host-supplied randomness source on `ctx`:
 
 ```ts
-type AppCmd = { _tag: "roll_die"; sides: number; into: (n: number) => Msg };
+const rollDie = Cmd.define("roll_die", {
+  input: z.object({ sides: z.number() }),
+  ok: z.object({ face: z.number() }),
+  err: [],
+});
 
 interpret: {
-  roll_die: async (cmd, ctx) => cmd.into(ctx.random.intInRange(1, cmd.sides)),
+  roll_die: async (cmd, { ok, random }) =>
+    ok({ face: random.intInRange(1, cmd.sides) }),
 }
 ```
 
@@ -468,7 +506,7 @@ Three concepts:
 - `Time.Zone` — IANA zone. (We use `string` like `"Europe/Istanbul"`.)
 - `Time.every interval Tick` — Sub. (Mapped to `{ id, _tag: "tick", every }`.)
 - `Task.perform AdjustTimeZone Time.here` — Cmd that grabs the current
-  zone. (Mapped to `{ _tag: "get_zone", into: ... }`.)
+  zone. (Mapped to a `Cmd.define`d `get_zone`, settling as `get_zone_ok`.)
 
 `Task` itself — Elm's "deferred effect that doesn't fire a Msg until you
 `perform` it" — does not have a direct analogue. Every effect in our world
@@ -677,7 +715,7 @@ We do *not* have the language enforcing this — TypeScript lets you
 - The only place side-effects belong is `interpret` handlers and
   `subscribe` runners. Those *are* the runtime.
 
-Biome lint enforces purity on files matching reducer / phase globs (the
+Biome lint enforces purity on files matching reducer globs (the
 `Date`, `fetch`, `crypto`, `uuid` ban). For surfaces not yet covered by
 lint, reviewers enforce. See `docs/design-patterns.md` (Parse, Don't
 Validate; Data Flow — No Side-Channels) and `.patterns/tea/tea-invariants.md`
@@ -722,10 +760,9 @@ result._tag === "Ok" ? result.value : result.error
 ```
 
 A `Cmd.define`d handler returns one and the engine mints `<name>_ok` /
-`<name>_err`. Our `tryInterpret` (Section 4.6) is the same idea for a
-hand-written Cmd. It's the Railway
-pattern at the boundary: every Cmd handler is "fallible work, two named
-outcomes." See `docs/design-patterns.md` "Railway."
+`<name>_err`. It's the Railway pattern at the boundary: every Cmd handler is
+"fallible work, two named outcomes." See `docs/design-patterns.md`
+"Railway."
 
 ### 2.17 Optimization: `Html.Lazy`
 
@@ -1007,21 +1044,28 @@ Distinct from `subscribe(listener)` because the contracts differ. React
 consumers want "something changed, re-read state"; devtools consumers
 want "here is the exact (msg, state) pair, append it."
 
-### 4.3 `tryInterpret` — Railway sugar over Cmd handlers
+### 4.3 `Cmd.define` — Railway at the Cmd boundary
 
 ```ts
+const httpGet = Cmd.define("http_get", {
+  input: z.object({ url: z.string() }),
+  ok: z.object({ text: z.string() }),
+  err: ["http_error"],
+});
+
 interpret: {
-  http_get: tryInterpret(
-    async (cmd, ctx) => fetch(cmd.url).then(r => r.text()),
-    (text, cmd) => ({ _tag: "got_text", text }),
-    (err, cmd) => ({ _tag: "http_failed", error: toAppError(err) }),
-  ),
+  http_get: async (cmd, { ok, err }) => {
+    const res = await fetch(cmd.url).catch(() => null);
+    return res?.ok ? ok({ text: await res.text() }) : err({ _tag: "http_error" });
+  },
 }
 ```
 
-Wraps a `try` / `catch`. Guarantees the handler resolves with an Ok-Msg
-or an Err-Msg, never rejects. This is the boundary where Elm's `Result e
-a` lives and our type system catches up.
+The handler returns an outcome, `ok(...)` or `err(...)`, and the engine mints
+the Cmd's `http_get_ok` or `http_get_err` Msg. `err` takes only a tag the Cmd
+declares, so a failure with a name is a Msg the machine folds, and one
+without a name is a throw that reaches `onError`. This is the boundary where
+Elm's `Result e a` lives and our type system catches up.
 
 ### 4.4 `Store<S>` — pluggable persistence
 
@@ -1151,7 +1195,7 @@ When reviewing TEA code in this repo, this is the checklist.
 | Fold "I just announced X" into Model | Ephemeral signal as persisted fact | `Port<T>` |
 | `observe` consumer filtering for one Msg variant | Wrong channel | `Port<T>` |
 | Parent reaches into child's Model | Composition leak | Lift state up; child takes props + onChange |
-| `Cmd` handler returns nothing on failure | Silent failure | `tryInterpret` with two Msg outcomes |
+| `Cmd` handler returns nothing on failure | Silent failure | `Cmd.define` with an `err` tag, and the handler returns `err(...)` |
 | A runner reading something outside `sub.deps` that changes | Identity drift — the id holds, the behavior moved | Put it in `deps`, so a change restarts the Sub |
 | `subscribe` runner with side-effectful setup but no cleanup | Leaked subscription | Return cleanup function from `subscribe[type]` |
 

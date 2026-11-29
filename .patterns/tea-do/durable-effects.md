@@ -187,7 +187,6 @@ private def nextDeliverySequenceNr(): Long = {
 
 ## See also
 
-- [recovery.md](./recovery.md) — recovery-by-replay is exactly when the surviving ledger is re-emitted; the re-send fires at replay completion.
 - [event-sourcing.md](./event-sourcing.md) — the `Sent`/`Confirmed` events that drive the ledger are ordinary persisted events; this doc is the side-effect counterpart of that write model.
 - [reliable-delivery.md](./reliable-delivery.md) — the modern typed successor, where the ledger becomes a `DurableProducerQueue` and dedup moves to a flow-controlled consumer.
 - [snapshotting.md](./snapshotting.md) — the delivery ledger can be snapshotted whole (`getDeliverySnapshot`/`setDeliverySnapshot`) to bound replay; see the bounding approach in reliable-delivery.md.

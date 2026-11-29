@@ -137,6 +137,5 @@ EventSourcedBehavior[Command, Event, State](persistenceId, emptyState, commandHa
 
 ## See also
 
-- [recovery.md](./recovery.md) — how a loaded snapshot bounds the replay that follows it
 - [event-handler.md](./event-handler.md) — the fold whose result a snapshot caches
 - [event-sourcing.md](./event-sourcing.md) — multi-event persists, which shift snapshot timing

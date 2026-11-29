@@ -110,7 +110,7 @@ val eventHandler: (Option[State], Event) => Option[State] = { (state, event) =>
 - It must produce the same result every time for the same inputs, because it runs identically on
   persist and on replay. `state = fold(events)` must hold for any prefix of the log.
 - Side effects belong in the command handler's `thenRun`/`thenReply` or in the `RecoveryCompleted`
-  signal handler — never here (see [recovery.md](./recovery.md)).
+  signal handler — never here.
 - For immutable state, return a new instance; for mutable state, use the mutable-state factory so the
   instance is recreated on a failure restart.
 - The state must be fully reconstructable from `emptyState` plus the folded event sequence — nothing
@@ -129,5 +129,4 @@ val eventHandler: (Option[State], Event) => Option[State] = { (state, event) =>
 ## See also
 
 - [event-sourcing.md](./event-sourcing.md) — the command handler that decides which events to persist
-- [recovery.md](./recovery.md) — why this same function runs on replay and where post-recovery effects go
 - [snapshotting.md](./snapshotting.md) — a snapshot is a cached fold result that bounds how many events replay

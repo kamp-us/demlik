@@ -47,8 +47,8 @@
  * no live Workers runtime), mirroring how `event-sourced-store.ts` takes its
  * storage. `nextDeadline` and `onFire` are injected thunks, so the whole timer
  * unit-tests with a faked alarm + a faked clock and no `cloudflare:workers`
- * import. See `.patterns/tea-do/recovery.md` for the cold-wake replay contract
- * the re-arm rides on.
+ * import. See `./event-sourced-store`'s module doc for the cold-wake replay
+ * contract the re-arm rides on.
  */
 
 import type { AlarmStorage } from "./step-host";
