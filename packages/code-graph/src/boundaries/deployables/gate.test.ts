@@ -13,7 +13,6 @@ import {
   SHOP_WORKER_FILES,
   SHOP_WORKER_RULES,
 } from "../../test-helpers/shop-workers.js";
-import { MIGRATED_REASON } from "../migrate.js";
 
 // Each of these is counted at the seam the gate calls through: the repo listing, the wrangler
 // catalog and the type checker, all passed through to the real thing.
@@ -236,41 +235,6 @@ describe("the analyzed path decides which deployable entries a run measures", ()
     expect(run.run({ ci: true, at: API }).stdout).not.toContain("worker-call-cycle");
     const atRoot = run.run({ ci: true });
     expect(atRoot.stdout).toContain("B18 worker-call-cycle");
-  });
-});
-
-describe("--migrate-ceilings seeds the deployable kinds without counting them", () => {
-  const ceilings = (run: BoundaryRepo, scopes: Record<string, number> = {}) =>
-    fs.writeFileSync(run.legacyFile, JSON.stringify({ default: 0, scopes }));
-
-  it("seeds B17, B18 and B19 with the grandfathered reason where a counted kind would refuse", () => {
-    const run = open();
-    ceilings(run);
-    const migrated = run.run({ migrateCeilings: true });
-    expect(migrated.code).toBe(0);
-    const entries = ledgerOf(run).entries;
-    expect(entries).toHaveLength(SHOP_WORKER_CROSSINGS.length);
-    expect(entries.every((entry) => entry.reason === MIGRATED_REASON)).toBe(true);
-    expect(entries.filter((entry) => entry.scope === ".")).toHaveLength(2);
-    expect(fs.existsSync(run.legacyFile)).toBe(false);
-    expect(run.run({ ci: true }).code).toBe(0);
-  });
-
-  it("still holds a scope's import crossings (B1) against its ceiling", () => {
-    const run = open();
-    run.put(
-      `${API}/src/orders/application/cross.ts`,
-      'import { charge } from "../../billing/adapters/driven/billing-client";\nexport const c = charge;\n',
-    );
-    ceilings(run);
-    const refused = run.run({ migrateCeilings: true });
-    expect(refused.code).toBe(2);
-    expect(refused.errors.join("\n")).toContain(
-      `${API}: 1 crossing(s) against a recorded ceiling of 0`,
-    );
-    expect(fs.existsSync(run.ledgerFile)).toBe(false);
-    ceilings(run, { [API]: 1 });
-    expect(run.run({ migrateCeilings: true }).code).toBe(0);
   });
 });
 

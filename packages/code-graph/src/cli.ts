@@ -55,7 +55,6 @@ export type Opts = {
   acceptDead?: boolean;
   acceptSmells?: boolean;
   deadOnly?: boolean;
-  migrateCeilings?: boolean;
   api?: string;
   apiDocs?: string;
   apiBase?: string;
@@ -190,10 +189,6 @@ function featureOptions(command: Command): Command {
       "with --boundaries --accept-crossings: why these crossings stay; with --unreachable --accept-dead: why these unreachable exports stay; with --accept-smells: why these smells stay; with --api --accept-api: why these public names are published; with --api --api-docs --accept-api-docs: why these declarations stay out of shape",
     )
     .option(
-      "--migrate-ceilings",
-      "with --boundaries: seed boundary-ledger.json from today's crossings (impure uses, library crossings B11, B12 and B14, shape crossings B15-B16, deployable crossings B17-B19, B21, test crossings B20, table crossings B22-B23 and interpreter crossings B24-B25 included) and delete boundary-ceilings.json; refuses if any scope's import crossings exceed its recorded count (library, shape, deployable, test, table and interpreter crossings are not counted)",
-    )
-    .option(
       "--boundary-rules <file>",
       "JSON file of boundary-declaration overrides, which --owners reads too (features per scope, lib; libraryTypes: each library type, the types it imports, whether it is pure and where it may be imported from; libraries: package directory to type; libraryRoots: directories whose every package must be declared; worldLibraries: package globs a pure library may not import; acrossDeployables: the deployable rules to run, any of binding-outside-driven-adapter, worker-call-cycle, relative-import-crosses-workspace and package-import-crosses-deployable, none by default; bindingOwners: per scope, each worker binding and the scope-relative driven-adapter files that may use it, besides the main of the worker; applicationShape: the shape rules to run, any of index-not-exports-only and application-import-outside-allowlist, none by default; applicationMayImport: library types an application/ file may import, none by default; pureDependencies: package globs an application/ file may import; testFiles: globs of test files, each matched against the scope-relative and the repo-relative path of a file, which sit in no zone; compositionRoots: globs of the files that assemble the whole app, matched the same way, which a test may not open when it runs, directly or through other files (B20 test-reaches-composition-root; none by default, and it needs testFiles), and where B17 accepts a worker's own bindings; readAllowance: per scope, driven files a driving adapter may import and, optionally, the decidedBy library types that make it so; left out, a listed file that only reads is licensed for any driving file; tableOwnership: the table rules to run, any of table-declared-outside-tables and table-written-outside-owner, none by default, and it needs a scope laid out per feature; interpreters: per scope that declares features, each technology's one interpreter as a root folder and the modules it covers, package globs and scope-relative src/ paths, which turns on B24 technology-outside-interpreter and B25 interpreter-imports-feature for that scope) merged over defaults",
     )
@@ -219,7 +214,7 @@ function featureOptions(command: Command): Command {
     )
     .option(
       "--write-ceilings",
-      "with --comments: rewrite comment-ceilings.json; with --collapse: record this scope's partial-twin count in collapse-ceilings.json. Not for --boundaries, whose crossings live one per entry in boundary-ledger.json: use --accept-crossings --reason, or --migrate-ceilings once from boundary-ceilings.json",
+      "with --comments: rewrite comment-ceilings.json; with --collapse: record this scope's partial-twin count in collapse-ceilings.json. Not for --boundaries, whose crossings live one per entry in boundary-ledger.json: use --accept-crossings --reason",
     );
 }
 

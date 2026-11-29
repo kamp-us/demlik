@@ -5,10 +5,6 @@ import { type ImportedFrom, LIBRARY_KEYS } from "./libraries/schema.js";
 import { SHAPE_KEYS } from "./shape/schema.js";
 import { TABLE_KEYS } from "./tables/schema.js";
 
-// The per-scope count file the ledger replaced. `--boundaries --migrate-ceilings` reads it once,
-// and the gate refuses to run while it stands without a ledger.
-export const LEGACY_CEILINGS_FILENAME = "boundary-ceilings.json";
-
 const FolderSchema = z
   .string()
   .min(1)

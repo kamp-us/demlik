@@ -18,7 +18,7 @@ export function entryOf(scope: string, violation: BoundaryViolation): BoundaryLe
   };
 }
 
-export function measuredEntries(reports: readonly ScopeBoundaryReport[]): BoundaryLedgerEntry[] {
+function measuredEntries(reports: readonly ScopeBoundaryReport[]): BoundaryLedgerEntry[] {
   return boundaryLedgerOf(
     reports.flatMap((report) => report.violations.map((v) => entryOf(report.scope, v))),
   ).entries.slice();

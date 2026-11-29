@@ -66,18 +66,15 @@ describe(
     it("refuses every mode over the broken config, then lists both cycles once it is closed", () => {
       const repo = workersRepo(AUTH_UNCLOSED);
       try {
-        fs.writeFileSync(repo.legacyFile, JSON.stringify({ default: 0, scopes: {} }));
         const modes = [
           {},
           { json: true },
           { ci: true },
           { acceptCrossings: true, reason: "legacy workers" },
-          { migrateCeilings: true },
         ];
         for (const mode of modes) refusal(repo, mode);
 
         repo.put(AUTH, AUTH_CONFIG);
-        fs.rmSync(repo.legacyFile);
         const failed = repo.run({ ci: true });
         expect(failed.code).toBe(1);
         expect(entryLines(failed.stdout)).toEqual([

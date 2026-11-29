@@ -621,12 +621,9 @@ The schema validates which kinds may use `null`.
 | Report | Exit 0 after measuring valid declarations |
 | `--ci` | Exit 1 on unrecorded crossings; prune resolved entries from the ledger |
 | `--accept-crossings --reason <text>` | Add unrecorded crossings with the supplied reason |
-| `--migrate-ceilings` | Seed today's ledger and delete the legacy count file |
 
 Scopes outside the analyzed directory remain untouched. Invalid declarations
-exit 2 before writing. Migration refuses increases above legacy import
-ceilings; impure, structural, library, shape, deployable, test-reach, table, and
-interpreter entries are seeded without counting toward those import ceilings.
+exit 2 before writing.
 
 File movers can preserve ledger identities with
 [`@demlik/code-graph/boundaries`](./library.md#boundaries).

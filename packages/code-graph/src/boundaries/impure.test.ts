@@ -2,7 +2,6 @@ import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BoundaryRepo, boundaryRepo, type GateRun } from "../test-helpers/boundary-repo.js";
 import { type BoundaryLedger, readBoundaryLedger } from "./ledger.js";
-import { MIGRATED_REASON } from "./migrate.js";
 import type { BoundaryViolation } from "./violation.js";
 
 const TSCONFIG = JSON.stringify({
@@ -255,55 +254,6 @@ describe("a process member is one entry per file, and a bare process is none", (
     const run = repo.run({ ci: true });
     expect(run.code).toBe(0);
     expect(ledgerText(repo)).toBe(seeded);
-  });
-});
-
-describe("--migrate-ceilings counts import edges only and seeds the impure uses the count never saw", () => {
-  const SCOPE = "packages/app";
-  const FILES: Record<string, string> = {
-    "tsconfig.json": TSCONFIG,
-    "src/env.ts": "export const ci = process.env.CI;\n",
-    "src/billing/index.ts": "export const b = 1;\n",
-    "src/billing/adapters/driven/db.ts": "export const db = 1;\n",
-    "src/lib/util.ts":
-      'import { db } from "../billing/adapters/driven/db.js";\nexport const u = db;\n',
-    "src/billing/application/price.ts": "export const price = () => Date.now();\n",
-  };
-  const RULES = { features: { [SCOPE]: ["billing"] }, lib: ["lib"] };
-  let repo: BoundaryRepo;
-  beforeEach(() => {
-    repo = boundaryRepo(SCOPE, FILES, RULES);
-  });
-  afterEach(() => repo.dispose());
-
-  const recordCount = (count: number) =>
-    fs.writeFileSync(repo.legacyFile, JSON.stringify({ default: 0, scopes: { [SCOPE]: count } }));
-
-  it("migrates a scope held exactly at its ceiling that also holds an impure use, then gates green", () => {
-    recordCount(1);
-    const { code, stdout } = repo.run({ migrateCeilings: true });
-    expect(code).toBe(0);
-    expect(stdout).toContain("seeded boundary-ledger.json with 2 crossing(s)");
-    const { entries } = ledgerOf(repo);
-    expect(entries.map((e) => [e.kind, e.specifier])).toEqual([
-      [IMPURE, "Date.now"],
-      ["lib-imports-feature", "../billing/adapters/driven/db.js"],
-    ]);
-    expect(new Set(entries.map((e) => e.reason))).toEqual(new Set([MIGRATED_REASON]));
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
-    const green = repo.run({ ci: true });
-    expect(green.code).toBe(0);
-    expect(green.stdout).toContain("2 recorded crossing(s), none new");
-  });
-
-  it("still refuses a scope whose import crossings exceed the count", () => {
-    recordCount(0);
-    const { code, errors } = repo.run({ migrateCeilings: true });
-    expect(code).toBe(2);
-    expect(errors.join("\n")).toContain(
-      "packages/app: 1 crossing(s) against a recorded ceiling of 0",
-    );
-    expect(fs.existsSync(repo.ledgerFile)).toBe(false);
   });
 });
 

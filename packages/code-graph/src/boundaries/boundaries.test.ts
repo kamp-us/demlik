@@ -4,7 +4,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { resolveBoundaryRules } from "../config.js";
 import { type BoundaryRepo, boundaryRepo, type GateRun } from "../test-helpers/boundary-repo.js";
 import { type BoundaryLedger, ledgerTargetOf, readBoundaryLedger } from "./ledger.js";
-import { MIGRATED_REASON } from "./migrate.js";
 import type { BoundaryViolation } from "./violation.js";
 
 const SCOPE = "services/svc";
@@ -265,12 +264,11 @@ describe("the boundary ledger records each crossing and fails only when one is n
     expect(code).toBe(2);
     expect(errors.join("\n")).toContain("--accept-crossings");
     expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
   });
 
   it("refuses --reason without --accept-crossings and two modes at once", () => {
     expect(repo.run({ ci: true, reason: "x" }).code).toBe(2);
-    expect(repo.run({ ci: true, migrateCeilings: true }).code).toBe(2);
+    expect(repo.run({ ci: true, acceptCrossings: true, reason: "x" }).code).toBe(2);
   });
 
   it("refuses a ledger that repeats an identity", () => {
@@ -283,59 +281,6 @@ describe("the boundary ledger records each crossing and fails only when one is n
     const { code, errors } = repo.run({ ci: true });
     expect(code).toBe(2);
     expect(errors.join("\n")).toContain("duplicate entry");
-  });
-});
-
-describe("--migrate-ceilings seeds the ledger from the count file without loosening it", () => {
-  let repo: BoundaryRepo;
-  beforeEach(() => {
-    repo = boundaryRepo(SCOPE, FILES, RULES);
-  });
-  afterEach(() => repo.dispose());
-
-  const recordCount = (count: number) =>
-    fs.writeFileSync(repo.legacyFile, JSON.stringify({ default: 0, scopes: { [SCOPE]: count } }));
-
-  it("refuses the gate while only the count file stands, naming --migrate-ceilings", () => {
-    recordCount(5);
-    for (const flags of [{ ci: true }, { acceptCrossings: true, reason: "x" }]) {
-      const { code, errors } = repo.run(flags);
-      expect(code).toBe(2);
-      expect(errors.join("\n")).toContain("--migrate-ceilings");
-    }
-    expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-  });
-
-  it("seeds one entry per current crossing, deletes the count file, and then gates", () => {
-    recordCount(6);
-    const { code, stdout } = repo.run({ migrateCeilings: true });
-    expect(code).toBe(0);
-    expect(stdout).toContain("seeded boundary-ledger.json with 5 crossing(s)");
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
-    const { entries } = ledgerOf(repo);
-    expect(entries).toHaveLength(5);
-    expect(new Set(entries.map((e) => e.reason))).toEqual(new Set([MIGRATED_REASON]));
-    expect(repo.run({ ci: true }).code).toBe(0);
-  });
-
-  it("refuses, writing nothing, when a scope crosses more than its recorded count", () => {
-    recordCount(3);
-    const before = fs.readFileSync(repo.legacyFile, "utf8");
-    const { code, errors } = repo.run({ migrateCeilings: true });
-    expect(code).toBe(2);
-    expect(errors.join("\n")).toContain(
-      "services/svc: 4 crossing(s) against a recorded ceiling of 3",
-    );
-    expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-    expect(fs.readFileSync(repo.legacyFile, "utf8")).toBe(before);
-  });
-
-  it("refuses with no count file to migrate, or a ledger already there", () => {
-    expect(repo.run({ migrateCeilings: true }).code).toBe(2);
-    recordCount(5);
-    fs.writeFileSync(repo.ledgerFile, JSON.stringify({ entries: [] }));
-    expect(repo.run({ migrateCeilings: true }).code).toBe(2);
-    expect(fs.existsSync(repo.legacyFile)).toBe(true);
   });
 });
 

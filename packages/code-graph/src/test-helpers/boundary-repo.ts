@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { type BoundaryFlags, runBoundaryGate } from "../boundaries/gate.js";
 import { LEDGER_FILENAME } from "../boundaries/ledger.js";
-import { LEGACY_CEILINGS_FILENAME } from "../boundaries/rules.js";
 import { runOwners } from "../owners/run.js";
 
 export type GateRun = { readonly code: number; readonly stdout: string; readonly errors: string[] };
@@ -23,7 +22,6 @@ export type BoundaryRepo = {
   readonly root: string;
   readonly rulesFile: string;
   readonly ledgerFile: string;
-  readonly legacyFile: string;
   readonly put: (rel: string, body: string) => void;
   readonly remove: (rel: string) => void;
   readonly run: (options?: GateOptions) => GateRun;
@@ -59,7 +57,6 @@ function runGate({ root, scope, rulesFile }: Where, options: GateOptions): GateR
       writeCeilings: options.writeCeilings === true,
       acceptCrossings: options.acceptCrossings === true,
       reason: options.reason,
-      migrateCeilings: options.migrateCeilings === true,
       emit,
       report,
       json: options.json === true,
@@ -100,7 +97,6 @@ export function boundaryRepo(
     root,
     rulesFile,
     ledgerFile: path.join(root, LEDGER_FILENAME),
-    legacyFile: path.join(root, LEGACY_CEILINGS_FILENAME),
     put,
     remove: (rel) => fs.rmSync(path.join(root, scope, rel)),
     run: (options = {}) => runGate(where, options),

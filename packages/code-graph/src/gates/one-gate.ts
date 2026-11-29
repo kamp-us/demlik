@@ -11,7 +11,6 @@ type OneGateOpts = Pick<
   | "writeCeilings"
   | "acceptCrossings"
   | "acceptDead"
-  | "migrateCeilings"
   | "acceptSmells"
   | "hexagon"
   | "envKeys"
@@ -24,8 +23,7 @@ const armsGate = (opts: OneGateOpts): boolean =>
   opts.ci === true ||
   opts.writeCeilings === true ||
   opts.acceptCrossings === true ||
-  opts.acceptDead === true ||
-  opts.migrateCeilings === true;
+  opts.acceptDead === true;
 
 function namedGates(opts: OneGateOpts): string[] {
   const armed = armsGate(opts);

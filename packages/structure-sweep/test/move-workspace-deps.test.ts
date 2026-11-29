@@ -167,7 +167,6 @@ type BoundaryGateArgs = {
   readonly writeCeilings: boolean;
   readonly acceptCrossings: boolean;
   readonly reason: string | undefined;
-  readonly migrateCeilings: boolean;
   readonly emit: (payload: string) => void;
   readonly report: (message: string) => void;
   readonly json: boolean;
@@ -204,7 +203,6 @@ function relativeCrossings(root: string): string[][] {
     writeCeilings: false,
     acceptCrossings: false,
     reason: undefined,
-    migrateCeilings: false,
     emit: (payload) => {
       out.push(payload);
     },

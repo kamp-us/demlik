@@ -456,7 +456,6 @@ describe("a view is read-only, deterministic and local to the path it is given",
     expect(repo.owners().code).toBe(0);
     expect(fs.readdirSync(repo.root, { recursive: true }).sort()).toEqual(before);
     expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
     fs.writeFileSync(repo.ledgerFile, "not json");
     const junk = repo.owners({ json: true });
     expect(junk.code).toBe(0);

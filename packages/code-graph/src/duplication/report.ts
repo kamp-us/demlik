@@ -17,7 +17,6 @@ const GATE_FLAGS = [
   "acceptCrossings",
   "acceptDead",
   "acceptSmells",
-  "migrateCeilings",
 ] satisfies readonly (keyof Opts)[];
 
 export function duplicationRefusal(opts: Opts): string | null {

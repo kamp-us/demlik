@@ -104,11 +104,13 @@ describe("a command that names several gates is refused", () => {
     );
   });
 
-  it("reads --migrate-ceilings as arming a second gate, with no other arming flag", () => {
-    expectRefused(
-      [repo.app, "--boundaries", "--comments", "--migrate-ceilings"],
-      ["--boundaries", "--comments"],
-    );
+  it("refuses --migrate-ceilings as an unknown option, in commander's own words", () => {
+    const before = repo.ledgers();
+    const run = runCli([repo.app, "--boundaries", "--migrate-ceilings"]);
+    expect(run.code).toBe(1);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("error: unknown option '--migrate-ceilings'");
+    expect(repo.ledgers()).toEqual(before);
   });
 
   it("never opens a ledger: junk in every one still reaches the same refusal", () => {
@@ -182,10 +184,6 @@ describe("--env-keys, --hexagon and --owners run without a gate", () => {
   it("refuses --owners beside the writes that arm --boundaries, which would be dropped", () => {
     expectRefused(
       [repo.app, "--owners", "--boundaries", "--accept-crossings", "--reason", "kept"],
-      ["--owners", "--boundaries"],
-    );
-    expectRefused(
-      [repo.app, "--owners", "--boundaries", "--migrate-ceilings"],
       ["--owners", "--boundaries"],
     );
   });
