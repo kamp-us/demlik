@@ -103,9 +103,9 @@ export function boundaryContract(
         new Promise<void>((resolve) => setTimeout(resolve, 0));
       const driver: Journal = {
         ...base,
-        async read(stream, after) {
+        async read(stream, after, limit) {
           await pause();
-          return base.read(stream, after);
+          return base.read(stream, after, limit);
         },
         async append(stream, records) {
           await pause();

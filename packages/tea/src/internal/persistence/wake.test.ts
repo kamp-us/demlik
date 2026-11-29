@@ -79,8 +79,8 @@ async function over(
   return {
     journal: {
       ...base,
-      async read(stream, after) {
-        const result = await base.read(stream, after);
+      async read(stream, after, limit) {
+        const result = await base.read(stream, after, limit);
         if (result._tag === "read") tally.entries += result.entries.length;
         return result;
       },

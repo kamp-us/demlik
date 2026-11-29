@@ -62,6 +62,7 @@ import type {
   JournalEntry,
   JournalRefusal,
 } from "../internal/journal";
+import { readLimitRefusal } from "../internal/journal";
 import { dispatchIfPresent } from "../subs/types";
 import { withFileLock } from "./file-lock";
 
@@ -459,34 +460,53 @@ export function fileJournal(
       throw error;
     }
   }
-  function behind(stream: string, after: number, info: Cached): JournalEntry[] {
+  /** Read only the sparse-mark spans intersecting the requested window. */
+  function behind(
+    stream: string,
+    after: number,
+    limit: number,
+    info: Cached,
+  ): JournalEntry[] {
     let from: Cached["marks"][number] | undefined;
-    for (const mark of info.marks) if (mark.records <= after) from = mark;
+    let to: Cached["marks"][number] | undefined;
+    for (const mark of info.marks) {
+      if (mark.records <= after) from = mark;
+      else if (mark.records >= after + limit) {
+        to = mark;
+        break;
+      }
+    }
     const entries: JournalEntry[] = [];
     let seq = from?.records ?? 0;
-    scan(stream, from?.byte ?? 0, info.end, (records) => {
+    scan(stream, from?.byte ?? 0, to?.byte ?? info.end, (records) => {
       for (const record of records)
-        if (++seq > after) entries.push({ seq, record });
+        if (++seq > after && entries.length < limit)
+          entries.push({ seq, record });
     });
     return entries;
   }
   const base: Journal = {
-    async read(stream, after) {
+    ranged: true,
+    async read(stream, after, limit = Number.POSITIVE_INFINITY) {
+      const invalid = readLimitRefusal(limit);
+      if (invalid !== null) return invalid;
       try {
         const info = refresh(stream);
         const first = info.head - (info.rows.length - info.start);
         const from = Math.max(0, Math.floor(after));
+        const at =
+          info.start + Math.min(from - first, info.rows.length - info.start);
         return {
           _tag: "read",
           head: info.head,
           entries:
             from >= first
               ? (info.rows.slice(
-                  info.start +
-                    Math.min(from - first, info.rows.length - info.start),
+                  at,
+                  limit === Number.POSITIVE_INFINITY ? undefined : at + limit,
                 ) as JournalEntry[])
               : from < first
-                ? behind(stream, from, info)
+                ? behind(stream, from, limit, info)
                 : [],
         };
       } catch (error) {

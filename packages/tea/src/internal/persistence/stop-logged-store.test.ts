@@ -69,10 +69,10 @@ function holding(journal: Journal, verb: "read" | "append", n: number) {
   const calls = { read: 0, append: 0 };
   const wrapped: Journal = {
     ...journal,
-    async read(stream, after) {
+    async read(stream, after, limit) {
       calls.read += 1;
       if (verb === "read" && calls.read === n) await held.released;
-      return journal.read(stream, after);
+      return journal.read(stream, after, limit);
     },
     async append(stream, records) {
       calls.append += 1;

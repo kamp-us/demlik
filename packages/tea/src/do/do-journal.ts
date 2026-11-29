@@ -42,6 +42,7 @@ import type {
   JournalRead,
   JournalRefusal,
 } from "../internal/journal";
+import { readLimitRefusal } from "../internal/journal";
 
 /** The two members of `DurableObjectStorage` this driver uses. */
 export type DoJournalStorage = Pick<
@@ -163,19 +164,21 @@ function append(
   }
 }
 
-/** Every record with `seq > after`, whole, in order. SQLite compares a REAL, NaN or infinity as JavaScript does. */
-function read(
+/** Limit adjacent record positions, rather than SQL parts, so split records remain whole. */
+function readEntries(
   sql: SqlStorage,
   stream: string,
   after: number,
+  limit: number,
 ): JournalRead | JournalRefusal {
   try {
     sql.exec(SCHEMA);
     const rows = sql
       .exec<Row>(
-        "SELECT seq, part, record FROM tea_journal WHERE stream = ? AND seq > ? ORDER BY seq, part",
+        "SELECT seq, part, record FROM tea_journal WHERE stream = ? AND seq > ? AND seq <= ? ORDER BY seq, part",
         stream,
         after,
+        Math.max(0, Math.floor(after)) + limit,
       )
       .toArray();
     const entries: JournalEntry[] = [];
@@ -197,7 +200,10 @@ function read(
     const last = entries.at(-1);
     return {
       _tag: "read",
-      head: last === undefined ? headOf(sql, stream) : last.seq,
+      head:
+        last !== undefined && limit === Number.POSITIVE_INFINITY
+          ? last.seq
+          : headOf(sql, stream),
       entries,
     };
   } catch (error) {
@@ -218,8 +224,11 @@ export function doJournal(
     );
   return {
     fenced: true,
-    async read(stream, after) {
-      return read(storage.sql, stream, after);
+    ranged: true,
+    async read(stream, after, limit = Number.POSITIVE_INFINITY) {
+      const invalid = readLimitRefusal(limit);
+      if (invalid !== null) return invalid;
+      return readEntries(storage.sql, stream, after, limit);
     },
     async append(stream, records) {
       return append(storage, partBytes, stream, records, undefined) as

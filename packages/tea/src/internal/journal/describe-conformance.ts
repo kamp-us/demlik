@@ -11,7 +11,16 @@ export function describeJournalConformance(
   options: KitOptions,
 ): void {
   describe(`Journal conformance: ${label}`, { timeout: 180_000 }, () => {
-    it("matches the model in every applicable K1–K8 case", async () => {
+    it("matches the model in every applicable K1–K10 case", async () => {
+      const fixture = await make();
+      let ranged: boolean;
+      try {
+        const journal = await fixture.open();
+        ranged = journal.ranged === true;
+        await journal.close();
+      } finally {
+        await fixture.dispose();
+      }
       const start = options.now();
       const results = await journalConformance(make, options);
       console.info(
@@ -24,6 +33,10 @@ export function describeJournalConformance(
       expect(results.filter((result) => result.status === "failed")).toEqual(
         [],
       );
+      for (const id of ["K9", "K10"])
+        expect(results.find((result) => result.id === id)?.status).toBe(
+          ranged ? "passed" : "skipped",
+        );
     });
   });
 }

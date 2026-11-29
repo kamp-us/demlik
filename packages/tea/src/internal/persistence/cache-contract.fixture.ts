@@ -37,9 +37,9 @@ function counted(base: Journal) {
   const calls = { reads: 0, appends: 0 };
   const driver: Journal = {
     ...base,
-    async read(s, a) {
+    async read(s, a, limit) {
       calls.reads++;
-      return base.read(s, a);
+      return base.read(s, a, limit);
     },
     async append(s, r) {
       calls.appends++;

@@ -15,6 +15,10 @@ import { pendingEffectsLedger } from "./durable-effects";
 import { type AnswerDecision, decideAnswer } from "./operations";
 import { type Projection, projectLog } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
+import { join, type Scanned } from "./updates";
+
+export const logStream = (key?: string): string =>
+  JSON.stringify([key ?? "default", "log"]);
 
 /** The State, unfinished admissions and deliveries needed for one boot. */
 export type Recovery<S, M, C> =
@@ -139,34 +143,27 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
   return pendingEffectsLedger({ events });
 }
 
-/** Query applied sources in commit order with inclusive, gap-free query positions. */
+/**
+ * Query applied sources in commit order with inclusive, gap-free query positions.
+ * This offline query numbers transitions from 1, rather than keeping journal positions.
+ */
 export function logUpdates<S, M, C>(
   log: LogRead<S, M, C>,
   range?: { readonly fromSeq?: number; readonly toSeq?: number },
 ): readonly { readonly seq: number; readonly event: M; readonly state: S }[] {
-  const messages = new Map<string, M>();
-  const rows: { seq: number; event: M; state: S }[] = [];
-  let seq = 0;
-  const readers: Cases<LogRecord<S, M, C>, void> = {
-    birth: () => {},
-    receipt: () => {},
-    confirmed: () => {},
-    message: (record) => {
-      messages.set(record.id, record.msg);
-    },
-    applied: (record) => {
-      seq += 1;
-      if (
+  const transitions = join(
+    log.records.map(
+      ({ seq, record }): Scanned<S, M, C> => ({ _tag: "record", seq, record }),
+    ),
+    Number.POSITIVE_INFINITY,
+  ).flatMap((joined) =>
+    joined._tag === "row" && joined.row._tag === "update" ? [joined.row] : [],
+  );
+  return transitions
+    .map(({ event, state }, i) => ({ seq: i + 1, event, state }))
+    .filter(
+      ({ seq }) =>
         seq >= (range?.fromSeq ?? 1) &&
-        seq <= (range?.toSeq ?? Number.POSITIVE_INFINITY)
-      )
-        rows.push({
-          seq,
-          event: messages.get(record.sourceId) as M,
-          state: record.state,
-        });
-    },
-  };
-  for (const { record } of log.records) visit(record, readers);
-  return rows;
+        seq <= (range?.toSeq ?? Number.POSITIVE_INFINITY),
+    );
 }

@@ -42,8 +42,8 @@ const entriesRead = (inner: Journal) => {
   const tally = { entries: 0 };
   const journal: Journal = {
     ...inner,
-    async read(stream, after) {
-      const result = await inner.read(stream, after);
+    async read(stream, after, limit) {
+      const result = await inner.read(stream, after, limit);
       if (result._tag === "read") tally.entries += result.entries.length;
       return result;
     },

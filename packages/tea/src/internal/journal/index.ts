@@ -32,15 +32,38 @@ export type JournalAppend = {
   readonly entries: readonly JournalEntry[];
 };
 
+export function readLimitRefusal(limit: number): JournalRefusal | null {
+  return limit === Number.POSITIVE_INFINITY ||
+    (Number.isInteger(limit) && limit > 0)
+    ? null
+    : {
+        _tag: "journal_io",
+        operation: "read",
+        uncertain: false,
+        message: "Journal read limit must be a positive integer or Infinity",
+      };
+}
+
 /**
  * Ordered storage of opaque text. One active writer per stream is required.
  * An append stores the entire nonempty batch or none of it.
  * `read(stream, after)` returns every stored entry whose `seq` is greater than `after`, in order, for ANY number; it never refuses a position.
+ * `JournalRead.head` is always the stream's head, including when a page cuts the entries.
+ * A driver with `ranged: true` honors `limit`, a positive integer or `Infinity`, returning the
+ * first `limit` entries. For any other limit it must return a `journal_io` refusal with
+ * `operation: "read"` and `uncertain: false` (K10); the diagnostic `message` is driver-defined.
+ * Other drivers return the entire tail; readers cut it locally.
  * After an uncertain append, reopen and read;
  * the refusal does not authorize blindly retrying the batch.
  */
 export interface Journal {
-  read(stream: string, after: number): Promise<JournalRead | JournalRefusal>;
+  /** This driver honors `read`'s limit, as checked by K9. */
+  readonly ranged?: true;
+  read(
+    stream: string,
+    after: number,
+    limit?: number,
+  ): Promise<JournalRead | JournalRefusal>;
   append(
     stream: string,
     records: readonly [EncodedRecord, ...EncodedRecord[]],
@@ -70,21 +93,36 @@ export function memoryJournal(
     { head: number; batches: JournalEntry[][] }
   >();
   const base: Journal = {
-    async read(stream, after) {
+    ranged: true,
+    async read(stream, after, limit = Number.POSITIVE_INFINITY) {
+      const invalid = readLimitRefusal(limit);
+      if (invalid !== null) return invalid;
       const stored = streams.get(stream);
-      const selected: JournalEntry[][] = [];
+      const entries: JournalEntry[] = [];
       if (stored) {
-        for (let i = stored.batches.length - 1; i >= 0; i--) {
-          const batch = stored.batches[i];
-          if (!batch || (batch.at(-1)?.seq ?? 0) <= after) break;
-          selected.push(batch.filter((entry) => entry.seq > after));
+        // Batch ends are ascending: locate the first one after the cursor without walking the tail.
+        let low = 0;
+        let high = stored.batches.length;
+        while (low < high) {
+          const mid = Math.floor((low + high) / 2);
+          if (
+            ((stored.batches[mid] as JournalEntry[]).at(-1)?.seq ?? 0) > after
+          )
+            high = mid;
+          else low = mid + 1;
+        }
+        for (
+          let i = low;
+          i < stored.batches.length && entries.length < limit;
+          i++
+        ) {
+          const batch = stored.batches[i] as JournalEntry[];
+          const at = Math.max(0, Math.floor(after) - (batch[0]?.seq ?? 1) + 1);
+          for (let j = at; j < batch.length && entries.length < limit; j++)
+            entries.push(batch[j] as JournalEntry);
         }
       }
-      return {
-        _tag: "read",
-        head: stored?.head ?? 0,
-        entries: selected.reverse().flat(),
-      };
+      return { _tag: "read", head: stored?.head ?? 0, entries };
     },
     async append(stream, records) {
       try {
