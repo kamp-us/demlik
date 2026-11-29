@@ -621,6 +621,8 @@ Agents copy the template and the tutorials, so the canon they copy teaches the s
 - **Codemod rows** (24; 1 err, 1 same, 7 type, 3 val, 12 verb): ADR rename table, rows whose new import names `defineMachine`.
 - **Public consumers that break:** tea-fabrika (220 files); phoenix (60 files); demlik's other packages (2 files).
 - **First criterion fixture:** tea-fabrika: `apps/fabrika/shots.ts`; tea-fabrika: `apps/fabrika/src/asks.ask-desk.test.ts`; phoenix: `apps/tuval/src/ai-agent/ai-agent-ports.unit.test.ts`.
+- **Stamp in place.** Stamp the verbs non-enumerably on the object `defineMachine` is given, the way `__form` is stamped, and return that same object. `Machine.make` in `src/effect/machine.ts` calls `defineMachine` on its own object and returns that object, so stamping in place gives Effect machines the verbs at run time without touching `./effect`. Mechanism row: a machine from `Machine.make` has a working `apply` at run time, asserted in a test under `src/` outside `src/effect/**`.
+- **Hand-off.** Once this slice merges, offer the Effect lane a one-line PR that changes `Machine.make`'s return type in `src/effect/machine.ts` to the verb-bearing type. That lane owns the file, so the offer is made and the PR is not opened here.
 
 ### S48 — law (`.`)
 
