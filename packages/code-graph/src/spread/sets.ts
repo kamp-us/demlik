@@ -176,6 +176,16 @@ function matchesSet(type: ts.Type, set: ClosedSet): boolean {
   );
 }
 
+const NULLISH = ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void;
+
+// TypeScript's own `getNonNullableTypeIfNeeded` asks `isNullableType` first. Without it each call
+// makes a new type for a type parameter whose constraint is an error type (`NonNullable<C>`, then
+// `NonNullable<NonNullable<C>>`, ...), so `seen` never repeats and the walk never ends. After the
+// strip no member is nullish, so a type is stripped at most once.
+function isNullableUnion(type: ts.Type): boolean {
+  return type.isUnionType() && type.getTypes().some((member) => (member.flags & NULLISH) !== 0);
+}
+
 export function setsOfType(
   type: ts.Type | undefined,
   sets: readonly ClosedSet[],
@@ -194,7 +204,7 @@ export function setsOfType(
       : [],
   );
   if (named.length > 0) return [...named, ...aliases];
-  const nonNullable = context.types.getNonNullableType(type);
+  const nonNullable = isNullableUnion(type) ? context.types.getNonNullableType(type) : undefined;
   const constraint = type.isTypeParameter()
     ? context.types.getConstraintOfTypeParameter(type)
     : undefined;

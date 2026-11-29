@@ -8,6 +8,9 @@ export function readNode<T>(node: ts.Node, context: TypeContext, read: () => T):
   try {
     return read();
   } catch (error) {
+    // The server's error for one node leaves the session usable, so the next node can go on. A
+    // lost session answers nothing true again, and skipping on would hide the first failure.
+    if (error instanceof ts.SessionLost) throw error;
     const file = context.relativePath(node.getSourceFile());
     const message = error instanceof Error ? error.message : String(error);
     console.warn(`spread: skipped ${file}:${context.startLine(node)}: ${message}`);

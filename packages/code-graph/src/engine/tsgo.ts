@@ -36,6 +36,7 @@ import {
   SymbolFlags,
   type Symbol as TsSymbol,
   type Type,
+  TypeFlags,
 } from "@typescript/native-preview/unstable/sync";
 import {
   cachedDeclarations,
@@ -44,7 +45,13 @@ import {
   stringLiteralsOf,
 } from "./declared-types.js";
 import type { TypeProgram } from "./program.js";
-import { killServer, openProject, virtualConfigPath } from "./tsgo-server.js";
+import {
+  guardSession,
+  killServer,
+  openProject,
+  SessionLost,
+  virtualConfigPath,
+} from "./tsgo-server.js";
 import { namedTypeOwner, resolveTypeOwners } from "./type-owners.js";
 
 // The one module that imports @typescript/native-preview. Its API is `unstable/*` and pinned to an
@@ -52,6 +59,7 @@ import { namedTypeOwner, resolveTypeOwners } from "./type-owners.js";
 // re-exported for the passes that walk tsgo's tree.
 export * from "@typescript/native-preview/unstable/ast";
 export type { DeclaredProperty, TypeProgram, TypeQueries } from "./program.js";
+export { SessionLost, TypeFlags };
 export type { API, Project, SignatureKind, Snapshot, TsSymbol, Type };
 
 // A default-library file is a root when the program named it (`compilerOptions.lib`, or the
@@ -99,6 +107,7 @@ export function openTypeSession(tsConfigPath: string, textOverlay?: TextOverlay)
     cwd: path.dirname(tsConfigPath),
     fs: { readFile: (fileName) => virtualFiles.get(fileName) ?? textOverlay?.(fileName) },
   });
+  const lost = guardSession(api);
   let opened = 0;
   const live = new Set<Snapshot>();
   return {
@@ -113,9 +122,10 @@ export function openTypeSession(tsConfigPath: string, textOverlay?: TextOverlay)
       live.add(snapshot);
       return typeProgramOf(project, () => {
         live.delete(snapshot);
+        virtualFiles.delete(configPath);
+        if (lost() !== undefined) return;
         snapshot.dispose();
         api.updateSnapshot({ closeProjects: [configPath] }).dispose();
-        virtualFiles.delete(configPath);
       });
     },
     // Releasing a snapshot is a request to the server, so every one goes before the kill; after
