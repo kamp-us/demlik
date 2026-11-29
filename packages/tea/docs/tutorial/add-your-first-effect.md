@@ -114,7 +114,11 @@ const downloader = defineMachine({
 
 Listing `fetchFile` under `cmds` gives the machine two more Msgs to handle:
 `fetch_file_ok` for the success and `fetch_file_err` for the failure. You did not
-add them to `Msg`.
+add them to `Msg`. The failure's `m.error._tag` is `not_found`, the one tag the
+Cmd declared, or `malformed_result` when the handler's `ok(...)` value does not
+fit the `ok` shape. Every Cmd can settle with `_err` that way, even one that
+declares no failure tags, so the State that waits for a Cmd handles both of its
+Msgs. That is also why `failed` keeps `reason` as a `string`.
 
 Read the table as a list of what each state accepts. `fetch_file_ok` and
 `fetch_file_err` sit only under `downloading`, the one state that is waiting for

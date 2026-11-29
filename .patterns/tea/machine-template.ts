@@ -24,13 +24,16 @@ import { z } from "zod";
 
 // ---------------------------------------------------------------------------
 // 1. State — discriminated union on `_tag`. Each variant carries only its own
-//    data, so a State that is not `ready` has no `data` to read.
+//    data, so a State that is not `ready` has no `data` to read. Type a failure
+//    reason as the union of the tags it can hold, not `string`: a reason set
+//    from a Cmd's `m.error._tag` (section 3) holds one of that Cmd's `err` tags
+//    or `"malformed_result"`, and a reason a Sub sets holds its own tag.
 // ---------------------------------------------------------------------------
 type State =
   | { _tag: "idle" }
   | { _tag: "loading" }
   | { _tag: "ready"; data: string }
-  | { _tag: "error"; reason: string };
+  | { _tag: "error"; reason: "http_error" | "malformed_result" | "timeout" };
 
 // ---------------------------------------------------------------------------
 // 2. Msg — one closed union of what happens TO the machine: input from a user
@@ -49,7 +52,12 @@ type Msg =
 //    can fail with (`err`). "Do this once, report back."
 //    Listing it in `defineMachine({ cmds })` below folds two Msgs into `Msg`:
 //    `fetch_data_ok` (its `m.value` is the `ok` shape) and `fetch_data_err`
-//    (its `m.error._tag` is one of the `err` tags).
+//    (its `m.error._tag` is one of the `err` tags, or `"malformed_result"` when
+//    the handler's `ok(...)` value fails the `ok` schema).
+//    Every `Cmd.define`d Cmd can settle with `<name>_err`, even with `err: []`,
+//    because `"malformed_result"` is always possible. So the State waiting for
+//    a Cmd needs a cell for both `_ok` and `_err`: a missing cell refuses the
+//    Msg with `NoCellError`.
 // ---------------------------------------------------------------------------
 const fetchData = Cmd.define("fetch_data", {
   input: z.object({ url: z.string() }),
@@ -113,8 +121,8 @@ export const machine = defineMachine({
     },
 
     // Only `loading` is waiting for the fetch, so only `loading` takes its two
-    // settled Msgs. A late `fetch_data_ok` that lands in another State is
-    // refused there.
+    // settled Msgs, and it takes both. A late `fetch_data_ok` that lands in
+    // another State is refused there.
     loading: {
       fetch_data_ok: (_s, m) => [
         { _tag: "ready", data: m.value.text },

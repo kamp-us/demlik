@@ -281,7 +281,9 @@ const log = Cmd.define("log", {
 Elm's `expectString GotText` tucks the Msg constructor into the Cmd. Ours
 puts it in the Cmd's name: `httpGet` settles as the Msgs `http_get_ok`
 (carrying `value`, the shape `ok` names) and `http_get_err` (carrying
-`error`, one of the tags `err` lists). They are folded into the machine's
+`error`, one of the tags `err` lists or `malformed_result`, when the handler's
+`ok(...)` value fails the `ok` schema). Every declared Cmd can settle with
+`_err`, even with `err: []`, so the State waiting for it handles both. They are folded into the machine's
 Msg for you, so you never write them. No closure rides inside the Cmd.
 
 A handler in `interpret` runs the actual work, and returns an outcome with

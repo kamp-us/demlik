@@ -83,7 +83,7 @@ Agents over-engineer this constantly. The discipline is: **does the machine have
 > "A `Cmd.define`d handler returns an outcome, and only the engine turns that outcome into the Cmd's `<name>_ok` or `<name>_err` Msg." … "An undeclared failure is never an `_err` Msg. A throw, a defect or an undeclared tag goes to the error sink, as 0011 rules for a contract breach."
 > — [ADR 0021](../../.decisions/0021-handler-outcome-becomes-the-msg.md)
 
-So a handler never hand-writes the Msg for its failure. It returns `err({ _tag })` with one of the tags the Cmd declared, and the engine mints `<name>_err`.
+So a handler never hand-writes the Msg for its failure. It returns `err({ _tag })` with one of the tags the Cmd declared, and the engine mints `<name>_err`. That Msg's `m.error._tag` is one of the declared tags, or `"malformed_result"` when the handler's `ok(...)` value fails the `ok` schema, so every `Cmd.define`d Cmd can settle with `<name>_err`, even with `err: []`. The State waiting for the Cmd handles both `<name>_ok` and `<name>_err`; a missing cell refuses the Msg with `NoCellError`.
 
 ### Decision tree
 

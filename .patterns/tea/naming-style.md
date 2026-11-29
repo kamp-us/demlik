@@ -143,8 +143,9 @@ const chargeCard = Cmd.define("charge_card", {
 
 The engine mints the Msgs the Cmd settles with from its name:
 `charge_card_ok` (its `m.value` is the `ok` shape) and `charge_card_err` (its
-`m.error._tag` is one of the `err` tags). The update hears back about a Cmd's
-result **iff** the handler returns `ok(...)` or `err(...)`. The constructor is
+`m.error._tag` is one of the `err` tags, or `"malformed_result"` when the
+handler's `ok(...)` value fails the `ok` schema). The update hears back about a
+Cmd's result **iff** the handler returns `ok(...)` or `err(...)`. The constructor is
 a camelCase identifier (`chargeCard`); the `_tag` it builds is the snake_case
 name. A Cmd nobody needs an answer from is declared the same way, and its
 handler returns nothing:
@@ -162,8 +163,8 @@ const focusWindow = Cmd.define("focus_window", {
 
 | Cmd kind                                                   | What the handler returns                                                                               |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Branches on result (success → one State, failure → another) | `ok(...)` or `err({ _tag })`. Declare each failure in `err`, and handle `<name>_ok` and `<name>_err` in the State that waits for the Cmd. |
-| Single-shape ack (always resolves to one Msg)              | `ok(...)`. `err: []`, and handle `<name>_ok`.                                                          |
+| Branches on result (success → one State, failure → another) | `ok(...)` or `err({ _tag })`. Declare each failure in `err`, and handle `<name>_ok` and `<name>_err` in the State that waits for the Cmd. Type a reason set from `m.error._tag` as the `err` tags plus `"malformed_result"`. |
+| Single-shape ack (always resolves to one Msg)              | `ok(...)`. `err: []`, and handle `<name>_ok` and `<name>_err`: `"malformed_result"` is always possible, so `err: []` still settles. |
 | Fire-and-forget (no observation needed)                    | Nothing. No settled Msg arrives, and the table has no cell to write for it.                            |
 
 The "no lying names" rule: if a Cmd's handler returns nothing, don't write a
