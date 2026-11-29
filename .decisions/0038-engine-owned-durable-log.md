@@ -39,10 +39,18 @@ is one transition tail shared by the Promise and Effect engines.
 The tea-owned `eventSourcedStore` interprets pure write values through a Journal.
 A transition's State, owed work, source receipt and automatic checkpoint are one
 atomic append batch in the log stream. Manual checkpoints append to a sibling
-stream. The first store call recovers the projection and read model from both
+stream. **The manual-checkpoint claim is amended by
+[0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md):**
+`checkpoint()` writes nothing and requests a checkpoint with the next applied commit.
+The first store call recovers the projection and read model from both
 streams; loaded calls use acknowledgements without reading, and any append
 failure invalidates the cache so the next call recovers both streams and their
-fencing heads. The factory installs acknowledged decoded values, and discards
+fencing heads. **The recovery claim is amended by
+[0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md):**
+recovery starts at the newest usable log checkpoint; only a whole-log recovery reads
+the legacy sibling stream, and the log is the only fenced stream. Append failure
+still invalidates the cache, and a failed logged mutation still poisons the activation.
+The factory installs acknowledged decoded values, and discards
 its cache after any failure at or after append begins. Ignored and rejected
 messages save receipts without State, commands or timers. The engine never calls
 the inherited snapshot `save` on a log store.
@@ -51,7 +59,10 @@ the inherited snapshot `save` on a log store.
 
 - Append a message before reduction. Caller, generated and answer IDs occupy
   separate namespaces. First accepted payload wins, and a repeated caller ID
-  changes State once.
+  changes State once. **The caller-ID claim is amended by
+  [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md):**
+  deduplication holds within the retained window; an older repeated admission is a
+  new message.
 - Commit a birth before handing out its work. A committed birth calls `init`
   once; a wake never calls it. This scopes ADR 0028 to stores without a log.
   An uncommitted birth may recompute pure initialization after a crash.

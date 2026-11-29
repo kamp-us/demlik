@@ -41,7 +41,17 @@ A prior bounded-wake design moved checkpoints to a second fenced stream after ea
 
 ADR 0038 is amended in part: manual checkpoints become requests, initial recovery uses the newest usable log checkpoint with a legacy sibling fallback, and caller-ID deduplication is bounded by the retained window. Its atomic-append sentence stands, now including the anchor and pointer. Its full-history retention, cache invalidation and poisoned-activation rules stand. [ADR 0017](./0017-fencing-is-an-optional-store-widening.md), [0041](./0041-store-save-receives-the-applied-message.md) and [0042](./0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md) are unchanged.
 
-Old logs first read whole, then gain bounded wakes at their next new checkpoint. Old readers ignore the new fields and can continue writing. A downgrade followed by an upgrade reads whole until another new checkpoint supplies a pointer. No public export changes; the export moves in [ADR 0047](./0047-one-concept-one-export.md) remain a separate slice.
+### Compatibility
+
+Old logs first read whole, then gain bounded wakes at their next new checkpoint. Older readers ignore the new fields and can read and continue writing new logs only while those logs contain no repeated admission whose id left the settled window. A downgrade followed by an upgrade reads whole until another new checkpoint supplies a pointer.
+
+**Expired-id reuse prevents downgrade.** Once a caller id has left the settled window and is admitted again, the log legitimately contains that id twice. Code from 223bd4a3 refuses this log loudly: `readLog()` and `load()` reject with "Duplicate log source", and engine boot rejects with `StoreRefusedError`. For example, at cadence 2, admit `X`, apply ten newer messages, then admit `X` again on a new activation. This version applies it as a new message; the older reader refuses the repeated admission and cannot continue writing that log.
+
+No public export changes; the export moves in [ADR 0047](./0047-one-concept-one-export.md) remain a separate slice.
+
+### Retention limits
+
+The cadence counts applied commits, so a machine that only ignores or rejects messages never checkpoints and keeps those receipts in the tail, as before this change. A checkpoint frame carries the whole owed set, so its size grows with owed work; delta encoding is a later slice.
 
 `snapshotEvery` remains the existing option name. It controls checkpoint cadence, the applied tail replayed on wake, and the minimum repeat window. Applications requiring longer-lived deduplication must settle business identity in their own model. Storage retains full history; `readLog()` costs a full read each time. A persisted file offset index, the engine's `turns` map and bounded owed-work access are outside this slice.
 
