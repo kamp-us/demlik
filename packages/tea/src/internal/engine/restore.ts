@@ -15,7 +15,9 @@ import {
  * nothing, so bytes it could not read are never overwritten. Boot and the work
  * queue both read a store through this.
  */
-export async function restore<S>(store: Store<S>): Promise<S | null> {
+export async function restore<S>(
+  store: Pick<Store<S>, "load" | "migrate">,
+): Promise<S | null> {
   let migrated: Migrated<S>;
   try {
     migrated = store.migrate(await store.load());
