@@ -10,7 +10,7 @@ import {
   type AgentState,
   agentBootMsg,
 } from "../agent/index";
-import { isMidRun } from "../agent/mid-run";
+import { isMidRun } from "../agent/status-table";
 import type { RunHandle } from "../index";
 import type { DurableCommandCarrier } from "./deferred-gateway";
 

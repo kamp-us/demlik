@@ -41,10 +41,11 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0037](./0037-tea-discriminants-are-keyed-tag.md) | Every discriminant tea owns is keyed `_tag`, never `type` | Accepted | 2026-11-15 |
 | [0038](./0038-engine-owned-durable-log.md) | The engine owns logged admission, atomic steps and birth/wake recovery; this slice ships a memory log | Accepted | 2026-11-16 |
 | [0039](./0039-a-request-is-run-with-an-opt-in-restored-boot.md) | A request-scoped activation is `run` with an opt-in restored boot, never a second engine entry | Accepted | 2026-11-19 |
-| [0040](./0040-running-agents-resume-on-wake.md) | A cold wake resumes a running agent, including one lost during compaction | Accepted | 2026-11-19 |
+| [0040](./0040-running-agents-resume-on-wake.md) | A cold wake resumes a running agent, including one lost during compaction | Amended-in-part by [0044](./0044-agent-ended-status-table.md) | 2026-11-19 |
 | [0041](./0041-store-save-receives-the-applied-message.md) | A store's save receives the applied message, as an optional argument | Accepted | 2026-11-20 |
 | [0042](./0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md) | A save abandoned at dispose never overwrites a later run, checked once at the store's write point | Accepted | 2026-11-20 |
 | [0043](./0043-an-agent-keeps-its-domain-state-in-the-model-through-a-pure-fold-hook.md) | An agent keeps its domain state in the Model through a pure fold hook | Accepted | 2026-11-23 |
+| [0044](./0044-agent-ended-status-table.md) | A run has ended when its status says so: one table, read by every surface | Accepted | 2026-11-28 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR

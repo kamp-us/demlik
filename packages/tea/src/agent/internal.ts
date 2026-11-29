@@ -18,17 +18,10 @@ import { COMPACTION_PURPOSE } from "./compaction";
 import type {
   AgentState,
   AgentTurn,
-  Awaiting,
   Conversation,
   ToolCall,
   TurnUsage,
 } from "./types";
-
-/** The narrowed `awaiting` variant for a given `kind`. */
-export type AwaitingOf<K extends Awaiting["kind"]> = Extract<
-  Awaiting,
-  { kind: K }
->;
 
 /** The running total before any turn has reported usage. */
 export const NO_USAGE: TurnUsage = { inputTokens: 0, outputTokens: 0 };
@@ -215,51 +208,6 @@ export function currentStage<
   R,
 >(s: AgentState<Stage, P, O, R>): Stage | undefined {
   return s.run.stepStates.find((i) => i.status === "running")?.input;
-}
-
-/**
- * True iff the run is in a terminal state (monitored-run done/failed/cancelled,
- * or agent failure). Every verb gates on this, so `cancelled` belonging here is
- * what makes an abort stop the loop: past it, a settling tool or brain call
- * folds to a no-op and emits nothing.
- */
-export function isSettled<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(s: AgentState<Stage, P, O, R>): boolean {
-  return (
-    s.run.phase === "done" ||
-    s.run.phase === "failed" ||
-    s.run.phase === "cancelled" ||
-    s.failure !== null
-  );
-}
-
-/**
- * The stale-settle guard shared by the awaiting-scoped verbs (`turn` /
- * `settleTool` / `compactOk` / `compactErr`): return the live conversation
- * ALREADY narrowed to the given `awaiting.kind`, or `null` when the verb must
- * no-op — the run is settled, there is no conversation, or it is awaiting
- * something else (a stale settle after boot / advance). Collapses the
- * `isSettled → conv === null → awaiting.kind` triple that recurred verbatim
- * across the four verbs; each caller supplies its own no-op return. PURE.
- */
-export function requireAwaiting<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  K extends Awaiting["kind"],
->(
-  s: AgentState<Stage, P, O, R>,
-  kind: K,
-): (Conversation<R> & { readonly awaiting: AwaitingOf<K> }) | null {
-  if (isSettled(s)) return null;
-  const conv = s.conversation;
-  if (conv === null || conv.awaiting.kind !== kind) return null;
-  return conv as Conversation<R> & { readonly awaiting: AwaitingOf<K> };
 }
 
 /** Re-key a composed compaction `resilient_run` Cmd to the dedicated `compact_run`. */

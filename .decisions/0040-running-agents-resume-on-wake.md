@@ -1,12 +1,15 @@
 ---
 id: 0040
 title: A cold wake resumes a running agent, including one lost during compaction
-status: accepted
+status: amended-in-part by [0044](0044-agent-ended-status-table.md)
 date: 2026-11-19
 tags: [tea, agent, boot]
 ---
 
 # 0040 — A cold wake resumes a running agent, including one lost during compaction
+
+**The mid-run table is amended by [0044](./0044-agent-ended-status-table.md):** it is now the
+`midRun` column of one status table that also answers whether a run has ended.
 
 **What this decides:** `agentIsResumable`, and so `autoBoot` and `createAgentHost`, treat a restored agent whose status is `running` as resumable, the way they already treat a `suspended` one. No status value changes.
 

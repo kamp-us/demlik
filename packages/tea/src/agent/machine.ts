@@ -30,6 +30,7 @@ import type {
   AgentCompactRunCmd,
   CompactInterpret,
 } from "./compaction";
+import { endedStatus } from "./status-table";
 import type {
   AnyToolDef,
   ToolRouter,
@@ -37,15 +38,14 @@ import type {
   WiredToolCmd,
   WiredToolMsg,
 } from "./tool";
-import {
-  type AgentEndedStatus,
-  type AgentLifecycleNote,
-  type AgentState,
-  type AgentStateOf,
-  type AgentTurn,
-  status,
-  type ToolFailure,
-  type TurnUsage,
+import type {
+  AgentEndedStatus,
+  AgentLifecycleNote,
+  AgentState,
+  AgentStateOf,
+  AgentTurn,
+  ToolFailure,
+  TurnUsage,
 } from "./types";
 
 // ===========================================================================
@@ -276,6 +276,11 @@ export interface AgentKnob<
   >;
   readonly onTimer: AgentVerb1<Stage, P, O, R, TC, [msg: AgentTimerMsg], D>;
   readonly boot: AgentVerb1<Stage, P, O, R, TC, [at: number], D>;
+  /**
+   * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
+   * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
+   * `terminal`.
+   */
   readonly isSettled: (s: AgentStateOf<Stage, P, O, R, D>) => boolean;
   readonly currentStage: (
     s: AgentStateOf<Stage, P, O, R, D>,
@@ -724,7 +729,7 @@ function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
         failure: note.failure,
       };
     case "run_ended": {
-      const status = ended(state);
+      const status = endedStatus(state);
       return status === null
         ? null
         : { _tag: "RunDone", runId, at: note.at, status };
@@ -748,19 +753,6 @@ function inFlightPayload<
   const call = state.resilience.calls[key];
   return call?.phase === "running" || call?.phase === "waiting_retry"
     ? call.input.payload
-    : null;
-}
-
-// The run's ending, narrowed. `run_ended` is noted exactly when `isSettled`
-// flipped true, and `status` answers every settled run with one of these
-// three, so the `null` arm is unreachable — and stays silent rather than
-// inventing an ending if that ever stops holding.
-function ended<Stage, P extends string, O extends Record<P, unknown>, R>(
-  state: AgentState<Stage, P, O, R>,
-): AgentEndedStatus | null {
-  const s = status(state);
-  return s.kind === "done" || s.kind === "failed" || s.kind === "cancelled"
-    ? s
     : null;
 }
 

@@ -219,8 +219,10 @@ interface AgentHost<
    */
   reset(): Promise<void>;
   /**
-   * The run's terminal State (#46), or `undefined` while in flight. Read the
-   * run's product off it (e.g. `result()?.output`). Replaces the per-consumer
+   * The run's terminal State (#46), or `undefined` while in flight. A run that
+   * failed (a turn or time limit, a model error) is terminal too, and its
+   * `output` is `null`: read `status()` to tell `failed` from `done` before
+   * reading the product (e.g. `result()?.output`). Replaces the per-consumer
    * `verdict` plumbing's source. Ensures the runtime is built first.
    */
   result(): Promise<AgentStateOf<Stage, P, O, R, D> | undefined>;
@@ -310,7 +312,9 @@ interface AgentHostWiring<
   readonly run: EngineRun<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
-   * Defaults to the agent's own terminal phases (`done` / `failed`).
+   * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
+   * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
+   * `run.phase` stays `running`) or `cancelled`.
    */
   readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
   /**

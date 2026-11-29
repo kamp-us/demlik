@@ -195,7 +195,7 @@ export function agentTool<
         if (!(error instanceof DriveFailedError)) throw error;
         return Outcome.err(childFailed(childRunId, error.state));
       }
-      if (final.run.phase === "cancelled") {
+      if (status(final).kind === "cancelled") {
         return Outcome.err({ _tag: "child_cancelled", childRunId });
       }
       if (final.output === null) {

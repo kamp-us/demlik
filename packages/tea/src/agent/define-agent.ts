@@ -46,8 +46,8 @@ import {
   agentCancelMsg,
   agentEvents,
 } from "./machine";
-import { isMidRun } from "./mid-run";
 import type { MessageLoader, PlainModel } from "./model";
+import { isMidRun, isSettled } from "./status-table";
 import {
   type AnyToolDef,
   type ToolCmd,
@@ -151,8 +151,9 @@ export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
  * The Model `run` RESOLVES with — {@link DefinedAgentState} whose `run` slice is
  * narrowed to the ended phases ({@link EndedRun}).
  *
- * `run`'s terminal predicate is `done || cancelled` and its `failed` one rejects,
- * so the never-started `idle` arm is unreachable on the resolved value. Typing
+ * `run` settles on every ended run (`isSettled`) and rejects when it ended
+ * `failed`, so what it resolves with is `done` or `cancelled` and the
+ * never-started `idle` arm is unreachable on the resolved value. Typing
  * the promise as the whole Model published that unreachable arm anyway, and
  * `idle` carries no `runId` — so `(await agent.run(input)).run.runId`, a field
  * every resolved run has, did not typecheck (#155). The narrow is on what `run`
@@ -915,7 +916,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
           : { signal, cancel: () => agentCancelMsg(clock()) },
       interpret: wired.interpret,
       subscribe: wired.subscribe,
-      terminal: isEnded,
+      terminal: isSettled,
       events:
         onEvent === undefined
           ? undefined
@@ -938,10 +939,10 @@ function definedAgent<T extends AnyToolDef, D = never>(
     // PAIR, and a conditional spread widens it back to two independent optionals
     // — the signal-with-no-cancel the union exists to refuse.
     if (signal === undefined) {
-      return ended(driveToDone(handle, begin, isEnded, { failed: isFailed }));
+      return ended(driveToDone(handle, begin, isSettled, { failed: isFailed }));
     }
     return ended(
-      driveToDone(handle, begin, isEnded, {
+      driveToDone(handle, begin, isSettled, {
         failed: isFailed,
         signal,
         cancel: () => agentCancelMsg(clock()),
@@ -1642,22 +1643,12 @@ function startMsg(runId: string, at: number) {
 }
 
 /**
- * The drive's terminal predicate — the run ENDED, by finishing or by being
- * cancelled. Both are outcomes the drive resolves on and the Store persists, so
- * both have to read terminal here or an aborted run would wait for a `done` that
- * is never coming. PURE.
- */
-function isEnded(s: AgentState<string, LidPurpose, LidOutputs, unknown>) {
-  return s.run.phase === "done" || s.run.phase === "cancelled";
-}
-
-/**
  * The drive's resolved State at the type the drive's own predicates already
  * guarantee. `driveToDone` is typed `Promise<S>` over the machine's whole Model
  * because its terminal test is an opaque `(s) => boolean` it cannot read as a
- * type guard — so the narrowing `isEnded` performs is invisible at the seam and
- * is re-stated here: the promise resolves only where `isEnded` holds (`done` /
- * `cancelled`), and everything `isFailed` marks rejects. This is the ONE place
+ * type guard — so the narrowing `isSettled` performs is invisible at the seam and
+ * is re-stated here: the promise resolves only where the run ended `done` or
+ * `cancelled`, and everything `isFailed` marks rejects. This is the ONE place
  * the two are joined, so `run`'s public type carries no `idle` arm and no caller
  * asserts (#155).
  */
