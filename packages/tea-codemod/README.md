@@ -46,7 +46,7 @@ errors          0
 `no row` lists the tea names a file imports that `renames.json` has no row for. They stay as they
 are. A name the table moves code *to* is never listed, so a migrated file reports none. The exit code
 is 1 when `errors` is not 0 (a file that could not be read or parsed) and 0 otherwise; a hand edit
-does not fail a run.
+does not fail a run. A path that is not there stops the run with exit code 2, before it reads anything.
 
 ## What it rewrites
 
