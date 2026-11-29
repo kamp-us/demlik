@@ -15,7 +15,7 @@ import {
   foldLedger,
   type OwedEffect,
 } from "./durable-effects";
-import { type LogRefusal, ok, type Result } from "./refusals";
+import { isRefusal, type LogRefusal, ok, type Result } from "./refusals";
 
 export type Admission<M> = PersistedLogRecord<LogMessage<M>>;
 export type Birth<S, M, C> = Extract<LogRecord<S, M, C>, { _tag: "birth" }>;
@@ -314,4 +314,21 @@ export function fold<S, M, C>(
     },
     [],
   ];
+}
+
+/** Fold a coherent public log with the store's own rules, without a checkpoint. */
+export function projectLog<S, M, C>(
+  log: LogRead<S, M, C>,
+): Projection<S, M, C> | LogRefusal {
+  const folded = fold(
+    emptyProjection<S, M, C>(),
+    log.records.map((row) => ({
+      row,
+      storedState: null,
+      stored: null,
+      snapshot: null,
+    })),
+    { decodeCheckpointState: () => ({ _tag: "state_rejected" }) },
+  );
+  return isRefusal(folded) ? folded : folded[0];
 }

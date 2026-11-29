@@ -282,3 +282,19 @@ describe("pendingEffectsLedger — live recorder", () => {
     expect(revived.surviving().map((s) => s.id)).toEqual([b.id, c.id]);
   });
 });
+
+describe("foldLedger — cost", () => {
+  it("folds 20,000 owed and 20,000 confirmed events without copying the ledger once per event", () => {
+    const events: EffectLedgerEvent<ToolCall>[] = [];
+    for (let id = 1; id <= 20_000; id++)
+      events.push({ _tag: "effect_owed", id, effect: { callId: `c${id}` } });
+    for (let id = 1; id <= 20_000; id++)
+      events.push({ _tag: "effect_confirmed", id });
+    const started = performance.now();
+    const ledger = foldLedger(events);
+    const elapsed = performance.now() - started;
+    expect(ledger.size).toBe(0);
+    // A copy per event takes seconds; one accumulator leaves ample margin on a slow worker.
+    expect(elapsed).toBeLessThan(1_500);
+  });
+});

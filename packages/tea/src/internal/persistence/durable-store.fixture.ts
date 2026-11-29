@@ -11,10 +11,7 @@ import {
   type JournalAppend,
   memoryJournal,
 } from "../journal";
-import {
-  type DeliveryLedgerReader,
-  readDeliveryLedger,
-} from "./durable-log/format";
+import { durableView, type ViewCapable } from "./durable-log/format";
 import { createLogStore } from "./log-store";
 
 declare const storageBrand: unique symbol;
@@ -366,9 +363,11 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
     }
     return live;
   };
-  const store: LoggedStore<S, M, C> & DeliveryLedgerReader<C> = {
-    [readDeliveryLedger]() {
-      return current().store[readDeliveryLedger]();
+  const store: LoggedStore<S, M, C> & ViewCapable<S, M, C> = {
+    [durableView]: {
+      recover: () => current().store[durableView].recover(),
+      owes: (id) => current().store[durableView].owes(id),
+      answer: (id, inputId) => current().store[durableView].answer(id, inputId),
     },
     logged: true,
     async load() {
@@ -421,6 +420,16 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
     },
   };
 }
+/** Keep a custom store's public methods while dropping the projection capability. */
+export function withoutView<T extends object>(
+  store: T,
+): Omit<T, typeof durableView> {
+  const { [durableView]: _view, ...custom } = store as T & {
+    [durableView]?: unknown;
+  };
+  return custom;
+}
+
 export function durableStore<S, M extends { _tag: string }, C extends Cmd>(
   storage: DurableStorage,
   options: EventSourcedOptions<S, M, C>,

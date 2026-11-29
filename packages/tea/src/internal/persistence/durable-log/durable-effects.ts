@@ -128,14 +128,21 @@ export function applyEffectEvent<E>(
   ledger: PendingEffectsLedger<E>,
   event: EffectLedgerEvent<E>,
 ): PendingEffectsLedger<E> {
-  const next = new Map(ledger);
+  return applyInPlace(new Map(ledger), event);
+}
+
+/** Apply the same rule to an accumulator owned by this invocation. */
+function applyInPlace<E>(
+  ledger: Map<DeliveryId, E>,
+  event: EffectLedgerEvent<E>,
+): Map<DeliveryId, E> {
   switch (event._tag) {
     case "effect_owed":
-      next.set(event.id, event.effect);
-      return next;
+      ledger.set(event.id, event.effect);
+      return ledger;
     case "effect_confirmed":
-      next.delete(event.id);
-      return next;
+      ledger.delete(event.id);
+      return ledger;
   }
 }
 
@@ -151,8 +158,8 @@ export function applyEffectEvent<E>(
 export function foldLedger<E>(
   events: Iterable<EffectLedgerEvent<E>>,
 ): PendingEffectsLedger<E> {
-  let ledger = emptyLedger<E>();
-  for (const event of events) ledger = applyEffectEvent(ledger, event);
+  const ledger = new Map<DeliveryId, E>();
+  for (const event of events) applyInPlace(ledger, event);
   return ledger;
 }
 

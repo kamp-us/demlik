@@ -65,7 +65,6 @@ import type {
   LogCommit,
   LogMessage,
   OnError,
-  PersistedLogRecord,
   RuntimeErrorContext,
   RuntimeErrorPhase,
   SaveBoundary,
@@ -81,17 +80,8 @@ import {
 } from "../../runtime-types";
 import { integer } from "../persistence/durable-log/codec";
 import type { OwedEffect } from "../persistence/durable-log/durable-effects";
-import {
-  committedState,
-  consumedSources,
-  logLedger,
-  messageId,
-  pendingMessages,
-} from "../persistence/durable-log/format";
-import {
-  type AnswerDecision,
-  decideAnswer,
-} from "../persistence/durable-log/operations";
+import { messageId } from "../persistence/durable-log/format";
+import type { AnswerDecision } from "../persistence/durable-log/operations";
 import { refusalMessage } from "../persistence/durable-log/refusals";
 import { type InstalledStateRead, installedState } from "./installed-state";
 import { restore } from "./restore";
@@ -1130,6 +1120,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     }
   }
 
+  // The logged twin of `commit`'s tail. A run `stop()` gave up on (ADR 0025) starts no Sub
+  // (`reconcileSubs`) and no handler (`runDeliveries`) and makes no store call, but a State
+  // that landed is still installed and told: observers, `onBoot` handlers and listeners
+  // hear what the log holds (#311, #695).
   async function publishLogged(
     next: S,
     msg: M | undefined,
@@ -1138,7 +1132,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   ): Promise<void> {
     state = next;
     saveStatus = { _tag: "saved" };
-    if (gate === "abandoned" || storeClosed) return;
     reconcileSubs();
     installed = next;
     for (const callback of installedCallbacks) callback();
@@ -1152,8 +1145,8 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   async function stepLogged(
     source: LogMessage<M>,
     recovering = false,
-  ): Promise<void> {
-    if (!session || consumed.has(source.id)) return;
+  ): Promise<readonly OwedEffect<C>[]> {
+    if (!session || consumed.has(source.id)) return [];
     if (state === undefined) throw new Error("@demlik/tea: runtime not booted");
     if (session.poisoned()) throw session.poisoned();
     let transition: Transition<S, C> | null;
@@ -1184,7 +1177,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         }),
       );
       consumed.add(source.id);
-      return;
+      return [];
     }
     const [next, cmds] = transition;
     let committed: LogCommit<S, C>;
@@ -1212,6 +1205,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         committed.owed.map(({ effect }) => effect),
         committed.owed,
       );
+    return committed.owed;
   }
 
   function admitLogged(
@@ -1245,16 +1239,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         },
       } satisfies Record<ReturnType<typeof integer>["_tag"], () => void>;
       parsers[parsed._tag]();
-      const log = await session.read();
-      const old = log.records.find(
-        (entry): entry is PersistedLogRecord<LogMessage<M>> =>
-          entry.record._tag === "message" && entry.record.id === inputId,
-      );
-      const answer = decideAnswer(
-        logLedger(log).surviving(),
-        id,
-        old?.record ?? null,
-      );
+      const answer = await session.answer(id, inputId);
       const results = {
         owed: (result) => {
           const prepare = extensions.find((ext) => ext.answer)?.answer;
@@ -1285,9 +1270,9 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     lastAdmission = appended;
     const admitted = appended.then(() => {});
     // Reserve the turn synchronously; append acknowledgement never waits for a fold.
-    const folded = enqueueStep(msg, origin, async () =>
-      stepLogged((await appended).entry.record),
-    );
+    const folded = enqueueStep(msg, origin, async () => {
+      await stepLogged((await appended).entry.record);
+    });
     const turn = { admitted, folded };
     turns.set(inputId, turn);
     admitted.catch(() => {
@@ -1375,9 +1360,8 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     // `store.migrate(raw)` is the required parse — `S` on a recognized shape,
     // `null` when nothing was saved (boots fresh), a refusal otherwise.
     if (session) {
-      let log = await session.read();
-      for (const sourceId of consumedSources(log)) consumed.add(sourceId);
-      if (log.records.length === 0) {
+      const recovered = await session.recover();
+      if (!recovered.birth) {
         const [initial, cmds] = config.init(null, config.ctx);
         const result = await session.write((store) =>
           store.commitStep({
@@ -1397,12 +1381,14 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         );
         return;
       }
-      state = committedState(log) as S;
-      for (const source of pendingMessages(log)) await stepLogged(source, true);
-      log = await session.read();
-      state = committedState(log) as S;
+      for (const sourceId of recovered.consumed) consumed.add(sourceId);
+      state = recovered.state;
+      // Pending sources can owe new work; hand it out only after all sources are consumed.
+      const surviving = [...recovered.owed];
+      for (const source of recovered.pending)
+        surviving.push(...(await stepLogged(source, true)));
       admitReady();
-      await publishLogged(state, undefined, [], logLedger(log).surviving());
+      await publishLogged(state, undefined, [], surviving);
       return;
     }
     // `storeless` is null exactly when a store was handed over.

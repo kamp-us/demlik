@@ -32,8 +32,10 @@ import {
 } from "./durable-log/codec";
 
 import {
-  type DeliveryLedgerReader,
-  readDeliveryLedger,
+  consumedSources,
+  durableView,
+  durableViewOf,
+  type ViewCapable,
 } from "./durable-log/format";
 import {
   decide,
@@ -116,6 +118,10 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     return row?.record._tag === "message"
       ? { seq: row.seq, record: row.record }
       : null;
+  };
+  const admittedAs = (id: string): Admission<M> | null => {
+    const place = readModel.places.get(id);
+    return place === undefined ? null : admissionAt(place.admission);
   };
   const sourceCommitAt = (seq: number | null): SourceCommit<S, M, C> | null => {
     const record =
@@ -275,14 +281,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       return sourceCommitAt(place?.commit ?? null);
     };
     const facts = {
-      append_message: (op) => {
-        const place = readModel.places.get(op.message.id);
-        return {
-          _tag: "append_message",
-          message: op.message,
-          stored: place === undefined ? null : admissionAt(place.admission),
-        };
-      },
+      append_message: (op) => ({
+        _tag: "append_message",
+        message: op.message,
+        stored: admittedAs(op.message.id),
+      }),
       birth: (step) => {
         const record = readModel.records[0]?.record;
         const committed: Birth<S, M, C> | null =
@@ -404,13 +407,19 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     }
   };
 
-  const store: LoggedStore<S, M, C> & DeliveryLedgerReader<C> = {
-    [readDeliveryLedger]() {
-      return serial(async () => {
-        await read();
-        return new Map(projection.owed.map(({ id, effect }) => [id, effect]));
+  // Keep these reads in the same serial slot as mutations, so preview and write share the index.
+  const view = durableViewOf<S, M, C>((use) =>
+    serial(async () => {
+      await read();
+      return use({
+        projection,
+        consumed: () => consumedSources(readModel),
+        admitted: (id) => admittedAs(id)?.record ?? null,
       });
-    },
+    }),
+  );
+  const store: LoggedStore<S, M, C> & ViewCapable<S, M, C> = {
+    [durableView]: view,
     logged: true,
     load() {
       return serial(async () => {

@@ -33,7 +33,7 @@ import {
   deadlinesSub,
 } from "../../resilience";
 import type { Journal } from "../journal";
-import { messageId, readDeliveryLedger } from "./durable-log/format";
+import { durableView, messageId } from "./durable-log/format";
 
 const state = z.object({
   steps: z.array(z.number()),
@@ -430,7 +430,7 @@ export function answerHostTests(
             return result;
           },
         };
-        if (!liveLedger) Reflect.deleteProperty(observing, readDeliveryLedger);
+        if (!liveLedger) Reflect.deleteProperty(observing, durableView);
         const seen: number[] = [];
         let wake: AnswerHost | undefined;
         try {

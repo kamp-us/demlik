@@ -2,12 +2,29 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { deepFreeze } from "../../../pure/core";
 import type { LogMessage } from "../../../runtime-types";
-import { durableLog, storageOf, storedLog } from "../durable-store.fixture";
+import {
+  createStorage,
+  durableLog,
+  storageOf,
+  storedLog,
+  withoutView,
+} from "../durable-store.fixture";
 import { decodeFrame, encodeFrame } from "./codec";
 import legacy from "./fixtures/protocol-2.json";
-import { logLedger, messageId, pendingMessages } from "./format";
+import {
+  durableView,
+  logLedger,
+  messageId,
+  type ViewCapable,
+  viewOf,
+} from "./format";
 import { decide, decideAnswer } from "./operations";
 import { emptyProjection, fold } from "./projection";
+
+const pendingOf = async (store: ViewCapable<unknown, unknown, unknown>) => {
+  const recovered = await store[durableView].recover();
+  return recovered.birth ? recovered.pending : [];
+};
 
 const options = {
   state: z.object({ n: z.number() }),
@@ -60,6 +77,51 @@ describe("answer log rules and protocol", () => {
     deepFreeze(owed);
     expect(decideAnswer(owed, id, admitted)).toEqual(expected);
     expect(decideAnswer(owed, id, admitted)).toEqual(expected);
+  });
+
+  it("the store's own view and the one folded from its public log answer alike, with owed work, a pending admission and an atomic answer", async () => {
+    const { store } = durableLog(createStorage(), options);
+    await store.commitStep({
+      _tag: "birth",
+      at: 0,
+      state: { n: 0 },
+      cmds: [],
+      timers: [],
+    });
+    await store.appendMessage({ ...ordinary, id: "m1" });
+    await store.commitStep({
+      _tag: "applied",
+      sourceId: "m1",
+      state: { n: 1 },
+      cmds: [1, 2, 3].map((n) => ({ _tag: "work" as const, n })),
+      timers: [],
+    });
+    await store.confirmEffect(2);
+    await store.appendMessage({ ...ordinary, id: "m2" });
+    await store.appendMessage({ ...answer, id: messageId("answer", 1, 0) });
+
+    const own = store[durableView];
+    const folded = viewOf(withoutView(store));
+    const recovered = await own.recover();
+    expect(recovered).toEqual(await folded.recover());
+    expect(recovered).toMatchObject({
+      birth: true,
+      state: { n: 1 },
+      owed: [{ id: 3, effect: { _tag: "work", n: 3 } }],
+    });
+    expect(recovered.birth && recovered.pending.map(({ id }) => id)).toEqual([
+      "m2",
+      messageId("answer", 1, 0),
+    ]);
+    expect(recovered.birth && [...recovered.consumed]).toEqual(["m1"]);
+    for (const id of [1, 2, 3, 4]) {
+      expect(await own.owes(id)).toBe(id === 3);
+      expect(await own.owes(id)).toEqual(await folded.owes(id));
+      for (const inputId of ["m1", "m2", messageId("answer", 1, 0), "absent"])
+        expect(await own.answer(id, inputId)).toEqual(
+          await folded.answer(id, inputId),
+        );
+    }
   });
 
   it("F2: append confirms an ordinary canonical reply with one existing record", async () => {
@@ -123,7 +185,7 @@ describe("answer log rules and protocol", () => {
     expect(first.appended).toBe(true);
     expect(storedLog(disk).frames).toHaveLength(size + 1);
     expect(live.inspect().projection.owed).toEqual([]);
-    expect(pendingMessages(await live.store.readLog())).toEqual([answer]);
+    expect(await pendingOf(live.store)).toEqual([answer]);
     expect(logLedger(await live.store.readLog()).surviving()).toEqual([]);
     const duplicate = await live.store.appendMessage({
       ...answer,
@@ -227,7 +289,7 @@ describe("answer log rules and protocol", () => {
     expect(after.inspect().projection.owed).toEqual(
       before.inspect().projection.owed,
     );
-    expect(pendingMessages(await after.store.readLog())).toEqual([record]);
+    expect(await pendingOf(after.store)).toEqual([record]);
     expect(await after.store.load()).toEqual(await before.store.load());
   });
 

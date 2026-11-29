@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { deepFreeze } from "../../../pure/core";
 import type { LogMessage, Schema } from "../../../runtime-types";
@@ -11,9 +11,11 @@ import {
   seedFrame,
   storageOf,
   storedLog,
+  withoutView,
 } from "../durable-store.fixture";
 import { op, optionsFor } from "../durable-wake.fixture";
 import { checkpointState } from "./codec";
+import { durableView, viewOf } from "./format";
 import * as operations from "./operations";
 import * as projection from "./projection";
 
@@ -25,269 +27,285 @@ function checkPure<P, O, R>(verb: (p: P, op: O) => R, p: P, op: O): R {
   return first;
 }
 
-test("purity, whole projection replay, and cold cache equals incremental cache after every generated action", async () => {
-  const decide = operations.decide;
-  const fold = projection.fold;
-  let decisions = 0;
-  let folds = 0;
-  const pureDecide: typeof decide = (p, op, policy) => {
-    decisions += 1;
-    return checkPure((p, input) => decide(p, input.op, input.policy), p, {
-      op,
-      policy,
-    });
-  };
-  const pureFold: typeof fold = (p, input, boundary) => {
-    folds += 1;
-    const entries = [...input];
-    return checkPure((p, entries) => fold(p, entries, boundary), p, entries);
-  };
-  const decisionSpy = vi
-    .spyOn(operations, "decide")
-    .mockImplementation(pureDecide);
-  const foldSpy = vi.spyOn(projection, "fold").mockImplementation(pureFold);
-  try {
+describe("durable-log recovery properties", { timeout: 30_000 }, () => {
+  test("purity, whole projection replay, and cold cache equals incremental cache after every generated action", async () => {
+    const decide = operations.decide;
+    const fold = projection.fold;
+    let decisions = 0;
+    let folds = 0;
+    const pureDecide: typeof decide = (p, op, policy) => {
+      decisions += 1;
+      return checkPure((p, input) => decide(p, input.op, input.policy), p, {
+        op,
+        policy,
+      });
+    };
+    const pureFold: typeof fold = (p, input, boundary) => {
+      folds += 1;
+      const entries = [...input];
+      return checkPure((p, entries) => fold(p, entries, boundary), p, entries);
+    };
+    const decisionSpy = vi
+      .spyOn(operations, "decide")
+      .mockImplementation(pureDecide);
+    const foldSpy = vi.spyOn(projection, "fold").mockImplementation(pureFold);
+    try {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom<Parameters<typeof optionsFor>[0]>(
+            "identity",
+            "trim",
+            "notIdempotent",
+          ),
+          fc.constantFrom(1, 2, 100),
+          fc.array(op, { minLength: 1, maxLength: 30 }),
+          async (decoder, every, actions) => {
+            const options = optionsFor(decoder, every);
+            const disk = createStorage();
+            let live = durableLog(disk, options);
+            type Msg = Parameters<typeof live.store.appendMessage>[0]["msg"];
+            let last: LogMessage<Msg> | undefined;
+            let n = 0;
+            await live.store.commitStep({
+              _tag: "birth",
+              at: 0,
+              state: { value: null, count: 0 },
+              cmds: [],
+              timers: [],
+            });
+            const verify = async () => {
+              const current = live.inspect();
+              const cold = durableLog(copyStorage(disk), options).inspect();
+              expect(current.projection).toEqual(cold.projection);
+              expect(current.readModel).toEqual(cold.readModel);
+              const own = live.store[durableView];
+              const folded = viewOf(withoutView(live.store));
+              expect(await own.recover()).toEqual(await folded.recover());
+              for (const id of [1, 2, 3, 4, 99]) {
+                expect(await own.owes(id)).toEqual(await folded.owes(id));
+                for (const inputId of ["1", "2", "3", String(n), "absent"])
+                  expect(await own.answer(id, inputId)).toEqual(
+                    await folded.answer(id, inputId),
+                  );
+              }
+            };
+            await verify();
+            type Action = (typeof actions)[number];
+            const admitted = async (
+              action: Extract<Action, { op: "set" | "ignored" | "rejected" }>,
+            ) => {
+              const msg: Msg =
+                action.op === "rejected"
+                  ? { _tag: "boom" }
+                  : {
+                      _tag: "set",
+                      value: "make" in action ? action.make() : action.value,
+                      ...(action.op === "ignored"
+                        ? { to: "someone-else" }
+                        : {}),
+                    };
+              last = { _tag: "message", id: String(++n), at: n, msg };
+              const appended = await live.store.appendMessage(last);
+              if (action.op === "set") {
+                const count = (live.inspect().projection.state?.count ?? 0) + 1;
+                const value =
+                  appended.entry.record.msg._tag === "set"
+                    ? appended.entry.record.msg.value
+                    : undefined;
+                const committed = await live.store.commitStep({
+                  _tag: "applied",
+                  sourceId: last.id,
+                  state: { value, count },
+                  cmds: [{ _tag: "see", n: count, value }],
+                  timers: [],
+                });
+                for (const owed of committed.owed)
+                  await live.store.confirmEffect(owed.id);
+              } else
+                await live.store.commitStep({
+                  _tag: "receipt",
+                  sourceId: last.id,
+                  disposition: action.op === "ignored" ? "ignored" : "rejected",
+                });
+            };
+            const perform = {
+              set: admitted,
+              ignored: admitted,
+              rejected: admitted,
+              repeat: async () => {
+                if (last) await live.store.appendMessage(last);
+              },
+              checkpoint: async () => {
+                await live.store.checkpoint();
+              },
+              wake: async () => {
+                live = durableLog(disk, options);
+              },
+            } satisfies {
+              [K in Action["op"]]: (
+                action: Extract<Action, { op: K }>,
+              ) => Promise<void>;
+            };
+            for (const action of actions) {
+              await perform[action.op](action as never);
+              await verify();
+            }
+          },
+        ),
+        { seed: 954, numRuns: 200 },
+      );
+      expect(decisions).toBeGreaterThan(0);
+      expect(folds).toBeGreaterThan(0);
+    } finally {
+      decisionSpy.mockRestore();
+      foldSpy.mockRestore();
+    }
+
     await fc.assert(
       fc.asyncProperty(
-        fc.constantFrom<Parameters<typeof optionsFor>[0]>(
-          "identity",
-          "trim",
-          "notIdempotent",
-        ),
+        fc.constantFrom("state", "message", "command"),
+        fc.integer({ min: 1, max: 12 }),
         fc.constantFrom(1, 2, 100),
         fc.array(op, { minLength: 1, maxLength: 30 }),
-        async (decoder, every, actions) => {
-          const options = optionsFor(decoder, every);
-          const disk = createStorage();
-          let live = durableLog(disk, options);
-          type Msg = Parameters<typeof live.store.appendMessage>[0]["msg"];
-          let last: LogMessage<Msg> | undefined;
-          let n = 0;
-          await live.store.commitStep({
-            _tag: "birth",
-            at: 0,
-            state: { value: null, count: 0 },
-            cmds: [],
-            timers: [],
+        async (target, kthDecode, snapshotEvery, actions) => {
+          const base = { ...options, snapshotEvery };
+          const counts = { state: 0, message: 0, command: 0 };
+          let armed = false;
+          let faultDecodes = 0;
+          const fault = new Error(`injected ${target} decode ${kthDecode}`);
+          const schema = <T>(
+            name: keyof typeof counts,
+            delegate: Schema<T>,
+          ): Schema<T> => ({
+            safeParse(raw) {
+              counts[name] += 1;
+              if (armed && name === target && ++faultDecodes === kthDecode)
+                throw fault;
+              return delegate.safeParse(raw);
+            },
           });
+          const faultOptions = {
+            ...base,
+            state: schema("state", base.state),
+            message: schema("message", base.message),
+            command: schema("command", base.command),
+          };
+          const disk = createStorage();
+          let live = durableLog(disk, faultOptions);
           const verify = () => {
             const current = live.inspect();
-            const cold = durableLog(copyStorage(disk), options).inspect();
-            expect(current.projection).toEqual(cold.projection);
-            expect(current.readModel).toEqual(cold.readModel);
+            const cold = durableLog(copyStorage(disk), base).inspect();
+            expect(current).toEqual(cold);
+            return current;
           };
-          verify();
+          const attempt = async (operation: () => Promise<unknown>) => {
+            const before = verify();
+            const stored = storedLog(disk);
+            armed = true;
+            try {
+              await operation();
+            } catch (error) {
+              if (error !== fault)
+                expect(error).toMatchObject({
+                  message: "Commit requires the first pending source",
+                });
+            } finally {
+              armed = false;
+            }
+            const decoded = { ...counts };
+            const after = verify();
+            if (JSON.stringify(storedLog(disk)) === JSON.stringify(stored)) {
+              expect(after).toEqual(before);
+              expect(counts).toEqual(decoded);
+            }
+          };
+          const boot = () =>
+            live.store.commitStep({
+              _tag: "birth",
+              at: 0,
+              state: { n: 0 },
+              cmds: [],
+              timers: [],
+            });
+          await attempt(boot);
+          if (!live.inspect().projection.birth) await attempt(boot);
+          await attempt(() =>
+            live.store.commitStep({
+              _tag: "applied",
+              sourceId: "not-admitted",
+              state: { n: 0 },
+              cmds: [],
+              timers: [],
+            }),
+          );
+          let sequence = 0;
+          let last: LogMessage<z.infer<typeof options.message>> | undefined;
           type Action = (typeof actions)[number];
           const admitted = async (
             action: Extract<Action, { op: "set" | "ignored" | "rejected" }>,
           ) => {
-            const msg: Msg =
-              action.op === "rejected"
-                ? { _tag: "boom" }
-                : {
-                    _tag: "set",
-                    value: "make" in action ? action.make() : action.value,
-                    ...(action.op === "ignored" ? { to: "someone-else" } : {}),
-                  };
-            last = { _tag: "message", id: String(++n), at: n, msg };
-            const appended = await live.store.appendMessage(last);
-            if (action.op === "set") {
-              const count = (live.inspect().projection.state?.count ?? 0) + 1;
-              const value =
-                appended.entry.record.msg._tag === "set"
-                  ? appended.entry.record.msg.value
-                  : undefined;
-              const committed = await live.store.commitStep({
-                _tag: "applied",
-                sourceId: last.id,
-                state: { value, count },
-                cmds: [{ _tag: "see", n: count, value }],
-                timers: [],
-              });
-              for (const owed of committed.owed)
-                await live.store.confirmEffect(owed.id);
-            } else
-              await live.store.commitStep({
-                _tag: "receipt",
-                sourceId: last.id,
-                disposition: action.op === "ignored" ? "ignored" : "rejected",
-              });
+            last = {
+              _tag: "message",
+              id: String(++sequence),
+              at: sequence,
+              msg: { _tag: "go", n: 1 },
+            };
+            const message = last;
+            await attempt(() => live.store.appendMessage(message));
+            const source = live.inspect().projection.pending[0];
+            if (source !== undefined) {
+              await attempt(() =>
+                action.op === "set"
+                  ? live.store.commitStep({
+                      _tag: "applied",
+                      sourceId: source.record.id,
+                      state: { n: 1 },
+                      cmds: [{ _tag: "work", n: 1 }],
+                      timers: [],
+                    })
+                  : live.store.commitStep({
+                      _tag: "receipt",
+                      sourceId: source.record.id,
+                      disposition:
+                        action.op === "ignored" ? "ignored" : "rejected",
+                    }),
+              );
+            }
+            for (const owed of live.inspect().projection.owed)
+              await attempt(() => live.store.confirmEffect(owed.id));
           };
           const perform = {
             set: admitted,
             ignored: admitted,
             rejected: admitted,
             repeat: async () => {
-              if (last) await live.store.appendMessage(last);
+              const message = last;
+              if (message)
+                await attempt(() => live.store.appendMessage(message));
             },
             checkpoint: async () => {
-              await live.store.checkpoint();
+              await attempt(() => live.store.checkpoint());
             },
             wake: async () => {
-              live = durableLog(disk, options);
+              live = durableLog(disk, faultOptions);
+              verify();
             },
           } satisfies {
             [K in Action["op"]]: (
               action: Extract<Action, { op: K }>,
             ) => Promise<void>;
           };
-          for (const action of actions) {
+          for (const action of actions)
             await perform[action.op](action as never);
-            verify();
-          }
         },
       ),
-      { seed: 954, numRuns: 200 },
-    );
-    expect(decisions).toBeGreaterThan(0);
-    expect(folds).toBeGreaterThan(0);
-  } finally {
-    decisionSpy.mockRestore();
-    foldSpy.mockRestore();
-  }
-
-  await fc.assert(
-    fc.asyncProperty(
-      fc.constantFrom("state", "message", "command"),
-      fc.integer({ min: 1, max: 12 }),
-      fc.constantFrom(1, 2, 100),
-      fc.array(op, { minLength: 1, maxLength: 30 }),
-      async (target, kthDecode, snapshotEvery, actions) => {
-        const base = { ...options, snapshotEvery };
-        const counts = { state: 0, message: 0, command: 0 };
-        let armed = false;
-        let faultDecodes = 0;
-        const fault = new Error(`injected ${target} decode ${kthDecode}`);
-        const schema = <T>(
-          name: keyof typeof counts,
-          delegate: Schema<T>,
-        ): Schema<T> => ({
-          safeParse(raw) {
-            counts[name] += 1;
-            if (armed && name === target && ++faultDecodes === kthDecode)
-              throw fault;
-            return delegate.safeParse(raw);
-          },
-        });
-        const faultOptions = {
-          ...base,
-          state: schema("state", base.state),
-          message: schema("message", base.message),
-          command: schema("command", base.command),
-        };
-        const disk = createStorage();
-        let live = durableLog(disk, faultOptions);
-        const verify = () => {
-          const current = live.inspect();
-          const cold = durableLog(copyStorage(disk), base).inspect();
-          expect(current).toEqual(cold);
-          return current;
-        };
-        const attempt = async (operation: () => Promise<unknown>) => {
-          const before = verify();
-          const stored = storedLog(disk);
-          armed = true;
-          try {
-            await operation();
-          } catch (error) {
-            if (error !== fault)
-              expect(error).toMatchObject({
-                message: "Commit requires the first pending source",
-              });
-          } finally {
-            armed = false;
-          }
-          const decoded = { ...counts };
-          const after = verify();
-          if (JSON.stringify(storedLog(disk)) === JSON.stringify(stored)) {
-            expect(after).toEqual(before);
-            expect(counts).toEqual(decoded);
-          }
-        };
-        const boot = () =>
-          live.store.commitStep({
-            _tag: "birth",
-            at: 0,
-            state: { n: 0 },
-            cmds: [],
-            timers: [],
-          });
-        await attempt(boot);
-        if (!live.inspect().projection.birth) await attempt(boot);
-        await attempt(() =>
-          live.store.commitStep({
-            _tag: "applied",
-            sourceId: "not-admitted",
-            state: { n: 0 },
-            cmds: [],
-            timers: [],
-          }),
-        );
-        let sequence = 0;
-        let last: LogMessage<z.infer<typeof options.message>> | undefined;
-        type Action = (typeof actions)[number];
-        const admitted = async (
-          action: Extract<Action, { op: "set" | "ignored" | "rejected" }>,
-        ) => {
-          last = {
-            _tag: "message",
-            id: String(++sequence),
-            at: sequence,
-            msg: { _tag: "go", n: 1 },
-          };
-          const message = last;
-          await attempt(() => live.store.appendMessage(message));
-          const source = live.inspect().projection.pending[0];
-          if (source !== undefined) {
-            await attempt(() =>
-              action.op === "set"
-                ? live.store.commitStep({
-                    _tag: "applied",
-                    sourceId: source.record.id,
-                    state: { n: 1 },
-                    cmds: [{ _tag: "work", n: 1 }],
-                    timers: [],
-                  })
-                : live.store.commitStep({
-                    _tag: "receipt",
-                    sourceId: source.record.id,
-                    disposition:
-                      action.op === "ignored" ? "ignored" : "rejected",
-                  }),
-            );
-          }
-          for (const owed of live.inspect().projection.owed)
-            await attempt(() => live.store.confirmEffect(owed.id));
-        };
-        const perform = {
-          set: admitted,
-          ignored: admitted,
-          rejected: admitted,
-          repeat: async () => {
-            const message = last;
-            if (message) await attempt(() => live.store.appendMessage(message));
-          },
-          checkpoint: async () => {
-            await attempt(() => live.store.checkpoint());
-          },
-          wake: async () => {
-            live = durableLog(disk, faultOptions);
-            verify();
-          },
-        } satisfies {
-          [K in Action["op"]]: (
-            action: Extract<Action, { op: K }>,
-          ) => Promise<void>;
-        };
-        for (const action of actions) await perform[action.op](action as never);
+      {
+        seed: 954,
+        numRuns: 200,
+        examples: [["state", 3, 1, [{ op: "set", value: 1 }]]],
       },
-    ),
-    {
-      seed: 954,
-      numRuns: 200,
-      examples: [["state", 3, 1, [{ op: "set", value: 1 }]]],
-    },
-  );
+    );
+  });
 });
 
 test("mutation control: purity rejects a verb that pushes into its projection", () => {
