@@ -457,9 +457,12 @@ export async function driveToDone<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
+  // Infer the builder's return with its literals, then check it against M.
+  // Typed directly as (booted: S) => M, it widens while M is inferred.
+  B extends (booted: S) => M = (booted: S) => M,
 >(
   handle: BootingRuntime<S, M, E>,
-  start: M | ((booted: S) => M),
+  start: M | B,
   isTerminal: (state: S) => boolean,
   opts: DriveToDoneOptions<S, M> = {},
 ): Promise<S> {
@@ -598,6 +601,51 @@ export async function driveToDone<
     // `stop()` resolves by contract, so awaiting it here cannot mask the error
     // a rejecting branch above is carrying. It can delay it, by up to
     // `disposeTimeoutMs` per wait, while a Cmd handler has not returned.
+    await handle.stop();
+  }
+}
+
+/**
+ * One request against a stored machine: boot the run, apply one Msg, wait for
+ * that dispatch to settle (the Cmds it started and their answers included),
+ * stop the run, and resolve with the State it left.
+ *
+ * It rejects with:
+ *   - the boot error, such as `StoreRefusedError` for a save `migrate` refuses;
+ *   - a throw from `msg` when it is a function of the booted State;
+ *   - what the dispatch rejects with: `NoCellError` for a Msg the stored State
+ *     does not take, `StoreConflictError` when another writer saved first, a
+ *     reducer throw;
+ *   - the first Cmd handler failure the dispatch met, as the handler threw it.
+ *     `onError` hears every later one and not that one, so each failure is
+ *     heard once, as in {@link driveToDone}.
+ *
+ * A declared failure (`err(...)` from a `Cmd.define` handler) is a Msg the
+ * machine folds, not a rejection. The run is stopped on every path.
+ *
+ * @param handle the handle `run(machine, opts)` returned.
+ * @param msg    the Msg to apply, or a function choosing it off the booted
+ *               State. PURE.
+ */
+export async function driveOne<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+  // See driveToDone's builder type parameter for why inference stays separate.
+  B extends (booted: S) => M = (booted: S) => M,
+>(handle: BootingRuntime<S, M, E>, msg: M | B): Promise<S> {
+  let watch: DriveWatch | undefined;
+  try {
+    const runtime = await handle.ready;
+    watch = (runtime as Partial<DriveFailureProbe>)[driveFailure]?.();
+    await runtime.dispatch(
+      typeof msg === "function" ? msg(runtime.getState()) : msg,
+    );
+    const cause = watch?.release(true);
+    if (cause !== undefined) throw cause.error;
+    return runtime.getState();
+  } finally {
+    watch?.release(false);
     await handle.stop();
   }
 }

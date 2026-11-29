@@ -1,6 +1,6 @@
 # @demlik/tea/promise
 
-> the Promise engine: `run` boots a machine and drives its serial dispatch loop on Promises, `driveToDone` runs one to its terminal state, and `tell` puts a Msg on a run's line without waiting for it.
+> the Promise engine: `run` boots a machine and drives its serial dispatch loop on Promises, `driveToDone` runs one to its terminal state, `driveOne` applies one Msg to a stored run and stops it, and `tell` puts a Msg on a run's line without waiting for it.
 
 Tier: `stable`
 
@@ -8,11 +8,12 @@ Tier: `stable`
 import { … } from "@demlik/tea/promise";
 ```
 
-## Exports (8)
+## Exports (9)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
 | [`BootingRun`](#BootingRun) | Interface | stable | The handle `run` returns: a BootingRuntime whose `ready` resolves to a Run. |
+| [`driveOne`](#driveOne) | Function | stable | One request against a stored machine: boot the run, apply one Msg, wait for that dispatch to settle (the Cmds it started and their answers included), stop the run, and resolve with the State it left. |
 | [`driveToDone`](#driveToDone) | Function | stable | Drive a machine from `start` to its terminal State in one call, then tear the runtime down. |
 | [`DriveToDoneOptions`](#DriveToDoneOptions) | Type | stable | Options for `driveToDone`. |
 | [`PromiseRunOptions`](#PromiseRunOptions) | Type | stable | The options of the Promise engine's `run`. |
@@ -47,6 +48,22 @@ interface BootingRun<S, M extends { _tag: string }, E extends { _tag: string } =
 }
 ```
 
+<a id="driveOne"></a>
+
+### `driveOne`
+
+```ts
+function driveOne<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+  B extends (booted: S) => M = (booted: S) => M,
+>(
+  handle: BootingRuntime<S, M, E>,
+  msg: M | B,
+): Promise<S>
+```
+
 <a id="driveToDone"></a>
 
 ### `driveToDone`
@@ -56,9 +73,10 @@ function driveToDone<
   S,
   M extends { _tag: string },
   E extends { _tag: string } = never,
+  B extends (booted: S) => M = (booted: S) => M,
 >(
   handle: BootingRuntime<S, M, E>,
-  start: M | ((booted: S) => M),
+  start: M | B,
   isTerminal: (state: S) => boolean,
   opts?: DriveToDoneOptions<S, M>,
 ): Promise<S>
