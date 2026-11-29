@@ -54,11 +54,6 @@ status with a table-reading type guard, `isSettled` tests whether that ending is
 present, and `isMidRun` reads the other column. No reader duplicates the ending
 list or decides from the run phase alone.
 
-`requireAwaiting` and `AwaitingOf` move beside `isSettled`, their dependency.
-Keeping them in `internal.ts` would introduce an import cycle through
-`status-table.ts`, `types.ts` and `internal.ts`'s `NO_USAGE`. The move preserves
-the baseline two import cycles without moving `NO_USAGE`.
-
 **Binding constraints.**
 
 - No new status kind, change to `status()`'s ordering, or change to guard semantics.
