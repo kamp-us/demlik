@@ -16,7 +16,6 @@ import {
   SHAPE_RULES_WITHOUT_SHAPE,
 } from "../../test-helpers/shop-shape.js";
 import { ledgerTargetOf } from "../ledger.js";
-import { MIGRATED_REASON } from "../migrate.js";
 
 let repo: BoundaryRepo | null = null;
 const open = (rules: unknown = SHAPE_RULES, files = SHAPE_FILES): BoundaryRepo => {
@@ -145,66 +144,6 @@ describe("the shape kinds are off until listed", () => {
       const found = listed(open(shapeless({ applicationShape: [kind] }))).map(([, k]) => k ?? "");
       expect(new Set(found.filter((k) => shapeKinds.includes(k)))).toEqual(new Set([kind]));
     }
-  });
-});
-
-describe("--migrate-ceilings seeds B15 and B16 without counting them", () => {
-  const ceilings = (run: BoundaryRepo, scopes: Record<string, number> = {}) =>
-    fs.writeFileSync(run.legacyFile, JSON.stringify({ default: 0, scopes }));
-  const shape = {
-    applicationShape: ["index-not-exports-only", "application-import-outside-allowlist"],
-  };
-
-  it("migrates a scope holding a B15 and a B16 under a ceiling of 0, where a counted kind would refuse", () => {
-    repo = apiRepo(
-      {
-        "src/orders/index.ts": "export const x = 1;\n",
-        "src/orders/application/use.ts": 'import "hono";\nexport const use = 1;\n',
-      },
-      shape,
-    );
-    ceilings(repo);
-    const migrated = repo.run({ migrateCeilings: true });
-    expect(migrated.code).toBe(0);
-    const entries = ledgerOf(repo).entries;
-    expect(entries.map((entry) => entry.kind).sort()).toEqual([
-      "application-import-outside-allowlist",
-      "index-not-exports-only",
-    ]);
-    expect(entries.every((entry) => entry.reason === MIGRATED_REASON)).toBe(true);
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
-    expect(repo.run({ ci: true }).code).toBe(0);
-  });
-
-  it("still holds a scope's B1 and B8 import crossings, a B8 reported for a write included", () => {
-    const write = 'export const read = (env: Env) => env.DB.prepare("DELETE FROM t");\n';
-    const files = {
-      "src/orders/adapters/driven/reads.ts": write,
-      "src/orders/adapters/driving/http.ts":
-        'import { read } from "../driven/reads";\nimport { total } from "@shop/domain-kernel";\nexport const h = [read, total];\n',
-    };
-    const rules = {
-      libraryTypes: { kernel: { imports: ["kernel"], pure: true } },
-      libraries: { "packages/domain-kernel": "kernel" },
-      readAllowance: {
-        [API]: { driven: ["src/orders/adapters/driven/reads.ts"], decidedBy: ["kernel"] },
-      },
-    };
-    repo = apiRepo(files, rules, {
-      "packages/domain-kernel/package.json": JSON.stringify({ name: "@shop/domain-kernel" }),
-      "packages/domain-kernel/src/index.ts": "export const total = 1;\n",
-      [`${API}/wrangler.jsonc`]: JSON.stringify({ name: "api", d1_databases: [{ binding: "DB" }] }),
-    });
-    ceilings(repo);
-    const refused = repo.run({ migrateCeilings: true });
-    expect(refused.code).toBe(2);
-    expect(refused.errors.join("\n")).toContain(
-      `${API}: 1 crossing(s) against a recorded ceiling of 0`,
-    );
-    expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-    ceilings(repo, { [API]: 1 });
-    expect(repo.run({ migrateCeilings: true }).code).toBe(0);
-    expect(ledgerOf(repo).entries.map((entry) => entry.kind)).toEqual(["driving-reaches-driven"]);
   });
 });
 

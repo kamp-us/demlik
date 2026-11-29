@@ -1,17 +1,9 @@
 import { stableStringify } from "../render/json.js";
 import type { ScopeBoundaryReport } from "./analyze.js";
 import { type DeployableCensus, deployableCensusLines } from "./deployables/census.js";
-import {
-  type BoundaryLedger,
-  type BoundaryLedgerEntry,
-  LEDGER_FILENAME,
-  ledgerKey,
-  ledgerTargetOf,
-} from "./ledger.js";
+import { type BoundaryLedgerEntry, LEDGER_FILENAME, ledgerKey, ledgerTargetOf } from "./ledger.js";
 import { censusLines, type LibraryCensus } from "./libraries/census.js";
-import type { CeilingBreach } from "./migrate.js";
 import type { Reconciliation } from "./reconcile.js";
-import { LEGACY_CEILINGS_FILENAME } from "./rules.js";
 import { type TableCensus, tableCensusLines } from "./tables/census.js";
 import { type BoundaryKind, type BoundaryViolation, crossingOf, noteOf } from "./violation.js";
 
@@ -283,29 +275,4 @@ export function renderAccepted(
           ...unrecordedLines(result),
         ];
   return [...accepted, ...prunedLines(result.pruned)].join("\n");
-}
-
-export function renderMigrated(
-  ledger: BoundaryLedger,
-  scopes: number,
-  json: boolean,
-  pretty: boolean,
-): string {
-  if (json) return stableStringify({ migrated: ledger.entries.length, scopes }, pretty);
-  return (
-    `migrated ${scopes} scope(s): seeded ${LEDGER_FILENAME} with ${ledger.entries.length} ` +
-    `crossing(s) and removed ${LEGACY_CEILINGS_FILENAME}.`
-  );
-}
-
-export function renderMigrationRefused(breaches: readonly CeilingBreach[]): string {
-  const lines = breaches.map(
-    (b) => `  ${b.scope}: ${b.measured} crossing(s) against a recorded ceiling of ${b.ceiling}`,
-  );
-  return [
-    `--migrate-ceilings refused, nothing written: ${breaches.length} scope(s) cross more than ` +
-      `${LEGACY_CEILINGS_FILENAME} allows, and seeding the ledger from them would loosen it.`,
-    ...lines,
-    "  Remove the new crossings, then migrate.",
-  ].join("\n");
 }

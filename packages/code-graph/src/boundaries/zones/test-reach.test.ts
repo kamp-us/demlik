@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BoundaryRepo, boundaryRepo } from "../../test-helpers/boundary-repo.js";
 import {
@@ -11,7 +10,6 @@ import {
 } from "../../test-helpers/library-report.js";
 import { SHOP_TSCONFIG, shopManifests } from "../../test-helpers/shop-workspace.js";
 import { ledgerTargetOf } from "../ledger.js";
-import { MIGRATED_REASON } from "../migrate.js";
 
 const B20 = "test-reaches-composition-root";
 const SHOP = "services/shop";
@@ -343,7 +341,7 @@ describe("compositionRoots matches as testFiles does", () => {
   });
 });
 
-describe("the report and the migration carry B20 like the kinds before it", () => {
+describe("the report carries B20 like the kinds before it", () => {
   it("prints the plain view as the rule, the test, the first file and the specifier as written", () => {
     const run = open({ ...scopeSupport(), [at("src/a.test.ts")]: TEST(STATIC) }, ROOTS);
     expect(run.run().stdout).toContain(
@@ -351,16 +349,5 @@ describe("the report and the migration carry B20 like the kinds before it", () =
     );
     const [violation] = reportOf(run.run({ json: true })).scopes.flatMap((s) => s.violations);
     expect(violation).toMatchObject({ kind: B20, specifier: "./root", typeOnly: false });
-  });
-
-  it("seeds a B20 crossing with the grandfathered reason where a counted kind would refuse", () => {
-    const run = open({ ...scopeSupport(), [at("src/a.test.ts")]: TEST(STATIC) }, ROOTS);
-    fs.writeFileSync(run.legacyFile, JSON.stringify({ default: 0, scopes: {} }));
-    expect(run.run({ migrateCeilings: true }).code).toBe(0);
-    expect(ledgerOf(run).entries).toEqual([
-      expect.objectContaining({ kind: B20, reason: MIGRATED_REASON }),
-    ]);
-    expect(fs.existsSync(run.legacyFile)).toBe(false);
-    expect(run.run({ ci: true }).code).toBe(0);
   });
 });

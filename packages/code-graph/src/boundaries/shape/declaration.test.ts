@@ -235,15 +235,13 @@ describe("a wrangler config the run cannot parse, with a read allowance declared
     readAllowance: { [API]: { driven: [DRIVEN], decidedBy: ["kernel"] } },
   };
 
-  it("refuses the report, --ci, --accept-crossings and --migrate-ceilings, naming the file", () => {
+  it("refuses the report, --ci and --accept-crossings, naming the file", () => {
     const run = open(ALLOWANCE);
-    fs.writeFileSync(run.legacyFile, JSON.stringify({ default: 0, scopes: {} }));
     for (const flags of [
       {},
       { json: true },
       { ci: true },
       { acceptCrossings: true, reason: "x" },
-      { migrateCeilings: true },
     ]) {
       const refused = run.run(flags);
       expect(refused.code).toBe(2);
@@ -253,7 +251,6 @@ describe("a wrangler config the run cannot parse, with a read allowance declared
       ]);
       expect(fs.existsSync(run.ledgerFile)).toBe(false);
     }
-    expect(fs.existsSync(run.legacyFile)).toBe(true);
   });
 
   it("names every such file", () => {

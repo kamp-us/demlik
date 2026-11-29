@@ -190,25 +190,17 @@ describe("a wrangler config the run cannot parse is never skipped silently", () 
     return run.errors[0] ?? "";
   }
 
-  it("refuses the report, --ci, --accept-crossings and --migrate-ceilings, naming the file", () => {
+  it("refuses the report, --ci and --accept-crossings, naming the file", () => {
     const repo = shopRepo();
     try {
       repo.put(BILLING, UNREADABLE);
-      fs.writeFileSync(repo.legacyFile, JSON.stringify({ default: 0, scopes: {} }));
-      const modes = [
-        {},
-        { json: true },
-        { ci: true },
-        { acceptCrossings: true, reason: "legacy" },
-        { migrateCeilings: true },
-      ];
+      const modes = [{}, { json: true }, { ci: true }, { acceptCrossings: true, reason: "legacy" }];
       for (const mode of modes) {
         const message = refusal(repo, mode);
         expect(message).toContain(BILLING);
         expect(message).toContain("binding-outside-driven-adapter");
         expect(message).toContain("worker-call-cycle");
       }
-      expect(fs.existsSync(repo.legacyFile)).toBe(true);
     } finally {
       repo.dispose();
     }

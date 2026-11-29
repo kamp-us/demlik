@@ -8,16 +8,9 @@ import type { Deployables } from "./deployables/deployables.js";
 import { LEDGER_FILENAME } from "./ledger.js";
 import { libraryCensus } from "./libraries/census.js";
 import { libraryScopes } from "./libraries/libraries.js";
-import {
-  type Files,
-  type LedgerOutput,
-  type Measured,
-  runAccept,
-  runGate,
-  runMigrate,
-} from "./modes/runs.js";
+import { type LedgerOutput, type Measured, runAccept, runGate } from "./modes/runs.js";
 import { type Censuses, renderBoundaries } from "./render.js";
-import { type BoundaryRules, LEGACY_CEILINGS_FILENAME } from "./rules.js";
+import type { BoundaryRules } from "./rules.js";
 import { loadScope } from "./run/load.js";
 import { GATE_READER, type Reads, readRun } from "./run/reads.js";
 import { tableCensus } from "./tables/census.js";
@@ -28,7 +21,6 @@ export type BoundaryFlags = {
   readonly writeCeilings: boolean;
   readonly acceptCrossings: boolean;
   readonly reason: string | undefined;
-  readonly migrateCeilings: boolean;
 };
 
 export type BoundaryGateArgs = BoundaryFlags &
@@ -41,8 +33,7 @@ export type BoundaryGateArgs = BoundaryFlags &
 type BoundaryMode =
   | { readonly kind: "report" }
   | { readonly kind: "gate" }
-  | { readonly kind: "accept"; readonly reason: string }
-  | { readonly kind: "migrate" };
+  | { readonly kind: "accept"; readonly reason: string };
 
 function modeOf(flags: BoundaryFlags, report: Reporter): BoundaryMode | null {
   if (flags.writeCeilings) {
@@ -52,9 +43,8 @@ function modeOf(flags: BoundaryFlags, report: Reporter): BoundaryMode | null {
     );
     return null;
   }
-  const picked = [flags.ci, flags.acceptCrossings, flags.migrateCeilings].filter(Boolean).length;
-  if (picked > 1) {
-    report("pass one of --ci, --accept-crossings, --migrate-ceilings with --boundaries.");
+  if (flags.ci && flags.acceptCrossings) {
+    report("pass one of --ci, --accept-crossings with --boundaries.");
     return null;
   }
   if (flags.reason !== undefined && !flags.acceptCrossings) {
@@ -69,7 +59,6 @@ function modeOf(flags: BoundaryFlags, report: Reporter): BoundaryMode | null {
     }
     return { kind: "accept", reason };
   }
-  if (flags.migrateCeilings) return { kind: "migrate" };
   return flags.ci ? { kind: "gate" } : { kind: "report" };
 }
 
@@ -151,27 +140,15 @@ export function runBoundaryGate(args: BoundaryGateArgs): number {
   const reads = readRun(rules, args.repoRoot, GATE_READER, args.report);
   if (reads === null) return 2;
 
-  const files: Files = {
-    ledger: path.join(args.repoRoot, LEDGER_FILENAME),
-    legacy: path.join(args.repoRoot, LEGACY_CEILINGS_FILENAME),
-  };
+  const ledgerFile = path.join(args.repoRoot, LEDGER_FILENAME);
   const declared = [
     ...new Set([...Object.keys(rules.features), ...libraryScopes(reads.libraries)]),
   ];
-  // The migration replaces the whole count file, so it measures every declared scope.
-  if (mode.kind === "migrate") {
-    return runMigrate(
-      args,
-      files,
-      () => analyzeAll(scopesUnder(declared, "."), rules, reads, ".", args)?.reports ?? null,
-    );
-  }
-
   const under = scopeOf(args.repoRoot, args.rootAbsolute);
   const analysis = analyzeAll(scopesUnder(declared, under), rules, reads, under, args);
   if (analysis === null) return 2;
   const { reports } = analysis;
-  const measured: Measured = { args, files, under, reports };
+  const measured: Measured = { args, ledgerFile, under, reports };
   switch (mode.kind) {
     case "report": {
       const censuses = censusesOf(reads, analysis);

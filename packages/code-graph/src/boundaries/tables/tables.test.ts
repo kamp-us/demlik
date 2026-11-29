@@ -10,7 +10,6 @@ import {
 } from "../../test-helpers/library-report.js";
 import { SHOP_TYPES, shopManifests } from "../../test-helpers/shop-workspace.js";
 import { sourceUnit } from "../../test-helpers/source-unit.js";
-import { MIGRATED_REASON } from "../migrate.js";
 import { ALL_TABLES, readTables, tableFactsOf } from "./tables.js";
 
 const API = "services/api";
@@ -179,24 +178,6 @@ describe("a team puts a table's single owner behind the merge gate", () => {
     expect(fixed.code).toBe(0);
     expect(fixed.stdout).toContain("pruned 1 boundary-ledger.json entry whose crossing is gone:");
     expect(ledgerOf(run).entries).toHaveLength(FOUR_CROSSINGS.length - 1);
-  });
-
-  it("seeds the entries on --migrate-ceilings and never counts them against a ceiling", () => {
-    const run = open(FOUR, FOUR_RULES);
-    const ceilings = (api: number) =>
-      fs.writeFileSync(run.legacyFile, JSON.stringify({ default: 0, scopes: { [API]: api } }));
-    ceilings(0);
-    const refused = run.run({ migrateCeilings: true });
-    expect(refused.code).toBe(2);
-    expect(refused.errors.join("\n")).toContain(
-      `${API}: 1 crossing(s) against a recorded ceiling of 0`,
-    );
-    ceilings(1);
-    expect(run.run({ migrateCeilings: true }).code).toBe(0);
-    const entries = ledgerOf(run).entries;
-    expect(entries).toHaveLength(FOUR_CROSSINGS.length);
-    expect(entries.every((entry) => entry.reason === MIGRATED_REASON)).toBe(true);
-    expect(run.run({ ci: true }).code).toBe(0);
   });
 });
 

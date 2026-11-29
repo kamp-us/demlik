@@ -146,7 +146,6 @@ defineProgram()
         writeCeilings: opts.writeCeilings === true,
         acceptCrossings: opts.acceptCrossings === true,
         reason: opts.reason,
-        migrateCeilings: opts.migrateCeilings === true,
         emit,
         report: cleanExit,
         json,

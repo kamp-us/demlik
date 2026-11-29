@@ -18,7 +18,6 @@ import {
   shopManifests,
 } from "../../test-helpers/shop-workspace.js";
 import { ledgerTargetOf } from "../ledger.js";
-import { MIGRATED_REASON } from "../migrate.js";
 
 function shop(): BoundaryRepo {
   return boundaryRepo(
@@ -229,54 +228,6 @@ describe("a run pointed at part of the repo measures what lies under it", () => 
       ...SHOP_PACKAGES.filter((dir) => dir !== "packages/scratch").sort(),
       "services/api",
     ]);
-  });
-});
-
-describe("--migrate-ceilings seeds the library kinds without counting them", () => {
-  let repo: BoundaryRepo;
-  beforeEach(() => {
-    repo = shop();
-    fs.writeFileSync(repo.legacyFile, JSON.stringify({ default: 0, scopes: {} }));
-  });
-  afterEach(() => repo.dispose());
-
-  it("measures library scopes too and seeds all four kinds, where a count of 0 would refuse a B12", () => {
-    const migrated = repo.run({ migrateCeilings: true });
-    expect(migrated.errors).toEqual([]);
-    expect(migrated.code).toBe(0);
-    const entries = ledgerOf(repo).entries;
-    expect(entries).toHaveLength(12);
-    expect(entries.every((entry) => entry.reason === MIGRATED_REASON)).toBe(true);
-    expect(new Set(entries.map((entry) => entry.kind))).toEqual(
-      new Set([
-        "library-undeclared",
-        "library-imports-up",
-        "impure",
-        "adapter-library-imported-outside-driven",
-      ]),
-    );
-    expect(fs.existsSync(repo.legacyFile)).toBe(false);
-    expect(repo.run({ ci: true }).code).toBe(0);
-  });
-
-  it("still holds a scope's B1-B4, B6 and B8 import crossings against its ceiling", () => {
-    repo.put(
-      "services/api/src/orders/application/bad.ts",
-      "import '../adapters/driven/clock.js';\n",
-    );
-    const refused = repo.run({ migrateCeilings: true });
-    expect(refused.code).toBe(2);
-    expect(refused.errors.join("\n")).toContain(
-      "services/api: 1 crossing(s) against a recorded ceiling of 0",
-    );
-    expect(fs.existsSync(repo.ledgerFile)).toBe(false);
-
-    fs.writeFileSync(
-      repo.legacyFile,
-      JSON.stringify({ default: 0, scopes: { "services/api": 1 } }),
-    );
-    expect(repo.run({ migrateCeilings: true }).code).toBe(0);
-    expect(ledgerOf(repo).entries).toHaveLength(13);
   });
 });
 

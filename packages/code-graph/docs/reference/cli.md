@@ -682,7 +682,6 @@ conventions apply alongside active presets.
 | `--accept-api-docs` | With `--api --api-docs`: add unrecorded declarations with a finding to `api-docs-ledger.json` |
 | `--dead-only` | With `--unreachable --ci`: gate only `dead` findings, not `only-called-from-tests` or `unused-export` |
 | `--reason <text>` | Required, non-empty reason for `--accept-crossings`, `--accept-dead`, `--accept-smells`, `--accept-api` or `--accept-api-docs` |
-| `--migrate-ceilings` | With boundaries: replace a legacy boundary-count file with a ledger |
 
 The ordinary smell gate is syntax-only unless call analysis is also requested.
 Boundary, comment, collapse, and unreachable gates use their own policies.
@@ -690,9 +689,9 @@ Layers always gate, without needing `--ci`.
 
 **A run takes one gate.** A second one would never run, so two of `--layers`,
 `--boundaries`, `--comments`, `--collapse` and `--unreachable` in a run with
-`--ci`, `--write-ceilings`, `--accept-crossings`, `--accept-dead` or
-`--migrate-ceilings` exit 2 with one line naming them, before any ledger or
-ceilings file is read. `--layers` counts with or without those flags.
+`--ci`, `--write-ceilings`, `--accept-crossings` or `--accept-dead` exit 2
+with one line naming them, before any ledger or ceilings file is read.
+`--layers` counts with or without those flags.
 `--env-keys`, `--hexagon` and `--owners` beside a gate, `--ci` or `--accept-smells` exit 2
 the same way, since they run without one; `--owners` also takes neither
 `--hexagon` nor `--env-keys` beside it. A `--ci` that rides one named gate is
@@ -704,8 +703,8 @@ To run several gates, run the command once per gate. Two reports in one run,
 such as `--cycles --kinds`, are not refused: one is dropped and no gate is lost.
 
 Boundary `--ci` can rewrite the ledger when it prunes resolved crossings.
-`--boundaries --write-ceilings` is retired. Acceptance, migration, and boundary
-CI are mutually exclusive. See [Adopt a boundary gate](../how-to/enforce-boundaries.md).
+`--boundaries --write-ceilings` is retired. Acceptance and boundary CI are
+mutually exclusive. See [Adopt a boundary gate](../how-to/enforce-boundaries.md).
 
 ### The unreachable ledger
 
