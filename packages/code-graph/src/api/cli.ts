@@ -1,5 +1,8 @@
 import fs from "node:fs";
+import type { Ctx } from "../modes/row.js";
+import type { Key } from "../modes/table.js";
 import { stableStringify } from "../render/json.js";
+import type { Out } from "../run/out.js";
 import { diffPublishedApi } from "./diff.js";
 import { apiDocGapLine } from "./docs/gaps.js";
 import { judgeApiDocs } from "./docs/judge.js";
@@ -16,15 +19,17 @@ import { renderApiRatchet } from "./ratchet/text.js";
 import { apiChanges, ratchetApiDiff } from "./ratchet/verdict.js";
 import { readMeasuredApi, readPublishedApi } from "./view.js";
 
-const OUTPUT_COMPANIONS = ["json", "pretty", "out"];
+const OUTPUT_COMPANIONS: readonly Key[] = ["json", "pretty", "out"];
 
 // The flags `--api` combines with (SPEC §13.6); any other flag given on the command line exits 2.
-const API_COMPANIONS: ReadonlySet<string> = new Set([
-  ...["api", "apiBase", "apiPolicy"],
+const API_COMPANIONS: ReadonlySet<Key> = new Set<Key>([
+  "api",
+  "apiBase",
+  "apiPolicy",
   ...OUTPUT_COMPANIONS,
 ]);
 
-export type ApiRun = {
+export type ApiRun = Out & {
   readonly rootAbsolute: string;
   readonly mapFile: string;
   // `--api-base`: when set, the run diffs against this rev instead of printing the view.
@@ -32,17 +37,11 @@ export type ApiRun = {
   // `--api-policy`: when set, the run judges the diff against this policy instead of printing it.
   readonly policyFile: string | undefined;
   // Every option the command line itself gave, by its attribute name.
-  readonly given: readonly string[];
-  // `--json`: the ratchet prints its verdict as JSON; the view and the diff are JSON either way.
-  readonly json: boolean;
-  readonly pretty: boolean;
-  readonly emit: (payload: string) => void;
-  readonly report: (message: string) => void;
+  readonly given: readonly Key[];
 };
 
 // The mode's flags as the command line gave them.
 export type ApiFlags = {
-  readonly api?: string;
   readonly apiDocs?: string;
   readonly apiBase?: string;
   readonly apiPolicy?: string;
@@ -57,8 +56,11 @@ type ApiOutcome = { readonly payload: string; readonly code: number };
 
 // The flags the API ledger (SPEC §13.6) combines with; a base or a policy is the ratchet's input and
 // has no place in it.
-const LEDGER_COMPANIONS: ReadonlySet<string> = new Set([
-  ...["api", "ci", "acceptApi", "reason"],
+const LEDGER_COMPANIONS: ReadonlySet<Key> = new Set<Key>([
+  "api",
+  "ci",
+  "acceptApi",
+  "reason",
   ...OUTPUT_COMPANIONS,
 ]);
 
@@ -79,7 +81,7 @@ function readJsonFile(file: string, what: string): unknown {
 const flagOf = (attribute: string): string =>
   `--${attribute.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 
-function strayFlags(given: readonly string[], companions: ReadonlySet<string>): string | undefined {
+function strayFlags(given: readonly Key[], companions: ReadonlySet<Key>): string | undefined {
   const stray = given.filter((attribute) => !companions.has(attribute));
   return stray.length === 0 ? undefined : stray.map(flagOf).join(", ");
 }
@@ -175,21 +177,33 @@ type LedgerRequest = {
   readonly rides: string;
   readonly acceptFlag: string;
   readonly accepting: boolean;
-  readonly companions: ReadonlySet<string>;
+  readonly companions: ReadonlySet<Key>;
 };
+
+const API_LEDGER_REQUEST = {
+  rides: "--api",
+  acceptFlag: API_LEDGER.acceptFlag,
+  companions: LEDGER_COMPANIONS,
+} satisfies Omit<LedgerRequest, "accepting">;
+
+function ledgerFlagRefusal(
+  given: readonly Key[],
+  { rides, acceptFlag, companions }: Omit<LedgerRequest, "accepting">,
+): string | null {
+  const stray = strayFlags(given, companions);
+  return stray === undefined
+    ? null
+    : `${rides} --ci and ${rides} ${acceptFlag} take only --json, --pretty and --out; got ${stray}; nothing was written.`;
+}
 
 // What the flags ask of a ledger gate, decided before any file is read.
 function ledgerModeOf(
   flags: ApiFlags,
-  given: readonly string[],
+  given: readonly Key[],
   { rides, acceptFlag, accepting, companions }: LedgerRequest,
 ): LedgerModeRead {
-  const stray = strayFlags(given, companions);
-  if (stray !== undefined) {
-    return refused(
-      `${rides} --ci and ${rides} ${acceptFlag} take only --json, --pretty and --out; got ${stray}`,
-    );
-  }
+  const refusal = ledgerFlagRefusal(given, { rides, acceptFlag, companions });
+  if (refusal !== null) return { kind: "refused", message: refusal };
   if (!accepting) {
     return flags.reason === undefined
       ? { kind: "mode", mode: { kind: "check" } }
@@ -218,10 +232,8 @@ function runGateFlags(
 
 function runLedgerFlags(mapFile: string, flags: ApiFlags, host: ApiHost): Promise<number> {
   const request: LedgerRequest = {
-    rides: "--api",
-    acceptFlag: API_LEDGER.acceptFlag,
+    ...API_LEDGER_REQUEST,
     accepting: flags.acceptApi === true,
-    companions: LEDGER_COMPANIONS,
   };
   return runGateFlags(request, flags, host, (mode) => {
     const map = readJsonFile(mapFile, "API map");
@@ -231,12 +243,16 @@ function runLedgerFlags(mapFile: string, flags: ApiFlags, host: ApiHost): Promis
   });
 }
 
-const asksForLedger = (flags: ApiFlags): boolean =>
-  (flags.ci === true || flags.acceptApi === true) &&
-  flags.apiBase === undefined &&
-  flags.apiPolicy === undefined;
+const asksForLedger = (given: ReadonlySet<Key>): boolean =>
+  (given.has("ci") || given.has("acceptApi")) && !given.has("apiBase") && !given.has("apiPolicy");
 
-const DOCS_COMPANIONS: ReadonlySet<string> = new Set([
+export function apiGateRefusal({ given }: Pick<Ctx, "given">): string | null {
+  return !given.has("apiDocs") && asksForLedger(given)
+    ? ledgerFlagRefusal([...given], API_LEDGER_REQUEST)
+    : null;
+}
+
+const DOCS_COMPANIONS: ReadonlySet<Key> = new Set<Key>([
   "api",
   "apiDocs",
   "ci",
@@ -244,7 +260,7 @@ const DOCS_COMPANIONS: ReadonlySet<string> = new Set([
   ...OUTPUT_COMPANIONS,
 ]);
 
-const DOCS_LEDGER_COMPANIONS: ReadonlySet<string> = new Set([...DOCS_COMPANIONS, "reason"]);
+const DOCS_LEDGER_COMPANIONS: ReadonlySet<Key> = new Set<Key>([...DOCS_COMPANIONS, "reason"]);
 
 // The doc report of the package with the caller's shape, each gap of its read warned about on
 // stderr. The shape is read first, so a bad one is refused before a ledger or the map is.
@@ -293,35 +309,16 @@ function runDocsFlags(
   });
 }
 
-// A flag of the mode given without the flag it rides (SPEC §13.6): the refusal's line.
-function flagRequirementOf(flags: ApiFlags): string | undefined {
-  if (flags.acceptApiDocs === true && (flags.api === undefined || flags.apiDocs === undefined)) {
-    return "--accept-api-docs needs --api <map> --api-docs <shape>; nothing was written.";
-  }
-  if (flags.api !== undefined) return undefined;
-  if (flags.apiDocs !== undefined) return "--api-docs needs --api <map>; nothing was written.";
-  if (flags.acceptApi === true) return "--accept-api needs --api <map>; nothing was written.";
-  if (flags.apiBase !== undefined) return "--api-base needs --api <map>";
-  if (flags.apiPolicy !== undefined) return "--api-policy needs --api <map> --api-base <rev>";
-  return undefined;
-}
-
-// The command line's entry to the mode: `null` when none of its flags is given, so every other
-// mode runs as before; otherwise the run's exit code.
-export function runApiFlags(flags: ApiFlags, host: ApiHost): Promise<number> | null {
-  const refusal = flagRequirementOf(flags);
-  if (refusal !== undefined) {
-    host.report(refusal);
-    return Promise.resolve(2);
-  }
-  if (flags.api === undefined) return null;
+// The command line's entry to the mode, once `--api <map>` is given: the run's exit code. The flags
+// the mode's own flags ride are refused before this, by the rows that name them (modes/table.ts).
+export function runApiFlags(mapFile: string, flags: ApiFlags, host: ApiHost): Promise<number> {
   if (flags.apiDocs !== undefined) {
-    return runDocsFlags(flags.api, flags.apiDocs, flags, host);
+    return runDocsFlags(mapFile, flags.apiDocs, flags, host);
   }
-  if (asksForLedger(flags)) return runLedgerFlags(flags.api, flags, host);
+  if (asksForLedger(new Set(host.given))) return runLedgerFlags(mapFile, flags, host);
   return runApiView({
     ...host,
-    mapFile: flags.api,
+    mapFile,
     base: flags.apiBase,
     policyFile: flags.apiPolicy,
   });

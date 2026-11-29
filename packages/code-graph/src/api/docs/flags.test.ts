@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Key } from "../../modes/table.js";
 import { type ApiFlags, runApiFlags } from "../cli.js";
 import {
   DOCS_MAP,
@@ -18,20 +19,23 @@ beforeEach(() => {
 });
 afterEach(() => removePackage(root));
 
-type Outcome = { code: number | null; payload: string[]; messages: string[] };
+type Outcome = { code: number; payload: string[]; messages: string[] };
 
-async function run(flags: ApiFlags, extraGiven: string[] = []): Promise<Outcome> {
+async function run(
+  { api, ...flags }: ApiFlags & { api: string },
+  extraGiven: Key[] = [],
+): Promise<Outcome> {
   const payload: string[] = [];
   const messages: string[] = [];
-  const result = runApiFlags(flags, {
+  const result = runApiFlags(api, flags, {
     rootAbsolute: root,
-    given: [...Object.keys(flags), ...extraGiven],
+    given: ["api", ...(Object.keys(flags) as Key[]), ...extraGiven],
     json: false,
     pretty: false,
     emit: (text) => payload.push(text),
     report: (message) => messages.push(message),
   });
-  return { code: result === null ? null : await result, payload, messages };
+  return { code: await result, payload, messages };
 }
 
 function tempFile(name: string, text: string): string {
@@ -48,15 +52,7 @@ describe("--api-docs on the command line", () => {
     expect(code).toBe(0);
   });
 
-  it("needs --api", async () => {
-    const { code, payload, messages } = await run({ apiDocs: DOCS_SHAPE });
-    expect(code).toBe(2);
-    expect(payload).toEqual([]);
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("--api-docs needs --api <map>");
-  });
-
-  it.each([
+  it.each<[string, ApiFlags, Key[]]>([
     ["--api-base", { apiBase: "main" }, []],
     ["--api-policy", { apiBase: "main", apiPolicy: "policy.json" }, []],
     ["--accept-api", { acceptApi: true, reason: "why" }, []],

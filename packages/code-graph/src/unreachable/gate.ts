@@ -1,7 +1,8 @@
 import path from "node:path";
-import type { Opts } from "../cli.js";
 import type { Reporter } from "../config.js";
+import type { Opts } from "../modes/table.js";
 import { scopeOf } from "../ratchet/scope-count.js";
+import type { Out } from "../run/out.js";
 import {
   type Graph,
   type UnreachableFindingKind,
@@ -59,17 +60,10 @@ type ModeRead =
   | { readonly kind: "refused" }
   | { readonly kind: "mode"; readonly mode: UnreachableMode };
 
-// Each flag combination the gate refuses, in the order they are checked. A `--reason` with no
+// Each flag combination the gate refuses, in the order they are checked. A flag given without
+// `--unreachable` never gets here: the table's `needs` refuses it first. A `--reason` with no
 // `--unreachable` is the boundary gate's to judge, as it was before this gate existed.
 const REFUSALS: readonly { refuses: (f: UnreachableFlags) => boolean; message: string }[] = [
-  {
-    refuses: (f) => f.acceptDead && !f.unreachable,
-    message: "--accept-dead only rides --unreachable; nothing was written.",
-  },
-  {
-    refuses: (f) => f.deadOnly && !(f.unreachable && f.ci),
-    message: "--dead-only only rides --unreachable --ci; nothing was written.",
-  },
   {
     refuses: (f) => f.acceptDead && f.ci,
     message: "pass one of --ci, --accept-dead with --unreachable; nothing was written.",
@@ -140,18 +134,7 @@ export function prepareUnreachableGate(
   };
 }
 
-export type UnreachableOutput = {
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-  readonly json: boolean;
-  readonly pretty: boolean;
-};
-
-export function runUnreachableGate(
-  gate: PreparedUnreachableGate,
-  graph: Graph,
-  out: UnreachableOutput,
-): number {
+export function runUnreachableGate(gate: PreparedUnreachableGate, graph: Graph, out: Out): number {
   if (graph.reachability === null) {
     out.report("the reachability pass did not run; the unreachable gate has nothing to read.");
     return 2;

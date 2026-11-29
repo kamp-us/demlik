@@ -1,21 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type Reporter, resolveCommentCeilings } from "../config.js";
+import { resolveCommentCeilings } from "../config.js";
 import { stableStringify } from "../render/json.js";
+import type { Out } from "../run/out.js";
 import { CEILINGS_FILENAME, ceilingsFromCensus } from "./ceilings.js";
 import { loadCommentCensus } from "./census.js";
 import { evaluateRatchet, renderRatchet } from "./ratchet.js";
 import { renderComments } from "./render.js";
 
-export type CommentGateArgs = {
+export type CommentGateArgs = Out & {
   readonly rootAbsolute: string;
   readonly repoRoot: string;
   readonly ci: boolean;
   readonly writeCeilings: boolean;
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-  readonly json: boolean;
-  readonly pretty: boolean;
 };
 
 export function runCommentGate(args: CommentGateArgs): number {

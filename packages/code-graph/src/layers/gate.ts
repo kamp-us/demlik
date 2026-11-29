@@ -1,18 +1,17 @@
-import { type Reporter, resolveLayerRules } from "../config.js";
+import { resolveLayerRules } from "../config.js";
 import { loadCheapProject } from "../extract/project.js";
+import type { Out } from "../run/out.js";
 import { analyzeLayers, type LayerReport } from "./analyze.js";
 import { LayerTieError } from "./classify.js";
 import { renderLayers } from "./render.js";
 
-export function runLayerGate(args: {
-  readonly rootAbsolute: string;
-  readonly repoRoot: string;
-  readonly layerRulesFile: string | undefined;
-  readonly emit: (payload: string) => void;
-  readonly report: Reporter;
-  readonly json: boolean;
-  readonly pretty: boolean;
-}): number {
+export function runLayerGate(
+  args: Out & {
+    readonly rootAbsolute: string;
+    readonly repoRoot: string;
+    readonly layerRulesFile: string | undefined;
+  },
+): number {
   const rules = resolveLayerRules(args.layerRulesFile, args.report);
   if (rules === null) return 2;
   let analysis: LayerReport;

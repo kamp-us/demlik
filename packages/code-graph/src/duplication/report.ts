@@ -1,6 +1,6 @@
-import type { Opts } from "../cli.js";
 import { loadOverrides, type Reporter } from "../config.js";
 import type { LoadedProject } from "../extract/project.js";
+import type { DuplicationView, Opts } from "../modes/table.js";
 import { stableStringify } from "../render/json.js";
 import type { Graph } from "../schema.js";
 import { spreadLines } from "../spread/render.js";
@@ -12,44 +12,13 @@ import {
   DuplicationReportSettingsSchema,
   DuplicationSettingsSchema,
 } from "./settings.js";
-import {
-  findTypeDuplication,
-  type ShapeTwin,
-  TYPE_VIEWS,
-  type TypeBranch,
-  type TypeBuilder,
-} from "./types.js";
+import { findTypeDuplication, type ShapeTwin, type TypeBranch, type TypeBuilder } from "./types.js";
 
 const HUMAN_LIMIT = 20;
-const VIEWS = ["clones", "clumps", ...TYPE_VIEWS] as const;
 type ReportPart = { data: object; lines: string[] };
 
-const GATE_FLAGS = [
-  "ci",
-  "layers",
-  "writeCeilings",
-  "acceptCrossings",
-  "acceptDead",
-  "acceptSmells",
-] satisfies readonly (keyof Opts)[];
-
-export function duplicationRequested(opts: Opts): boolean {
-  return VIEWS.some((view) => opts[view]);
-}
-
-export function duplicationRefusal(opts: Opts): string | null {
-  if (!duplicationRequested(opts)) {
-    return opts.duplicationConfig === undefined
-      ? null
-      : "--duplication-config needs --clones, --clumps, --builders, --twins, --branches or --spread";
-  }
-  const gate = GATE_FLAGS.some((flag) => opts[flag] === true);
-  if (!gate) return null;
-  if (opts.spread) return "--spread is a planning view, never a gate; run gates separately";
-  return TYPE_VIEWS.some((view) => opts[view])
-    ? "--clones, --clumps, --builders, --twins and --branches are reports; run gates separately"
-    : "--clones and --clumps are reports; run gates separately";
-}
+// The views a run of these flags renders, with the flags it was given.
+export type DuplicationRequest = Pick<Opts, DuplicationView | "json" | "pretty">;
 
 export function readDuplicationSettings(
   file: string | undefined,
@@ -126,7 +95,7 @@ function reportParts(
   loaded: LoadedProject,
   graph: Graph,
   settings: DuplicationReportSettings,
-  opts: Opts,
+  opts: DuplicationRequest,
   compositionRoots: readonly string[],
 ): ReportPart[] {
   let types: ReturnType<typeof findTypeDuplication> | undefined;
@@ -164,19 +133,26 @@ function reportParts(
       }
       return { data: { spread }, lines: spreadLines(spread, typeof opts.spread === "string") };
     },
-  } satisfies Record<(typeof VIEWS)[number], () => ReportPart>;
-  return VIEWS.filter((view) => opts[view]).map((view) => views[view]());
+  } satisfies Record<DuplicationView, () => ReportPart>;
+  const requested = (Object.keys(views) as DuplicationView[]).filter(
+    (view) => opts[view] !== undefined,
+  );
+  return requested.map((view) => views[view]());
 }
 
-export function renderDuplication(
-  loaded: LoadedProject,
-  graph: Graph,
-  settings: DuplicationReportSettings,
-  opts: Opts,
-  compositionRoots: readonly string[] = [],
-): string {
-  const parts = reportParts(loaded, graph, settings, opts, compositionRoots);
-  const typeView = TYPE_VIEWS.some((view) => opts[view]);
+export type DuplicationRun = {
+  readonly loaded: LoadedProject;
+  readonly graph: Graph;
+  readonly settings: DuplicationReportSettings;
+  readonly opts: DuplicationRequest;
+  // A view that asks the type checker is among them: their output reads differently.
+  readonly typeChecker: boolean;
+  readonly compositionRoots?: readonly string[];
+};
+
+export function renderDuplication(run: DuplicationRun): string {
+  const { loaded, graph, settings, opts, typeChecker: typeView } = run;
+  const parts = reportParts(loaded, graph, settings, opts, run.compositionRoots ?? []);
   const report = {
     settings: typeView ? settings : DuplicationSettingsSchema.strip().parse(settings),
     parseFailures: [...loaded.parseFailures],
