@@ -159,7 +159,8 @@ export function expectActiveSubs<
  * ctx)` without changing the assertion code.
  *
  * Calls the update cell directly, without init or subscription derivation.
- * The returned Cmds belong only to this message.
+ * The returned Cmds belong only to this message. A Msg the machine's `identity`
+ * would drop under `run` returns `[loaded, []]`.
  *
  * Use when consumers want to walk a machine one msg at a time and assert per
  * step. For one-shot "final state after N msgs" assertions, prefer

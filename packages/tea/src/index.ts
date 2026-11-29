@@ -31,6 +31,7 @@ export type {
   AnyCmdDef,
   BuiltinSub,
   BuiltinSubType,
+  CellTable,
   CmdDef,
   CmdInput,
   CmdOf,

@@ -83,8 +83,11 @@ export interface ReplayResult<S, M = unknown> {
  * states against the recorded ones.
  *
  * Folds recorded messages from the captured post-init State, without calling
- * init, Cmd handlers, Store operations or Sub runners. A trace without that
- * anchor is refused; a fresh init cannot reconstruct its starting State.
+ * init, Cmd handlers, Store operations or Sub runners. A Msg the machine's
+ * `identity` drops leaves the State where it was and starts no Cmds, so a
+ * recorded Msg the run applied and today's code drops diverges at that step.
+ * A trace without that anchor is refused; a fresh init cannot reconstruct its
+ * starting State.
  *
  * When the trace carries `steps`, every step is compared and the divergence
  * names the msg it starts at. A step that also carries its `cmds` has them

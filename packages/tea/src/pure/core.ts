@@ -1053,6 +1053,22 @@ function cellKeysOf(row: object): readonly string[] {
   );
 }
 
+/**
+ * What a step reads of a machine: its update table, the form stamp and, when it
+ * declares one, its `identity`. A whole `Machine` is one; so is a bare
+ * `{ update }` record.
+ */
+export type CellTable<S, M> = {
+  readonly update: object;
+  readonly __form?: UpdateForm;
+  readonly identity?: Identity<S, M>;
+};
+
+/** The cell a dropped Msg runs: the State it arrived in, no Cmds. */
+function keepState<S>(state: S): readonly [S, readonly never[]] {
+  return [state, []];
+}
+
 // === lookupCell: THE single cell SELECTION, split from the invocation ===
 //
 // The form-branching (`reducer` → flat `update[msg._tag]`; `transitions` →
@@ -1086,7 +1102,7 @@ export type CellLookup<S, M, C extends Cmd> =
     };
 
 export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): CellLookup<S, M, C> {
@@ -1103,6 +1119,15 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
       stateName: stateNameOf(state),
       acceptedTypes: acceptedTypes(machine, state),
     };
+  }
+  // A Msg addressed to a different instance than this State owns selects no
+  // cell of the machine: the engine drops it before `update` runs
+  // (`identityFilter`), so every caller of this selection drops it too, as the
+  // cell that changes nothing. It is checked before the table, as the engine
+  // does, so a dropped Msg is never a refusal. `matchesIdentity` is the one
+  // rule; this is the one place the pure folds ask it.
+  if (!matchesIdentity(machine.identity, state, msg)) {
+    return { cell: keepState, stateName: stateNameOf(state) };
   }
   if (formOf(machine) === "reducer") {
     const record = machine.update as Record<string, CellFn | undefined>;
@@ -1142,7 +1167,11 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
 // Every site that steps a machine — `run`'s applyUpdate, `foldUpdates`
 // (replay/foldMsgs), the PBT fold runner, and the withX wrappers — dispatches
 // through THIS function, so production and the verification tools agree on the
-// update form by construction (#275). Pure and dev-check-free:
+// update form by construction (#275), and on the machine's `identity` the same
+// way: the selection it reads (`lookupCell`) drops a Msg addressed elsewhere.
+// `run` asks `matchesIdentity` one step earlier, in `identityFilter`, because it
+// must also report the drop and skip the commit; its answer and this one are
+// the same rule read twice. Pure and dev-check-free:
 // `deepFreeze`/`assertPureResult` stay at the call sites that want them. The
 // missing-cell throw is the named `NoCellError` (#276), never a bare TypeError.
 //
@@ -1151,10 +1180,11 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
 /**
  * Run the one update cell that matches `state` and `msg` and return its
  * `[nextState, cmds]`. Use it to step a machine by hand; it throws
- * `NoCellError` when no cell matches.
+ * `NoCellError` when no cell matches. A Msg the machine's `identity` would
+ * drop under `run` runs no cell: you get `[state, []]`, the State it arrived in.
  */
 export function applyCell<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): readonly [S, readonly C[]] {
@@ -1190,7 +1220,7 @@ export function checkedStep<S, M extends { _tag: string }, R>(
  * input state is frozen and the result is asserted to be plain data.
  */
 export function applyCellChecked<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): readonly [S, readonly C[]] {
@@ -1920,9 +1950,10 @@ export interface Identity<S, M> {
 
 /**
  * Return `true` when the engine would let `msg` through the identity filter,
- * or `false` when it would drop it. `run` applies this check for you.
- * `applyCell`, `tryApplyCell`, `foldMsgs` and `replay` do not, so a host that
- * steps a machine itself calls this first.
+ * or `false` when it would drop it. `applyCell`, `tryApplyCell`, `foldMsgs` and
+ * `replay` ask it for you and leave a dropped Msg out of the fold, as `run`
+ * does. Call it yourself only to learn before stepping whether the Msg will
+ * count, for example to record only the Msgs a transition applied.
  */
 export function matchesIdentity<S, M>(
   identity: Identity<S, M> | undefined,
@@ -2324,8 +2355,8 @@ export type Machine<
    * reaches `update`. Replaces the per-cell `if (msg.runId !== state.runId)`
    * guard entirely — the reducer never sees a foreign-instance message, so no
    * cell needs to check.
-   * A host that steps the machine itself with `applyCell` calls
-   * `matchesIdentity` first.
+   * `applyCell`, `foldMsgs`, `replay` and `drive` drop it the same way, so a
+   * test that steps the machine sees what `run` does.
    *
    * Opt-in: a machine that omits `identity` skips the filter (every message
    * reaches `update`, exactly as before). A message whose `ofMsg` returns
@@ -2359,7 +2390,7 @@ export type Machine<
 // enter and what they return: `replay` enters via `init` and returns
 // `{ state, cmds, subs }`; `foldMsgs` enters from a base state and returns `S`.
 function* updateSteps<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   state: S,
   msgs: readonly M[],
 ): Generator<readonly [S, readonly C[]]> {
@@ -2377,7 +2408,7 @@ function* updateSteps<S, M extends { _tag: string }, C extends Cmd>(
  * the Cmds from a state of your choosing.
  */
 export function foldUpdates<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   initialState: S,
   msgs: readonly M[],
 ): { state: S; cmds: C[] } {
@@ -2420,6 +2451,8 @@ export function foldUpdates<S, M extends { _tag: string }, C extends Cmd>(
  * Fold a machine's `update` over a list of Msgs from a base state and return
  * only the final state. Use it for client-side prediction: re-apply
  * unacknowledged inputs on top of a server snapshot without running any effect.
+ * A Msg the machine's `identity` would drop under `run` is left out of the
+ * fold, as it is there.
  */
 export function foldMsgs<
   S,

@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (218)
+## Exports (219)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ import { … } from "@demlik/tea";
 | [`BuiltinSub`](#BuiltinSub) | Type | stable | The built-in Subs a machine over `M` may declare without declaring them. |
 | [`BuiltinSubType`](#BuiltinSubType) | Type | stable | The Sub types every engine ships a runner for. |
 | [`CancelTimer`](#CancelTimer) | Type | stable | Cancels a scheduled reconnect timer (the inverse of `schedule`). |
+| [`CellTable`](#CellTable) | Type | stable | What a step reads of a machine: its update table, the form stamp and, when it declares one, its `identity`. |
 | [`Cmd`](#Cmd) | Type | stable | A tagged-union, one-shot effect — JSON-plain, hashable, replayable. |
 | [`Cmd`](#Cmd) | Variable | stable | The helpers for building Cmds: `Cmd.define` declares a typed Cmd constructor, and `Cmd.none`, `Cmd.batch`, `Cmd.when` and `Cmd.whenDefined` build the Cmd list an update cell returns. |
 | [`CmdDef`](#CmdDef) | Interface | stable | What `Cmd.define` returns: the Cmd builder itself (`fetch({ url })`), with the minted Msg builders and the declaration hung on it. |
@@ -371,7 +372,7 @@ function applyCell<
   M extends { _tag: string },
   C extends Cmd<string, unknown, unknown>,
 >(
-  machine: { __form?: UpdateForm; update: object },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): readonly [S, readonly C[]]
@@ -387,7 +388,7 @@ function applyCellChecked<
   M extends { _tag: string },
   C extends Cmd<string, unknown, unknown>,
 >(
-  machine: { __form?: UpdateForm; update: object },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): readonly [S, readonly C[]]
@@ -569,6 +570,18 @@ type BuiltinSubType = "timer"
 
 ```ts
 type CancelTimer = () => void
+```
+
+<a id="CellTable"></a>
+
+### `CellTable`
+
+```ts
+type CellTable<S, M> = {
+  readonly __form?: UpdateForm;
+  readonly identity?: Identity<S, M>;
+  readonly update: object;
+}
 ```
 
 <a id="Cmd"></a>
@@ -1384,7 +1397,7 @@ function foldUpdates<
   M extends { _tag: string },
   C extends Cmd<string, unknown, unknown>,
 >(
-  machine: { __form?: UpdateForm; update: object },
+  machine: CellTable<S, M>,
   initialState: S,
   msgs: readonly M[],
 ): { cmds: C[]; state: S }
@@ -2021,8 +2034,8 @@ type Machine<S, M extends { _tag: string }, C extends Cmd, U extends Sub, Ctx> =
    * reaches `update`. Replaces the per-cell `if (msg.runId !== state.runId)`
    * guard entirely — the reducer never sees a foreign-instance message, so no
    * cell needs to check.
-   * A host that steps the machine itself with `applyCell` calls
-   * `matchesIdentity` first.
+   * `applyCell`, `foldMsgs`, `replay` and `drive` drop it the same way, so a
+   * test that steps the machine sees what `run` does.
    *
    * Opt-in: a machine that omits `identity` skips the filter (every message
    * reaches `update`, exactly as before). A message whose `ofMsg` returns
@@ -3261,7 +3274,7 @@ type TransportSub<N extends string, TKey> = Sub<N, TKey>
 
 ```ts
 function tryApplyCell<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { __form?: UpdateForm; update: object },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): Outcome<readonly [S, readonly C[]], NoCellError>
@@ -3273,7 +3286,7 @@ function tryApplyCell<S, M extends { _tag: string }, C extends Cmd>(
 
 ```ts
 function tryFoldMsgs<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { __form?: UpdateForm; update: object },
+  machine: CellTable<S, M>,
   base: S,
   msgs: readonly M[],
 ): Outcome<S, FoldRefusal<M>>

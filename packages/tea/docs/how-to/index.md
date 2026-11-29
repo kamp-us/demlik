@@ -26,7 +26,7 @@ guides use are each defined in the [glossary](../glossary.md).
 
 - [Ignore an answer that arrives too late](./ignore-a-late-answer.md) — keep
   newer search results when replies arrive out of order with the machine's
-  `identity`, including a host that steps by hand with `matchesIdentity`.
+  `identity`, including a host that steps by hand with `applyCell`.
 - [Run a machine on the Promise engine](./run-on-the-promise-engine.md) — hand
   `run` from `@demlik/tea/promise` Promise handlers for a
   [machine](../glossary.md#machine) file that

@@ -100,24 +100,22 @@ it does not cancel the underlying search service's work.
 
 ## 3. Step the machine in your own host
 
-`applyCell` does not apply the identity filter. A host that steps by hand must
-call `matchesIdentity` first, reading the same identity the machine declares:
+`applyCell` applies the identity filter as the engine does. An answer to an
+older request runs no cell and comes back as `[state, []]`: the State it arrived
+in and no Cmds. A host that steps by hand needs no filter of its own:
 
 ```ts
-import { applyCell, matchesIdentity } from "@demlik/tea";
-
-function step(state: State, msg: Msg): readonly [State, readonly Find[]] {
-  return matchesIdentity(search.identity, state, msg)
-    ? applyCell<State, Msg, Find>(search, state, msg)
-    : [state, []];
-}
+import { applyCell } from "@demlik/tea";
 
 let [manual] = search.init(null, undefined);
 for (const query of ["t", "te", "tea"]) {
-  [manual] = step(manual, { _tag: "search", query });
+  [manual] = applyCell<State, Msg, Find>(search, manual, {
+    _tag: "search",
+    query,
+  });
 }
 for (const request of [3, 2, 1]) {
-  [manual] = step(manual, {
+  [manual] = applyCell<State, Msg, Find>(search, manual, {
     _tag: "answer",
     request,
     results: [`result ${request}`],
@@ -126,8 +124,14 @@ for (const request of [3, 2, 1]) {
 // manual: { query: "tea", request: 3, results: ["result 3"] }
 ```
 
-The engine and manual host both finish with request 3's results. `foldMsgs`
-and `replay` also leave identity filtering to their caller.
+The engine and manual host both finish with request 3's results. `tryApplyCell`,
+`foldMsgs`, `replay` and `drive` leave out the same answers, so a test that
+folds Msgs offline sees what `run` does. The engine also reports each drop to
+`onError` as an `IdentityDropNotice`; a fold has no sink and reports nothing.
+
+To fold a mismatched answer on purpose, in a test that must reach a cell the
+engine would skip, pass the machine without its identity:
+`foldMsgs({ ...search, identity: undefined }, state, msgs)`.
 
 ## 4. When the effect is a `Cmd.define`d one
 
@@ -136,7 +140,7 @@ carries the Cmd it answers as `cmd`. Put the request number in the Cmd's input
 and read it back from `m.cmd`:
 
 ```ts
-import { Cmd as Command } from "@demlik/tea";
+import { Cmd as Command, matchesIdentity } from "@demlik/tea";
 import { z } from "zod";
 
 const find = Command.define("find", {
@@ -177,4 +181,7 @@ matchesIdentity(definedSearch.identity, latestState, oldReply); // false: droppe
 matchesIdentity(definedSearch.identity, latestState, newReply); // true: folded
 ```
 
-See the [`matchesIdentity` reference](../reference/tea.md#matchesIdentity).
+`matchesIdentity` is the engine's own question, answered without stepping. Use it
+when a host must know before it steps whether a Msg will count, for example to
+write only the Msgs that transitioned to a log. See the
+[`matchesIdentity` reference](../reference/tea.md#matchesIdentity).

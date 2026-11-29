@@ -34,6 +34,7 @@ import {
   __DEV__,
   assertDistinctCmdNames,
   assertPureResult,
+  type CellTable,
   type Cmd,
   deepFreeze,
   desiredSub,
@@ -43,7 +44,6 @@ import {
   NoCellError,
   Outcome,
   subEntriesOf,
-  type UpdateForm,
 } from "./pure/core";
 
 // The nominal brand minted ONLY through the validated construction path
@@ -1677,7 +1677,9 @@ export type CtxArg<Ctx> = [Record<never, never>] extends [Ctx]
  *
  * It composes `init(loaded ?? null, ctx)` and then `update(state, msg)` for each
  * Msg. Restored init may change State and emit Cmds; those Cmds are collected
- * alongside update Cmds. No handler, Store or Sub runner is called.
+ * alongside update Cmds. A Msg the machine's `identity` would drop under `run`
+ * changes nothing and emits nothing, as it does there. No handler, Store or Sub
+ * runner is called.
  * Recorded traces instead use `replayTrace` to fold their captured post-init State.
  *
  * `subs` is each `machine.subs` entry that is on at the final state, as its
@@ -1824,7 +1826,8 @@ export function wrapDetached<
 
 /**
  * `applyCell`, with "no handler for this Msg" moved into the return type
- * instead of a throw.
+ * instead of a throw. A Msg the machine's `identity` would drop under `run` is
+ * `Ok([state, []])`, as it is for `applyCell`: it is no refusal.
  *
  * `Ok` carries the handler's `[nextState, cmds]` verbatim; `Err` carries the same
  * `NoCellError` (msg._tag + state name + accepted set) `applyCell` would have
@@ -1833,7 +1836,7 @@ export function wrapDetached<
  * step a machine themselves.
  */
 export function tryApplyCell<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   state: S,
   msg: M,
 ): Outcome<readonly [S, readonly C[]], NoCellError> {
@@ -1878,7 +1881,7 @@ export interface FoldRefusal<M> {
  * `assertPureResult` the handler's return. Both compile out of production.
  */
 export function tryFoldMsgs<S, M extends { _tag: string }, C extends Cmd>(
-  machine: { update: object; __form?: UpdateForm },
+  machine: CellTable<S, M>,
   base: S,
   msgs: readonly M[],
 ): Outcome<S, FoldRefusal<M>> {

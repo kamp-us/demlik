@@ -365,14 +365,14 @@ describe("matchesIdentity — manual hosts agree with the Promise engine", () =>
           rt.observe((msg) => seen.push(msg));
           try {
             for (const msg of msgs) {
+              // `applyCell` alone: no `matchesIdentity` guard in front of it.
               const matches = matchesIdentity(stepped.identity, state, msg);
-              if (matches) {
-                [state] = applyCell<State, Msg, never>(stepped, state, msg);
-                applied.push(msg);
-              }
+              [state] = applyCell<State, Msg, never>(stepped, state, msg);
+              if (matches) applied.push(msg);
               const before = seen.length;
               await rt.dispatch(msg);
               expect(seen.length - before).toBe(matches ? 1 : 0);
+              expect(state).toEqual(rt.getState());
             }
             expect(applied).toEqual(seen);
             expect(state).toEqual(rt.getState());
