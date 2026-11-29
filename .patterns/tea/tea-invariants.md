@@ -101,7 +101,7 @@ function update(state: State, msg: Msg): [State, Cmd[]] {
 `machine.init(loaded, ctx)` may return a new State and Cmds whether `loaded`
 is null or non-null. Commands describe the resume work; handlers perform it.
 The engine saves the returned State, reconciles its Subs, then runs its Cmds.
-Set the returned State's phase to reflect the work started so a fast Sub's Msg
+Set the returned State's `_tag` to reflect the work started so a fast Sub's Msg
 cannot start it twice. Recorded replay folds the captured post-init State
 without calling init again, per [ADR 0028](../../.decisions/0028-restored-init-may-resume.md).
 
@@ -146,9 +146,11 @@ Date("...")` and read the value in the fold.
 
 ## Invariant 3 — Effects describe, don't perform
 
-A `Cmd` is a *value* describing intent: `{ _tag: "http_get", url, into }`.
+A `Cmd` is a *value* describing intent: `{ _tag: "http_get", url }`.
 The reducer never performs the effect. The runtime, via `interpret`,
-performs it and feeds the result back as a `Msg`.
+performs it and feeds the result back as a `Msg`. A Cmd declared with
+`Cmd.define` names what it takes, what it gives back and how it can fail;
+the engine mints the Msgs it settles with, `http_get_ok` and `http_get_err`.
 
 **Forbids**
 
@@ -162,12 +164,19 @@ function update(state: State, msg: Msg): [State, Cmd[]] {
 **Permits**
 
 ```ts
-function update(state: State, msg: Msg): [State, Cmd[]] {
-  return [
-    { ...state, phase: "loading" },
-    [{ _tag: "http_get", url: "/api/foo", into: GotFoo }],   // describing
-  ];
-}
+const httpGet = Cmd.define("http_get", {
+  input: z.object({ url: z.string() }),
+  ok: z.object({ text: z.string() }),
+  err: ["http_error"],
+});
+
+// the `idle` row of a transitions table: only `idle` accepts `fetch_requested`
+idle: {
+  fetch_requested: (_s) => [
+    { _tag: "loading" },
+    [httpGet({ url: "/api/foo" })],                          // describing
+  ],
+},
 ```
 
 **Enforcement today**
@@ -207,7 +216,7 @@ init: (loaded, ctx) => {
 subs: [
   {
     _tag: "tick",
-    deps: (state) => (state.phase === "running" ? { everyMs: 1000 } : null),
+    deps: (state) => (state._tag === "running" ? { everyMs: 1000 } : null),
   },
 ],
 // and at run: subscribe: { tick: (sub, ctx, dispatch) => … sub.deps.everyMs … }
@@ -365,30 +374,35 @@ function update(state: State, msg: Msg) {
 **Permits**
 
 ```ts
+const getQuote = Cmd.define("http_get_quote", {
+  input: z.object({ url: z.string() }),
+  ok: Quote,                                // the boundary's parser
+  err: ["http_error"],
+});
+
 interpret: {
-  http_get_quote: tryInterpret(
-    async (cmd, ctx) => fetch(cmd.url).then((r) => r.json()),
-    (raw, cmd)  => cmd.into(Outcome.ok(Quote.parse(raw))),   // parse at boundary
-    (err, cmd)  => cmd.into(Outcome.err(toHttpError(err))),
-  ),
+  http_get_quote: async (cmd, { ok, err }) => {
+    const res = await fetch(cmd.url).catch(() => null);
+    return res?.ok ? ok(await res.json()) : err({ _tag: "http_error" });
+  },
 }
+// `update` receives `http_get_quote_ok` with a parsed `Quote` in `m.value`.
 ```
 
 **Enforcement today**
 
-- Substrate: `tryInterpret` Railway sugar at every Cmd boundary.
+- Substrate: a `Cmd.define`d Cmd's `ok` schema parses what its handler returns,
+  before the Msg lands. A value that fails it settles as the Cmd's `_err` Msg
+  with the kernel's `malformed_result` error, a Msg the machine already has a
+  cell for, and never reaches the State.
 - Review: no `as` casts or `as any` inside `update` or a `subs` entry's `deps`.
 - Substrate: `Store<S>.load()` returns `unknown`; required `migrate(raw)`
-  parses at the boundary — same shape as `tryInterpret` for Cmd
-  boundaries. Adapters that cross real serialization boundaries
+  parses at the boundary — the same idea as a Cmd's `ok` schema. Adapters that cross real serialization boundaries
   (`chromeStorageStore`, `doStore`) require an explicit parse function;
   `memoryStore` permits a default-identity parse because it is a
   degenerate same-process boundary. `migrate` can also refuse
   (`refuse(reason)`, or a throw from `load` / `migrate`): `ready` rejects
   with `StoreRefusedError` and the refusal writes nothing to the store.
-- Phase 2.1: `Cmd` carries its own zod schema; substrate parses before
-  the Msg lands. Promotes boundary parsing from convention to substrate
-  property.
 
 ---
 
