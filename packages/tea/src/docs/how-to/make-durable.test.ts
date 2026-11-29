@@ -31,7 +31,7 @@ import { type Migrated, refuse, type Store } from "@demlik/tea";
 /** Recognize a saved State, boot fresh on nothing, refuse anything else. */
 function parse(raw: unknown): Migrated<State> {
   if (raw === null) return null;
-  return typeof raw === "object" && "phase" in raw
+  return typeof raw === "object" && "_tag" in raw
     ? (raw as State)
     : refuse("not a saved State");
 }
@@ -55,14 +55,14 @@ const box = { snapshot: null as string | null };
 
 const a = await run(downloader, { store: memStore(box) }).ready;
 await a.dispatch({ _tag: "start", total: 3 });
-await a.dispatch({ _tag: "chunk", size: 1 }); // phase is now "downloading"
+await a.dispatch({ _tag: "chunk", size: 1 }); // _tag is now "downloading"
 await a.stop(); // box.snapshot now holds the persisted Model
 // #endregion boot
 
 // #region resume
 const b = await run(downloader, { store: memStore(box) }).ready;
 
-const resumed = b.getState(); // phase "downloading", received 1: where A stopped
+const resumed = b.getState(); // _tag "downloading", received 1: where A stopped
 // #endregion resume
 
 // #region fence
@@ -368,7 +368,7 @@ describe("docs/how-to/make-durable.md — it runs", () => {
   it("step 2 saves through the Store on every dispatch", () => {
     expect(box.snapshot).not.toBeNull();
     expect(a.getState()).toEqual({
-      phase: "downloading",
+      _tag: "downloading",
       received: 1,
       total: 3,
     });
@@ -388,9 +388,9 @@ describe("docs/how-to/make-durable.md — it runs", () => {
 
     expect(takenOver).toBe(true);
     // A's refused save wrote nothing: the file is still B's boot save.
-    expect(await saved()).toMatchObject({ phase: "idle" });
+    expect(await saved()).toMatchObject({ _tag: "idle" });
 
     await second.dispatch({ _tag: "start", total: 3 });
-    expect(await saved()).toMatchObject({ phase: "downloading" });
+    expect(await saved()).toMatchObject({ _tag: "downloading" });
   });
 });

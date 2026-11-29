@@ -22,11 +22,14 @@ The blocks on this page are one file, in order, and this is its top:
 ```ts
 import { defineMachine } from "@demlik/tea";
 
-export interface State {
-  readonly phase: "idle" | "downloading" | "done";
-  readonly received: number;
-  readonly total: number;
-}
+export type State =
+  | { readonly _tag: "idle" }
+  | {
+      readonly _tag: "downloading";
+      readonly received: number;
+      readonly total: number;
+    }
+  | { readonly _tag: "done"; readonly total: number };
 
 export type Msg =
   | { readonly _tag: "start"; readonly total: number }
@@ -35,19 +38,23 @@ export type Msg =
 /** A download that counts the bytes it has received until it has them all. */
 export const downloader = defineMachine({
   types: { model: {} as State, msg: {} as Msg },
-  init: (loaded) => [loaded ?? { phase: "idle", received: 0, total: 0 }, []],
+  init: (loaded) => [loaded ?? { _tag: "idle" }, []],
   update: {
-    start: (s, m) => [
-      { ...s, phase: "downloading", received: 0, total: m.total },
-      [],
-    ],
-    chunk: (s, m) => {
-      if (s.phase !== "downloading") return [s, []];
-      const received = s.received + m.size;
-      return received >= s.total
-        ? [{ ...s, received: s.total, phase: "done" }, []]
-        : [{ ...s, received }, []];
+    idle: {
+      start: (_s, m) => [
+        { _tag: "downloading", received: 0, total: m.total },
+        [],
+      ],
     },
+    downloading: {
+      chunk: (s, m) => {
+        const received = s.received + m.size;
+        return received >= s.total
+          ? [{ _tag: "done", total: s.total }, []]
+          : [{ ...s, received }, []];
+      },
+    },
+    done: {},
   },
 });
 ```
@@ -64,7 +71,7 @@ import { type Migrated, refuse, type Store } from "@demlik/tea";
 /** Recognize a saved State, boot fresh on nothing, refuse anything else. */
 function parse(raw: unknown): Migrated<State> {
   if (raw === null) return null;
-  return typeof raw === "object" && "phase" in raw
+  return typeof raw === "object" && "_tag" in raw
     ? (raw as State)
     : refuse("not a saved State");
 }
@@ -112,7 +119,7 @@ const box = { snapshot: null as string | null };
 
 const a = await run(downloader, { store: memStore(box) }).ready;
 await a.dispatch({ _tag: "start", total: 3 });
-await a.dispatch({ _tag: "chunk", size: 1 }); // phase is now "downloading"
+await a.dispatch({ _tag: "chunk", size: 1 }); // _tag is now "downloading"
 await a.stop(); // box.snapshot now holds the persisted Model
 ```
 
@@ -128,7 +135,7 @@ unchanged:
 ```ts
 const b = await run(downloader, { store: memStore(box) }).ready;
 
-const resumed = b.getState(); // phase "downloading", received 1: where A stopped
+const resumed = b.getState(); // _tag "downloading", received 1: where A stopped
 ```
 
 Runtime B loads the saved count; it does not replay the earlier chunk messages.

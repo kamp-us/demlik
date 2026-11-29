@@ -34,7 +34,7 @@ const msgs: Msg[] = [
 
 const { state, cmds } = replay(downloader, { msgs, ctx: undefined });
 
-expect(state.phase).toBe("done");
+expect(state._tag).toBe("done");
 expect(cmds).toEqual([]); // this machine emits no effects
 // #endregion replay
 
@@ -44,7 +44,7 @@ import { expectCmdEmitted, expectFinalState } from "@demlik/tea/testing";
 expectFinalState(
   downloader,
   { msgs, ctx: undefined },
-  { phase: "done", received: 3, total: 3 },
+  { _tag: "done", total: 3 },
 );
 
 expectCmdEmitted(
@@ -57,7 +57,7 @@ expectCmdEmitted(
 // #region window
 import { recorder, replayTrace } from "@demlik/tea/persistence";
 
-const live = run(downloader, { terminal: (s) => s.phase === "done" });
+const live = run(downloader, { terminal: (s) => s._tag === "done" });
 const rec = recorder(live, { window: 2 });
 await live.ready;
 for (const msg of msgs) await live.dispatch(msg);
@@ -79,7 +79,7 @@ import {
 } from "@demlik/tea/do";
 import { writeTrace } from "@demlik/tea/persistence";
 
-const kept = run(downloader, { terminal: (s) => s.phase === "done" });
+const kept = run(downloader, { terminal: (s) => s._tag === "done" });
 const capture = recorder(kept, { captureSteps: true, window: 2 });
 await kept.ready;
 for (const msg of msgs) await kept.dispatch(msg);
@@ -105,7 +105,7 @@ capture.stop();
 describe("docs/how-to/replay-in-a-test.md — it runs", () => {
   it("a live run folds to the state `replay` reconstructs", async () => {
     const runtime = await run(downloader, {
-      terminal: (s) => s.phase === "done",
+      terminal: (s) => s._tag === "done",
     }).ready;
     for (const msg of msgs) await runtime.dispatch(msg);
     const live = await runtime.done();

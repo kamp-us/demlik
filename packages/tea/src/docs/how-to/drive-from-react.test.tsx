@@ -39,7 +39,9 @@ function Downloader() {
   return (
     <div>
       <p>
-        {state.phase}: {state.received}/{state.total}
+        {state._tag === "downloading"
+          ? `downloading: ${state.received}/${state.total}`
+          : state._tag}
       </p>
       <button type="button" onClick={() => send({ _tag: "start", total: 3 })}>
         Start
@@ -126,7 +128,7 @@ function JobWatcher() {
 }
 
 const store = memoryStore<State>({
-  phase: "downloading",
+  _tag: "downloading",
   received: 2,
   total: 3,
 });
@@ -142,7 +144,7 @@ function SavedDownloader() {
 
   return (
     <button type="button" onClick={() => send({ _tag: "chunk", size: 1 })}>
-      {state.phase}
+      {state._tag}
     </button>
   );
 }
@@ -155,7 +157,7 @@ const onError: OnError = (error, context) =>
   console.error("run error", context.phase, error);
 const runtime = await run(downloader, {
   ctx: undefined,
-  terminal: (s) => s.phase === "done",
+  terminal: (s) => s._tag === "done",
   onError,
 }).ready;
 
@@ -165,7 +167,9 @@ function Progress() {
   return (
     <div>
       <p>
-        {state.received}/{state.total}
+        {state._tag === "downloading"
+          ? `${state.received}/${state.total}`
+          : state._tag}
       </p>
       <button type="button" onClick={() => send({ _tag: "chunk", size: 1 })}>
         Receive chunk
@@ -307,7 +311,7 @@ const click = (label?: string) =>
 describe("docs/how-to/drive-from-react.md — it renders", () => {
   it("step 1: each dispatch folds a Msg and re-renders", async () => {
     await render(<Downloader />);
-    expect(container.querySelector("p")?.textContent).toBe("idle: 0/0");
+    expect(container.querySelector("p")?.textContent).toBe("idle");
 
     await click("Start");
     await click("Receive chunk");
@@ -344,19 +348,22 @@ describe("docs/how-to/drive-from-react.md — it renders", () => {
 
     await click();
     expect(container.textContent).toBe("done");
-    expect(store.migrate(await store.load())).toMatchObject({ phase: "done" });
+    expect(store.migrate(await store.load())).toMatchObject({ _tag: "done" });
   });
 
   it("`useRuntime` renders a handle the component does not own", async () => {
     await render(<Progress />);
-    expect(container.querySelector("p")?.textContent).toBe("0/0");
+    expect(container.querySelector("p")?.textContent).toBe("idle");
 
     await act(async () => {
-      await runtime.dispatch({ _tag: "start", total: 1 });
+      await runtime.dispatch({ _tag: "start", total: 2 });
     });
+    expect(container.querySelector("p")?.textContent).toBe("0/2");
     await click("Receive chunk");
-    expect(container.querySelector("p")?.textContent).toBe("1/1");
-    expect((await finished)?.phase).toBe("done");
+    expect(container.querySelector("p")?.textContent).toBe("1/2");
+    await click("Receive chunk");
+    expect(container.querySelector("p")?.textContent).toBe("done");
+    expect((await finished)?._tag).toBe("done");
   });
 
   it("each tile reads its part and binds messages to its id", async () => {
