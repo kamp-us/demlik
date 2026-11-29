@@ -16,6 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
+import { doJournal } from "../../do/do-journal";
 import {
   Cmd,
   defineMachine,
@@ -169,10 +171,18 @@ afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
-const storages: Record<"memory" | "file", () => Storage> = {
+const storages: Record<"memory" | "file" | "do", () => Storage> = {
   memory: () => {
     const journal = memoryJournal();
     return { open: () => journal, close() {} };
+  },
+  // A Durable Object's SQLite storage; a handle over `reopen()` is a wake with nothing cached.
+  do: () => {
+    const fake = fakeDoSqlStorage();
+    return {
+      open: () => doJournal(fake.reopen().storage),
+      close: () => fake.dispose(),
+    };
   },
   file: () => {
     const dir = mkdtempSync(join(tmpdir(), "tea-bounded-"));
@@ -203,7 +213,7 @@ async function boot(store: Store) {
   return { live, handed };
 }
 
-describe.each(["memory", "file"] as const)(
+describe.each(["memory", "file", "do"] as const)(
   "%s journal: 10,000 transitions at 16 KB State",
   { timeout: 600_000 },
   (kind) => {
@@ -288,6 +298,7 @@ describe.each(["memory", "file"] as const)(
         await woken.stop();
         expect(reader.tally.appends).toBe(0);
       }
+      storage.close();
     });
   },
 );

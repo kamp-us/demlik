@@ -126,7 +126,8 @@ checkpoints changed are recorded in
 [ADR 0046](../../.decisions/0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md).
 
 A fenced write-path change ships with
-`packages/tea/src/internal/persistence/writer-interleaving.test.ts`: two fenced handles,
+`packages/tea/src/internal/persistence/writer-interleaving.test.ts`: two fenced handles over
+each driver (memory, file and the Durable Object SQLite driver of `src/do/do-journal.ts`),
 every append point and outcome (`ok`, refused, lost acknowledgement), and takeover before,
 during or after. It asserts no rival transition is lost, a stale writer is refused, the
 rightful owner is never poisoned, only the log is written, and a cold wake equals the full
