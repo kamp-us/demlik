@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { TypeContext } from "../checker/context.js";
-import type { TypeQueries } from "../engine/tsgo.js";
+import { SessionLost, type TypeQueries } from "../engine/tsgo.js";
 import { loadCheapProject } from "../extract/project.js";
 import { collectSpread } from "./collect.js";
 
@@ -114,6 +114,35 @@ it("counts named set uses inside nullable declared types", () => {
         { name: "down", files: [] },
         { name: "side", files: ["variable.ts"] },
         { name: "up", files: ["return.ts"] },
+      ],
+    },
+  ]);
+});
+
+it("counts member comparisons from nullable Map lookups and indexed values", () => {
+  expect(
+    report(
+      fixture({
+        "tsconfig.json": '{"compilerOptions":{"strict":true,"target":"ESNext"}}',
+        "model.ts": 'export type Family = "a" | "b" | "c";',
+        "use.ts": [
+          'import type { Family } from "./model";',
+          "const m = new Map<string, Family>();",
+          'export function f(k: string) { const v = m.get(k); if (v === "a") return 1; return 0; }',
+        ].join("\n"),
+        "use3.ts": [
+          'import type { Family } from "./model";',
+          'export function g(r: Record<string, Family | null>, k: string) { return r[k] === "b"; }',
+        ].join("\n"),
+      }),
+    ),
+  ).toMatchObject([
+    {
+      name: "Family",
+      members: [
+        { name: "a", files: ["use.ts"] },
+        { name: "b", files: ["use3.ts"] },
+        { name: "c", files: [] },
       ],
     },
   ]);
@@ -329,6 +358,57 @@ it.each([
   expect(warning).toHaveBeenCalledWith(
     expect.stringMatching(/spread: skipped use\.ts:4.*checker failure/),
   );
+});
+
+it("stops at a lost tsgo session instead of skipping every expression after it", () => {
+  const root = fixture({
+    "model.ts": 'export type Tag = "a" | "b";',
+    "use.ts": 'import type { Tag } from "./model"; export const all: Tag[] = ["a", "b"];',
+  });
+  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(() =>
+    spreadWithChecker(root, (types) => {
+      vi.spyOn(types, "getContextualType").mockImplementation(() => {
+        throw new SessionLost("the tsgo session lost step with its server: first failure");
+      });
+    }),
+  ).toThrow("first failure");
+  expect(warning).not.toHaveBeenCalled();
+});
+
+it("finishes on a type parameter whose constraint does not resolve", () => {
+  const root = fixture({
+    "tsconfig.json": '{"compilerOptions":{"strict":true,"target":"ESNext"}}',
+    "model.ts": 'export type Tag = "a" | "b";',
+    // ./missing has no module, so Cmd is an error type and so is C's constraint.
+    "generic.ts": [
+      'import type { Cmd } from "./missing";',
+      "export const one = <C extends Cmd>(c: C): readonly C[] => [c];",
+    ].join("\n"),
+    "use.ts": 'import type { Tag } from "./model"; export const all: Tag[] = ["a", "b"];',
+  });
+  expect(report(root)).toEqual([
+    {
+      name: "Tag",
+      file: "model.ts",
+      line: 1,
+      enumerators: ["use.ts"],
+      members: [
+        { name: "a", files: ["use.ts"] },
+        { name: "b", files: ["use.ts"] },
+      ],
+      spreadMedian: 1,
+      spreadMax: 1,
+      addCost: 1,
+    },
+  ]);
+});
+
+it.each([".", "apps/core"])("reads the parity fixture at %s to the same report twice", (target) => {
+  const root = path.join(packageDir, "test", "parity", "fixture", target);
+  const first = report(root);
+  expect(first.length).toBeGreaterThan(0);
+  expect(report(root)).toEqual(first);
 });
 
 const TAG_FILES = {
