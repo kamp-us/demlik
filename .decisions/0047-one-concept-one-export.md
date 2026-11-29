@@ -178,6 +178,7 @@ Four import lines in the census are not exports. `forAll` and `property` from `.
 
 Rename table, one row for every consumer-used export in scope (the census's 227 in-scope rows, 225 distinct pairs; the four import lines above that are not exports are not rows, and the 21 rows on `./effect` and `./testing/effect` are not changed). The goal column is the row number in `packages/tea/goals.json`.
 
+<!-- tea-codemod:rename-table:start -->
 | Old import | New import and member | Rewrite | Goal row |
 |---|---|---|---|
 | `.` `absurd` | `.` `defineMachine.absurd` | member | 1 |
@@ -405,6 +406,7 @@ Rename table, one row for every consumer-used export in scope (the census's 227 
 | `./devtools` `MsgLog` | `./devtools` `devtools.MsgLog` | member | 67 |
 | `./devtools` `StateDiff` | `./devtools` `devtools.StateDiff` | member | 67 |
 | `./devtools` `StateInspector` | `./devtools` `devtools.StateInspector` | member | 67 |
+<!-- tea-codemod:rename-table:end -->
 
 ## Consequences
 
