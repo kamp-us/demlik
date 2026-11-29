@@ -622,7 +622,7 @@ Agents copy the template and the tutorials, so the canon they copy teaches the s
 - **Public consumers that break:** tea-fabrika (220 files); phoenix (60 files); demlik's other packages (2 files).
 - **First criterion fixture:** tea-fabrika: `apps/fabrika/shots.ts`; tea-fabrika: `apps/fabrika/src/asks.ask-desk.test.ts`; phoenix: `apps/tuval/src/ai-agent/ai-agent-ports.unit.test.ts`.
 - **Stamp in place.** Stamp the verbs non-enumerably on the object `defineMachine` is given, the way `__form` is stamped, and return that same object. `Machine.make` in `src/effect/machine.ts` calls `defineMachine` on its own object and returns that object, so stamping in place gives Effect machines the verbs at run time without touching `./effect`. Mechanism row: a machine from `Machine.make` has a working `apply` at run time, asserted in a test under `src/` outside `src/effect/**`.
-- **Hand-off.** Once this slice merges, offer the Effect lane a one-line PR that changes `Machine.make`'s return type in `src/effect/machine.ts` to the verb-bearing type. That lane owns the file, so the offer is made and the PR is not opened here.
+- **Effect return type, in this slice.** Change `Machine.make`'s return type in `src/effect/machine.ts` to the verb-bearing type `defineMachine` returns. That is one line, the only edit under `src/effect/**` in the whole plan, and the owner authorised it. Mechanism row: `machine.apply(state, msg)` on a `Machine.make` machine refuses a Msg the machine does not declare at compile time (`@ts-expect-error`), and the Effect lane's tests pass unchanged. Closes #950 for both builders.
 
 ### S48 — law (`.`)
 
