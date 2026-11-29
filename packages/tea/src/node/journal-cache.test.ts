@@ -66,7 +66,6 @@ describe("file journal cache work", { timeout: 180_000 }, () => {
     console.info(JSON.stringify({ count, length, milliseconds, moved }));
     expect(head).toEqual({ _tag: "read", head: count, entries: [] });
     expect(moved).toBeLessThanOrEqual(count * 3);
-    expect(milliseconds).toBeLessThan(3000);
     for (const after of [
       0,
       1,

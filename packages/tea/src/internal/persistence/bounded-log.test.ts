@@ -261,6 +261,7 @@ describe.each(["memory", "file"] as const)(
         );
         // A wake reads the newest record (it says where the checkpoint is), then the checkpoint and
         // the records after it, and writes nothing.
+        expect(reader.tally.reads).toBe(3);
         expect(reader.tally.entries).toBeLessThanOrEqual(2 + TAIL);
         expect(reader.tally.bytes).toBeLessThanOrEqual(
           (2 + TAIL) * 2 * STATE_BYTES,
