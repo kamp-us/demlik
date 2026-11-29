@@ -40,6 +40,10 @@ export type Opts = {
   collapseConfig?: string;
   clones?: boolean;
   clumps?: boolean;
+  builders?: boolean;
+  twins?: boolean;
+  branches?: boolean;
+  spread?: boolean | string;
   duplicationConfig?: string;
   hotspots?: boolean;
   hotspotsDays?: string;
@@ -266,7 +270,14 @@ function duplicationOptions(command: Command): Command {
       "--clumps",
       "named values passed together and values repeated across arguments (report only)",
     )
-    .option("--duplication-config <file>", "JSON overrides for --clones and --clumps");
+    .option("--builders", "named record types built in several files (report only; needs tsconfig)")
+    .option("--twins", "record shapes declared in several files (report only; needs tsconfig)")
+    .option("--branches", "named types branched on in several files (report only; needs tsconfig)")
+    .option(
+      "--spread [name]",
+      "files to touch to add a closed-set case (planning report; needs tsconfig)\nput the path first: code-graph <path> --spread [name]",
+    )
+    .option("--duplication-config <file>", "JSON overrides for duplication reports");
 }
 
 export function defineProgram(): Command {

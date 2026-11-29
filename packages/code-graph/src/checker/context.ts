@@ -42,6 +42,7 @@ function joinKey(start: number, kind: ts.SyntaxKind): string {
 // the join from the functions oxc discovered to the nodes of tsgo's tree. Every rule that reads a
 // symbol runs on tsgo's nodes, keyed by that join.
 export class TypeContext {
+  readonly types: ts.TypeQueries;
   readonly nodeToId = new Map<ts.Node, string>();
   readonly files: readonly TypedFile[];
   readonly unjoined: readonly string[];
@@ -55,6 +56,7 @@ export class TypeContext {
     readonly rootAbsolute: string,
     input: TypeContextInput,
   ) {
+    this.types = program.types;
     this.rootReal = realPath(rootAbsolute);
     const files: TypedFile[] = [];
     for (const unit of input.sourceFiles) {
@@ -170,6 +172,39 @@ export class TypeContext {
 
   declarationsOf(symbol: ts.TsSymbol): readonly ts.Node[] {
     return this.program.declarations(symbol);
+  }
+
+  contextualOwners(
+    node: ts.Expression,
+    inScope: (declaration: ts.Node) => boolean,
+  ): readonly ts.TsSymbol[] {
+    return this.program.contextualOwners(node, inScope);
+  }
+
+  contextualTypeNode(node: ts.Expression): ts.TypeNode | undefined {
+    return this.program.contextualTypeNode(node);
+  }
+
+  inputOwners(
+    node: ts.TypeNode,
+    inScope: (declaration: ts.Node) => boolean,
+  ): readonly ts.TsSymbol[] {
+    return this.program.inputOwners(node, inScope);
+  }
+
+  declaredProperties(symbol: ts.TsSymbol): readonly ts.DeclaredProperty[] {
+    return this.program.declaredProperties(symbol);
+  }
+
+  namedOwnerAt(
+    node: ts.Expression,
+    inScope: (declaration: ts.Node) => boolean,
+  ): ts.TsSymbol | undefined {
+    return this.program.namedOwnerAt(node, inScope);
+  }
+
+  isClosedStringUnionAt(node: ts.Expression): boolean {
+    return this.program.isClosedStringUnionAt(node);
   }
 
   exportsOf(moduleSymbol: ts.TsSymbol): ReadonlyMap<string, ts.TsSymbol> {

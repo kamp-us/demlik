@@ -371,8 +371,8 @@ and `import x = require()` all count. The entry is one per file per technology:
 `from` the file, `to` null, `specifier` the technology's name, and `typeOnly`
 true only when every matching import is type-only. A technology no scope lists is
 never judged, so a local effect such as git, Playwright or the keychain stays
-in its feature. A file `testFiles` names is not judged, which is how Binclusive's
-F17 reads (Binclusive/monorepo#8540).
+in its feature. A file `testFiles` names is not judged: the rule reads only
+ports and adapter files.
 
 B25 judges any import of a file under a root that lands in a file of any feature
 of its scope, `index.ts` included. It is one entry per file and target: `to` the

@@ -308,6 +308,70 @@ clumps rank by sites then values/slots. Ties have deterministic lexical ordering
 These views do not add candidates to collapse JSON; `structure-sweep pairs`
 continues to consume whole-function comparisons.
 
+## Type builders, shape twins and branches
+
+```sh
+code-graph src --builders --twins --branches --clones --clumps --json
+```
+
+`--builders` reports named record types constructed inside functions in two or
+more files. `--twins` reports matching non-generic record declarations across
+files. `--branches` reports named types whose properties are compared with string
+literals or switched on in two or more files. It includes every site, how it
+branches, and the files outside the declaring file. These views use each scanned
+file's nearest tsconfig and the existing tsgo engine. Each works alone or
+alongside the syntax views above. Findings exit 0; gate combinations exit 2
+without ledger access. All three support human and JSON output and the strict
+partial `--duplication-config` settings.
+
+Builders exclude an update only when the literal spreads an existing value of
+its owner's own type, including that type with some fields optional. Fresh
+literal spreads, conditional optional fields and unrelated object spreads still
+count as builds. Builders also exclude patch owners whose checker-declared
+properties are all optional, including named `Partial<T>` aliases. Configured discriminant keys
+split variants first; otherwise the first declared property with a closed
+string-literal union and a matching literal build value splits the variant.
+The default `testFilePatterns` exclude test-support modules such as
+`src/testing.ts` through `**/testing.*` from all three type views.
+
+[Type-view settings](../../SPEC.md#settings-and-output) define `minProperties`,
+`discriminantKeys`, `testFilePatterns` and `generatedFilePatterns`, with their
+defaults and override behavior. Empty `discriminantKeys` disables configured keys;
+type-derived discriminants still apply.
+
+[SPEC §16](../../SPEC.md#type-builders) defines contextual ownership, discriminant
+keys, shape normalization, branch ownership, exclusion patterns, ordering, output
+fields and measurements on this public repository.
+
+## Case spread
+
+```sh
+code-graph src --spread
+code-graph src --spread Tag --json
+```
+
+`--spread [name]` ranks closed string-literal union aliases and enums by
+`addCost`, the distinct files containing a complete table, switch or typed array
+plus the selected median member's files. The lower middle member is selected
+for even-sized sets, sorting by file count and then name. Each row includes
+`enumerators`, every member's sorted `files`, `spreadMedian` and `spreadMax`.
+The human table ranks every set; a name shows its member files. JSON always
+includes member files. An absent name exits 2.
+
+Put the path first: `code-graph <path> --spread [name]`. This view needs an
+accessible tsconfig and combines with builders, twins, branches, clones and
+clumps. Findings exit 0; gate combinations exit 2 before ledger access.
+It shares the type views' test/generated exclusions and `--duplication-config`
+settings. With `--boundary-rules`, composition roots contribute no uses or
+enumerators, while their set declarations remain visible.
+
+A literal counts only through its named set's contextual or declared type,
+including aliases and nullable/union wrappers. Unrelated strings do not count.
+Declaration literals are excluded. These are observed planning counts, not a
+complete forecast of the code or tests a new case requires.
+[SPEC §17](../../SPEC.md#17-case-spread-planning-view) defines counting,
+coverage, scope, ordering and output fields.
+
 ## Collapse candidates
 
 `--collapse` reports candidates for human or model review. It does not establish

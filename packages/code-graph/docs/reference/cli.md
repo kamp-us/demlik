@@ -576,7 +576,11 @@ The contract is [SPEC.md §13.11](../../SPEC.md).
 | `--collapse` | Similar functions and shared call blocks for review |
 | `--clones` | Repeated normalized expression subtrees across files, report only |
 | `--clumps` | Exact-name and positional argument groups, plus values repeated across arguments; report only |
-| `--duplication-config <file>` | Strict settings for `--clones` and `--clumps`, which can combine |
+| `--builders` | Named record types constructed inside functions across files, report only; needs tsconfigs |
+| `--twins` | Matching non-generic record declarations across files, report only; needs tsconfigs |
+| `--branches` | Named types branched on across files, with comparison/switch sites and files outside the declaring file; report only; needs tsconfigs |
+| `--spread [name]` | Closed string-literal unions and enums ranked by files to touch to add a case; report only; needs tsconfigs. Put the path first: `code-graph <path> --spread [name]` |
+| `--duplication-config <file>` | Strict partial settings for the six combinable duplication reports |
 | `--cycles` | Groups of files in module-import cycles |
 | `--data` | Access to D1, Durable Object, KV, R2, and queue bindings |
 | `--hotspots` | Git churn multiplied by function complexity |

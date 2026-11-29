@@ -74,7 +74,7 @@ export const FORMS: readonly Form[] = [
     user: "billing",
   },
   {
-    // A barrel at the shape of Binclusive's `drizzle/schema_pg.ts`: blocks of `export { … } from`.
+    // A schema barrel with blocks of `export { … } from`.
     id: "schema",
     barrels: {
       "src/drizzle/schema.ts": lines(

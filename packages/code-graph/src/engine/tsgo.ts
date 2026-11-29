@@ -2,33 +2,57 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Node, SourceFile } from "@typescript/native-preview/unstable/ast";
+import {
+  type Expression,
+  type FunctionLikeDeclaration,
+  isArrayTypeNode,
+  isArrowFunction,
+  isAsExpression,
+  isCallExpression,
+  isFunctionExpression,
+  isFunctionLikeDeclaration,
+  isFunctionTypeNode,
+  isIdentifier,
+  isObjectLiteralExpression,
+  isParameterDeclaration,
+  isParenthesizedTypeNode,
+  isPropertyAssignment,
+  isPropertyDeclaration,
+  isPropertySignatureDeclaration,
+  isSatisfiesExpression,
+  isStringLiteral,
+  isTypeAliasDeclaration,
+  isTypeReferenceNode,
+  isVariableDeclaration,
+  type Node,
+  SyntaxKind,
+  type TypeNode,
+} from "@typescript/native-preview/unstable/ast";
 import {
   API,
   type Project,
+  SignatureKind,
   type Snapshot,
   SymbolFlags,
   type Symbol as TsSymbol,
+  type Type,
 } from "@typescript/native-preview/unstable/sync";
+import {
+  cachedDeclarations,
+  declaredProperties,
+  inputOwners,
+  stringLiteralsOf,
+} from "./declared-types.js";
+import type { TypeProgram } from "./program.js";
+import { killServer, openProject, virtualConfigPath } from "./tsgo-server.js";
+import { namedTypeOwner, resolveTypeOwners } from "./type-owners.js";
 
 // The one module that imports @typescript/native-preview. Its API is `unstable/*` and pinned to an
 // exact dev build, so everything that reads the checker goes through here; the AST vocabulary is
 // re-exported for the passes that walk tsgo's tree.
 export * from "@typescript/native-preview/unstable/ast";
-export type { TsSymbol };
-
-export type TypeProgram = {
-  readonly sourceFile: (absolutePath: string) => SourceFile | undefined;
-  readonly symbolAt: (node: Node) => TsSymbol | undefined;
-  readonly symbolsAt: (nodes: readonly Node[]) => readonly (TsSymbol | undefined)[];
-  readonly aliasTarget: (symbol: TsSymbol) => TsSymbol | undefined;
-  readonly shorthandValueSymbol: (assignment: Node) => TsSymbol | undefined;
-  readonly declarations: (symbol: TsSymbol) => readonly Node[];
-  readonly exportsOf: (moduleSymbol: TsSymbol) => ReadonlyMap<string, TsSymbol>;
-  readonly syntaxErrors: () => ReadonlyMap<string, number>;
-  readonly libraryKind: (sourceFile: SourceFile) => LibraryKind | null;
-  readonly close: () => void;
-};
+export type { DeclaredProperty, TypeProgram, TypeQueries } from "./program.js";
+export type { API, Project, SignatureKind, Snapshot, TsSymbol, Type };
 
 // A default-library file is a root when the program named it (`compilerOptions.lib`, or the
 // target's own default lib when `lib` is unset) and referenced when a root pulled it in through
@@ -58,34 +82,6 @@ export type TypeProgramInput = {
 };
 
 export type TextOverlay = (fileName: string) => string | undefined;
-
-function virtualConfigPath(tsConfigPath: string, ordinal: number): string {
-  return path.join(
-    path.dirname(tsConfigPath),
-    `.code-graph-${process.pid}-${ordinal}.tsconfig.json`,
-  );
-}
-
-type OpenedProject = { readonly project: Project; readonly snapshot: Snapshot };
-
-function openProject(
-  api: API,
-  input: TypeProgramInput,
-  configPath: string,
-  virtualFiles: Map<string, string>,
-): OpenedProject {
-  const own = input.includeConfigFiles ? api.parseConfigFile(input.tsConfigPath).fileNames : [];
-  const files = [...new Set([...own, ...input.rootFiles])].sort();
-  const body = JSON.stringify({ extends: input.tsConfigPath, files, include: [] });
-  virtualFiles.set(configPath, body);
-  const snapshot = api.updateSnapshot({ openProjects: [configPath] });
-  const project = snapshot.getProject(configPath);
-  if (project === undefined) {
-    snapshot.dispose();
-    throw new Error(`code-graph: tsgo opened no project for ${configPath}`);
-  }
-  return { project, snapshot };
-}
 
 // One tsgo process that opens many programs over one tsconfig. Each program is its own project, so
 // it answers exactly what a fresh `openTypeProgram` over the same roots answers; closing it releases
@@ -133,23 +129,6 @@ export function openTypeSession(tsConfigPath: string, textOverlay?: TextOverlay)
   };
 }
 
-type ServerProcess = { readonly kill: (signal: "SIGKILL") => boolean };
-
-// The tsgo server writes to the stderr it inherits from this process. `API.close` closes its stdin
-// and sends SIGTERM, and a server that sees the signal first can print `context canceled` on its
-// way out. SIGKILL first: a killed process prints nothing. The pinned build keeps the child on
-// private fields, so a pin that moves them throws here instead of bringing the stray line back.
-function killServer(api: API): void {
-  const { client } = api as unknown as {
-    readonly client?: { readonly channel?: { readonly child?: Partial<ServerProcess> } };
-  };
-  const child = client?.channel?.child;
-  if (typeof child?.kill !== "function") {
-    throw new Error("code-graph: the pinned tsgo API no longer exposes its server process");
-  }
-  child.kill("SIGKILL");
-}
-
 export function openTypeProgram(input: TypeProgramInput): TypeProgram {
   const session = openTypeSession(input.tsConfigPath, input.textOverlay);
   try {
@@ -160,29 +139,190 @@ export function openTypeProgram(input: TypeProgramInput): TypeProgram {
   }
 }
 
+function declaredTypeSyntax(node: Node | undefined): TypeNode | undefined {
+  return node !== undefined &&
+    (isVariableDeclaration(node) ||
+      isParameterDeclaration(node) ||
+      isPropertyDeclaration(node) ||
+      isPropertySignatureDeclaration(node) ||
+      isFunctionLikeDeclaration(node) ||
+      isFunctionTypeNode(node) ||
+      isAsExpression(node) ||
+      isSatisfiesExpression(node))
+    ? node.type
+    : undefined;
+}
+
+function returnTypeSyntax(node: FunctionLikeDeclaration, project: Project): TypeNode | undefined {
+  if (node.type !== undefined) return node.type;
+  const type =
+    isArrowFunction(node) || isFunctionExpression(node)
+      ? project.checker.getContextualType(node)
+      : undefined;
+  const declaration =
+    type === undefined
+      ? undefined
+      : project.checker
+          .getSignaturesOfType(type, SignatureKind.Call)[0]
+          ?.declaration?.resolve(project);
+  return declaredTypeSyntax(declaration);
+}
+
+type SyntaxReader = (
+  node: Expression,
+  project: Project,
+  declarations: TypeProgram["declarations"],
+) => TypeNode | undefined;
+
+const outerTypeSyntax: SyntaxReader = (node, project, declarations) =>
+  node.parent === undefined ? undefined : contextualTypeSyntax(node.parent, project, declarations);
+
+const returnedTypeSyntax: SyntaxReader = (node, project) => {
+  let owner = node.parent?.parent;
+  while (owner !== undefined && !isFunctionLikeDeclaration(owner)) owner = owner.parent;
+  return owner !== undefined && isFunctionLikeDeclaration(owner)
+    ? returnTypeSyntax(owner, project)
+    : undefined;
+};
+
+const argumentTypeSyntax: SyntaxReader = (node, project, declarations) => {
+  const parent = node.parent;
+  if (parent === undefined || !isCallExpression(parent)) return undefined;
+  const signature = project.checker.getResolvedSignature(parent);
+  const parameter = signature?.getParameters()[parent.arguments.indexOf(node)];
+  return parameter === undefined ? undefined : declaredTypeSyntax(declarations(parameter)[0]);
+};
+
+const propertyTypeSyntax: SyntaxReader = (node, project, declarations) => {
+  const parent = node.parent;
+  if (parent === undefined || !isPropertyAssignment(parent)) return undefined;
+  const object = parent.parent;
+  if (object === undefined || !isObjectLiteralExpression(object)) return undefined;
+  const type = project.checker.getContextualType(object);
+  const name =
+    isIdentifier(parent.name) || isStringLiteral(parent.name) ? parent.name.text : undefined;
+  const property =
+    type === undefined || name === undefined
+      ? undefined
+      : project.checker.getPropertyOfType(type, name);
+  return property === undefined ? undefined : declaredTypeSyntax(declarations(property)[0]);
+};
+
+const arrayTypeSyntax: SyntaxReader = (node, project, declarations) => {
+  const type = outerTypeSyntax(node, project, declarations);
+  return type !== undefined && isArrayTypeNode(type) ? type.elementType : undefined;
+};
+
+const functionTypeSyntax: SyntaxReader = (node, project) => {
+  const parent = node.parent;
+  return parent !== undefined && isFunctionLikeDeclaration(parent)
+    ? returnTypeSyntax(parent, project)
+    : undefined;
+};
+
+const SYNTAX_READERS: Partial<Record<SyntaxKind, SyntaxReader>> = {
+  [SyntaxKind.ParenthesizedExpression]: outerTypeSyntax,
+  [SyntaxKind.ConditionalExpression]: outerTypeSyntax,
+  [SyntaxKind.ReturnStatement]: returnedTypeSyntax,
+  [SyntaxKind.CallExpression]: argumentTypeSyntax,
+  [SyntaxKind.PropertyAssignment]: propertyTypeSyntax,
+  [SyntaxKind.ArrayLiteralExpression]: arrayTypeSyntax,
+  [SyntaxKind.ArrowFunction]: functionTypeSyntax,
+  [SyntaxKind.FunctionExpression]: functionTypeSyntax,
+};
+
+function contextualTypeSyntax(
+  node: Node,
+  project: Project,
+  declarations: TypeProgram["declarations"],
+): TypeNode | undefined {
+  const parent = node.parent;
+  if (parent === undefined) return undefined;
+  const read = SYNTAX_READERS[parent.kind];
+  return read === undefined
+    ? declaredTypeSyntax(parent)
+    : read(node as Expression, project, declarations);
+}
+
+function syntaxAliasOwner(
+  node: TypeNode | undefined,
+  checker: Project["checker"],
+  declarations: TypeProgram["declarations"],
+  inScope: (declaration: Node) => boolean,
+): TsSymbol | undefined {
+  let syntax = node;
+  while (syntax !== undefined && isParenthesizedTypeNode(syntax)) syntax = syntax.type;
+  if (syntax === undefined || !isTypeReferenceNode(syntax)) return undefined;
+  const reference = checker.getSymbolAtLocation(syntax.typeName);
+  const symbol =
+    reference !== undefined && (reference.flags & SymbolFlags.Alias) !== 0
+      ? checker.getAliasedSymbol(reference)
+      : reference;
+  return symbol !== undefined &&
+    declarations(symbol).some(
+      (declaration) => inScope(declaration) && isTypeAliasDeclaration(declaration),
+    )
+    ? symbol
+    : undefined;
+}
+
+function contextualOwners(
+  node: Expression,
+  project: Project,
+  declarations: TypeProgram["declarations"],
+  inScope: (declaration: Node) => boolean,
+): readonly TsSymbol[] {
+  const type = project.checker.getContextualType(node);
+  const alias =
+    type === undefined
+      ? undefined
+      : syntaxAliasOwner(
+          contextualTypeSyntax(node, project, declarations),
+          project.checker,
+          declarations,
+          inScope,
+        );
+  return alias === undefined ? resolveTypeOwners(type, declarations, inScope) : [alias];
+}
+
 function typeProgramOf(project: Project, close: () => void): TypeProgram {
   const { checker, program } = project;
   const roots = rootLibraries(program);
-  const declarationCache = new Map<TsSymbol, readonly Node[]>();
-
-  const declarations = (symbol: TsSymbol): readonly Node[] => {
-    const cached = declarationCache.get(symbol);
-    if (cached !== undefined) return cached;
-    const nodes = symbol.declarations
-      .map((handle) => handle.resolve(project))
-      .filter((node): node is Node => node !== undefined);
-    declarationCache.set(symbol, nodes);
-    return nodes;
-  };
+  const declarations = cachedDeclarations(project);
 
   return {
+    types: checker,
     sourceFile: (absolutePath) => program.getSourceFile(absolutePath),
     symbolAt: (node) => checker.getSymbolAtLocation(node),
     symbolsAt: (nodes) => (nodes.length === 0 ? [] : checker.getSymbolAtLocation(nodes)),
     aliasTarget: (symbol) =>
       (symbol.flags & SymbolFlags.Alias) === 0 ? undefined : checker.getAliasedSymbol(symbol),
     shorthandValueSymbol: (assignment) => checker.getShorthandAssignmentValueSymbol(assignment),
+    isClosedStringUnionAt: (node) => {
+      const type = checker.getTypeAtLocation(node);
+      return type?.isUnionType() === true && stringLiteralsOf(type) !== null;
+    },
+    namedOwnerAt: (node, inScope) => {
+      const type = checker.getTypeAtLocation(node);
+      const named =
+        type?.isUnionType() && type.getAliasSymbol() === undefined
+          ? checker.getNonNullableType(type)
+          : type;
+      return namedTypeOwner(named, declarations, inScope);
+    },
+    contextualOwners: (node, inScope) => contextualOwners(node, project, declarations, inScope),
+    contextualTypeNode: (node) => contextualTypeSyntax(node, project, declarations),
     declarations,
+    inputOwners: (node, inScope) =>
+      inputOwners(
+        node,
+        checker,
+        declarations,
+        inScope,
+        syntaxAliasOwner(node, checker, declarations, inScope),
+      ),
+    declaredProperties: (symbol) =>
+      declaredProperties(symbol, checker, SignatureKind.Call, SymbolFlags.Optional),
     exportsOf: (moduleSymbol) => {
       const out = new Map<string, TsSymbol>();
       for (const symbol of checker.getExportsOfModule(moduleSymbol)) out.set(symbol.name, symbol);
