@@ -10,12 +10,11 @@
  * Cloudflare, or any concrete persistence layer. The audit-specific shape
  * (journeyId, projectId, ...) is lifted into the caller's `I` parameter.
  *
- * Importable two ways. The `createQueue(...)` adapter in `./index.ts` binds
- * these ops to a `Store` for in-process use (same one-shape-per-package rule
- * as `@demlik/tea/do`). L2 compositions that own their own Model slice
- * (`monitored-run`, `idempotent-intake`, …) instead reach these ops directly
- * from `internal/work-queue/ops`, so a status flip is delegated
- * here rather than re-rolled per call site.
+ * Not public. The `workQueue(store)` adapter in `./index.ts` binds these ops
+ * to a `Store` for in-process use (`@demlik/tea/work-queue`). L2 compositions
+ * that own their own Model slice (`monitored-run`, `idempotent-intake`, …)
+ * instead reach these ops directly from `internal/work-queue/ops`, so a status
+ * flip is delegated here rather than re-rolled per call site.
  */
 
 import { at } from "../../at";

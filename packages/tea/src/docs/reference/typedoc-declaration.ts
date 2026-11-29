@@ -18,6 +18,7 @@ export function isRecord(x: unknown): x is Node {
 }
 
 // typedoc ReflectionKind bitflags — only the ones a printed declaration meets.
+const KIND_NAMESPACE = 4;
 const KIND_VARIABLE = 32;
 const KIND_FUNCTION = 64;
 const KIND_CLASS = 128;
@@ -28,6 +29,9 @@ const KIND_METHOD = 2048;
 const KIND_CONSTRUCTOR_SIGNATURE = 16384;
 const KIND_ACCESSOR = 262144;
 const KIND_TYPE_ALIAS = 2097152;
+
+/** The package typedoc stamps on a reference to a declaration of tea's own. */
+const OWN_PACKAGE = "@demlik/tea";
 
 /** Past this many columns a parameter list or a union breaks one item per line. */
 const WIDTH = 80;
@@ -145,6 +149,22 @@ function unionOperands(type: Node): string[] {
     : printed;
 }
 
+/**
+ * The name a reference is written with. A member of one of tea's own namespaces
+ * is written `workQueue.Item`: typedoc keeps that dotted name in `qualifiedName`
+ * beside the bare `name`, and the bare one would send the reader looking for a
+ * top-level `Item`. A type parameter's `qualifiedName` is its owner's path, not
+ * how it is written, and a type from another package (`chrome.tabs.Tab`,
+ * `NodeJS.Signals`) keeps the name its own declaration file gives it.
+ */
+function referenceName(type: Node): string {
+  const name = text(type.name);
+  const qualified = text(type.qualifiedName);
+  if (type.refersToTypeParameter === true || type.package !== OWN_PACKAGE)
+    return name;
+  return qualified.endsWith(`.${name}`) ? qualified : name;
+}
+
 function typeArguments(type: Node): string {
   const args = nodes(type.typeArguments);
   return args.length === 0 ? "" : `<${args.map(printType).join(", ")}>`;
@@ -195,7 +215,7 @@ export function printType(type: unknown): string {
       }
       return text(type.name);
     case "reference":
-      return `${text(type.name)}${typeArguments(type)}`;
+      return `${referenceName(type)}${typeArguments(type)}`;
     case "literal":
       return literal(type.value);
     case "array":
@@ -379,6 +399,37 @@ function aliasBody(type: unknown): string {
     .join("");
 }
 
+/** Members in the order the source declares them; typedoc groups them by kind. */
+function inSourceOrder(children: readonly Node[]): Node[] {
+  const lineOf = (node: Node): number => {
+    const [source] = nodes(node.sources);
+    return source !== undefined && typeof source.line === "number"
+      ? source.line
+      : Number.MAX_SAFE_INTEGER;
+  };
+  return [...children].sort((a, b) => lineOf(a) - lineOf(b));
+}
+
+/**
+ * A type-only namespace as the reader writes it: each member's TSDoc above its
+ * declaration, one blank line between members. The namespace is where the types
+ * of a concept ride on its export (ADR 0047, R3), so a reader sees `Item`,
+ * `ItemStatus` and `Queue` here and learns to write `workQueue.Item`.
+ */
+function namespaceBody(decl: Node): string {
+  const parts = inSourceOrder(nodes(decl.children)).map((child) => {
+    const printed = printDeclaration(text(child.name), child);
+    if (printed === null) {
+      throw new Error(
+        `typedoc type: no printer for namespace member '${text(child.name)}' (kind ${String(child.kind)})`,
+      );
+    }
+    return `${docComment(child)}${printed}`;
+  });
+  if (parts.length === 0) return "{}";
+  return `{\n${parts.map((part) => `  ${nest(part)}`).join("\n\n")}\n}`;
+}
+
 /**
  * Print an exported declaration under the name the module exports it as: a
  * function's signatures (one line per overload), a variable's type, a type
@@ -405,6 +456,8 @@ export function printDeclaration(name: string, decl: Node): string | null {
         })
         .join("\n");
     }
+    case KIND_NAMESPACE:
+      return `namespace ${name} ${namespaceBody(decl)}`;
     case KIND_VARIABLE:
       // Always `const`: an importer cannot reassign a binding it imports, and
       // typedoc drops its const flag from a value that shares its name with a type.

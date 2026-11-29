@@ -22,6 +22,11 @@
 // The module list is the ruling's table, transcribed. Deriving it from the subpath
 // file instead would make a module dropped from the subpath invisible here, which
 // is the failure this file exists to catch.
+//
+// `./work-queue` is not in the table. ADR 0047 gives each concept one export, so
+// its barrel carries `workQueue` and nothing else, and the ops and the verb seam
+// behind it are internal on purpose. Its own test, `src/work-queue/work-queue.test.ts`,
+// holds that one name.
 // ═══════════════════════════════════════════════════════════════════════════
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,14 +93,6 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
   [
     "paginate",
     ["internal/paginate/paginator", "internal/paginate/paginated-walk"],
-  ],
-  [
-    "work-queue",
-    [
-      "internal/work-queue",
-      "internal/work-queue/ops.ts",
-      "internal/work-queue/adapter.ts",
-    ],
   ],
   [
     "jev",

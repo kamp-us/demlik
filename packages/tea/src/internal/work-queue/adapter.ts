@@ -26,10 +26,10 @@
  * literal is spread stays the consumer's patch closure, never a re-rolled
  * record.
  *
- * This is an INTERNAL seam (no public-API port): consumers import the adapter
- * from this subpath the same way they imported the ops. The ops remain
- * exported for the in-process `createQueue` adapter (`./index`) and for any
- * call site that genuinely wants the op directly.
+ * This is an INTERNAL seam (no public-API port): tea's own compositions import
+ * the adapter from this module the same way they import the ops. The ops remain
+ * exported for the in-process `workQueue` adapter (`./index`) and for any call
+ * site that genuinely wants the op directly.
  */
 
 import type { QueueItem } from "./index";

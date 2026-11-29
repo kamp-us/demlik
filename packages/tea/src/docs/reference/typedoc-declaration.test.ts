@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { printDeclaration, printType } from "./typedoc-declaration";
 
+const KIND_NAMESPACE = 4;
 const KIND_FUNCTION = 64;
 const KIND_INTERFACE = 256;
 const KIND_PROPERTY = 1024;
@@ -288,5 +289,87 @@ describe("printDeclaration", () => {
 
   it("has nothing to print for a re-export it could not resolve", () => {
     expect(printDeclaration("gone", { kind: KIND_REFERENCE })).toBeNull();
+  });
+});
+
+describe("printDeclaration — a type-only namespace (ADR 0047, R3)", () => {
+  const item = {
+    name: "Item",
+    kind: KIND_INTERFACE,
+    sources: [{ line: 20 }],
+    comment: { summary: [{ kind: "text", text: "One queue entry." }] },
+    typeParameters: [{ name: "J" }],
+    children: [
+      {
+        name: "input",
+        kind: KIND_PROPERTY,
+        flags: { isReadonly: true },
+        type: { ...ref("J"), refersToTypeParameter: true },
+      },
+    ],
+  };
+  const status = {
+    name: "ItemStatus",
+    kind: KIND_TYPE_ALIAS,
+    sources: [{ line: 10 }],
+    type: { type: "literal", value: "pending" },
+  };
+  const namespace = {
+    name: "workQueue",
+    kind: KIND_NAMESPACE,
+    // typedoc groups members by kind; the page reads them in source order.
+    children: [item, status],
+  };
+
+  it("prints the members in source order, each under its own TSDoc", () => {
+    expect(printDeclaration("workQueue", namespace)).toBe(
+      [
+        "namespace workQueue {",
+        '  type ItemStatus = "pending"',
+        "",
+        "  /** One queue entry. */",
+        "  interface Item<J> {",
+        "    readonly input: J;",
+        "  }",
+        "}",
+      ].join("\n"),
+    );
+  });
+
+  it("prints an empty namespace as an empty block", () => {
+    expect(
+      printDeclaration("empty", { name: "empty", kind: KIND_NAMESPACE }),
+    ).toBe("namespace empty {}");
+  });
+
+  it("writes a reference to tea's own namespace member with its dotted name", () => {
+    const member = {
+      type: "reference",
+      name: "Item",
+      qualifiedName: "workQueue.Item",
+      package: "@demlik/tea",
+      typeArguments: [{ ...ref("J"), refersToTypeParameter: true }],
+    };
+    expect(printType(member)).toBe("workQueue.Item<J>");
+  });
+
+  it("leaves a type parameter and another package's type as typedoc names them", () => {
+    expect(
+      printType({
+        type: "reference",
+        name: "J",
+        qualifiedName: "workQueue.Item.J",
+        package: "@demlik/tea",
+        refersToTypeParameter: true,
+      }),
+    ).toBe("J");
+    expect(
+      printType({
+        type: "reference",
+        name: "Signals",
+        qualifiedName: "__global.NodeJS.Signals",
+        package: "@types/node",
+      }),
+    ).toBe("Signals");
   });
 });
