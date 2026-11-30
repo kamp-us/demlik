@@ -341,7 +341,7 @@ export declare namespace tokenRefresh {
   }
 
   /** The `refresh_token` Cmd value that `cmd()` builds. */
-  type Cmd = CmdOf<typeof refreshToken>;
+  type Cmd = CmdOf<typeof tokenRefresh.refreshToken>;
 
   /**
    * The two Msgs a refresh can settle with, so a consumer unions `Msg` into

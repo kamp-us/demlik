@@ -1033,7 +1033,7 @@ export declare namespace resilientCall {
    * The Msg-name family a resilient call uses when it is given no name:
    * `resilient`.
    */
-  type DefaultName = typeof DEFAULT_RESILIENT_NAME;
+  type DefaultName = typeof resilientCall.DEFAULT_NAME;
 
   /** The run Cmd's `_tag` for the `N` family. */
   type RunType<N extends string> = `${N}_run`;

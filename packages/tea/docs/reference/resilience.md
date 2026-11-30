@@ -798,7 +798,7 @@ namespace resilientCall {
    * The Msg-name family a resilient call uses when it is given no name:
    * `resilient`.
    */
-  type DefaultName = typeof DEFAULT_RESILIENT_NAME
+  type DefaultName = typeof resilientCall.DEFAULT_NAME
 
   /** The run Cmd's `_tag` for the `N` family. */
   type RunType<N extends string> = `${N}_run`
@@ -1278,7 +1278,7 @@ namespace tokenRefresh {
   }
 
   /** The `refresh_token` Cmd value that `cmd()` builds. */
-  type Cmd = CmdOf<typeof refreshToken>
+  type Cmd = CmdOf<typeof tokenRefresh.refreshToken>
 
   /**
    * The two Msgs a refresh can settle with, so a consumer unions `Msg` into
