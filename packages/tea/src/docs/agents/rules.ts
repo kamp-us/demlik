@@ -149,4 +149,12 @@ export const rules: readonly Rule[] = [
     instead:
       "four hand-wired bricks threaded through one update; resilientCall({ cache, circuit, rateLimit, retry, deadline }) returns the verbs and the Cmd",
   },
+  {
+    when: "A call carries a credential that must be minted before it goes out and minted again when the server answers 401",
+    use: "authedCall",
+    from: "@demlik/tea/resilience",
+    page: "docs/reference/resilience.md",
+    instead:
+      "a resilient call and a hand-wired token refresh in one reducer; authedCall(config) composes both and replays a call once after its 401",
+  },
 ] satisfies readonly Rule[];

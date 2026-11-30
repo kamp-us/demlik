@@ -98,73 +98,33 @@ import type { DeadlineSub } from "../deadline";
 import {
   createResilientCall,
   type FailMsg,
-  type ResilientConfig,
   type ResilientState,
   type ResilientTimerMsg,
   type RunCmd,
+  type resilientCall,
   type SucceedMsg,
 } from "../resilient-call";
 import {
   createTokenRefresh,
-  type RefreshTokenCmd,
   refreshTokenCmd,
   type Token,
-  type TokenRefreshConfig,
   type TokenRefreshMsg,
   type TokenState,
+  type tokenRefresh,
 } from "../token-refresh";
 
 // ===========================================================================
 // Config — the knob. The resilient-call config PLUS token-refresh's skew.
 // ===========================================================================
 
-/**
- * The authed-call knob. It is `ResilientConfig` widened by the token dimension:
- *
- *   - `skewMs` — token-refresh's refresh-ahead skew (optional, defaults to 0).
- *   - every `ResilientConfig` field (`retry` / `circuit` / `rateLimit` /
- *     `cache` / `deadline`) — passed straight through to the resilient-call
- *     knob, each still optional, each still "omit a brick → omit its gate".
- *
- * The token mint is not on the config: it is the `refresh_token` Cmd, and its
- * handler is yours.
- */
-export type AuthedConfig = ResilientConfig & TokenRefreshConfig;
-
 // ===========================================================================
 // Slice — resilient-call's slice + token-refresh's slice + the auth-retry
 // budget. A flat record, every field plain data.
 // ===========================================================================
 
-/**
- * The composed slice. Three plain-data fields, no closures:
- *
- *   - `resilience` — resilient-call's entire slice (circuit, bucket, retry,
- *     cache, calls). Owned and mutated only via resilient-call's verbs.
- *   - `auth` — token-refresh's `{ token, stale }` slice. Owned and mutated only
- *     via token-refresh's verbs.
- *   - `authRetry` — per-key count of auth-retries (401 → refresh → retry) spent
- *     on a call. Caps the dance at one retry per call so a credential the server
- *     keeps rejecting cannot spin forever. A key absent from the record has
- *     spent zero. Cleared when a call settles or a fresh `attempt` starts.
- *
- * `pendingAuthRetry` carries the inputs of calls parked waiting for the refresh
- * to land, keyed so `onRefreshed` can re-issue exactly those calls. Plain data —
- * `input` is the same payload the call was issued with.
- */
-export interface AuthedState<I, R> {
-  readonly resilience: ResilientState<I, R>;
-  readonly auth: TokenState;
-  readonly authRetry: Readonly<Record<string, number>>;
-  readonly pendingAuthRetry: Readonly<Record<string, I>>;
-}
-
 // ===========================================================================
 // Cmds + Msgs. The union of both bricks' Cmds/Msgs plus a 401 trigger Msg.
 // ===========================================================================
-
-/** The two effects this knob emits: resilient-call's run, token-refresh's mint. */
-export type AuthedCmd<I> = RunCmd<I> | RefreshTokenCmd;
 
 /**
  * Every Msg the knob's verbs fold. Resilient-call's settle + timer Msgs, token-
@@ -539,3 +499,78 @@ export type {
   ResilientTimerMsg,
   RunCmd,
 };
+
+// ===========================================================================
+// The concept — ONE export (ADR 0047). Its types ride on it as a type-only
+// namespace (R3, R4).
+// ===========================================================================
+
+/**
+ * A resilient call with a credential: `authedCall(config)` composes
+ * `resilientCall` — cache, circuit breaker, rate limit, retry with backoff and
+ * the per-call deadline — with `tokenRefresh`, so a call goes out on a token
+ * minted before it goes out and minted again when the server answers a 401.
+ * Its verbs are `init`, `attempt`, `succeed`, `fail`, `on401`, `installToken`,
+ * `onRefreshed`, `onTimer`, `needsRefresh`, `deadlines` and `timer`, plus the
+ * two Cmds `run` and `refresh`; its types ride on it as `authedCall.Config`,
+ * `.State` and `.Cmd`, so the whole composition is one import.
+ *
+ * @example
+ * ```ts
+ * import { authedCall } from "@demlik/tea/resilience";
+ *
+ * const ac = authedCall<string, string>({ skewMs: 30_000 });
+ * const state: authedCall.State<string, string> = ac.init();
+ * ```
+ */
+export const authedCall = createAuthedCall;
+
+/** The types of an authed call. A type-only namespace: no value lives here (ADR 0047, R3 and R4). */
+export declare namespace authedCall {
+  /**
+   * The authed-call knob. It is `resilientCall.Config` widened by the token
+   * dimension:
+   *
+   *   - `skewMs` — token-refresh's refresh-ahead skew (optional, defaults to 0).
+   *   - every `resilientCall.Config` field (`retry` / `circuit` / `rateLimit` /
+   *     `cache` / `deadline`) — passed straight through to the resilient-call
+   *     knob, each still optional, each still "omit a brick → omit its gate".
+   *
+   * The token mint is not on the config: it is the `refresh_token` Cmd, and its
+   * handler is yours.
+   */
+  type Config = resilientCall.Config & tokenRefresh.Config;
+
+  /**
+   * The composed slice. Three plain-data fields, no closures:
+   *
+   *   - `resilience` — resilient-call's entire slice (circuit, bucket, retry,
+   *     cache, calls). Owned and mutated only via resilient-call's verbs.
+   *   - `auth` — token-refresh's `{ token, stale }` slice. Owned and mutated only
+   *     via token-refresh's verbs.
+   *   - `authRetry` — per-key count of auth-retries (401 → refresh → retry) spent
+   *     on a call. Caps the dance at one retry per call so a credential the server
+   *     keeps rejecting cannot spin forever. A key absent from the record has
+   *     spent zero. Cleared when a call settles or a fresh `attempt` starts.
+   *
+   * `pendingAuthRetry` carries the inputs of calls parked waiting for the refresh
+   * to land, keyed so `onRefreshed` can re-issue exactly those calls. Plain data —
+   * `input` is the same payload the call was issued with.
+   */
+  interface State<I, R> {
+    readonly resilience: resilientCall.State<I, R>;
+    readonly auth: tokenRefresh.State;
+    readonly authRetry: Readonly<Record<string, number>>;
+    readonly pendingAuthRetry: Readonly<Record<string, I>>;
+  }
+
+  /** The two effects this knob emits: resilient-call's run, token-refresh's mint. */
+  type Cmd<I> = resilientCall.RunCmd<I> | tokenRefresh.Cmd;
+}
+
+/** Internal short name of `authedCall.Config`. Not public. */
+export type AuthedConfig = authedCall.Config;
+/** Internal short name of `authedCall.State`. Not public. */
+export type AuthedState<I, R> = authedCall.State<I, R>;
+/** Internal short name of `authedCall.Cmd`. Not public. */
+export type AuthedCmd<I> = authedCall.Cmd<I>;

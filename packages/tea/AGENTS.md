@@ -29,6 +29,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Read 
 | Serve a recent answer instead of calling again, and let old answers expire | `ttlCache.get`, `ttlCache.set`. Replaces a Map of values and timestamps in State; keep ttlCache.init() in the Model, set each value with its ttlMs, get it at the current time and sweep with evictExpired | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 | A request carries a bearer token that expires, and a 401 must get a fresh one | `tokenRefresh`, `tokenRefresh.cmd`. Replaces a hand-kept expiry time and refresh flag in State; keep tokenRefresh.init() in the Model, ask needsRefresh before each call and fold on401 and refreshed | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 | One call needs a cache, a circuit breaker, a rate limit, retry with backoff and a time budget together | `resilientCall`, `resilientCall.cmd`. Replaces four hand-wired bricks threaded through one update; resilientCall({ cache, circuit, rateLimit, retry, deadline }) returns the verbs and the Cmd | `@demlik/tea/resilience` | [Read](docs/how-to/hand-wire-a-resilient-call.md) |
+| A call carries a credential that must be minted before it goes out and minted again when the server answers 401 | `authedCall`. Replaces a resilient call and a hand-wired token refresh in one reducer; authedCall(config) composes both and replays a call once after its 401 | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 
 ## Docs index
 
