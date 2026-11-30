@@ -16,8 +16,8 @@ import {
   type JevRequest,
   type JevTimerMsg,
   jevQuestions,
-  type ResilientState,
 } from "@demlik/tea/jev";
+import type { resilientCall } from "@demlik/tea/resilience";
 
 // ---------------------------------------------------------------------------
 // The rubric. Its keys are the answer's `choice` domain — `Category` below is
@@ -50,7 +50,10 @@ type Verdict =
 
 interface State {
   /** The knob's slice — resilient-call's, so a rehydrate costs nothing. */
-  readonly resilience: ResilientState<JevRequest<Questions>, JevOk<Questions>>;
+  readonly resilience: resilientCall.State<
+    JevRequest<Questions>,
+    JevOk<Questions>
+  >;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 

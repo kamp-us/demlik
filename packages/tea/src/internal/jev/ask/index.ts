@@ -616,5 +616,3 @@ export function liftJevAsk<
 ): readonly [S, readonly C[]] {
   return liftSlice("resilience", state, result);
 }
-
-export type { ResilientState };
