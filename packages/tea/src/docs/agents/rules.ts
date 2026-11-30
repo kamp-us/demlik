@@ -117,4 +117,12 @@ export const rules: readonly Rule[] = [
     instead:
       "a hand-counted failure streak and cooldown timestamp in State; keep circuitBreaker.init() in the Model, ask canPass before each call and fold onSuccess or onFailure after it",
   },
+  {
+    when: "Calls to one target must stay under a rate: a burst up to a size, or at most N per window",
+    use: "rateLimit.tryConsume, rateLimit.record",
+    from: "@demlik/tea/resilience",
+    page: "docs/reference/resilience.md",
+    instead:
+      "a hand-rolled counter and timestamp in State; keep rateLimit.initBucket(...) or rateLimit.initWindow(...) in the Model and fold tryConsume or record at each call",
+  },
 ] satisfies readonly Rule[];

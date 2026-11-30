@@ -41,7 +41,7 @@ export * from "../internal/resilience/authed-call";
 export * from "../internal/resilience/cache";
 export { circuitBreaker } from "../internal/resilience/circuit-breaker";
 export * from "../internal/resilience/deadline";
-export * from "../internal/resilience/rate-limit";
+export { rateLimit } from "../internal/resilience/rate-limit";
 // `resilient-call`, enumerated rather than starred, so its `DeadlineConfig`
 // keeps its qualified published name.
 export type {
@@ -53,7 +53,6 @@ export type {
   DeadlineNameOf,
   DefaultResilientName,
   FailMsg,
-  RateLimitConfig,
   ResilientConfig,
   ResilientDeadlineType,
   ResilientErrType,

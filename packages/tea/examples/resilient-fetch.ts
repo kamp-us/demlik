@@ -29,11 +29,9 @@ import {
   get as cacheGet,
   set as cacheSet,
   circuitBreaker,
-  initBucket,
   initCache,
-  type TokenBucket,
+  rateLimit,
   type TtlCache,
-  tryConsume,
 } from "@demlik/tea/resilience";
 import {
   defaultRetryPolicy,
@@ -63,7 +61,7 @@ interface State {
   retryInMs: number;
   // Each behavior module's state is just a field. update() folds their pure ops.
   circuit: circuitBreaker.State;
-  bucket: TokenBucket;
+  bucket: rateLimit.TokenBucket;
   retry: RetryState;
   cache: TtlCache<string>;
 }
@@ -113,7 +111,7 @@ function attempt(
   }
 
   // 3) Rate-limit gate. tryConsume returns [nextBucket, allowed] — pure.
-  const [bucket, hasToken] = tryConsume(state.bucket, at);
+  const [bucket, hasToken] = rateLimit.tryConsume(state.bucket, at);
   if (!hasToken) {
     // Rate-limited: treat as a transient failure and back off via retry-backoff.
     const retry = recordFailure(state.retry, "rate_limited");
@@ -173,7 +171,7 @@ export const resilientFetch = defineMachine({
             retryAtMs: 0,
             retryInMs: 0,
             circuit: circuitBreaker.init(),
-            bucket: initBucket(10, 5, 0), // 10 tokens, refill 5/sec
+            bucket: rateLimit.initBucket(10, 5, 0), // 10 tokens, refill 5/sec
             retry: initRetry(),
             cache: initCache<string>(),
           },

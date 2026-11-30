@@ -177,7 +177,12 @@ import {
   deadlineSub,
   nextTimer,
 } from "../deadline";
-import { initBucket, type TokenBucket, tryConsume } from "../rate-limit";
+import {
+  initBucket,
+  type RateLimitConfig,
+  type TokenBucket,
+  tryConsume,
+} from "../rate-limit";
 
 // ===========================================================================
 // Config — the knob. Every brick optional; omit a brick → omit its gate.
@@ -186,15 +191,7 @@ import { initBucket, type TokenBucket, tryConsume } from "../rate-limit";
 // The brick knobs are `circuitBreaker.Config`, `rateLimit.Config` and
 // `ttlCache.Config`, each declared with its brick. The compositions that take
 // one still import its short name from here.
-export type { CircuitConfig };
-
-/** Token-bucket rate-limit knob. */
-export interface RateLimitConfig {
-  /** Burst size — the bucket starts full at `capacity`. */
-  readonly capacity: number;
-  /** Steady-state refill rate, tokens per second. */
-  readonly refillPerSec: number;
-}
+export type { CircuitConfig, RateLimitConfig };
 
 /** Per-entry TTL cache knob. */
 export interface CacheConfig {
