@@ -284,7 +284,7 @@ function createClassifyBatch<I, C extends string>(
   subEntries: <Model>(
     select: (model: Model) => State,
     id?: string,
-  ) => readonly DepKeyedSub<Model, CacheEvictionSub | TimerSub<BatchWindowExpired>>[];
+  ) => readonly DepKeyedSub<Model, ttlCache.EvictionSub | TimerSub<BatchWindowExpired>>[];
   /**
    * The window's flush deadline while a window is open. Fan-out lists none (it
    * runs no timers). PURE.
@@ -295,7 +295,7 @@ function createClassifyBatch<I, C extends string>(
    * to `run` as `subscribe`: the cache's eviction tick.
    */
   subscribers: () => {
-    cache: SubscribeHandler<CacheEvictionSub, CacheEvictMsg, unknown>;
+    cache: SubscribeHandler<ttlCache.EvictionSub, CacheEvictMsg, unknown>;
   };
 }
 ```

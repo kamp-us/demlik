@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (80)
+## Exports (66)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -17,14 +17,6 @@ import { … } from "@demlik/tea/resilience";
 | [`AuthedCmd`](#AuthedCmd) | Type | battery | The two effects this knob emits: resilient-call's run, token-refresh's mint. |
 | [`AuthedConfig`](#AuthedConfig) | Type | battery | The authed-call knob. |
 | [`AuthedState`](#AuthedState) | Interface | battery | The composed slice. |
-| [`CacheConfig`](#CacheConfig) | Interface | battery | Per-entry TTL cache knob. |
-| [`CacheEntry`](#CacheEntry) | Interface | battery | A cached entry: the `value` and the absolute clock reading `expiresAtMs` it expires at. |
-| [`CacheEvictionDeps`](#CacheEvictionDeps) | Type | battery | The `deps` of an eviction Sub: which cache it ticks for (`name`, echoed as the Msg's `id`) and the tick period (`intervalMs`, which `fromInterval` reads). |
-| [`cacheEvictionSub`](#cacheEvictionSub) | Function | battery | The `subs` entry for an eviction tick on the cache named `name`, every `everyMs`. |
-| [`CacheEvictionSub`](#CacheEvictionSub) | Type | battery | The running eviction Sub: a `setInterval`-shaped Sub whose `deps` carry the cache's name and tick period. |
-| [`cacheEvictionSubscribe`](#cacheEvictionSubscribe) | Variable | battery | The `cache` runner for the eviction Sub. |
-| [`cacheEvictMsg`](#cacheEvictMsg) | Function | battery | Construct a `cache_evict` Msg for the cache identified by `id`. |
-| [`CacheEvictMsg`](#CacheEvictMsg) | Interface | battery | The Msg the eviction Sub dispatches each tick. |
 | [`CallBudget`](#CallBudget) | Interface | battery | What is left of one call's deadline budget, and where the currently open charging segment starts. |
 | [`CallPhase`](#CallPhase) | Type | battery | Per-key call phase. |
 | [`circuitBreaker`](#circuitBreaker) | Variable and namespace | battery | The circuit breaker as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
@@ -45,11 +37,7 @@ import { … } from "@demlik/tea/resilience";
 | [`DeadlineSub`](#DeadlineSub) | Type | battery | One deadline, as a battery lists it. |
 | [`DEFAULT_RESILIENT_NAME`](#DEFAULT_RESILIENT_NAME) | Variable | battery | The family every unnamed knob speaks: `resilient_run` / `resilient_run_ok` / `resilient_run_err`. |
 | [`DefaultResilientName`](#DefaultResilientName) | Type | battery | The Msg-name family a resilient call uses when it is given no name: `resilient`. |
-| [`evictExpired`](#evictExpired) | Function | battery | Physically drop every entry expired at `nowMs` (`nowMs >= expiresAtMs`). |
 | [`FailMsg`](#FailMsg) | Type | battery | The Msg the engine mints when a resilient call's handler fails: `<name>_run_err`, carrying the Cmd and the error. |
-| [`get`](#get) | Function | battery | The cached `value` for `key` iff present AND unexpired at `nowMs`, else `undefined`. |
-| [`has`](#has) | Function | battery | True iff `key` is present AND unexpired at `nowMs`. |
-| [`initCache`](#initCache) | Function | battery | Create an empty cache. |
 | [`initTokenRefresh`](#initTokenRefresh) | Function | battery | The starting slice: no token held, not stale. |
 | [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`liftResilience`](#liftResilience) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`. |
@@ -58,7 +46,6 @@ import { … } from "@demlik/tea/resilience";
 | [`refreshToken`](#refreshToken) | Variable | battery | The Cmd this knob emits to ask the runtime to mint a fresh token. |
 | [`refreshTokenCmd`](#refreshTokenCmd) | Function | battery | Construct a `refresh_token` Cmd. |
 | [`RefreshTokenCmd`](#RefreshTokenCmd) | Type | battery | The `refresh_token` Cmd value that `refreshTokenCmd` builds. |
-| [`remove`](#remove) | Function | battery | Drop `key` regardless of expiry. |
 | [`ResilientCallDeadlineConfig`](#ResilientCallDeadlineConfig) | Interface | battery | Overall deadline knob — a budget of IN-PROCESS time per in-flight call. |
 | [`ResilientConfig`](#ResilientConfig) | Interface | battery | The resilience knob. |
 | [`ResilientDeadlineType`](#ResilientDeadlineType) | Type | battery | The deadline Msg tag this knob's timers dispatch, derived from its name the same way the settle Msgs are. |
@@ -74,7 +61,6 @@ import { … } from "@demlik/tea/resilience";
 | [`runCmdDef`](#runCmdDef) | Function | battery | The one effect this knob emits: "run the work for `key` with `input`". |
 | [`RunCmdDef`](#RunCmdDef) | Type | battery | The type of the `Cmd.define` definition that `runCmdDef` returns for a resilient call's run Cmd. |
 | [`RunErr`](#RunErr) | Type | battery | The failures a run handler may return (ADR 0021). |
-| [`set`](#set) | Function | battery | Write `key → value` with an absolute expiry of `nowMs + ttlMs`. |
 | [`setTimeoutArmTimer`](#setTimeoutArmTimer) | Function | battery | The `setTimeout` timer backing — for node / browser / any host whose timer is a plain `setTimeout`. |
 | [`SettleMsg`](#SettleMsg) | Type | battery | What `settle` reads off a settled Msg: the call's `key` (on `cmd`), the engine's `at`, and the handler's `value` or `error`. |
 | [`SettleOutcome`](#SettleOutcome) | Type | battery | How a settled call ended — the third thing `settle` hands back, and the only place the port's value can be read from. |
@@ -89,7 +75,7 @@ import { … } from "@demlik/tea/resilience";
 | [`TokenRefreshFailedMsg`](#TokenRefreshFailedMsg) | Type | battery | The Msg the engine mints when the handler returns `err({ _tag: "token_refresh_failed", … })` — errors are data, never swallowed. |
 | [`TokenRefreshMsg`](#TokenRefreshMsg) | Type | battery | The two Msgs a refresh can settle with. |
 | [`TokenState`](#TokenState) | Interface | battery | The token slice this knob owns — the Model field a consumer spreads in via `init()`. |
-| [`TtlCache`](#TtlCache) | Interface | battery | The cache: a map of `key → entry`. |
+| [`ttlCache`](#ttlCache) | Variable and namespace | battery | The TTL cache as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
 | [`Unauthorized`](#Unauthorized) | Type | battery | Every Msg the knob's verbs fold. |
 | [`UnauthorizedError`](#UnauthorizedError) | Type | battery | The plain-data error a 401 we cannot fix settles with. |
 
@@ -137,95 +123,6 @@ interface AuthedState<I, R> {
   readonly authRetry: Readonly<Record<string, number>>;
   readonly pendingAuthRetry: Readonly<Record<string, I>>;
   readonly resilience: ResilientState<I, R>;
-}
-```
-
-<a id="CacheConfig"></a>
-
-### `CacheConfig`
-
-```ts
-interface CacheConfig {
-  /** How long a cached success stays fresh, in ms. */
-  readonly ttlMs: number;
-}
-```
-
-<a id="CacheEntry"></a>
-
-### `CacheEntry`
-
-```ts
-interface CacheEntry<V> {
-  readonly expiresAtMs: number;
-  readonly value: V;
-}
-```
-
-<a id="CacheEvictionDeps"></a>
-
-### `CacheEvictionDeps`
-
-```ts
-type CacheEvictionDeps = {
-  readonly intervalMs: number;
-  readonly name: string;
-}
-```
-
-<a id="cacheEvictionSub"></a>
-
-### `cacheEvictionSub`
-
-```ts
-function cacheEvictionSub(
-  name: string,
-  everyMs: number,
-): {
-  readonly _tag: "cache";
-  /**
-   * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
-   * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
-   * correctly. Pure (invariant 2). Plain JSON-compatible data only
-   * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
-   * `Error` or class instance rather than collapsing them onto one id.
-   */
-  readonly deps: (state: unknown) => CacheEvictionDeps | null | undefined;
-}
-```
-
-<a id="CacheEvictionSub"></a>
-
-### `CacheEvictionSub`
-
-```ts
-type CacheEvictionSub = Sub<"cache", CacheEvictionDeps>
-```
-
-<a id="cacheEvictionSubscribe"></a>
-
-### `cacheEvictionSubscribe`
-
-```ts
-const cacheEvictionSubscribe: SubscribeHandler<CacheEvictionSub, CacheEvictMsg, unknown>
-```
-
-<a id="cacheEvictMsg"></a>
-
-### `cacheEvictMsg`
-
-```ts
-function cacheEvictMsg(id: string): CacheEvictMsg
-```
-
-<a id="CacheEvictMsg"></a>
-
-### `CacheEvictMsg`
-
-```ts
-interface CacheEvictMsg {
-  readonly _tag: "cache_evict";
-  readonly id: string;
 }
 ```
 
@@ -930,14 +827,6 @@ const DEFAULT_RESILIENT_NAME: "resilient"
 type DefaultResilientName = typeof DEFAULT_RESILIENT_NAME
 ```
 
-<a id="evictExpired"></a>
-
-### `evictExpired`
-
-```ts
-function evictExpired<V>(cache: TtlCache<V>, nowMs: number): TtlCache<V>
-```
-
 <a id="FailMsg"></a>
 
 ### `FailMsg`
@@ -953,30 +842,6 @@ type FailMsg<
   readonly cmd: RunCmd<I, N>;
   readonly error: E;
 }
-```
-
-<a id="get"></a>
-
-### `get`
-
-```ts
-function get<V>(cache: TtlCache<V>, key: string, nowMs: number): V | undefined
-```
-
-<a id="has"></a>
-
-### `has`
-
-```ts
-function has<V>(cache: TtlCache<V>, key: string, nowMs: number): boolean
-```
-
-<a id="initCache"></a>
-
-### `initCache`
-
-```ts
-function initCache<V>(): TtlCache<V>
 ```
 
 <a id="initTokenRefresh"></a>
@@ -1123,14 +988,6 @@ function refreshTokenCmd(): CmdValue
 type RefreshTokenCmd = CmdOf<typeof refreshToken>
 ```
 
-<a id="remove"></a>
-
-### `remove`
-
-```ts
-function remove<V>(cache: TtlCache<V>, key: string): TtlCache<V>
-```
-
 <a id="ResilientCallDeadlineConfig"></a>
 
 ### `ResilientCallDeadlineConfig`
@@ -1148,7 +1005,7 @@ interface ResilientCallDeadlineConfig {
 
 ```ts
 interface ResilientConfig<N extends string = DefaultResilientName> {
-  readonly cache?: CacheConfig;
+  readonly cache?: ttlCache.Config;
   readonly circuit?: circuitBreaker.Config;
   readonly deadline?: DeadlineConfig;
   /**
@@ -1365,20 +1222,6 @@ type RunCmdDef<I, R, N extends string = DefaultResilientName> = ReturnType<typeo
 type RunErr = TaggedError<"deadline_exceeded" | "port_rejected">
 ```
 
-<a id="set"></a>
-
-### `set`
-
-```ts
-function set<V>(
-  cache: TtlCache<V>,
-  key: string,
-  value: V,
-  nowMs: number,
-  ttlMs: number,
-): TtlCache<V>
-```
-
 <a id="setTimeoutArmTimer"></a>
 
 ### `setTimeoutArmTimer`
@@ -1554,13 +1397,93 @@ interface TokenState {
 }
 ```
 
-<a id="TtlCache"></a>
+<a id="ttlCache"></a>
 
-### `TtlCache`
+### `ttlCache`
 
 ```ts
-interface TtlCache<V> {
-  readonly entries: Readonly<Record<string, CacheEntry<V>>>;
+const ttlCache: {
+  /** Physically drop every entry expired at `nowMs`. */
+  evictExpired: <V>(cache: TtlCache<V>, nowMs: number) => TtlCache<V>;
+  /** The `subs` entry for an eviction tick on the cache named `name`. */
+  evictionSub: (
+    name: string,
+    everyMs: number,
+  ) => {
+    readonly _tag: "cache";
+    /**
+     * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
+     * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
+     * correctly. Pure (invariant 2). Plain JSON-compatible data only
+     * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
+     * `Error` or class instance rather than collapsing them onto one id.
+     */
+    readonly deps: (state: unknown) => ttlCache.EvictionDeps | null | undefined;
+  };
+  /** The cached `value` for `key` iff present AND unexpired at `nowMs`. */
+  get: <V>(cache: TtlCache<V>, key: string, nowMs: number) => V | undefined;
+  /** True iff `key` is present AND unexpired at `nowMs`. */
+  has: <V>(cache: TtlCache<V>, key: string, nowMs: number) => boolean;
+  /** Create an empty cache. */
+  init: <V>() => TtlCache<V>;
+  /** Drop `key` regardless of expiry. */
+  remove: <V>(cache: TtlCache<V>, key: string) => TtlCache<V>;
+  /** Write `key → value` with an absolute expiry of `nowMs + ttlMs`. */
+  set: <V>(
+    cache: TtlCache<V>,
+    key: string,
+    value: V,
+    nowMs: number,
+    ttlMs: number,
+  ) => TtlCache<V>;
+}
+
+namespace ttlCache {
+  /** Per-entry TTL cache knob. */
+  interface Config {
+    /** How long a cached success stays fresh, in ms. */
+    readonly ttlMs: number;
+  }
+
+  /**
+   * A cached entry: the `value` and the absolute clock reading `expiresAtMs` it
+   * expires at. Unlike `/idempotency`'s entry (which stores `atMs` and derives
+   * expiry from a store-level `ttlMs`), the expiry instant is baked in at write
+   * time — so per-entry TTLs are a first-class capability. Both fields are plain
+   * data so the whole cache is trivially JSON-serializable into a consumer's
+   * `Store<S>`.
+   */
+  interface Entry<V> {
+    readonly expiresAtMs: number;
+    readonly value: V;
+  }
+
+  /**
+   * The cache: a map of `key → entry`. No `order` ledger and no `capacity` (cf.
+   * `/idempotency`) — a TTL cache bounds itself by expiry + periodic eviction,
+   * not by LRU count. Each entry carries its own `expiresAtMs`, so the cache
+   * needs no store-level TTL policy field.
+   */
+  interface State<V> {
+    readonly entries: Readonly<Record<string, ttlCache.Entry<V>>>;
+  }
+
+  /**
+   * The `deps` of an eviction Sub: which cache it ticks for (`name`, echoed as
+   * the Msg's `id`) and the tick period (`intervalMs`, which `fromInterval`
+   * reads).
+   */
+  type EvictionDeps = {
+    readonly intervalMs: number;
+    readonly name: string;
+  }
+
+  /**
+   * The running eviction Sub: a `setInterval`-shaped Sub whose `deps` carry the
+   * cache's name and tick period. `_tag: "cache"` is the lowercase source-noun
+   * Sub convention (canon §2.5 / naming-style).
+   */
+  type EvictionSub = Sub<"cache", ttlCache.EvictionDeps>
 }
 ```
 
