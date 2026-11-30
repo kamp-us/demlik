@@ -16,11 +16,11 @@ import {
   storeFor,
 } from "../internal/persistence/per-call-host.fixture";
 import { run } from "../promise";
-import { subscribeWith } from "../resilience";
+import { deadline } from "../resilience";
 import { memoryJournal } from "./index";
 
 const boot: Boot = async (store, options = {}) => {
-  const deadline = subscribeWith(() => () => {});
+  const arm = deadline.subscribeWith(() => () => {});
   const host = await run(machine(options.timer), {
     store,
     disposeTimeoutMs: 40,
@@ -29,13 +29,13 @@ const boot: Boot = async (store, options = {}) => {
     subscribe: {
       deadline: options.dispose
         ? (...args) => {
-            const dispose = deadline(...args);
+            const dispose = arm(...args);
             return async () => {
               dispose();
               await options.dispose?.();
             };
           }
-        : deadline,
+        : arm,
     },
   }).ready;
   return {
@@ -68,7 +68,7 @@ const bootAnswer: AnswerBoot = async (store, handle, reject, beforeReady) => {
   const booting = run(answerMachine(reject), {
     store,
     interpret: { job: handle },
-    subscribe: { deadline: subscribeWith(() => () => {}) },
+    subscribe: { deadline: deadline.subscribeWith(() => () => {}) },
     onError: () => {},
   });
   await beforeReady?.(booting);

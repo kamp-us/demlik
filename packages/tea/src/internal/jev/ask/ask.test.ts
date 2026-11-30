@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defineMachine } from "../../../index";
 import { drive } from "../../../testing/promise";
 import { deadlineSub } from "../../resilience/deadline";
+import type { ResilientState } from "../../resilience/resilient-call";
 import {
   type JevAnswers,
   type JevErr,
@@ -22,7 +23,6 @@ import {
   jevAskErrOf,
   jevCallThrew,
   offlineJevAnswer,
-  type ResilientState,
 } from "./index";
 
 // ---------------------------------------------------------------------------

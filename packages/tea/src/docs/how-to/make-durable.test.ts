@@ -107,13 +107,7 @@ try {
 import { z } from "zod";
 import { defineMachine } from "../../index";
 import { eventSourcedStore, type Journal } from "../../persistence";
-import {
-  type DeadlinesSub,
-  deadlineExceeded,
-  deadlinesSub,
-  deadlineSub,
-  subscribeWith,
-} from "../../resilience";
+import { deadline } from "../../resilience";
 
 const alarmState = z.object({
   due: z.number().nullable(),
@@ -132,12 +126,12 @@ type AlarmMessage = z.infer<typeof alarmMessage>;
 
 // The feature owns this selector; its Sub and the host both read it.
 const deadlinesFor = (s: AlarmState) =>
-  s.due === null ? [] : [deadlineSub("reminder", s.due)];
+  s.due === null ? [] : [deadline.sub("reminder", s.due)];
 const reminder = defineMachine({
   types: {
     model: {} as AlarmState,
     msg: {} as AlarmMessage,
-    sub: {} as DeadlinesSub,
+    sub: {} as deadline.Subs,
   },
   init: (loaded) => [loaded ?? { due: null, fired: [] }, []],
   update: {
@@ -147,7 +141,7 @@ const reminder = defineMachine({
       [],
     ],
   },
-  subs: [deadlinesSub(deadlinesFor)],
+  subs: [deadline.subs(deadlinesFor)],
 });
 
 async function call(
@@ -163,13 +157,13 @@ async function call(
         command: z.never(),
       }),
       // No in-isolate timer: after stop, the host sets its external alarm.
-      subscribe: { deadline: subscribeWith(() => () => {}) },
+      subscribe: { deadline: deadline.subscribeWith(() => () => {}) },
     }).ready;
     try {
       for (const d of deadlinesFor(rt.getState()).filter(
         (d) => d.atMs <= now,
       )) {
-        await rt.dispatch(deadlineExceeded(d.id, d.atMs), {
+        await rt.dispatch(deadline.exceeded(d.id, d.atMs), {
           id: `alarm:${d.id}:${d.atMs}`,
         });
       }

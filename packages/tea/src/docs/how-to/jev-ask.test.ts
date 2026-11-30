@@ -60,8 +60,8 @@ import {
   type JevOk,
   type JevRequest,
   type JevTimerMsg,
-  type ResilientState,
 } from "@demlik/tea/jev";
+import type { resilientCall } from "@demlik/tea/resilience";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -70,7 +70,10 @@ export type Verdict =
 
 export interface ExpenseState {
   /** The knob's own slice — resilient-call's, so a rehydrate is free. */
-  readonly resilience: ResilientState<JevRequest<Questions>, JevOk<Questions>>;
+  readonly resilience: resilientCall.State<
+    JevRequest<Questions>,
+    JevOk<Questions>
+  >;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -285,8 +288,11 @@ export const reviewAsk = createJevAsk({
 });
 
 export interface LedgerState {
-  readonly category: ResilientState<JevRequest<Questions>, JevOk<Questions>>;
-  readonly review: ResilientState<
+  readonly category: resilientCall.State<
+    JevRequest<Questions>,
+    JevOk<Questions>
+  >;
+  readonly review: resilientCall.State<
     JevRequest<ReviewQuestions>,
     JevOk<ReviewQuestions>
   >;
