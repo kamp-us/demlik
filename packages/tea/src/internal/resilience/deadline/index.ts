@@ -62,30 +62,11 @@ import type {
 } from "../../../index";
 import { subId } from "../../../index";
 
-/**
- * One deadline, as a battery lists it. `atMs` is the absolute target — epoch
- * milliseconds (the `Date.now()` / `Date.parse(...)` scale), NOT a relative
- * delay. `id` names the deadline inside its list: it rides on the dispatched
- * Msg so a reducer can tell WHICH deadline fired, and a registry-backed timer
- * (a DO alarm slot) keys its entry on it.
- *
- * It is plain data — it becomes part of the `deadline` Sub's `deps`, which the
- * engine hashes — and is not itself a running Sub.
- */
-export type DeadlineSub<N extends string | undefined = undefined> = {
-  readonly id: SubId;
-  readonly _tag: "deadline";
-  readonly atMs: number;
-} & DeadlineOpts<N>;
-
-/**
- * The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines
- * to arm. Name it in `types.sub` for a machine that arms deadlines.
- */
-export type DeadlinesSub<N extends string | undefined = undefined> = Sub<
-  "deadline",
-  readonly DeadlineSub<N>[]
->;
+// The engine's `Sub`, under a name `deadline`'s own `Sub` does not shadow inside
+// its namespace. An import alias is not enough: the declaration bundler writes
+// the alias back as the original name, and `deadline.Subs` would then read the
+// namespace's own `Sub`.
+type EngineSub<Tag extends string, Deps> = Sub<Tag, Deps>;
 
 /**
  * The `deps` of a `deadline` Sub: the list, or `null` when it is empty — an
@@ -109,65 +90,6 @@ export function deadlinesSub<S, N extends string | undefined = undefined>(
 ): DepKeyedSub<S, DeadlinesSub<N>> {
   return { _tag: "deadline", deps: (state) => deadlines(select(state)) };
 }
-
-/**
- * Additive options the `deadlineSub` factory folds onto the Sub literal. This
- * is the extension seam (invariant 5 — composition by reduction): future fields
- * — `repeatMs` for a re-arming deadline, `jitterMs` for spread, etc. — land HERE
- * as optional members, and every existing call site keeps compiling because the
- * factory's third parameter is optional and the fields are `readonly` optionals
- * on `DeadlineSub`. Callers are insulated from the concrete `DeadlineSub` shape:
- * they ask for what they need by name, never positionally, so a shape extension
- * never rewrites the ~13 `deadlineSub(id, atMs)` call sites.
- *
- * The first field to land here is {@link DeadlineOpts.name} — the knob name the
- * dispatched Msg tag is derived from — and it landed exactly that way: one
- * optional member, zero rewritten call sites.
- */
-export type DeadlineOpts<N extends string | undefined = undefined> = {
-  /**
-   * The knob this deadline belongs to. Present → the dispatched Msg's tag is
-   * `` `${name}_deadline` ``; absent → the tag stays the bare
-   * `"deadline_exceeded"` every machine wired before this field is already
-   * handling. `N` is the name as a TYPE as well as a value, so a consumer's
-   * cell key and the Msg type are derived from one place and cannot drift.
-   *
-   * Name a deadline when a machine arms more than one family of them. The Sub
-   * *id* was already scoped (`` `${name}:deadline:${key}` ``); this scopes the
-   * Msg the Sub dispatches, which is what a reducer cell keys off.
-   */
-  readonly name?: N;
-};
-
-/**
- * The Msg the deadline dispatches when the wall clock crosses `atMs`. Exported
- * as a tagged shape so consumers can union it into their machine's Msg type and
- * handle it in a reducer cell. `id` lets a reducer disambiguate WHICH deadline
- * fired when a machine arms several at once; `atMs` echoes the target the timer
- * was scheduled against (useful for assertions / observability).
- *
- * Snake-shaped `"deadline_exceeded"` matches the tagged-Msg style this module's
- * orchestrator requested; the actor-in-name PascalCase convention
- * (`TimerFiredDeadline`) is the consumer's to apply at their own boundary if
- * they prefer — `deadlineExceeded(...)` only fixes the wire shape, not the
- * consumer's local dialect.
- */
-export type DeadlineExceeded<N extends string | undefined = undefined> = {
-  readonly _tag: DeadlineMsgType<N>;
-  readonly id: string;
-  readonly atMs: number;
-};
-
-/**
- * The dispatched Msg's tag, derived from the deadline's optional name. A named
- * deadline speaks `` `${N}_deadline` ``; an unnamed one speaks the bare
- * `"deadline_exceeded"` literal, which is what `DeadlineExceeded` with no type
- * argument still means — so every machine wired before the name existed keeps
- * the exact type it had.
- */
-export type DeadlineMsgType<N extends string | undefined> = N extends string
-  ? `${N}_deadline`
-  : "deadline_exceeded";
 
 /**
  * Build a deadline literal. Pure data — no clock read, no timer; the timer
@@ -196,29 +118,6 @@ export function deadlineSub<N extends string | undefined = undefined>(
 ): DeadlineSub<N> {
   return { ...opts, id: subId(id), _tag: "deadline", atMs };
 }
-
-/**
- * The host-plugged timer backing. Given the deadline's stable `id`, its
- * absolute `atMs`, and the Msg to fire, arm the platform-appropriate timer
- * (DO alarm registry, `setTimeout`, fake timer) and return a cleanup that
- * cancels the pending fire.
- *
- * `id` is the deadline's own id — a registry-backed host (the DO alarm slot)
- * keys its entry on `id` so the cleanup deletes the EXACT entry it armed. A
- * `setTimeout`-backed host ignores `id` (the closure holds the handle).
- *
- * The host computes the gap itself: `atMs - Date.now()` is the REMAINING time.
- * On a host that just rehydrated after hibernation that gap is the shrunken
- * remainder — the deadline is NOT reset to its full length. That recomputation
- * is the reason `atMs` rides on the Sub as an absolute instant rather than a
- * delay: the anchor is what every backing agrees on.
- */
-export type ArmTimer<M> = (
-  id: SubId,
-  atMs: number,
-  msg: M,
-  dispatch: (msg: M) => void,
-) => () => void;
 
 /**
  * Build the `deadline` runner from a host-plugged `armTimer`. This module owns
@@ -372,3 +271,197 @@ export function nextTimer<N extends string | undefined = undefined>(
     msg: deadlineExceeded(soonest.id, soonest.atMs, soonest.name),
   };
 }
+
+// ===========================================================================
+// The concept — ONE export (ADR 0047). Verbs are its members; its types ride
+// on it as a type-only namespace (R3, R4).
+// ===========================================================================
+
+/**
+ * Absolute wall-clock deadlines as plain data and one `deadline` Sub. `sub(id,
+ * atMs)` builds one deadline, a machine lists them in `subs(select)`, and the
+ * runner (`subscribe`, or `subscribeWith(armTimer)` for a host whose timer is
+ * not `setTimeout`) arms each for its remaining time and dispatches
+ * `exceeded(id, atMs)` when it passes. `nextTimer(list, nowMs)` hands the
+ * soonest of a list to the engine's built-in `timer` Sub instead.
+ *
+ * @example
+ * ```ts
+ * import { deadline } from "@demlik/tea/resilience";
+ *
+ * // In a machine: arm whatever deadlines the State lists.
+ * //   subs: [deadline.subs((s: State) => s.due.map((d) => deadline.sub(d.id, d.atMs)))],
+ * // Where it runs: run(machine, { subscribe: { deadline: deadline.subscribe } })
+ * const reminder = deadline.sub("reminder", Date.now() + 900_000);
+ * ```
+ */
+export const deadline = {
+  /** The Msg a deadline dispatches when its `atMs` passes. */
+  exceeded: deadlineExceeded,
+  /** The tag of that Msg: `deadline_exceeded`, or `<name>_deadline` for a named deadline. */
+  msgType: deadlineMsgType,
+  /** Build one deadline: a stable `id` and the absolute `atMs` it fires at. */
+  sub: deadlineSub,
+  /** The `subs` entry of a machine: arms whatever deadlines `select` lists at a State. */
+  subs: deadlinesSub,
+  /** The `deadline` runner on `setTimeout`. */
+  subscribe: subscribeDeadline,
+  /** The `deadline` runner on a host-plugged timer (a Durable Object alarm, a fake timer). */
+  subscribeWith,
+  /** The soonest of a list as the `timer` Sub's deps, counted down from `nowMs`; `null` when the list is empty. */
+  nextTimer,
+  /** The `setTimeout`-backed timer `subscribe` is built on. */
+  armTimer: setTimeoutArmTimer,
+};
+
+/** The types of a deadline. A type-only namespace: no value lives here (ADR 0047, R3 and R4). */
+export declare namespace deadline {
+  /**
+   * Overall deadline knob — a budget of IN-PROCESS time per in-flight call.
+   *
+   * The budget is charged in elapsed time this process actually observed, not by
+   * a position on the host's wall clock. Time in which no process exists — a DO
+   * eviction, a crash between attempts, a redeploy — is NOT charged: `resume`
+   * re-anchors every live call's charging clock, so downtime lands outside every
+   * segment. A timeout therefore means "the tool took too long", never "the host
+   * was away too long" (#144).
+   */
+  interface Config {
+    /** Budget of in-process time from the moment a call starts, in ms. */
+    readonly ms: number;
+  }
+
+  /**
+   * Additive options the `deadlineSub` factory folds onto the Sub literal. This
+   * is the extension seam (invariant 5 — composition by reduction): future fields
+   * — `repeatMs` for a re-arming deadline, `jitterMs` for spread, etc. — land HERE
+   * as optional members, and every existing call site keeps compiling because the
+   * factory's third parameter is optional and the fields are `readonly` optionals
+   * on `Sub`. Callers are insulated from the concrete `Sub` shape:
+   * they ask for what they need by name, never positionally, so a shape extension
+   * never rewrites the ~13 `deadlineSub(id, atMs)` call sites.
+   *
+   * The first field to land here is {@link Opts.name} — the knob name the
+   * dispatched Msg tag is derived from — and it landed exactly that way: one
+   * optional member, zero rewritten call sites.
+   */
+  type Opts<N extends string | undefined = undefined> = {
+    /**
+     * The knob this deadline belongs to. Present → the dispatched Msg's tag is
+     * `` `${name}_deadline` ``; absent → the tag stays the bare
+     * `"deadline_exceeded"` every machine wired before this field is already
+     * handling. `N` is the name as a TYPE as well as a value, so a consumer's
+     * cell key and the Msg type are derived from one place and cannot drift.
+     *
+     * Name a deadline when a machine arms more than one family of them. The Sub
+     * *id* was already scoped (`` `${name}:deadline:${key}` ``); this scopes the
+     * Msg the Sub dispatches, which is what a reducer cell keys off.
+     */
+    readonly name?: N;
+  };
+
+  /**
+   * One deadline, as a battery lists it. `atMs` is the absolute target — epoch
+   * milliseconds (the `Date.now()` / `Date.parse(...)` scale), NOT a relative
+   * delay. `id` names the deadline inside its list: it rides on the dispatched
+   * Msg so a reducer can tell WHICH deadline fired, and a registry-backed timer
+   * (a DO alarm slot) keys its entry on it.
+   *
+   * It is plain data — it becomes part of the `deadline` Sub's `deps`, which the
+   * engine hashes — and is not itself a running Sub.
+   */
+  type Sub<N extends string | undefined = undefined> = {
+    readonly id: SubId;
+    readonly _tag: "deadline";
+    readonly atMs: number;
+  } & Opts<N>;
+
+  /**
+   * The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines
+   * to arm. Name it in `types.sub` for a machine that arms deadlines.
+   */
+  type Subs<N extends string | undefined = undefined> = EngineSub<
+    "deadline",
+    readonly Sub<N>[]
+  >;
+
+  /**
+   * The Msg the deadline dispatches when the wall clock crosses `atMs`. Exported
+   * as a tagged shape so consumers can union it into their machine's Msg type and
+   * handle it in a reducer cell. `id` lets a reducer disambiguate WHICH deadline
+   * fired when a machine arms several at once; `atMs` echoes the target the timer
+   * was scheduled against (useful for assertions / observability).
+   *
+   * Snake-shaped `"deadline_exceeded"` matches the tagged-Msg style this module's
+   * orchestrator requested; the actor-in-name PascalCase convention
+   * (`TimerFiredDeadline`) is the consumer's to apply at their own boundary if
+   * they prefer — `deadlineExceeded(...)` only fixes the wire shape, not the
+   * consumer's local dialect.
+   */
+  type Exceeded<N extends string | undefined = undefined> = {
+    readonly _tag: MsgType<N>;
+    readonly id: string;
+    readonly atMs: number;
+  };
+
+  /**
+   * The dispatched Msg's tag, derived from the deadline's optional name. A named
+   * deadline speaks `` `${N}_deadline` ``; an unnamed one speaks the bare
+   * `"deadline_exceeded"` literal, which is what `DeadlineExceeded` with no type
+   * argument still means — so every machine wired before the name existed keeps
+   * the exact type it had.
+   */
+  type MsgType<N extends string | undefined> = N extends string
+    ? `${N}_deadline`
+    : "deadline_exceeded";
+
+  /**
+   * The host-plugged timer backing. Given the deadline's stable `id`, its
+   * absolute `atMs`, and the Msg to fire, arm the platform-appropriate timer
+   * (DO alarm registry, `setTimeout`, fake timer) and return a cleanup that
+   * cancels the pending fire.
+   *
+   * `id` is the deadline's own id — a registry-backed host (the DO alarm slot)
+   * keys its entry on `id` so the cleanup deletes the EXACT entry it armed. A
+   * `setTimeout`-backed host ignores `id` (the closure holds the handle).
+   *
+   * The host computes the gap itself: `atMs - Date.now()` is the REMAINING time.
+   * On a host that just rehydrated after hibernation that gap is the shrunken
+   * remainder — the deadline is NOT reset to its full length. That recomputation
+   * is the reason `atMs` rides on the Sub as an absolute instant rather than a
+   * delay: the anchor is what every backing agrees on.
+   */
+  type ArmTimer<M> = (
+    id: SubId,
+    atMs: number,
+    msg: M,
+    dispatch: (msg: M) => void,
+  ) => () => void;
+
+  /**
+   * The plain-data error a deadline-failed call settles with. A `{_tag, ...}`
+   * sentinel — NEVER a `new Error(...)` — so the slice stays JSON-serializable
+   * (Error objects round-trip to `{}` and carry a stack trace, both of which break
+   * the slice's durability invariant). `id` / `atMs` echo the timer that fired so
+   * a consumer can attribute the failure to its deadline.
+   */
+  type ExceededError = {
+    readonly _tag: "deadline_exceeded";
+    readonly id: string;
+    readonly atMs: number;
+  };
+}
+
+/** Internal short names of the `deadline` types, for the compositions behind it. Not public. */
+export type DeadlineConfig = deadline.Config;
+export type DeadlineOpts<N extends string | undefined = undefined> =
+  deadline.Opts<N>;
+export type DeadlineSub<N extends string | undefined = undefined> =
+  deadline.Sub<N>;
+export type DeadlinesSub<N extends string | undefined = undefined> =
+  deadline.Subs<N>;
+export type DeadlineExceeded<N extends string | undefined = undefined> =
+  deadline.Exceeded<N>;
+export type DeadlineMsgType<N extends string | undefined> = deadline.MsgType<N>;
+export type ArmTimer<M> = deadline.ArmTimer<M>;
+export type DeadlineExceededError = deadline.ExceededError;

@@ -621,14 +621,13 @@ export function createThrottledInput<V, C extends Cmd>(
  *     `max(0, atMs - now)`, dispatches the deadline Msg, returns a cleanup that
  *     clears them. The consumer passes it to `run`:
  *     `subscribe: { deadline: subscribeThrottledInput }`.
- *   - `throttledInputSettled` (= `../deadline`'s `deadlineExceeded`) +
- *     `ThrottledInputSettled` (= `DeadlineExceeded`) — the settle-timer Msg
- *     constructor and type the consumer handles via `onFlush`. Sharing one
+ *   - `throttledInputSettled` (= `../deadline`'s `deadlineExceeded`) — the
+ *     settle-timer Msg constructor; its Msg is `deadline.Exceeded`, which the
+ *     consumer handles via `onFlush`. Sharing one
  *     constructor with the runner keeps the two from drifting; the
  *     reducer reads `msg.atMs` as the `at` it threads into `onFlush`.
  */
 export {
-  type DeadlineExceeded as ThrottledInputSettled,
   deadlineExceeded as throttledInputSettled,
   subscribeDeadline as subscribeThrottledInput,
 } from "../../resilience/deadline";

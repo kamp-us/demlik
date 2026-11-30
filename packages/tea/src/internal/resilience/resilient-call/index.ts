@@ -173,7 +173,9 @@ import {
   onSuccess,
 } from "../circuit-breaker";
 import {
+  type DeadlineConfig,
   type DeadlineExceeded,
+  type DeadlineExceededError,
   type DeadlineSub,
   deadlineSub,
   nextTimer,
@@ -192,22 +194,13 @@ import {
 // The brick knobs are `circuitBreaker.Config`, `rateLimit.Config` and
 // `ttlCache.Config`, each declared with its brick. The compositions that take
 // one still import its short name from here.
-export type { CacheConfig, CircuitConfig, RateLimitConfig };
-
-/**
- * Overall deadline knob — a budget of IN-PROCESS time per in-flight call.
- *
- * The budget is charged in elapsed time this process actually observed, not by
- * a position on the host's wall clock. Time in which no process exists — a DO
- * eviction, a crash between attempts, a redeploy — is NOT charged: `resume`
- * re-anchors every live call's charging clock, so downtime lands outside every
- * segment. A timeout therefore means "the tool took too long", never "the host
- * was away too long" (#144).
- */
-export interface DeadlineConfig {
-  /** Budget of in-process time from the moment a call starts, in ms. */
-  readonly ms: number;
-}
+export type {
+  CacheConfig,
+  CircuitConfig,
+  DeadlineConfig,
+  DeadlineExceededError,
+  RateLimitConfig,
+};
 
 // ===========================================================================
 // The Msg-name family — one `name` derives the Cmd and both settle Msgs.
@@ -563,19 +556,6 @@ export type DeadlineNameOf<N extends string = DefaultResilientName> =
  */
 export type ResilientTimerMsg<N extends string = DefaultResilientName> =
   DeadlineExceeded<DeadlineNameOf<N>>;
-
-/**
- * The plain-data error a deadline-failed call settles with. A `{_tag, ...}`
- * sentinel — NEVER a `new Error(...)` — so the slice stays JSON-serializable
- * (Error objects round-trip to `{}` and carry a stack trace, both of which break
- * the slice's durability invariant). `id` / `atMs` echo the timer that fired so
- * a consumer can attribute the failure to its deadline.
- */
-export type DeadlineExceededError = {
-  readonly _tag: "deadline_exceeded";
-  readonly id: string;
-  readonly atMs: number;
-};
 
 // ===========================================================================
 // Internal brick-policy derivation — config → the L1 policy shapes.

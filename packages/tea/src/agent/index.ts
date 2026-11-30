@@ -124,7 +124,6 @@ import {
 import {
   type DeadlineSub,
   type DeadlinesSub,
-  deadlineSub,
   deadlinesSub,
   subscribeDeadline,
 } from "../internal/resilience/deadline";
@@ -1854,14 +1853,6 @@ export function createAgent<
   };
 }
 
-/**
- * Re-export the deadline primitives so consumers (and tests) wire one import:
- * `subscribeDeadline` is the `deadline` runner, `deadlinesSub` a machine's
- * `subs` entry, and `deadlineSub` builds the entry both composed wrappers'
- * `subs` list.
- */
-export { subscribeDeadline, deadlineSub, deadlinesSub };
-export type { DeadlineSub, DeadlinesSub };
 export type {
   EndedRun,
   MonitoredRunCmd,

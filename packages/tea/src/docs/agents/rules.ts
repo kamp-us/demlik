@@ -79,7 +79,7 @@ export const rules: readonly Rule[] = [
   },
   {
     when: "The host must wake the machine at its next deadline after the call ends",
-    use: "deadlinesSub, deadlineExceeded",
+    use: "deadline.subs, deadline.exceeded",
     from: "@demlik/tea/resilience",
     page: "docs/how-to/make-durable.md#5-end-each-call-and-return-the-next-alarm",
     instead:

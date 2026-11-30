@@ -26,14 +26,17 @@ import {
 import { memoryJournal } from "../../mem";
 import { fileJournal } from "../../node";
 import { eventSourcedStore } from "../../persistence";
-import {
-  type DeadlinesSub,
-  deadlineExceeded,
-  deadlineSub,
-  deadlinesSub,
-} from "../../resilience";
+import { deadline } from "../../resilience";
 import type { Journal } from "../journal";
 import { durableView, messageId } from "./durable-log/format";
+
+// The short names this fixture uses, each a member of `deadline`.
+const {
+  exceeded: deadlineExceeded,
+  sub: deadlineSub,
+  subs: deadlinesSub,
+} = deadline;
+type DeadlinesSub = deadline.Subs;
 
 const state = z.object({
   steps: z.array(z.number()),
