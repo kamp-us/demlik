@@ -132,11 +132,28 @@ describe("200 profile lookups under three lifetimes", () => {
 // takes `ttlCache.subscribe` for it, and each tick folds `ttlCache.EvictMsg` into a sweep.
 type Sweeping = { cache: ttlCache.State<string>; sweeps: number };
 type SweepMsg = ttlCache.EvictMsg | { _tag: "put"; key: string; ttlMs: number };
-const sweeping = defineMachine<Sweeping, SweepMsg>({
-  init: (loaded) => [loaded ?? { cache: ttlCache.init<string>(), sweeps: 0 }, []],
+const sweeping = defineMachine({
+  types: {
+    model: {} as Sweeping,
+    msg: {} as SweepMsg,
+    sub: {} as ttlCache.EvictionSub,
+  },
+  init: (loaded) => [
+    loaded ?? { cache: ttlCache.init<string>(), sweeps: 0 },
+    [],
+  ],
   update: {
-    put: (s, m) => [{ ...s, cache: ttlCache.set(s.cache, m.key, m.key, Date.now(), m.ttlMs) }, []],
-    cache_evict: (s) => [{ cache: ttlCache.evictExpired(s.cache, Date.now()), sweeps: s.sweeps + 1 }, []],
+    put: (s, m) => [
+      { ...s, cache: ttlCache.set(s.cache, m.key, m.key, Date.now(), m.ttlMs) },
+      [],
+    ],
+    cache_evict: (s) => [
+      {
+        cache: ttlCache.evictExpired(s.cache, Date.now()),
+        sweeps: s.sweeps + 1,
+      },
+      [],
+    ],
   },
   subs: [ttlCache.evictionSub("profiles", 1_000)],
 });
@@ -146,7 +163,9 @@ describe("the periodic sweep, wired through run", () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
     try {
-      const rt = await run(sweeping, { subscribe: { cache: ttlCache.subscribe } }).ready;
+      const rt = await run(sweeping, {
+        subscribe: { cache: ttlCache.subscribe },
+      }).ready;
       for (let id = 0; id < USERS; id++) {
         await rt.dispatch({ _tag: "put", key: `user:${id}`, ttlMs: ttlOf(id) });
       }
@@ -155,10 +174,14 @@ describe("the periodic sweep, wired through run", () => {
       await vi.advanceTimersByTimeAsync(1);
       // At 1 s the 1 s entries have lapsed and the sweep drops them.
       expect(rt.getState().sweeps).toBe(1);
-      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(USERS - Math.ceil(USERS / 3));
+      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(
+        USERS - Math.ceil(USERS / 3),
+      );
       await vi.advanceTimersByTimeAsync(4_000);
       expect(rt.getState().sweeps).toBe(5);
-      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(Math.floor(USERS / 3));
+      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(
+        Math.floor(USERS / 3),
+      );
       await rt.stop();
     } finally {
       vi.useRealTimers();
