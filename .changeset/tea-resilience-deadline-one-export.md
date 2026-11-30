@@ -15,6 +15,7 @@
 - `DeadlineSub<N>` is `deadline.Sub<N>`, `DeadlinesSub<N>` is `deadline.Subs<N>`, `DeadlineOpts<N>` is `deadline.Opts<N>`, `DeadlineExceeded<N>` is `deadline.Exceeded<N>`, `DeadlineMsgType<N>` is `deadline.MsgType<N>` and `ArmTimer<M>` is `deadline.ArmTimer<M>`.
 - `ResilientCallDeadlineConfig` is `deadline.Config`, and `DeadlineExceededError` is `deadline.ExceededError`.
 - `deadlines(list)` is internal. The `deadlines(state)` verb of a resilient call, a poller or a monitored run is unchanged.
+- `@demlik/tea/timing` no longer exports the type `ThrottledInputSettled`. It was `DeadlineExceeded` under a second name: write `deadline.Exceeded` from `@demlik/tea/resilience`.
 - `@demlik/tea/agent` no longer re-exports `subscribeDeadline`, `deadlineSub`, `deadlinesSub`, `DeadlineSub` or `DeadlinesSub`: import `deadline` from `@demlik/tea/resilience`.
 
 Before:

@@ -1092,7 +1092,7 @@ old_subpath	old_name	old_kind	concept_export	disposition	consumer_used	guide_nam
 ./timing	ThrottledInputKnob	Interface	throttledInput	internal	0	0	internal
 ./timing	ThrottledInputNoCache	Interface	throttledInput	internal	0	0	internal
 ./timing	throttledInputSettled	Function	throttledInput	design	0	0	throttledInput.settled
-./timing	ThrottledInputSettled	Type	throttledInput	internal	0	0	internal
+./timing	ThrottledInputSettled	Type	(duplicate)	deleted:duplicate	0	0	deleted
 ./timing	ThrottledInputSub	Type	throttledInput	internal	0	0	internal
 ./timing	ThrottledInputWithCache	Interface	throttledInput	internal	0	0	internal
 ./work-queue	claimNextOp	Function	workQueue	internal	0	0	internal
