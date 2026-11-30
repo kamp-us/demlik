@@ -162,28 +162,28 @@ import {
   get as cacheGet,
   set as cacheSet,
   initCache,
-  type TtlCache,
+  type ttlCache,
 } from "../cache";
 import {
   type CircuitConfig,
-  type CircuitState,
   canPass,
+  type circuitBreaker,
   initCircuit,
   onFailure,
   onSuccess,
 } from "../circuit-breaker";
 import {
   type DeadlineConfig,
-  type DeadlineExceeded,
   type DeadlineExceededError,
   type DeadlineSub,
+  type deadline,
   deadlineSub,
   nextTimer,
 } from "../deadline";
 import {
   initBucket,
   type RateLimitConfig,
-  type TokenBucket,
+  type rateLimit,
   tryConsume,
 } from "../rate-limit";
 
@@ -212,11 +212,6 @@ export type {
  * stay the vocabulary of every knob that passes no name.
  */
 export const DEFAULT_RESILIENT_NAME = "resilient";
-/**
- * The Msg-name family a resilient call uses when it is given no name:
- * `resilient`.
- */
-export type DefaultResilientName = typeof DEFAULT_RESILIENT_NAME;
 
 // The default family IS the protocol's `MsgType.Resilient*` vocabulary, not a
 // parallel spelling of it. These three lines fail to compile the moment the two
@@ -230,159 +225,9 @@ const _errIsProtocol: typeof MsgType.ResilientErr =
   `${DEFAULT_RESILIENT_NAME}_run_err` as const;
 void [_runIsProtocol, _okIsProtocol, _errIsProtocol];
 
-/** The run Cmd's `_tag` for the `N` family. */
-export type ResilientRunType<N extends string> = `${N}_run`;
-/** The success settle Msg's `_tag` for the `N` family — minted by the engine. */
-export type ResilientOkType<N extends string> = `${N}_run_ok`;
-/** The failure settle Msg's `_tag` for the `N` family — minted by the engine. */
-export type ResilientErrType<N extends string> = `${N}_run_err`;
-
-/**
- * The resilience knob. EVERY field is optional: omit a brick and its gate is
- * skipped entirely (the slice still carries a default brick state so the shape
- * stays uniform across configs, but the gate is never consulted). An empty
- * config `{}` is a valid pass-through — a bare effect with no resilience at all.
- *
- * `N` is the knob's Msg-name family (see {@link ResilientName}); it is carried on
- * the config so the run Cmd and the two settle Msgs are named from ONE place.
- */
-export interface ResilientConfig<N extends string = DefaultResilientName> {
-  /**
-   * What this knob's Cmd and settle Msgs are called: `<name>_run`, and the
-   * `<name>_run_ok` / `<name>_run_err` the engine mints from the run handler's
-   * outcome. Omit it and the family is `resilient` — `resilient_run` /
-   * `resilient_run_ok` / `resilient_run_err`.
-   *
-   * Name a knob when a machine holds more than one of the resilient family.
-   * Two unnamed knobs meet in ONE `resilient_run_ok` cell whose payload is the union
-   * of both results, and the consumer discriminates by hand on `key` — which the
-   * type checker cannot see. Under distinct names each knob settles into its own
-   * cell, already narrowed to its own payload.
-   *
-   * The name is a value AND a type: the settle Msg types are generic in `N`, and
-   * `N` is not inferable from `I` / `R`, so an opted-in knob spells all three
-   * type arguments — `createResilientCall<In, Out, "jev">({ name: "jev", … })`.
-   * The `name` field is typed at `N`, so the two cannot drift apart.
-   */
-  readonly name?: N;
-  /**
-   * The backoff brick. Omit and a failure is terminal (no backoff, no timer).
-   *
-   * Any bound the `../retry-backoff` union admits: a count (`RetryPolicy`), a
-   * wall-clock outage budget (`DurationRetryPolicy`), or explicit
-   * `unbounded: true`. A duration bound needs no extra wiring: every path that
-   * records a failure already holds the instant it was observed as DATA —
-   * `settle`'s `msg.at` (stamped at the interpret boundary) and `gate`'s `at`
-   * (the caller's `attempt` / the retry timer's `atMs`) — so the streak clock
-   * is fed from a Msg, never from a `Date.now()` inside a verb (invariant 2).
-   */
-  readonly retry?: AnyRetryPolicy;
-  readonly circuit?: CircuitConfig;
-  readonly rateLimit?: RateLimitConfig;
-  readonly cache?: CacheConfig;
-  readonly deadline?: DeadlineConfig;
-}
-
 // ===========================================================================
 // Slice — the Model field this knob owns. A flat record of brick states.
 // ===========================================================================
-
-/**
- * What is left of one call's deadline budget, and where the currently open
- * charging segment starts. Plain data, so it persists with the rest of the slice
- * — but the DURABLE fact is `remainingMs`, a duration, never an instant.
- *
- * The accounting has one rule, applied at every transition that carries a clock
- * (`attempt`'s `at`, a settle Msg's `at`, a timer's `atMs`): charge the segment
- * that just closed and open a new one at the same instant —
- * `remainingMs -= at - chargingSinceMs; chargingSinceMs = at`. See {@link charge}.
- *
- * `chargingSinceMs` is an IN-PROCESS anchor, not a persisted deadline. It is
- * meaningful only while the process that wrote it is alive, and `resume` re-bases
- * it on every live call before anything reads it after a reload — which is what
- * keeps downtime out of the budget. Nothing derives a timeout from it across a
- * resume; the only durable answer to "how much budget is left" is `remainingMs`.
- *
- * `remainingMs` is `0` when the `deadline` brick is absent, which is also the
- * "no cap armed" reading `subs` uses — a call with a real budget always has
- * `remainingMs > 0`, because `gate` settles a call whose budget reached zero
- * rather than letting it enter `running`.
- */
-export interface CallBudget {
-  /** In-process ms left when the open segment started. `0` = no deadline brick. */
-  readonly remainingMs: number;
-  /** The instant the open segment started, on the clock of the process that opened it. */
-  readonly chargingSinceMs: number;
-}
-
-/**
- * Per-key call phase. `key` indexes a logical call; several can be in flight at
- * once (the generalization of the example's single `url`). Discriminated on
- * `phase` so each phase carries only its own data (pattern 11):
- *
- *   - `idle`          — never attempted, or fully settled and forgotten.
- *   - `running`       — the effect Cmd is out; awaiting `settle`.
- *                       Carries the deadline budget ({@link CallBudget}) and the
- *                       last `input` so a retry can re-issue it.
- *   - `waiting_retry` — a transient failure backed off; the retry timer is armed
- *                       for `retryAtMs`. Carries `input` for the re-attempt, and
- *                       the same budget — backoff is in-process time, so it is
- *                       charged like an attempt.
- *   - `circuit_open`  — the breaker fast-failed this attempt. Terminal for this
- *                       call until the consumer re-attempts after cooldown.
- *   - `succeeded`     — settled OK. `result` is the value the port produced.
- *   - `failed`        — settled Err (out of retries, or no retry brick). `error`
- *                       carries the last failure.
- */
-export type CallPhase<I, R> =
-  | { readonly phase: "idle" }
-  | {
-      readonly phase: "running";
-      readonly input: I;
-      readonly budget: CallBudget;
-    }
-  | {
-      readonly phase: "waiting_retry";
-      readonly input: I;
-      readonly retryAtMs: number;
-      readonly budget: CallBudget;
-    }
-  | { readonly phase: "circuit_open" }
-  | { readonly phase: "succeeded"; readonly result: R }
-  | { readonly phase: "failed"; readonly error: unknown };
-
-/**
- * The slice. `circuit` / `bucket` are SHARED across keys (one downstream target
- * → one breaker, one bucket). `retry` and `cache` are PER KEY (each logical call
- * has its own backoff count + cached result), as is the per-call `CallPhase`.
- * Every field is plain data → the whole slice serializes into a `Store<S>`.
- *
- * `retry` / `cache` keep a default brick value even when the corresponding
- * config brick is omitted, so the slice shape is identical regardless of which
- * bricks the consumer enabled — the verbs simply never consult the unused brick.
- */
-export interface ResilientState<I, R> {
-  readonly circuit: CircuitState;
-  readonly bucket: TokenBucket;
-  /**
-   * Per-key backoff counter. Entries minted by `backoff` are `TimedRetryState`s
-   * (they carry the streak's `firstFailureAtMs`, since every failure path holds
-   * the observation instant); the field is typed at the `RetryState` supertype
-   * because a key that has never failed has no streak, and a slice persisted
-   * before the origin existed rehydrates without one. Still plain data.
-   */
-  readonly retry: Readonly<Record<string, RetryState>>;
-  readonly cache: TtlCache<R>;
-  readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-  /**
-   * The instant of the latest clocked transition this slice saw — the `at` of
-   * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.
-   * `timer` counts the soonest deadline down from it, so the built-in `timer`
-   * Sub gets a relative `ms` without anything reading a clock. `0` until the
-   * first clocked transition.
-   */
-  readonly clockMs: number;
-}
 
 // ===========================================================================
 // Cmds + Msgs the knob speaks. Generic over the port input `I`.
@@ -530,32 +375,6 @@ export interface SettleResult<I, R, N extends string = DefaultResilientName> {
   readonly cmds: readonly RunCmd<I, N, R>[];
   readonly outcome: SettleOutcome<R>;
 }
-
-/**
- * The deadline Msg tag this knob's timers dispatch, derived from its name the
- * same way the settle Msgs are. The DEFAULT family keeps the bare
- * `"deadline_exceeded"` literal.
- */
-export type ResilientDeadlineType<N extends string = DefaultResilientName> =
-  N extends DefaultResilientName ? "deadline_exceeded" : `${N}_deadline`;
-
-/**
- * The name a deadline carries for the `N` family — `undefined` for the
- * default family (no name at all, so the bare literal is dispatched), the name
- * itself otherwise. One conditional, so the value and {@link
- * ResilientDeadlineType} can never disagree about which family is unnamed.
- */
-export type DeadlineNameOf<N extends string = DefaultResilientName> =
-  N extends DefaultResilientName ? undefined : N;
-
-/**
- * The retry / deadline timer Msg — a `DeadlineExceeded` whose tag is this
- * knob's ({@link ResilientDeadlineType}), keyed by the call `key` through the
- * Sub `id`. Bare `ResilientTimerMsg` is the default family's, so it is the same
- * `DeadlineExceeded` it has always been.
- */
-export type ResilientTimerMsg<N extends string = DefaultResilientName> =
-  DeadlineExceeded<DeadlineNameOf<N>>;
 
 // ===========================================================================
 // Internal brick-policy derivation — config → the L1 policy shapes.
@@ -1240,3 +1059,241 @@ export function liftResilience<
 ): readonly [S, readonly C[]] {
   return liftSlice("resilience", state, result);
 }
+
+// ===========================================================================
+// The concept — one export, `resilientCall`, carrying its members and types.
+// ===========================================================================
+
+/**
+ * The resilient-call concept: `resilientCall(config)` builds the knob — plain
+ * functions you call from your own `update` (ADR 0022), not a machine you mount.
+ * `init` seeds the slice, `attempt` / `resume` open a call, `settle` /
+ * `settleFailed` close one, `onTimer` answers a fired timer, `deadlines` and
+ * `timer` arm the next one, and `run` is the `Cmd.define`d effect it emits.
+ * `cmd` and `DEFAULT_NAME` ride on it as members, and so do the knob's own types
+ * (`resilientCall.Config`, `.State`, `.Phase`, `.Budget`, `.TimerMsg`, …), so the
+ * whole concept is one import.
+ *
+ * @example
+ * import { resilientCall } from "@demlik/tea/resilience";
+ *
+ * resilientCall<string, string>({ cache: { ttlMs: 1_000 } }).init();
+ */
+export const resilientCall = Object.assign(createResilientCall, {
+  /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */
+  cmd: runCmdDef,
+  /** The Msg-name family an unnamed knob speaks — `resilient`, literally. */
+  DEFAULT_NAME: DEFAULT_RESILIENT_NAME,
+} as const);
+
+export declare namespace resilientCall {
+  /**
+   * The resilience knob. EVERY field is optional: omit a brick and its gate is
+   * skipped entirely (the slice still carries a default brick state so the shape
+   * stays uniform across configs, but the gate is never consulted). An empty
+   * config `{}` is a valid pass-through — a bare effect with no resilience at all.
+   *
+   * `N` is the knob's Msg-name family (see {@link ResilientName}); it is carried on
+   * the config so the run Cmd and the two settle Msgs are named from ONE place.
+   */
+  interface Config<N extends string = DefaultName> {
+    /**
+     * What this knob's Cmd and settle Msgs are called: `<name>_run`, and the
+     * `<name>_run_ok` / `<name>_run_err` the engine mints from the run handler's
+     * outcome. Omit it and the family is `resilient` — `resilient_run` /
+     * `resilient_run_ok` / `resilient_run_err`.
+     *
+     * Name a knob when a machine holds more than one of the resilient family.
+     * Two unnamed knobs meet in ONE `resilient_run_ok` cell whose payload is the union
+     * of both results, and the consumer discriminates by hand on `key` — which the
+     * type checker cannot see. Under distinct names each knob settles into its own
+     * cell, already narrowed to its own payload.
+     *
+     * The name is a value AND a type: the settle Msg types are generic in `N`, and
+     * `N` is not inferable from `I` / `R`, so an opted-in knob spells all three
+     * type arguments — `createResilientCall<In, Out, "jev">({ name: "jev", … })`.
+     * The `name` field is typed at `N`, so the two cannot drift apart.
+     */
+    readonly name?: N;
+    /**
+     * The backoff brick. Omit and a failure is terminal (no backoff, no timer).
+     *
+     * Any bound the `../retry-backoff` union admits: a count (`RetryPolicy`), a
+     * wall-clock outage budget (`DurationRetryPolicy`), or explicit
+     * `unbounded: true`. A duration bound needs no extra wiring: every path that
+     * records a failure already holds the instant it was observed as DATA —
+     * `settle`'s `msg.at` (stamped at the interpret boundary) and `gate`'s `at`
+     * (the caller's `attempt` / the retry timer's `atMs`) — so the streak clock
+     * is fed from a Msg, never from a `Date.now()` inside a verb (invariant 2).
+     */
+    readonly retry?: AnyRetryPolicy;
+    readonly circuit?: circuitBreaker.Config;
+    readonly rateLimit?: rateLimit.Config;
+    readonly cache?: ttlCache.Config;
+    readonly deadline?: deadline.Config;
+  }
+
+  /**
+   * The Msg-name family a resilient call uses when it is given no name:
+   * `resilient`.
+   */
+  type DefaultName = typeof DEFAULT_RESILIENT_NAME;
+
+  /** The run Cmd's `_tag` for the `N` family. */
+  type RunType<N extends string> = `${N}_run`;
+  /** The success settle Msg's `_tag` for the `N` family — minted by the engine. */
+  type OkType<N extends string> = `${N}_run_ok`;
+  /** The failure settle Msg's `_tag` for the `N` family — minted by the engine. */
+  type ErrType<N extends string> = `${N}_run_err`;
+
+  /**
+   * What is left of one call's deadline budget, and where the currently open
+   * charging segment starts. Plain data, so it persists with the rest of the slice
+   * — but the DURABLE fact is `remainingMs`, a duration, never an instant.
+   *
+   * The accounting has one rule, applied at every transition that carries a clock
+   * (`attempt`'s `at`, a settle Msg's `at`, a timer's `atMs`): charge the segment
+   * that just closed and open a new one at the same instant —
+   * `remainingMs -= at - chargingSinceMs; chargingSinceMs = at`. See {@link charge}.
+   *
+   * `chargingSinceMs` is an IN-PROCESS anchor, not a persisted deadline. It is
+   * meaningful only while the process that wrote it is alive, and `resume` re-bases
+   * it on every live call before anything reads it after a reload — which is what
+   * keeps downtime out of the budget. Nothing derives a timeout from it across a
+   * resume; the only durable answer to "how much budget is left" is `remainingMs`.
+   *
+   * `remainingMs` is `0` when the `deadline` brick is absent, which is also the
+   * "no cap armed" reading `subs` uses — a call with a real budget always has
+   * `remainingMs > 0`, because `gate` settles a call whose budget reached zero
+   * rather than letting it enter `running`.
+   */
+  interface Budget {
+    /** In-process ms left when the open segment started. `0` = no deadline brick. */
+    readonly remainingMs: number;
+    /** The instant the open segment started, on the clock of the process that opened it. */
+    readonly chargingSinceMs: number;
+  }
+
+  /**
+   * Per-key call phase. `key` indexes a logical call; several can be in flight at
+   * once (the generalization of the example's single `url`). Discriminated on
+   * `phase` so each phase carries only its own data (pattern 11):
+   *
+   *   - `idle`          — never attempted, or fully settled and forgotten.
+   *   - `running`       — the effect Cmd is out; awaiting `settle`.
+   *                       Carries the deadline budget ({@link Budget}) and the
+   *                       last `input` so a retry can re-issue it.
+   *   - `waiting_retry` — a transient failure backed off; the retry timer is armed
+   *                       for `retryAtMs`. Carries `input` for the re-attempt, and
+   *                       the same budget — backoff is in-process time, so it is
+   *                       charged like an attempt.
+   *   - `circuit_open`  — the breaker fast-failed this attempt. Terminal for this
+   *                       call until the consumer re-attempts after cooldown.
+   *   - `succeeded`     — settled OK. `result` is the value the port produced.
+   *   - `failed`        — settled Err (out of retries, or no retry brick). `error`
+   *                       carries the last failure.
+   */
+  type Phase<I, R> =
+    | { readonly phase: "idle" }
+    | {
+        readonly phase: "running";
+        readonly input: I;
+        readonly budget: Budget;
+      }
+    | {
+        readonly phase: "waiting_retry";
+        readonly input: I;
+        readonly retryAtMs: number;
+        readonly budget: Budget;
+      }
+    | { readonly phase: "circuit_open" }
+    | { readonly phase: "succeeded"; readonly result: R }
+    | { readonly phase: "failed"; readonly error: unknown };
+
+  /**
+   * The slice. `circuit` / `bucket` are SHARED across keys (one downstream target
+   * → one breaker, one bucket). `retry` and `cache` are PER KEY (each logical call
+   * has its own backoff count + cached result), as is the per-call `Phase`.
+   * Every field is plain data → the whole slice serializes into a `Store<S>`.
+   *
+   * `retry` / `cache` keep a default brick value even when the corresponding
+   * config brick is omitted, so the slice shape is identical regardless of which
+   * bricks the consumer enabled — the verbs simply never consult the unused brick.
+   */
+  interface State<I, R> {
+    readonly circuit: circuitBreaker.State;
+    readonly bucket: rateLimit.TokenBucket;
+    /**
+     * Per-key backoff counter. Entries minted by `backoff` are `TimedRetryState`s
+     * (they carry the streak's `firstFailureAtMs`, since every failure path holds
+     * the observation instant); the field is typed at the `RetryState` supertype
+     * because a key that has never failed has no streak, and a slice persisted
+     * before the origin existed rehydrates without one. Still plain data.
+     */
+    readonly retry: Readonly<Record<string, RetryState>>;
+    readonly cache: ttlCache.State<R>;
+    readonly calls: Readonly<Record<string, Phase<I, R>>>;
+    /**
+     * The instant of the latest clocked transition this slice saw — the `at` of
+     * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.
+     * `timer` counts the soonest deadline down from it, so the built-in `timer`
+     * Sub gets a relative `ms` without anything reading a clock. `0` until the
+     * first clocked transition.
+     */
+    readonly clockMs: number;
+  }
+
+  /**
+   * The deadline Msg tag this knob's timers dispatch, derived from its name the
+   * same way the settle Msgs are. The DEFAULT family keeps the bare
+   * `"deadline_exceeded"` literal.
+   */
+  type DeadlineType<N extends string = DefaultName> = N extends DefaultName
+    ? "deadline_exceeded"
+    : `${N}_deadline`;
+
+  /**
+   * The name a deadline carries for the `N` family — `undefined` for the
+   * default family (no name at all, so the bare literal is dispatched), the name
+   * itself otherwise. One conditional, so the value and {@link
+   * DeadlineType} can never disagree about which family is unnamed.
+   */
+  type DeadlineNameOf<N extends string = DefaultName> = N extends DefaultName
+    ? undefined
+    : N;
+
+  /**
+   * The retry / deadline timer Msg — a `deadline.Exceeded` whose tag is this
+   * knob's ({@link DeadlineType}), keyed by the call `key` through the
+   * Sub `id`. Bare `TimerMsg` is the default family's, so it is the same
+   * `deadline.Exceeded` it has always been.
+   */
+  type TimerMsg<N extends string = DefaultName> = deadline.Exceeded<
+    DeadlineNameOf<N>
+  >;
+}
+
+/**
+ * Internal short names of the `resilientCall` types, for the compositions
+ * behind it. Not public.
+ */
+export type ResilientConfig<N extends string = DefaultResilientName> =
+  resilientCall.Config<N>;
+/**
+ * The slice a resilient call owns: a flat record of its bricks' states and its
+ * calls, plain data you keep in your Model. It is `resilientCall.State`, under
+ * the name `ask` forwards and the compositions behind it import.
+ */
+export type ResilientState<I, R> = resilientCall.State<I, R>;
+export type CallPhase<I, R> = resilientCall.Phase<I, R>;
+export type CallBudget = resilientCall.Budget;
+export type DefaultResilientName = resilientCall.DefaultName;
+export type ResilientRunType<N extends string> = resilientCall.RunType<N>;
+export type ResilientOkType<N extends string> = resilientCall.OkType<N>;
+export type ResilientErrType<N extends string> = resilientCall.ErrType<N>;
+export type ResilientDeadlineType<N extends string = DefaultResilientName> =
+  resilientCall.DeadlineType<N>;
+export type DeadlineNameOf<N extends string = DefaultResilientName> =
+  resilientCall.DeadlineNameOf<N>;
+export type ResilientTimerMsg<N extends string = DefaultResilientName> =
+  resilientCall.TimerMsg<N>;
