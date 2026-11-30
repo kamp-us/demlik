@@ -25,14 +25,7 @@ import {
   tryInterpret,
 } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
-import {
-  get as cacheGet,
-  set as cacheSet,
-  circuitBreaker,
-  initCache,
-  rateLimit,
-  type TtlCache,
-} from "@demlik/tea/resilience";
+import { circuitBreaker, rateLimit, ttlCache } from "@demlik/tea/resilience";
 import {
   defaultRetryPolicy,
   initRetry,
@@ -63,7 +56,7 @@ interface State {
   circuit: circuitBreaker.State;
   bucket: rateLimit.TokenBucket;
   retry: RetryState;
-  cache: TtlCache<string>;
+  cache: ttlCache.State<string>;
 }
 
 // === Msgs: note `at` rides on every time-driven Msg ===
@@ -92,7 +85,7 @@ function attempt(
   at: number,
 ): readonly [State, readonly DoFetch[]] {
   // 1) Serve from cache if still fresh — no effect at all.
-  const cached = cacheGet(state.cache, url, at);
+  const cached = ttlCache.get(state.cache, url, at);
   if (cached !== undefined) {
     return [
       { ...state, phase: "succeeded", url, body: cached, error: null },
@@ -173,7 +166,7 @@ export const resilientFetch = defineMachine({
             circuit: circuitBreaker.init(),
             bucket: rateLimit.initBucket(10, 5, 0), // 10 tokens, refill 5/sec
             retry: initRetry(),
-            cache: initCache<string>(),
+            cache: ttlCache.init<string>(),
           },
           [],
         ],
@@ -188,7 +181,7 @@ export const resilientFetch = defineMachine({
           s.circuit,
           circuitBreaker.defaultPolicy,
         ), // success closes the breaker
-        cache: cacheSet(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
+        cache: ttlCache.set(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
         retry: initRetry(), // reset the retry counter
         phase: "succeeded",
         body: m.body,

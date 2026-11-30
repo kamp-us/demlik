@@ -38,14 +38,13 @@
  */
 
 export * from "../internal/resilience/authed-call";
-export * from "../internal/resilience/cache";
+export { ttlCache } from "../internal/resilience/cache";
 export { circuitBreaker } from "../internal/resilience/circuit-breaker";
 export * from "../internal/resilience/deadline";
 export { rateLimit } from "../internal/resilience/rate-limit";
 // `resilient-call`, enumerated rather than starred, so its `DeadlineConfig`
 // keeps its qualified published name.
 export type {
-  CacheConfig,
   CallBudget,
   CallPhase,
   DeadlineConfig as ResilientCallDeadlineConfig,

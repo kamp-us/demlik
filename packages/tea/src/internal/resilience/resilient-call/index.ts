@@ -158,6 +158,7 @@ import {
 } from "../../../retry-backoff";
 import { unchecked } from "../../schema";
 import {
+  type CacheConfig,
   get as cacheGet,
   set as cacheSet,
   initCache,
@@ -191,13 +192,7 @@ import {
 // The brick knobs are `circuitBreaker.Config`, `rateLimit.Config` and
 // `ttlCache.Config`, each declared with its brick. The compositions that take
 // one still import its short name from here.
-export type { CircuitConfig, RateLimitConfig };
-
-/** Per-entry TTL cache knob. */
-export interface CacheConfig {
-  /** How long a cached success stays fresh, in ms. */
-  readonly ttlMs: number;
-}
+export type { CacheConfig, CircuitConfig, RateLimitConfig };
 
 /**
  * Overall deadline knob — a budget of IN-PROCESS time per in-flight call.

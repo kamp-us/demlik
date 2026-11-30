@@ -125,4 +125,12 @@ export const rules: readonly Rule[] = [
     instead:
       "a hand-rolled counter and timestamp in State; keep rateLimit.initBucket(...) or rateLimit.initWindow(...) in the Model and fold tryConsume or record at each call",
   },
+  {
+    when: "Serve a recent answer instead of calling again, and let old answers expire",
+    use: "ttlCache.get, ttlCache.set",
+    from: "@demlik/tea/resilience",
+    page: "docs/reference/resilience.md",
+    instead:
+      "a Map of values and timestamps in State; keep ttlCache.init() in the Model, set each value with its ttlMs, get it at the current time and sweep with evictExpired",
+  },
 ] satisfies readonly Rule[];
