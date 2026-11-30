@@ -333,7 +333,7 @@ interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
   /** Circuit breaker around the page fetch (one upstream → one breaker). */
   readonly circuit?: circuitBreaker.Config;
   /** Overall wall-clock deadline per individual page fetch. */
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
   /**
    * The cursor the walk fetches first. For an offset API this is typically `0`;
    * for a token API, whatever sentinel the API treats as "page one" (often

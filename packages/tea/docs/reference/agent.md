@@ -21,7 +21,7 @@ These are the ones to read first:
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 | [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (166)
+## Exports (161)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -79,10 +79,6 @@ These are the ones to read first:
 | [`contentParts`](#contentParts) | Function | experimental | A message's content as parts — a string reads as one text part, so an adapter maps one shape whichever it was handed. |
 | [`Conversation`](#Conversation) | Interface | experimental | The agentic-stage conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
 | [`createAgent`](#createAgent) | Function | experimental | Assemble an agent from `config` — the model, the stages it walks, and how a tool call is turned into a command — and get back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it into one machine you hand to `run`, which is the layer to reach for only once `defineAgent` cannot express the run you want — a newcomer starts there, not here. |
-| [`deadlinesSub`](#deadlinesSub) | Function | experimental | The `subs` entry that arms whatever deadlines `select` lists at a state: subs: [deadlinesSub((s: State) => rc.subs(s.resilience))], // run(machine, { subscribe: { deadline: subscribeDeadline } }) |
-| [`DeadlinesSub`](#DeadlinesSub) | Type | experimental | The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines to arm. |
-| [`deadlineSub`](#deadlineSub) | Function | experimental | Build a deadline literal. |
-| [`DeadlineSub`](#DeadlineSub) | Type | experimental | One deadline, as a battery lists it. |
 | [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself, which is the entry point a newcomer picks, `createAgent` being the layer underneath that you drop to only to walk a stage pipeline of your own. |
 | [`DefineAgentCompaction`](#DefineAgentCompaction) | Type | experimental | The lid's compaction budget: when a transcript is too long, and how much of it survives the fold. |
 | [`DefineAgentConfig`](#DefineAgentConfig) | Interface | experimental | What `defineAgent` takes: the model, the tools and the instructions, plus the four optional guards that stop a run — `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff ladder, and `continueWhen`, the caller's rule for refusing an early finish. |
@@ -146,7 +142,6 @@ These are the ones to read first:
 | [`SnapshotInterpret`](#SnapshotInterpret) | Type | experimental | The CONFIG-DERIVED snapshot obligation on `toMachine`'s `toolInterpret`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
 | [`StreamingModel`](#StreamingModel) | Type | experimental | The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`. |
-| [`subscribeDeadline`](#subscribeDeadline) | Variable | experimental | The `deadline` runner for the DEFAULT `setTimeout` backing. |
 | [`TaggedFailure`](#TaggedFailure) | Type | experimental | The failure arm typed against a KNOWN tag union — `{ kind, reason }` beside each arm of `E`, distributed, so a `switch` on `_tag` narrows the payload and an unhandled tag is a compile error. |
 | [`TextPart`](#TextPart) | Interface | experimental | A run of text. |
 | [`tool`](#tool) | Function | experimental | Declare one tool the model may call — its name, the schemas for its arguments and result, the failures it may return and the handler that runs it — and get back a `Cmd<T, Ok, E>` definition, whose `Ok` is what `ok` parses and whose `E` is the `err` tag union, that you pass to `toolRouter` or `defineAgent`. |
@@ -1368,58 +1363,6 @@ function createAgent<
 ): AgentKnob<Stage, P, O, R, TC, false, false, D>
 ```
 
-<a id="deadlinesSub"></a>
-
-### `deadlinesSub`
-
-```ts
-function deadlinesSub<S, N extends string | undefined = undefined>(
-  select: (state: S) => readonly DeadlineSub<N>[],
-): {
-  readonly _tag: "deadline";
-  /**
-   * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
-   * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
-   * correctly. Pure (invariant 2). Plain JSON-compatible data only
-   * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
-   * `Error` or class instance rather than collapsing them onto one id.
-   */
-  readonly deps: (state: S) => readonly DeadlineSub<N>[] | null | undefined;
-}
-```
-
-<a id="DeadlinesSub"></a>
-
-### `DeadlinesSub`
-
-```ts
-type DeadlinesSub<N extends string | undefined = undefined> = Sub<"deadline", readonly DeadlineSub<N>[]>
-```
-
-<a id="deadlineSub"></a>
-
-### `deadlineSub`
-
-```ts
-function deadlineSub<N extends string | undefined = undefined>(
-  id: string,
-  atMs: number,
-  opts?: DeadlineOpts<N>,
-): DeadlineSub<N>
-```
-
-<a id="DeadlineSub"></a>
-
-### `DeadlineSub`
-
-```ts
-type DeadlineSub<N extends string | undefined = undefined> = {
-  readonly _tag: "deadline";
-  readonly atMs: number;
-  readonly id: SubId;
-} & DeadlineOpts<N>
-```
-
 <a id="defineAgent"></a>
 
 ### `defineAgent`
@@ -2357,18 +2300,6 @@ function status<Stage, P extends string, O extends Record<P, unknown>, R>(
 
 ```ts
 type StreamingModel<Msg, T = unknown> = (messages: readonly Msg[], stream: ModelStream) => Promise<T>
-```
-
-<a id="subscribeDeadline"></a>
-
-### `subscribeDeadline`
-
-```ts
-const subscribeDeadline: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
-  ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
-) => Dispose
 ```
 
 <a id="TaggedFailure"></a>

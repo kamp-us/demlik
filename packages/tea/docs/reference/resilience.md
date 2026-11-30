@@ -8,11 +8,10 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (66)
+## Exports (50)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`ArmTimer`](#ArmTimer) | Type | battery | The host-plugged timer backing. |
 | [`AuthedCall`](#AuthedCall) | Type | battery | The shape `createAuthedCall` returns — useful for typing a held knob. |
 | [`AuthedCmd`](#AuthedCmd) | Type | battery | The two effects this knob emits: resilient-call's run, token-refresh's mint. |
 | [`AuthedConfig`](#AuthedConfig) | Type | battery | The authed-call knob. |
@@ -23,30 +22,18 @@ import { … } from "@demlik/tea/resilience";
 | [`createAuthedCall`](#createAuthedCall) | Function | battery | Build an authed-call knob from `config`. |
 | [`createResilientCall`](#createResilientCall) | Function | battery | Build a resilient-call knob from `config`. |
 | [`createTokenRefresh`](#createTokenRefresh) | Function | battery | The knob: hand it a config, get back the slice initializer and the pure verbs, plus the `refresh_token` Cmd def (`run`) to list in `cmds`. |
-| [`deadlineExceeded`](#deadlineExceeded) | Function | battery | Construct the Msg the deadline dispatches. |
-| [`DeadlineExceeded`](#DeadlineExceeded) | Type | battery | The Msg the deadline dispatches when the wall clock crosses `atMs`. |
-| [`DeadlineExceededError`](#DeadlineExceededError) | Type | battery | The plain-data error a deadline-failed call settles with. |
-| [`deadlineMsgType`](#deadlineMsgType) | Function | battery | The one place the named tag is spelled. |
-| [`DeadlineMsgType`](#DeadlineMsgType) | Type | battery | The dispatched Msg's tag, derived from the deadline's optional name. |
+| [`deadline`](#deadline) | Variable and namespace | battery | Absolute wall-clock deadlines as plain data and one `deadline` Sub. |
 | [`DeadlineNameOf`](#DeadlineNameOf) | Type | battery | The name a deadline carries for the `N` family — `undefined` for the default family (no name at all, so the bare literal is dispatched), the name itself otherwise. |
-| [`DeadlineOpts`](#DeadlineOpts) | Type | battery | Additive options the `deadlineSub` factory folds onto the Sub literal. |
-| [`deadlines`](#deadlines) | Function | battery | The `deps` of a `deadline` Sub: the list, or `null` when it is empty — an empty list is a Sub with nothing to arm, and an off Sub is not a live one (`driveToDone` reads live Subs to tell a waiting machine from a stalled one). |
-| [`deadlinesSub`](#deadlinesSub) | Function | battery | The `subs` entry that arms whatever deadlines `select` lists at a state: subs: [deadlinesSub((s: State) => rc.subs(s.resilience))], // run(machine, { subscribe: { deadline: subscribeDeadline } }) |
-| [`DeadlinesSub`](#DeadlinesSub) | Type | battery | The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines to arm. |
-| [`deadlineSub`](#deadlineSub) | Function | battery | Build a deadline literal. |
-| [`DeadlineSub`](#DeadlineSub) | Type | battery | One deadline, as a battery lists it. |
 | [`DEFAULT_RESILIENT_NAME`](#DEFAULT_RESILIENT_NAME) | Variable | battery | The family every unnamed knob speaks: `resilient_run` / `resilient_run_ok` / `resilient_run_err`. |
 | [`DefaultResilientName`](#DefaultResilientName) | Type | battery | The Msg-name family a resilient call uses when it is given no name: `resilient`. |
 | [`FailMsg`](#FailMsg) | Type | battery | The Msg the engine mints when a resilient call's handler fails: `<name>_run_err`, carrying the Cmd and the error. |
 | [`initTokenRefresh`](#initTokenRefresh) | Function | battery | The starting slice: no token held, not stale. |
 | [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`liftResilience`](#liftResilience) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`. |
-| [`nextTimer`](#nextTimer) | Function | battery | The built-in `timer` Sub's deps for the SOONEST deadline in `list`, counted from `nowMs`; `null` when the list is empty (no timer armed). |
 | [`rateLimit`](#rateLimit) | Variable and namespace | battery | The rate-limit battery: a token bucket that smooths bursts and a sliding window that is exact at the edge, both as pure state plus ops over a clock the caller injects. |
 | [`refreshToken`](#refreshToken) | Variable | battery | The Cmd this knob emits to ask the runtime to mint a fresh token. |
 | [`refreshTokenCmd`](#refreshTokenCmd) | Function | battery | Construct a `refresh_token` Cmd. |
 | [`RefreshTokenCmd`](#RefreshTokenCmd) | Type | battery | The `refresh_token` Cmd value that `refreshTokenCmd` builds. |
-| [`ResilientCallDeadlineConfig`](#ResilientCallDeadlineConfig) | Interface | battery | Overall deadline knob — a budget of IN-PROCESS time per in-flight call. |
 | [`ResilientConfig`](#ResilientConfig) | Interface | battery | The resilience knob. |
 | [`ResilientDeadlineType`](#ResilientDeadlineType) | Type | battery | The deadline Msg tag this knob's timers dispatch, derived from its name the same way the settle Msgs are. |
 | [`ResilientErrType`](#ResilientErrType) | Type | battery | The failure settle Msg's `_tag` for the `N` family — minted by the engine. |
@@ -61,12 +48,9 @@ import { … } from "@demlik/tea/resilience";
 | [`runCmdDef`](#runCmdDef) | Function | battery | The one effect this knob emits: "run the work for `key` with `input`". |
 | [`RunCmdDef`](#RunCmdDef) | Type | battery | The type of the `Cmd.define` definition that `runCmdDef` returns for a resilient call's run Cmd. |
 | [`RunErr`](#RunErr) | Type | battery | The failures a run handler may return (ADR 0021). |
-| [`setTimeoutArmTimer`](#setTimeoutArmTimer) | Function | battery | The `setTimeout` timer backing — for node / browser / any host whose timer is a plain `setTimeout`. |
 | [`SettleMsg`](#SettleMsg) | Type | battery | What `settle` reads off a settled Msg: the call's `key` (on `cmd`), the engine's `at`, and the handler's `value` or `error`. |
 | [`SettleOutcome`](#SettleOutcome) | Type | battery | How a settled call ended — the third thing `settle` hands back, and the only place the port's value can be read from. |
 | [`SettleResult`](#SettleResult) | Interface | battery | What `settle` returns: the settled slice, the Cmds it emitted, and the SettleOutcome. |
-| [`subscribeDeadline`](#subscribeDeadline) | Variable | battery | The `deadline` runner for the DEFAULT `setTimeout` backing. |
-| [`subscribeWith`](#subscribeWith) | Function | battery | Build the `deadline` runner from a host-plugged `armTimer`. |
 | [`SucceedMsg`](#SucceedMsg) | Type | battery | The settle Msgs the engine mints from a run handler's outcome: `<name>_run_ok` carrying the handler's `value`, `<name>_run_err` carrying its declared `error`. |
 | [`Token`](#Token) | Interface | battery | A minted credential: the opaque `value` to send on the wire, and the absolute `expiresAt` (epoch milliseconds — the `Date.now()` scale) the issuer stamped it with. |
 | [`TokenRefresh`](#TokenRefresh) | Type | battery | The shape `createTokenRefresh` returns — useful for typing a held knob. |
@@ -80,14 +64,6 @@ import { … } from "@demlik/tea/resilience";
 | [`UnauthorizedError`](#UnauthorizedError) | Type | battery | The plain-data error a 401 we cannot fix settles with. |
 
 ## Declarations
-
-<a id="ArmTimer"></a>
-
-### `ArmTimer`
-
-```ts
-type ArmTimer<M> = (id: SubId, atMs: number, msg: M, dispatch: (msg: M) => void) => () => void
-```
 
 <a id="AuthedCall"></a>
 
@@ -666,58 +642,189 @@ function createTokenRefresh(
 }
 ```
 
-<a id="deadlineExceeded"></a>
+<a id="deadline"></a>
 
-### `deadlineExceeded`
-
-```ts
-function deadlineExceeded<N extends string | undefined = undefined>(
-  id: string,
-  atMs: number,
-  name?: N,
-): DeadlineExceeded<N>
-```
-
-<a id="DeadlineExceeded"></a>
-
-### `DeadlineExceeded`
+### `deadline`
 
 ```ts
-type DeadlineExceeded<N extends string | undefined = undefined> = {
-  readonly _tag: DeadlineMsgType<N>;
-  readonly atMs: number;
-  readonly id: string;
+const deadline: {
+  /** The `setTimeout`-backed timer `subscribe` is built on. */
+  armTimer: <N extends string | undefined = undefined>() => ArmTimer<DeadlineExceeded<N>>;
+  /** The Msg a deadline dispatches when its `atMs` passes. */
+  exceeded: <N extends string | undefined = undefined>(
+    id: string,
+    atMs: number,
+    name?: N,
+  ) => DeadlineExceeded<N>;
+  /** The tag of that Msg: `deadline_exceeded`, or `<name>_deadline` for a named deadline. */
+  msgType: <N extends string | undefined>(name?: N) => deadline.MsgType<N>;
+  /** The soonest of a list as the `timer` Sub's deps, counted down from `nowMs`; `null` when the list is empty. */
+  nextTimer: <N extends string | undefined = undefined>(
+    list: readonly DeadlineSub<N>[],
+    nowMs: number,
+  ) => TimerDeps<DeadlineExceeded<N>> | null;
+  /** Build one deadline: a stable `id` and the absolute `atMs` it fires at. */
+  sub: <N extends string | undefined = undefined>(
+    id: string,
+    atMs: number,
+    opts?: DeadlineOpts<N>,
+  ) => DeadlineSub<N>;
+  /** The `subs` entry of a machine: arms whatever deadlines `select` lists at a State. */
+  subs: <S, N extends string | undefined = undefined>(
+    select: (state: S) => readonly DeadlineSub<N>[],
+  ) => {
+    readonly _tag: "deadline";
+    /**
+     * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
+     * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
+     * correctly. Pure (invariant 2). Plain JSON-compatible data only
+     * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
+     * `Error` or class instance rather than collapsing them onto one id.
+     */
+    readonly deps: (state: S) => readonly Sub<N>[] | null | undefined;
+  };
+  /** The `deadline` runner on `setTimeout`. */
+  subscribe: <N extends string | undefined = undefined>(
+    sub: DeadlinesSub<N>,
+    ctx: unknown,
+    dispatch: (msg: DeadlineExceeded<N>) => void,
+  ) => Dispose;
+  /** The `deadline` runner on a host-plugged timer (a Durable Object alarm, a fake timer). */
+  subscribeWith: <N extends string | undefined = undefined>(
+    armTimer: ArmTimer<DeadlineExceeded<N>>,
+  ) => (
+    sub: DeadlinesSub<N>,
+    ctx: unknown,
+    dispatch: (msg: DeadlineExceeded<N>) => void,
+  ) => Dispose;
 }
-```
 
-<a id="DeadlineExceededError"></a>
+namespace deadline {
+  /**
+   * Overall deadline knob — a budget of IN-PROCESS time per in-flight call.
+   *
+   * The budget is charged in elapsed time this process actually observed, not by
+   * a position on the host's wall clock. Time in which no process exists — a DO
+   * eviction, a crash between attempts, a redeploy — is NOT charged: `resume`
+   * re-anchors every live call's charging clock, so downtime lands outside every
+   * segment. A timeout therefore means "the tool took too long", never "the host
+   * was away too long" (#144).
+   */
+  interface Config {
+    /** Budget of in-process time from the moment a call starts, in ms. */
+    readonly ms: number;
+  }
 
-### `DeadlineExceededError`
+  /**
+   * Additive options the `deadlineSub` factory folds onto the Sub literal. This
+   * is the extension seam (invariant 5 — composition by reduction): future fields
+   * — `repeatMs` for a re-arming deadline, `jitterMs` for spread, etc. — land HERE
+   * as optional members, and every existing call site keeps compiling because the
+   * factory's third parameter is optional and the fields are `readonly` optionals
+   * on `Sub`. Callers are insulated from the concrete `Sub` shape:
+   * they ask for what they need by name, never positionally, so a shape extension
+   * never rewrites the ~13 `deadlineSub(id, atMs)` call sites.
+   *
+   * The first field to land here is Opts.name — the knob name the
+   * dispatched Msg tag is derived from — and it landed exactly that way: one
+   * optional member, zero rewritten call sites.
+   */
+  type Opts<N extends string | undefined = undefined> = {
+    /**
+     * The knob this deadline belongs to. Present → the dispatched Msg's tag is
+     * `` `${name}_deadline` ``; absent → the tag stays the bare
+     * `"deadline_exceeded"` every machine wired before this field is already
+     * handling. `N` is the name as a TYPE as well as a value, so a consumer's
+     * cell key and the Msg type are derived from one place and cannot drift.
+     *
+     * Name a deadline when a machine arms more than one family of them. The Sub
+     * *id* was already scoped (`` `${name}:deadline:${key}` ``); this scopes the
+     * Msg the Sub dispatches, which is what a reducer cell keys off.
+     */
+    readonly name?: N;
+  }
 
-```ts
-type DeadlineExceededError = {
-  readonly _tag: "deadline_exceeded";
-  readonly atMs: number;
-  readonly id: string;
+  /**
+   * One deadline, as a battery lists it. `atMs` is the absolute target — epoch
+   * milliseconds (the `Date.now()` / `Date.parse(...)` scale), NOT a relative
+   * delay. `id` names the deadline inside its list: it rides on the dispatched
+   * Msg so a reducer can tell WHICH deadline fired, and a registry-backed timer
+   * (a DO alarm slot) keys its entry on it.
+   *
+   * It is plain data — it becomes part of the `deadline` Sub's `deps`, which the
+   * engine hashes — and is not itself a running Sub.
+   */
+  type Sub<N extends string | undefined = undefined> = {
+    readonly _tag: "deadline";
+    readonly atMs: number;
+    readonly id: SubId;
+  } & deadline.Opts<N>
+
+  /**
+   * The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines
+   * to arm. Name it in `types.sub` for a machine that arms deadlines.
+   */
+  type Subs<N extends string | undefined = undefined> = EngineSub<"deadline", readonly deadline.Sub<N>[]>
+
+  /**
+   * The Msg the deadline dispatches when the wall clock crosses `atMs`. Exported
+   * as a tagged shape so consumers can union it into their machine's Msg type and
+   * handle it in a reducer cell. `id` lets a reducer disambiguate WHICH deadline
+   * fired when a machine arms several at once; `atMs` echoes the target the timer
+   * was scheduled against (useful for assertions / observability).
+   *
+   * Snake-shaped `"deadline_exceeded"` matches the tagged-Msg style this module's
+   * orchestrator requested; the actor-in-name PascalCase convention
+   * (`TimerFiredDeadline`) is the consumer's to apply at their own boundary if
+   * they prefer — `deadlineExceeded(...)` only fixes the wire shape, not the
+   * consumer's local dialect.
+   */
+  type Exceeded<N extends string | undefined = undefined> = {
+    readonly _tag: deadline.MsgType<N>;
+    readonly atMs: number;
+    readonly id: string;
+  }
+
+  /**
+   * The dispatched Msg's tag, derived from the deadline's optional name. A named
+   * deadline speaks `` `${N}_deadline` ``; an unnamed one speaks the bare
+   * `"deadline_exceeded"` literal, which is what `DeadlineExceeded` with no type
+   * argument still means — so every machine wired before the name existed keeps
+   * the exact type it had.
+   */
+  type MsgType<N extends string | undefined> = N extends string ? `${N}_deadline` : "deadline_exceeded"
+
+  /**
+   * The host-plugged timer backing. Given the deadline's stable `id`, its
+   * absolute `atMs`, and the Msg to fire, arm the platform-appropriate timer
+   * (DO alarm registry, `setTimeout`, fake timer) and return a cleanup that
+   * cancels the pending fire.
+   *
+   * `id` is the deadline's own id — a registry-backed host (the DO alarm slot)
+   * keys its entry on `id` so the cleanup deletes the EXACT entry it armed. A
+   * `setTimeout`-backed host ignores `id` (the closure holds the handle).
+   *
+   * The host computes the gap itself: `atMs - Date.now()` is the REMAINING time.
+   * On a host that just rehydrated after hibernation that gap is the shrunken
+   * remainder — the deadline is NOT reset to its full length. That recomputation
+   * is the reason `atMs` rides on the Sub as an absolute instant rather than a
+   * delay: the anchor is what every backing agrees on.
+   */
+  type ArmTimer<M> = (id: SubId, atMs: number, msg: M, dispatch: (msg: M) => void) => () => void
+
+  /**
+   * The plain-data error a deadline-failed call settles with. A `{_tag, ...}`
+   * sentinel — NEVER a `new Error(...)` — so the slice stays JSON-serializable
+   * (Error objects round-trip to `{}` and carry a stack trace, both of which break
+   * the slice's durability invariant). `id` / `atMs` echo the timer that fired so
+   * a consumer can attribute the failure to its deadline.
+   */
+  type ExceededError = {
+    readonly _tag: "deadline_exceeded";
+    readonly atMs: number;
+    readonly id: string;
+  }
 }
-```
-
-<a id="deadlineMsgType"></a>
-
-### `deadlineMsgType`
-
-```ts
-function deadlineMsgType<N extends string | undefined>(
-  name?: N,
-): DeadlineMsgType<N>
-```
-
-<a id="DeadlineMsgType"></a>
-
-### `DeadlineMsgType`
-
-```ts
-type DeadlineMsgType<N extends string | undefined> = N extends string ? `${N}_deadline` : "deadline_exceeded"
 ```
 
 <a id="DeadlineNameOf"></a>
@@ -726,89 +833,6 @@ type DeadlineMsgType<N extends string | undefined> = N extends string ? `${N}_de
 
 ```ts
 type DeadlineNameOf<N extends string = DefaultResilientName> = N extends DefaultResilientName ? undefined : N
-```
-
-<a id="DeadlineOpts"></a>
-
-### `DeadlineOpts`
-
-```ts
-type DeadlineOpts<N extends string | undefined = undefined> = {
-  /**
-   * The knob this deadline belongs to. Present → the dispatched Msg's tag is
-   * `` `${name}_deadline` ``; absent → the tag stays the bare
-   * `"deadline_exceeded"` every machine wired before this field is already
-   * handling. `N` is the name as a TYPE as well as a value, so a consumer's
-   * cell key and the Msg type are derived from one place and cannot drift.
-   *
-   * Name a deadline when a machine arms more than one family of them. The Sub
-   * *id* was already scoped (`` `${name}:deadline:${key}` ``); this scopes the
-   * Msg the Sub dispatches, which is what a reducer cell keys off.
-   */
-  readonly name?: N;
-}
-```
-
-<a id="deadlines"></a>
-
-### `deadlines`
-
-```ts
-function deadlines<N extends string | undefined = undefined>(
-  list: readonly DeadlineSub<N>[],
-): readonly DeadlineSub<N>[] | null
-```
-
-<a id="deadlinesSub"></a>
-
-### `deadlinesSub`
-
-```ts
-function deadlinesSub<S, N extends string | undefined = undefined>(
-  select: (state: S) => readonly DeadlineSub<N>[],
-): {
-  readonly _tag: "deadline";
-  /**
-   * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
-   * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
-   * correctly. Pure (invariant 2). Plain JSON-compatible data only
-   * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
-   * `Error` or class instance rather than collapsing them onto one id.
-   */
-  readonly deps: (state: S) => readonly DeadlineSub<N>[] | null | undefined;
-}
-```
-
-<a id="DeadlinesSub"></a>
-
-### `DeadlinesSub`
-
-```ts
-type DeadlinesSub<N extends string | undefined = undefined> = Sub<"deadline", readonly DeadlineSub<N>[]>
-```
-
-<a id="deadlineSub"></a>
-
-### `deadlineSub`
-
-```ts
-function deadlineSub<N extends string | undefined = undefined>(
-  id: string,
-  atMs: number,
-  opts?: DeadlineOpts<N>,
-): DeadlineSub<N>
-```
-
-<a id="DeadlineSub"></a>
-
-### `DeadlineSub`
-
-```ts
-type DeadlineSub<N extends string | undefined = undefined> = {
-  readonly _tag: "deadline";
-  readonly atMs: number;
-  readonly id: SubId;
-} & DeadlineOpts<N>
 ```
 
 <a id="DEFAULT_RESILIENT_NAME"></a>
@@ -882,17 +906,6 @@ function liftResilience<
   state: S,
   result: readonly [ResilientState<I, R>, readonly C[]],
 ): readonly [S, readonly C[]]
-```
-
-<a id="nextTimer"></a>
-
-### `nextTimer`
-
-```ts
-function nextTimer<N extends string | undefined = undefined>(
-  list: readonly DeadlineSub<N>[],
-  nowMs: number,
-): TimerDeps<DeadlineExceeded<N>> | null
 ```
 
 <a id="rateLimit"></a>
@@ -988,17 +1001,6 @@ function refreshTokenCmd(): CmdValue
 type RefreshTokenCmd = CmdOf<typeof refreshToken>
 ```
 
-<a id="ResilientCallDeadlineConfig"></a>
-
-### `ResilientCallDeadlineConfig`
-
-```ts
-interface ResilientCallDeadlineConfig {
-  /** Budget of in-process time from the moment a call starts, in ms. */
-  readonly ms: number;
-}
-```
-
 <a id="ResilientConfig"></a>
 
 ### `ResilientConfig`
@@ -1007,7 +1009,7 @@ interface ResilientCallDeadlineConfig {
 interface ResilientConfig<N extends string = DefaultResilientName> {
   readonly cache?: ttlCache.Config;
   readonly circuit?: circuitBreaker.Config;
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
   /**
    * What this knob's Cmd and settle Msgs are called: `<name>_run`, and the
    * `<name>_run_ok` / `<name>_run_err` the engine mints from the run handler's
@@ -1222,14 +1224,6 @@ type RunCmdDef<I, R, N extends string = DefaultResilientName> = ReturnType<typeo
 type RunErr = TaggedError<"deadline_exceeded" | "port_rejected">
 ```
 
-<a id="setTimeoutArmTimer"></a>
-
-### `setTimeoutArmTimer`
-
-```ts
-function setTimeoutArmTimer<N extends string | undefined = undefined>(): ArmTimer<DeadlineExceeded<N>>
-```
-
 <a id="SettleMsg"></a>
 
 ### `SettleMsg`
@@ -1280,32 +1274,6 @@ interface SettleResult<I, R, N extends string = DefaultResilientName> {
   }>[];
   readonly outcome: SettleOutcome<R>;
 }
-```
-
-<a id="subscribeDeadline"></a>
-
-### `subscribeDeadline`
-
-```ts
-const subscribeDeadline: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
-  ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
-) => Dispose
-```
-
-<a id="subscribeWith"></a>
-
-### `subscribeWith`
-
-```ts
-function subscribeWith<N extends string | undefined = undefined>(
-  armTimer: ArmTimer<DeadlineExceeded<N>>,
-): (
-  sub: DeadlinesSub<N>,
-  ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
-) => Dispose
 ```
 
 <a id="SucceedMsg"></a>

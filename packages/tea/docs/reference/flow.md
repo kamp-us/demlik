@@ -1725,7 +1725,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
   /** Circuit breaker around the scan fetch (one upstream → one breaker). */
   readonly circuit?: circuitBreaker.Config;
   /** Overall wall-clock deadline per individual scan-page fetch. */
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
   /**
    * The DESIRED spec to converge on. Held verbatim and handed to `diff` once the
    * scan completes. Any JSON-serializable value — a list of specs, a target map,
