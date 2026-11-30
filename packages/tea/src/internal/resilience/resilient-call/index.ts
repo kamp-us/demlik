@@ -234,15 +234,6 @@ void [_runIsProtocol, _okIsProtocol, _errIsProtocol];
 // ===========================================================================
 
 /**
- * The failures a run handler may return (ADR 0021). `port_rejected` is the
- * work failing — carry the cause beside the tag (`err({ _tag: "port_rejected",
- * cause })`); `deadline_exceeded` is a handler that timed the work out itself.
- * Either one settles as `<name>_run_err` and feeds the retry / breaker. Any
- * other failure is a contract breach and goes to the error sink.
- */
-export type RunErr = TaggedError<"port_rejected" | "deadline_exceeded">;
-
-/**
  * The one effect this knob emits: "run the work for `key` with `input`". It is
  * `Cmd.define`d, so the handler you write for it returns an outcome and the
  * engine mints `<name>_run_ok` / `<name>_run_err` (ADR 0021). It carries no
@@ -270,110 +261,6 @@ export function runCmdDef<I, R, N extends string = DefaultResilientName>(
     err: ["port_rejected", "deadline_exceeded"],
     ...(settledCmd === undefined ? {} : { settledCmd }),
   });
-}
-
-/**
- * The type of the `Cmd.define` definition that `runCmdDef` returns for a
- * resilient call's run Cmd.
- */
-export type RunCmdDef<
-  I,
-  R,
-  N extends string = DefaultResilientName,
-> = ReturnType<typeof runCmdDef<I, R, N>>;
-/**
- * The run Cmd value. `R` is its settle value — `unknown` reads any knob's run
- * Cmd; the knob's own verbs emit it at their `R`, which is what lets a machine
- * list `cmds: [rc.run]` and take the verbs' Cmds as its own.
- */
-export type RunCmd<
-  I,
-  N extends string = DefaultResilientName,
-  R = unknown,
-> = CmdOf<RunCmdDef<I, R, N>>;
-
-/**
- * The settle Msgs the engine mints from a run handler's outcome:
- * `<name>_run_ok` carrying the handler's `value`, `<name>_run_err` carrying its
- * declared `error`. Each carries the run Cmd it settles (`cmd.key` names the
- * call) and the `at` the engine stamped. Both are generic in the knob's name
- * family `N`, so two knobs named apart land in two `update` cells whose
- * payloads are already narrowed.
- *
- * They are the `SettledOk` / `SettledErr` pair `Cmd.define` mints, spelled out
- * so a helper that folds the error into a richer type of its own (llm-call's
- * `LlmErr`, jev-ask's `JevAskErr`) can hand `settle` its Msg with `E` widened.
- */
-export type SucceedMsg<
-  R,
-  N extends string = DefaultResilientName,
-  I = unknown,
-> = {
-  readonly _tag: ResilientOkType<N>;
-  readonly cmd: RunCmd<I, N>;
-  readonly value: R;
-  readonly at: number;
-};
-/**
- * The Msg the engine mints when a resilient call's handler fails:
- * `<name>_run_err`, carrying the Cmd and the error.
- */
-export type FailMsg<
-  N extends string = DefaultResilientName,
-  I = unknown,
-  E = RunErr | MalformedResult,
-> = {
-  readonly _tag: ResilientErrType<N>;
-  readonly cmd: RunCmd<I, N>;
-  readonly error: E;
-  readonly at: number;
-};
-
-/**
- * What `settle` reads off a settled Msg: the call's `key` (on `cmd`), the
- * engine's `at`, and the handler's `value` or `error`. {@link SucceedMsg} and
- * {@link FailMsg} are both one of these, so an engine-minted Msg passes
- * straight in; a helper that settles from its own data (a fallback answer, a
- * compaction summary) builds the record without inventing a whole run Cmd.
- */
-export type SettleMsg<R, N extends string = DefaultResilientName> =
-  | {
-      readonly _tag?: ResilientOkType<N>;
-      readonly cmd: { readonly key: string };
-      readonly value: R;
-      readonly at: number;
-    }
-  | {
-      readonly _tag?: ResilientErrType<N>;
-      readonly cmd: { readonly key: string };
-      readonly error: unknown;
-      readonly at: number;
-    };
-
-/**
- * How a settled call ended — the third thing `settle` hands back, and the only
- * place the port's value can be read from.
- *
- *   - `done`     — the port answered; `value` is its result.
- *   - `failed`   — no retry is left (or no retry brick); `error` is the last
- *                  failure.
- *   - `retrying` — backed off; the retry timer is armed and the call is still
- *                  live.
- */
-export type SettleOutcome<R> =
-  | { readonly kind: "done"; readonly value: R }
-  | { readonly kind: "failed"; readonly error: unknown }
-  | { readonly kind: "retrying" };
-
-/**
- * What `settle` returns: the settled slice, the Cmds it emitted, and the
- * {@link SettleOutcome}. One record, so the slice update and the result read
- * cannot be split apart in a hand-wired `update` cell.
- */
-export interface SettleResult<I, R, N extends string = DefaultResilientName> {
-  readonly call: ResilientState<I, R>;
-  readonly cmds: readonly RunCmd<I, N, R>[];
-  readonly outcome: SettleOutcome<R>;
 }
 
 // ===========================================================================
@@ -1075,9 +962,11 @@ export function liftResilience<
  * whole concept is one import.
  *
  * @example
+ * ```ts
  * import { resilientCall } from "@demlik/tea/resilience";
  *
  * resilientCall<string, string>({ cache: { ttlMs: 1_000 } }).init();
+ * ```
  */
 export const resilientCall = Object.assign(createResilientCall, {
   /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */
@@ -1271,6 +1160,113 @@ export declare namespace resilientCall {
   type TimerMsg<N extends string = DefaultName> = deadline.Exceeded<
     DeadlineNameOf<N>
   >;
+
+  /**
+   * The failures a run handler may return (ADR 0021). `port_rejected` is the
+   * work failing — carry the cause beside the tag (`err({ _tag: "port_rejected",
+   * cause })`); `deadline_exceeded` is a handler that timed the work out itself.
+   * Either one settles as `<name>_run_err` and feeds the retry / breaker. Any
+   * other failure is a contract breach and goes to the error sink.
+   */
+  type RunErr = TaggedError<"port_rejected" | "deadline_exceeded">;
+
+  /**
+   * The type of the `Cmd.define` definition that `runCmdDef` returns for a
+   * resilient call's run Cmd.
+   */
+  type RunCmdDef<I, R, N extends string = DefaultName> = ReturnType<
+    typeof runCmdDef<I, R, N>
+  >;
+
+  /**
+   * The run Cmd value. `R` is its settle value — `unknown` reads any knob's run
+   * Cmd; the knob's own verbs emit it at their `R`, which is what lets a machine
+   * list `cmds: [rc.run]` and take the verbs' Cmds as its own.
+   */
+  type RunCmd<I, N extends string = DefaultName, R = unknown> = CmdOf<
+    RunCmdDef<I, R, N>
+  >;
+
+  /**
+   * The settle Msgs the engine mints from a run handler's outcome:
+   * `<name>_run_ok` carrying the handler's `value`, `<name>_run_err` carrying its
+   * declared `error`. Each carries the run Cmd it settles (`cmd.key` names the
+   * call) and the `at` the engine stamped. Both are generic in the knob's name
+   * family `N`, so two knobs named apart land in two `update` cells whose
+   * payloads are already narrowed.
+   *
+   * They are the `SettledOk` / `SettledErr` pair `Cmd.define` mints, spelled out
+   * so a helper that folds the error into a richer type of its own (llm-call's
+   * `LlmErr`, jev-ask's `JevAskErr`) can hand `settle` its Msg with `E` widened.
+   */
+  type SucceedMsg<R, N extends string = DefaultName, I = unknown> = {
+    readonly _tag: OkType<N>;
+    readonly cmd: RunCmd<I, N>;
+    readonly value: R;
+    readonly at: number;
+  };
+
+  /**
+   * The Msg the engine mints when a resilient call's handler fails:
+   * `<name>_run_err`, carrying the Cmd and the error.
+   */
+  type FailMsg<
+    N extends string = DefaultName,
+    I = unknown,
+    E = RunErr | MalformedResult,
+  > = {
+    readonly _tag: ErrType<N>;
+    readonly cmd: RunCmd<I, N>;
+    readonly error: E;
+    readonly at: number;
+  };
+
+  /**
+   * What `settle` reads off a settled Msg: the call's `key` (on `cmd`), the
+   * engine's `at`, and the handler's `value` or `error`. {@link SucceedMsg} and
+   * {@link FailMsg} are both one of these, so an engine-minted Msg passes
+   * straight in; a helper that settles from its own data (a fallback answer, a
+   * compaction summary) builds the record without inventing a whole run Cmd.
+   */
+  type SettleMsg<R, N extends string = DefaultName> =
+    | {
+        readonly _tag?: OkType<N>;
+        readonly cmd: { readonly key: string };
+        readonly value: R;
+        readonly at: number;
+      }
+    | {
+        readonly _tag?: ErrType<N>;
+        readonly cmd: { readonly key: string };
+        readonly error: unknown;
+        readonly at: number;
+      };
+
+  /**
+   * How a settled call ended — the third thing `settle` hands back, and the only
+   * place the port's value can be read from.
+   *
+   *   - `done`     — the port answered; `value` is its result.
+   *   - `failed`   — no retry is left (or no retry brick); `error` is the last
+   *                  failure.
+   *   - `retrying` — backed off; the retry timer is armed and the call is still
+   *                  live.
+   */
+  type SettleOutcome<R> =
+    | { readonly kind: "done"; readonly value: R }
+    | { readonly kind: "failed"; readonly error: unknown }
+    | { readonly kind: "retrying" };
+
+  /**
+   * What `settle` returns: the settled slice, the Cmds it emitted, and the
+   * {@link SettleOutcome}. One record, so the slice update and the result read
+   * cannot be split apart in a hand-wired `update` cell.
+   */
+  interface SettleResult<I, R, N extends string = DefaultName> {
+    readonly call: State<I, R>;
+    readonly cmds: readonly RunCmd<I, N, R>[];
+    readonly outcome: SettleOutcome<R>;
+  }
 }
 
 /**
@@ -1297,3 +1293,34 @@ export type DeadlineNameOf<N extends string = DefaultResilientName> =
   resilientCall.DeadlineNameOf<N>;
 export type ResilientTimerMsg<N extends string = DefaultResilientName> =
   resilientCall.TimerMsg<N>;
+export type RunErr = resilientCall.RunErr;
+export type RunCmdDef<
+  I,
+  R,
+  N extends string = DefaultResilientName,
+> = resilientCall.RunCmdDef<I, R, N>;
+export type RunCmd<
+  I,
+  N extends string = DefaultResilientName,
+  R = unknown,
+> = resilientCall.RunCmd<I, N, R>;
+export type SucceedMsg<
+  R,
+  N extends string = DefaultResilientName,
+  I = unknown,
+> = resilientCall.SucceedMsg<R, N, I>;
+export type FailMsg<
+  N extends string = DefaultResilientName,
+  I = unknown,
+  E = RunErr | MalformedResult,
+> = resilientCall.FailMsg<N, I, E>;
+export type SettleMsg<
+  R,
+  N extends string = DefaultResilientName,
+> = resilientCall.SettleMsg<R, N>;
+export type SettleOutcome<R> = resilientCall.SettleOutcome<R>;
+export type SettleResult<
+  I,
+  R,
+  N extends string = DefaultResilientName,
+> = resilientCall.SettleResult<I, R, N>;

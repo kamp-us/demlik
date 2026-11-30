@@ -28,6 +28,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Read 
 | Calls to one target must stay under a rate: a burst up to a size, or at most N per window | `rateLimit.tryConsume`, `rateLimit.record`. Replaces a hand-rolled counter and timestamp in State; keep rateLimit.initBucket(...) or rateLimit.initWindow(...) in the Model and fold tryConsume or record at each call | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 | Serve a recent answer instead of calling again, and let old answers expire | `ttlCache.get`, `ttlCache.set`. Replaces a Map of values and timestamps in State; keep ttlCache.init() in the Model, set each value with its ttlMs, get it at the current time and sweep with evictExpired | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 | A request carries a bearer token that expires, and a 401 must get a fresh one | `tokenRefresh`, `tokenRefresh.cmd`. Replaces a hand-kept expiry time and refresh flag in State; keep tokenRefresh.init() in the Model, ask needsRefresh before each call and fold on401 and refreshed | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
+| One call needs a cache, a circuit breaker, a rate limit, retry with backoff and a time budget together | `resilientCall`, `resilientCall.cmd`. Replaces four hand-wired bricks threaded through one update; resilientCall({ cache, circuit, rateLimit, retry, deadline }) returns the verbs and the Cmd | `@demlik/tea/resilience` | [Read](docs/how-to/hand-wire-a-resilient-call.md) |
 
 ## Docs index
 

@@ -42,34 +42,6 @@ export { ttlCache } from "../internal/resilience/cache";
 export { circuitBreaker } from "../internal/resilience/circuit-breaker";
 export { deadline } from "../internal/resilience/deadline";
 export { rateLimit } from "../internal/resilience/rate-limit";
-// `resilient-call`, enumerated rather than starred, so its `DeadlineConfig`
-// keeps its qualified published name.
-export type {
-  CallBudget,
-  CallPhase,
-  DeadlineNameOf,
-  DefaultResilientName,
-  FailMsg,
-  ResilientConfig,
-  ResilientDeadlineType,
-  ResilientErrType,
-  ResilientOkType,
-  ResilientRunType,
-  ResilientState,
-  ResilientTimerMsg,
-  RunCmd,
-  RunCmdDef,
-  RunErr,
-  SettleMsg,
-  SettleOutcome,
-  SettleResult,
-  SucceedMsg,
-} from "../internal/resilience/resilient-call";
-export {
-  createResilientCall,
-  DEFAULT_RESILIENT_NAME,
-  liftResilience,
-  runCmdDef,
-} from "../internal/resilience/resilient-call";
+export { resilientCall } from "../internal/resilience/resilient-call";
 export * from "../internal/resilience/retry-to-success";
 export { tokenRefresh } from "../internal/resilience/token-refresh";

@@ -141,4 +141,12 @@ export const rules: readonly Rule[] = [
     instead:
       "a hand-kept expiry time and refresh flag in State; keep tokenRefresh.init() in the Model, ask needsRefresh before each call and fold on401 and refreshed",
   },
+  {
+    when: "One call needs a cache, a circuit breaker, a rate limit, retry with backoff and a time budget together",
+    use: "resilientCall, resilientCall.cmd",
+    from: "@demlik/tea/resilience",
+    page: "docs/how-to/hand-wire-a-resilient-call.md",
+    instead:
+      "four hand-wired bricks threaded through one update; resilientCall({ cache, circuit, rateLimit, retry, deadline }) returns the verbs and the Cmd",
+  },
 ] satisfies readonly Rule[];
