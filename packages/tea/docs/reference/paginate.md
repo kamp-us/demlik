@@ -331,7 +331,7 @@ type PageOkMsg<Page> = SucceedMsg<Page>
 ```ts
 interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
   /** Circuit breaker around the page fetch (one upstream → one breaker). */
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   /** Overall wall-clock deadline per individual page fetch. */
   readonly deadline?: DeadlineConfig;
   /**

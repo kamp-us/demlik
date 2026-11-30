@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (95)
+## Exports (88)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -27,10 +27,7 @@ import { … } from "@demlik/tea/resilience";
 | [`CacheEvictMsg`](#CacheEvictMsg) | Interface | battery | The Msg the eviction Sub dispatches each tick. |
 | [`CallBudget`](#CallBudget) | Interface | battery | What is left of one call's deadline budget, and where the currently open charging segment starts. |
 | [`CallPhase`](#CallPhase) | Type | battery | Per-key call phase. |
-| [`canPass`](#canPass) | Function | battery | Decide whether a call may pass, advancing the phase as a side effect of the decision. |
-| [`CircuitConfig`](#CircuitConfig) | Interface | battery | Circuit-breaker knob — only the two numbers a consumer ever tunes. |
-| [`CircuitPolicy`](#CircuitPolicy) | Interface | battery | Circuit-breaker policy — pure configuration, no mutable state. |
-| [`CircuitState`](#CircuitState) | Type | battery | The breaker's phase. |
+| [`circuitBreaker`](#circuitBreaker) | Variable and namespace | battery | The circuit breaker as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
 | [`createAuthedCall`](#createAuthedCall) | Function | battery | Build an authed-call knob from `config`. |
 | [`createResilientCall`](#createResilientCall) | Function | battery | Build a resilient-call knob from `config`. |
 | [`createTokenRefresh`](#createTokenRefresh) | Function | battery | The knob: hand it a config, get back the slice initializer and the pure verbs, plus the `refresh_token` Cmd def (`run`) to list in `cmds`. |
@@ -47,7 +44,6 @@ import { … } from "@demlik/tea/resilience";
 | [`deadlineSub`](#deadlineSub) | Function | battery | Build a deadline literal. |
 | [`DeadlineSub`](#DeadlineSub) | Type | battery | One deadline, as a battery lists it. |
 | [`DEFAULT_RESILIENT_NAME`](#DEFAULT_RESILIENT_NAME) | Variable | battery | The family every unnamed knob speaks: `resilient_run` / `resilient_run_ok` / `resilient_run_err`. |
-| [`defaultCircuitPolicy`](#defaultCircuitPolicy) | Variable | battery | Sensible defaults: trip after 5 consecutive failures, cool down for 30s, admit a single probe before deciding. |
 | [`DefaultResilientName`](#DefaultResilientName) | Type | battery | The Msg-name family a resilient call uses when it is given no name: `resilient`. |
 | [`evictExpired`](#evictExpired) | Function | battery | Physically drop every entry expired at `nowMs` (`nowMs >= expiresAtMs`). |
 | [`FailMsg`](#FailMsg) | Type | battery | The Msg the engine mints when a resilient call's handler fails: `<name>_run_err`, carrying the Cmd and the error. |
@@ -55,14 +51,11 @@ import { … } from "@demlik/tea/resilience";
 | [`has`](#has) | Function | battery | True iff `key` is present AND unexpired at `nowMs`. |
 | [`initBucket`](#initBucket) | Function | battery | Create a full bucket. |
 | [`initCache`](#initCache) | Function | battery | Create an empty cache. |
-| [`initCircuit`](#initCircuit) | Function | battery | The starting state: closed with zero recorded failures. |
 | [`initTokenRefresh`](#initTokenRefresh) | Function | battery | The starting slice: no token held, not stale. |
 | [`initWindow`](#initWindow) | Function | battery | Create an empty window. |
 | [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`liftResilience`](#liftResilience) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`. |
 | [`nextTimer`](#nextTimer) | Function | battery | The built-in `timer` Sub's deps for the SOONEST deadline in `list`, counted from `nowMs`; `null` when the list is empty (no timer armed). |
-| [`onFailure`](#onFailure) | Function | battery | Record a failed guarded call. |
-| [`onSuccess`](#onSuccess) | Function | battery | Record a successful guarded call. |
 | [`RateLimitConfig`](#RateLimitConfig) | Interface | battery | Token-bucket rate-limit knob. |
 | [`record`](#record) | Function | battery | Prune hits older than `nowMs - windowMs`, then record `nowMs` if there is room. |
 | [`refill`](#refill) | Function | battery | Add the tokens accrued since `lastRefillMs`, clamped to `capacity`, and advance `lastRefillMs` to `nowMs`. |
@@ -286,85 +279,106 @@ type CallPhase<I, R> =
   }
 ```
 
-<a id="canPass"></a>
+<a id="circuitBreaker"></a>
 
-### `canPass`
-
-```ts
-function canPass(
-  state: CircuitState,
-  policy: CircuitPolicy,
-  nowMs: number,
-): readonly [CircuitState, boolean]
-```
-
-<a id="CircuitConfig"></a>
-
-### `CircuitConfig`
+### `circuitBreaker`
 
 ```ts
-interface CircuitConfig {
-  /** How long the breaker stays open before admitting a probe, in ms. */
-  readonly cooldownMs: number;
-  /**
-   * Probes admitted in `half_open` before fast-failing the rest of the round.
-   * Defaults to 1 (a single probe decides recovery) — matches the circuit-
-   * breaker module's `defaultCircuitPolicy`.
-   */
-  readonly halfOpenMaxProbes?: number;
-  /** Consecutive failures that trip the breaker open. */
-  readonly threshold: number;
+const circuitBreaker: {
+  /** Decide whether a call may pass, returning `[next, allowed]`. */
+  canPass: (
+    state: circuitBreaker.State,
+    policy: circuitBreaker.Policy,
+    nowMs: number,
+  ) => readonly [circuitBreaker.State, boolean];
+  /** Trip after 5 failures, cool down for 30s, admit one probe. */
+  defaultPolicy: circuitBreaker.Policy;
+  /** The starting state: closed with zero recorded failures. */
+  init: () => circuitBreaker.State;
+  /** Record a failed guarded call; may trip the breaker open. */
+  onFailure: (
+    state: circuitBreaker.State,
+    policy: circuitBreaker.Policy,
+    nowMs: number,
+  ) => circuitBreaker.State;
+  /** Record a successful guarded call; may close the breaker. */
+  onSuccess: (
+    state: circuitBreaker.State,
+    _policy: circuitBreaker.Policy,
+  ) => circuitBreaker.State;
 }
-```
 
-<a id="CircuitPolicy"></a>
+namespace circuitBreaker {
+  /** Circuit-breaker knob — only the two numbers a consumer ever tunes. */
+  interface Config {
+    /** How long the breaker stays open before admitting a probe, in ms. */
+    readonly cooldownMs: number;
+    /**
+     * Probes admitted in `half_open` before fast-failing the rest of the round.
+     * Defaults to 1 (a single probe decides recovery) — matches the circuit-
+     * breaker module's `defaultCircuitPolicy`.
+     */
+    readonly halfOpenMaxProbes?: number;
+    /** Consecutive failures that trip the breaker open. */
+    readonly threshold: number;
+  }
 
-### `CircuitPolicy`
+  /**
+   * Circuit-breaker policy — pure configuration, no mutable state. One policy is
+   * shared across all the calls guarded by one logical breaker (often a
+   * module-scope const). `State` carries the mutable counts; this carries the
+   * thresholds those counts are compared against.
+   */
+  interface Policy {
+    /**
+     * How long the breaker stays `open` before `canPass` starts admitting
+     * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
+     * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
+     * `idempotency` window edges — a breaker opened at `t` first probes at
+     * `t + cooldownMs`.
+     */
+    readonly cooldownMs: number;
+    /**
+     * Consecutive failures in `closed` that trip the breaker `open`. The
+     * `failureThreshold`-th failure is the one that trips — with a threshold of
+     * 5, the breaker survives 4 failures and opens on the 5th.
+     */
+    readonly failureThreshold: number;
+    /**
+     * How many probe calls `half_open` admits before fast-failing the rest of
+     * the round. Caps the load on a recovering target — a single slow probe
+     * can't be joined by every queued caller. The round ends when a probe
+     * resolves: success closes the breaker, failure re-opens it.
+     */
+    readonly halfOpenMaxProbes: number;
+  }
 
-```ts
-interface CircuitPolicy {
   /**
-   * How long the breaker stays `open` before `canPass` starts admitting
-   * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
-   * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
-   * `idempotency` window edges — a breaker opened at `t` first probes at
-   * `t + cooldownMs`.
+   * The breaker's phase. A discriminated union on `phase` so each phase carries
+   * ONLY its own data and impossible combinations are unrepresentable (pattern
+   * 11): there is no state with both a failure count AND an open timestamp,
+   * because such a state is meaningless. `phase` is the discriminant; every field
+   * is `readonly` so the whole value is trivially JSON-serializable into a
+   * consumer's `Store<S>` and safe to thread through a pure reducer.
+   *
+   *   - `closed`    carries `failures`   — consecutive failures since last success.
+   *   - `open`      carries `openedAtMs` — clock reading when it tripped.
+   *   - `half_open` carries `probes`     — probes admitted this round.
    */
-  readonly cooldownMs: number;
-  /**
-   * Consecutive failures in `closed` that trip the breaker `open`. The
-   * `failureThreshold`-th failure is the one that trips — with a threshold of
-   * 5, the breaker survives 4 failures and opens on the 5th.
-   */
-  readonly failureThreshold: number;
-  /**
-   * How many probe calls `half_open` admits before fast-failing the rest of
-   * the round. Caps the load on a recovering target — a single slow probe
-   * can't be joined by every queued caller. The round ends when a probe
-   * resolves: success closes the breaker, failure re-opens it.
-   */
-  readonly halfOpenMaxProbes: number;
+  type State =
+    | {
+      readonly failures: number;
+      readonly phase: "closed";
+    }
+    | {
+      readonly openedAtMs: number;
+      readonly phase: "open";
+    }
+    | {
+      readonly phase: "half_open";
+      readonly probes: number;
+    }
 }
-```
-
-<a id="CircuitState"></a>
-
-### `CircuitState`
-
-```ts
-type CircuitState =
-  | {
-    readonly failures: number;
-    readonly phase: "closed";
-  }
-  | {
-    readonly openedAtMs: number;
-    readonly phase: "open";
-  }
-  | {
-    readonly phase: "half_open";
-    readonly probes: number;
-  }
 ```
 
 <a id="createAuthedCall"></a>
@@ -916,14 +930,6 @@ type DeadlineSub<N extends string | undefined = undefined> = {
 const DEFAULT_RESILIENT_NAME: "resilient"
 ```
 
-<a id="defaultCircuitPolicy"></a>
-
-### `defaultCircuitPolicy`
-
-```ts
-const defaultCircuitPolicy: CircuitPolicy
-```
-
 <a id="DefaultResilientName"></a>
 
 ### `DefaultResilientName`
@@ -993,14 +999,6 @@ function initBucket(
 function initCache<V>(): TtlCache<V>
 ```
 
-<a id="initCircuit"></a>
-
-### `initCircuit`
-
-```ts
-function initCircuit(): CircuitState
-```
-
 <a id="initTokenRefresh"></a>
 
 ### `initTokenRefresh`
@@ -1058,26 +1056,6 @@ function nextTimer<N extends string | undefined = undefined>(
   list: readonly DeadlineSub<N>[],
   nowMs: number,
 ): TimerDeps<DeadlineExceeded<N>> | null
-```
-
-<a id="onFailure"></a>
-
-### `onFailure`
-
-```ts
-function onFailure(
-  state: CircuitState,
-  policy: CircuitPolicy,
-  nowMs: number,
-): CircuitState
-```
-
-<a id="onSuccess"></a>
-
-### `onSuccess`
-
-```ts
-function onSuccess(state: CircuitState, _policy: CircuitPolicy): CircuitState
 ```
 
 <a id="RateLimitConfig"></a>
@@ -1173,7 +1151,7 @@ interface ResilientCallDeadlineConfig {
 ```ts
 interface ResilientConfig<N extends string = DefaultResilientName> {
   readonly cache?: CacheConfig;
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   readonly deadline?: DeadlineConfig;
   /**
    * What this knob's Cmd and settle Msgs are called: `<name>_run`, and the
@@ -1250,7 +1228,7 @@ interface ResilientState<I, R> {
   readonly bucket: TokenBucket;
   readonly cache: TtlCache<R>;
   readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-  readonly circuit: CircuitState;
+  readonly circuit: circuitBreaker.State;
   /**
    * The instant of the latest clocked transition this slice saw — the `at` of
    * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.

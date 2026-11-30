@@ -960,7 +960,7 @@ interface ResilientState<I, R> {
   readonly bucket: TokenBucket;
   readonly cache: TtlCache<R>;
   readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-  readonly circuit: CircuitState;
+  readonly circuit: circuitBreaker.State;
   /**
    * The instant of the latest clocked transition this slice saw — the `at` of
    * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.

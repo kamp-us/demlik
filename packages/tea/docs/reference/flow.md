@@ -1723,7 +1723,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
    */
   readonly apply: (change: Change) => ApplyCmd;
   /** Circuit breaker around the scan fetch (one upstream → one breaker). */
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   /** Overall wall-clock deadline per individual scan-page fetch. */
   readonly deadline?: DeadlineConfig;
   /**
