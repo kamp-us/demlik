@@ -8,186 +8,32 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (25)
+## Exports (10)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`AuthedCall`](#AuthedCall) | Type | battery | The shape `createAuthedCall` returns — useful for typing a held knob. |
-| [`AuthedCmd`](#AuthedCmd) | Type | battery | The two effects this knob emits: resilient-call's run, token-refresh's mint. |
-| [`AuthedConfig`](#AuthedConfig) | Type | battery | The authed-call knob. |
-| [`AuthedState`](#AuthedState) | Interface | battery | The composed slice. |
+| [`authedCall`](#authedCall) | Variable and namespace | battery | A resilient call with a credential: `authedCall(config)` composes `resilientCall` — cache, circuit breaker, rate limit, retry with backoff and the per-call deadline — with `tokenRefresh`, so a call goes out on a token minted before it goes out and minted again when the server answers a 401. |
 | [`circuitBreaker`](#circuitBreaker) | Variable and namespace | battery | The circuit breaker as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
-| [`createAuthedCall`](#createAuthedCall) | Function | battery | Build an authed-call knob from `config`. |
 | [`deadline`](#deadline) | Variable and namespace | battery | Absolute wall-clock deadlines as plain data and one `deadline` Sub. |
-| [`FailMsg`](#FailMsg) | Type | battery | Re-export the types a consumer wires into their reducer, so the whole composition imports from one subpath. |
-| [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`rateLimit`](#rateLimit) | Variable and namespace | battery | The rate-limit battery: a token bucket that smooths bursts and a sliding window that is exact at the edge, both as pure state plus ops over a clock the caller injects. |
 | [`resilientCall`](#resilientCall) | Variable and namespace | battery | The resilient-call concept: `resilientCall(config)` builds the knob — plain functions you call from your own `update` (ADR 0022), not a machine you mount. |
-| [`ResilientState`](#ResilientState) | Type | battery | The slice a resilient call owns: a flat record of its bricks' states and its calls, plain data you keep in your Model. |
-| [`ResilientTimerMsg`](#ResilientTimerMsg) | Type | battery | Re-export the types a consumer wires into their reducer, so the whole composition imports from one subpath. |
 | [`RetryExhaustedError`](#RetryExhaustedError) | Class | battery | Raised when `retryToSuccess` exhausts the retry bound without a success — the `maxAttempts`-th recorded failure refuses another attempt. |
 | [`retryToSuccess`](#retryToSuccess) | Function | battery | Fire-and-await bounded retry: invoke the fallible `port`, and on each failure (a throw, or a value `accept` refuses) fold it through `./retry-backoff` — record it, and if the policy still permits an attempt, back off `nextDelayMs` and retry; otherwise REJECT with RetryExhaustedError. |
 | [`RetryToSuccessOptions`](#RetryToSuccessOptions) | Interface | battery | Options for retryToSuccess. |
-| [`RunCmd`](#RunCmd) | Type | battery | Re-export the types a consumer wires into their reducer, so the whole composition imports from one subpath. |
-| [`SucceedMsg`](#SucceedMsg) | Type | battery | Re-export the types a consumer wires into their reducer, so the whole composition imports from one subpath. |
-| [`Token`](#Token) | Type | battery | Internal short name of `tokenRefresh.Token`. |
 | [`tokenRefresh`](#tokenRefresh) | Variable and namespace | battery | A credential's lifecycle as plain data and pure verbs. |
-| [`TokenRefreshMsg`](#TokenRefreshMsg) | Type | battery | Internal short name of `tokenRefresh.Msg`. |
-| [`TokenState`](#TokenState) | Type | battery | Internal short name of `tokenRefresh.State`. |
 | [`ttlCache`](#ttlCache) | Variable and namespace | battery | The TTL cache as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
-| [`Unauthorized`](#Unauthorized) | Type | battery | Every Msg the knob's verbs fold. |
-| [`UnauthorizedError`](#UnauthorizedError) | Type | battery | The plain-data error a 401 we cannot fix settles with. |
 
 ## Declarations
 
-<a id="AuthedCall"></a>
+<a id="authedCall"></a>
 
-### `AuthedCall`
-
-```ts
-type AuthedCall<I, R> = ReturnType<typeof createAuthedCall>
-```
-
-<a id="AuthedCmd"></a>
-
-### `AuthedCmd`
+### `authedCall`
 
 ```ts
-type AuthedCmd<I> = RunCmd<I> | RefreshTokenCmd
-```
-
-<a id="AuthedConfig"></a>
-
-### `AuthedConfig`
-
-```ts
-type AuthedConfig = ResilientConfig & TokenRefreshConfig
-```
-
-<a id="AuthedState"></a>
-
-### `AuthedState`
-
-```ts
-interface AuthedState<I, R> {
-  readonly auth: tokenRefresh.State;
-  readonly authRetry: Readonly<Record<string, number>>;
-  readonly pendingAuthRetry: Readonly<Record<string, I>>;
-  readonly resilience: ResilientState<I, R>;
-}
-```
-
-<a id="circuitBreaker"></a>
-
-### `circuitBreaker`
-
-```ts
-const circuitBreaker: {
-  /** Decide whether a call may pass, returning `[next, allowed]`. */
-  canPass: (
-    state: circuitBreaker.State,
-    policy: circuitBreaker.Policy,
-    nowMs: number,
-  ) => readonly [circuitBreaker.State, boolean];
-  /** Trip after 5 failures, cool down for 30s, admit one probe. */
-  defaultPolicy: circuitBreaker.Policy;
-  /** The starting state: closed with zero recorded failures. */
-  init: () => circuitBreaker.State;
-  /** Record a failed guarded call; may trip the breaker open. */
-  onFailure: (
-    state: circuitBreaker.State,
-    policy: circuitBreaker.Policy,
-    nowMs: number,
-  ) => circuitBreaker.State;
-  /** Record a successful guarded call; may close the breaker. */
-  onSuccess: (
-    state: circuitBreaker.State,
-    _policy: circuitBreaker.Policy,
-  ) => circuitBreaker.State;
-}
-
-namespace circuitBreaker {
-  /** Circuit-breaker knob — only the two numbers a consumer ever tunes. */
-  interface Config {
-    /** How long the breaker stays open before admitting a probe, in ms. */
-    readonly cooldownMs: number;
-    /**
-     * Probes admitted in `half_open` before fast-failing the rest of the round.
-     * Defaults to 1 (a single probe decides recovery) — matches the circuit-
-     * breaker module's `defaultCircuitPolicy`.
-     */
-    readonly halfOpenMaxProbes?: number;
-    /** Consecutive failures that trip the breaker open. */
-    readonly threshold: number;
-  }
-
-  /**
-   * Circuit-breaker policy — pure configuration, no mutable state. One policy is
-   * shared across all the calls guarded by one logical breaker (often a
-   * module-scope const). `State` carries the mutable counts; this carries the
-   * thresholds those counts are compared against.
-   */
-  interface Policy {
-    /**
-     * How long the breaker stays `open` before `canPass` starts admitting
-     * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
-     * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
-     * `idempotency` window edges — a breaker opened at `t` first probes at
-     * `t + cooldownMs`.
-     */
-    readonly cooldownMs: number;
-    /**
-     * Consecutive failures in `closed` that trip the breaker `open`. The
-     * `failureThreshold`-th failure is the one that trips — with a threshold of
-     * 5, the breaker survives 4 failures and opens on the 5th.
-     */
-    readonly failureThreshold: number;
-    /**
-     * How many probe calls `half_open` admits before fast-failing the rest of
-     * the round. Caps the load on a recovering target — a single slow probe
-     * can't be joined by every queued caller. The round ends when a probe
-     * resolves: success closes the breaker, failure re-opens it.
-     */
-    readonly halfOpenMaxProbes: number;
-  }
-
-  /**
-   * The breaker's phase. A discriminated union on `phase` so each phase carries
-   * ONLY its own data and impossible combinations are unrepresentable (pattern
-   * 11): there is no state with both a failure count AND an open timestamp,
-   * because such a state is meaningless. `phase` is the discriminant; every field
-   * is `readonly` so the whole value is trivially JSON-serializable into a
-   * consumer's `Store<S>` and safe to thread through a pure reducer.
-   *
-   *   - `closed`    carries `failures`   — consecutive failures since last success.
-   *   - `open`      carries `openedAtMs` — clock reading when it tripped.
-   *   - `half_open` carries `probes`     — probes admitted this round.
-   */
-  type State =
-    | {
-      readonly failures: number;
-      readonly phase: "closed";
-    }
-    | {
-      readonly openedAtMs: number;
-      readonly phase: "open";
-    }
-    | {
-      readonly phase: "half_open";
-      readonly probes: number;
-    }
-}
-```
-
-<a id="createAuthedCall"></a>
-
-### `createAuthedCall`
-
-```ts
-function createAuthedCall<I, R>(
-  config?: AuthedConfig,
+const authedCall: <I, R>(
+  config?: authedCall.Config,
   rng?: () => number,
-): {
+) => {
   /**
    * Start (or restart) the call for `key`. Delegates the gate entirely to
    * resilient-call. A fresh attempt resets this key's auth-retry budget (a new
@@ -319,6 +165,150 @@ function createAuthedCall<I, R>(
    * `resilience` field. Declare `{ _tag: "timer", deps: (s) => ac.timer(s) }`.
    */
   timer: (s: AuthedState<I, R>) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+}
+
+namespace authedCall {
+  /**
+   * The authed-call knob. It is `resilientCall.Config` widened by the token
+   * dimension:
+   *
+   *   - `skewMs` — token-refresh's refresh-ahead skew (optional, defaults to 0).
+   *   - every `resilientCall.Config` field (`retry` / `circuit` / `rateLimit` /
+   *     `cache` / `deadline`) — passed straight through to the resilient-call
+   *     knob, each still optional, each still "omit a brick → omit its gate".
+   *
+   * The token mint is not on the config: it is the `refresh_token` Cmd, and its
+   * handler is yours.
+   */
+  type Config = resilientCall.Config & tokenRefresh.Config
+
+  /**
+   * The composed slice. Three plain-data fields, no closures:
+   *
+   *   - `resilience` — resilient-call's entire slice (circuit, bucket, retry,
+   *     cache, calls). Owned and mutated only via resilient-call's verbs.
+   *   - `auth` — token-refresh's `{ token, stale }` slice. Owned and mutated only
+   *     via token-refresh's verbs.
+   *   - `authRetry` — per-key count of auth-retries (401 → refresh → retry) spent
+   *     on a call. Caps the dance at one retry per call so a credential the server
+   *     keeps rejecting cannot spin forever. A key absent from the record has
+   *     spent zero. Cleared when a call settles or a fresh `attempt` starts.
+   *
+   * `pendingAuthRetry` carries the inputs of calls parked waiting for the refresh
+   * to land, keyed so `onRefreshed` can re-issue exactly those calls. Plain data —
+   * `input` is the same payload the call was issued with.
+   */
+  interface State<I, R> {
+    readonly auth: tokenRefresh.State;
+    readonly authRetry: Readonly<Record<string, number>>;
+    readonly pendingAuthRetry: Readonly<Record<string, I>>;
+    readonly resilience: resilientCall.State<I, R>;
+  }
+
+  /** The two effects this knob emits: resilient-call's run, token-refresh's mint. */
+  type Cmd<I> = resilientCall.RunCmd<I> | tokenRefresh.Cmd
+}
+```
+
+<a id="circuitBreaker"></a>
+
+### `circuitBreaker`
+
+```ts
+const circuitBreaker: {
+  /** Decide whether a call may pass, returning `[next, allowed]`. */
+  canPass: (
+    state: circuitBreaker.State,
+    policy: circuitBreaker.Policy,
+    nowMs: number,
+  ) => readonly [circuitBreaker.State, boolean];
+  /** Trip after 5 failures, cool down for 30s, admit one probe. */
+  defaultPolicy: circuitBreaker.Policy;
+  /** The starting state: closed with zero recorded failures. */
+  init: () => circuitBreaker.State;
+  /** Record a failed guarded call; may trip the breaker open. */
+  onFailure: (
+    state: circuitBreaker.State,
+    policy: circuitBreaker.Policy,
+    nowMs: number,
+  ) => circuitBreaker.State;
+  /** Record a successful guarded call; may close the breaker. */
+  onSuccess: (
+    state: circuitBreaker.State,
+    _policy: circuitBreaker.Policy,
+  ) => circuitBreaker.State;
+}
+
+namespace circuitBreaker {
+  /** Circuit-breaker knob — only the two numbers a consumer ever tunes. */
+  interface Config {
+    /** How long the breaker stays open before admitting a probe, in ms. */
+    readonly cooldownMs: number;
+    /**
+     * Probes admitted in `half_open` before fast-failing the rest of the round.
+     * Defaults to 1 (a single probe decides recovery) — matches the circuit-
+     * breaker module's `defaultCircuitPolicy`.
+     */
+    readonly halfOpenMaxProbes?: number;
+    /** Consecutive failures that trip the breaker open. */
+    readonly threshold: number;
+  }
+
+  /**
+   * Circuit-breaker policy — pure configuration, no mutable state. One policy is
+   * shared across all the calls guarded by one logical breaker (often a
+   * module-scope const). `State` carries the mutable counts; this carries the
+   * thresholds those counts are compared against.
+   */
+  interface Policy {
+    /**
+     * How long the breaker stays `open` before `canPass` starts admitting
+     * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
+     * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
+     * `idempotency` window edges — a breaker opened at `t` first probes at
+     * `t + cooldownMs`.
+     */
+    readonly cooldownMs: number;
+    /**
+     * Consecutive failures in `closed` that trip the breaker `open`. The
+     * `failureThreshold`-th failure is the one that trips — with a threshold of
+     * 5, the breaker survives 4 failures and opens on the 5th.
+     */
+    readonly failureThreshold: number;
+    /**
+     * How many probe calls `half_open` admits before fast-failing the rest of
+     * the round. Caps the load on a recovering target — a single slow probe
+     * can't be joined by every queued caller. The round ends when a probe
+     * resolves: success closes the breaker, failure re-opens it.
+     */
+    readonly halfOpenMaxProbes: number;
+  }
+
+  /**
+   * The breaker's phase. A discriminated union on `phase` so each phase carries
+   * ONLY its own data and impossible combinations are unrepresentable (pattern
+   * 11): there is no state with both a failure count AND an open timestamp,
+   * because such a state is meaningless. `phase` is the discriminant; every field
+   * is `readonly` so the whole value is trivially JSON-serializable into a
+   * consumer's `Store<S>` and safe to thread through a pure reducer.
+   *
+   *   - `closed`    carries `failures`   — consecutive failures since last success.
+   *   - `open`      carries `openedAtMs` — clock reading when it tripped.
+   *   - `half_open` carries `probes`     — probes admitted this round.
+   */
+  type State =
+    | {
+      readonly failures: number;
+      readonly phase: "closed";
+    }
+    | {
+      readonly openedAtMs: number;
+      readonly phase: "open";
+    }
+    | {
+      readonly phase: "half_open";
+      readonly probes: number;
+    }
 }
 ```
 
@@ -505,34 +495,6 @@ namespace deadline {
     readonly id: string;
   }
 }
-```
-
-<a id="FailMsg"></a>
-
-### `FailMsg`
-
-```ts
-type FailMsg<
-  N extends string = DefaultResilientName,
-  I = unknown,
-  E = RunErr | MalformedResult,
-> = resilientCall.FailMsg<N, I, E>
-```
-
-<a id="liftAuthed"></a>
-
-### `liftAuthed`
-
-```ts
-function liftAuthed<
-  S extends { authed: AuthedState<I, R> },
-  I,
-  R,
-  C extends Cmd,
->(
-  state: S,
-  __namedParameters: readonly [AuthedState<I, R>, readonly C[]],
-): readonly [S, readonly C[]]
 ```
 
 <a id="rateLimit"></a>
@@ -1063,22 +1025,6 @@ namespace resilientCall {
 }
 ```
 
-<a id="ResilientState"></a>
-
-### `ResilientState`
-
-```ts
-type ResilientState<I, R> = resilientCall.State<I, R>
-```
-
-<a id="ResilientTimerMsg"></a>
-
-### `ResilientTimerMsg`
-
-```ts
-type ResilientTimerMsg<N extends string = DefaultResilientName> = resilientCall.TimerMsg<N>
-```
-
 <a id="RetryExhaustedError"></a>
 
 ### `RetryExhaustedError`
@@ -1145,35 +1091,6 @@ interface RetryToSuccessOptions<R = unknown> {
    */
   readonly sleep?: (ms: number) => Promise<void>;
 }
-```
-
-<a id="RunCmd"></a>
-
-### `RunCmd`
-
-```ts
-type RunCmd<I, N extends string = DefaultResilientName, R = unknown> = resilientCall.RunCmd<I, N, R>
-```
-
-<a id="SucceedMsg"></a>
-
-### `SucceedMsg`
-
-```ts
-type SucceedMsg<R, N extends string = DefaultResilientName, I = unknown> = resilientCall.SucceedMsg<R, N, I>
-```
-
-<a id="Token"></a>
-
-### `Token`
-
-```ts
-interface Token {
-    /** The opaque credential to present on each request (bearer token, API key). */
-    readonly value: string;
-    /** Absolute expiry instant, epoch milliseconds. The `Date.now()` scale. */
-    readonly expiresAt: number;
-  }
 ```
 
 <a id="tokenRefresh"></a>
@@ -1359,22 +1276,6 @@ namespace tokenRefresh {
 }
 ```
 
-<a id="TokenRefreshMsg"></a>
-
-### `TokenRefreshMsg`
-
-```ts
-type TokenRefreshMsg = tokenRefresh.Msg
-```
-
-<a id="TokenState"></a>
-
-### `TokenState`
-
-```ts
-type TokenState = tokenRefresh.State
-```
-
 <a id="ttlCache"></a>
 
 ### `ttlCache`
@@ -1462,28 +1363,5 @@ namespace ttlCache {
    * Sub convention (canon §2.5 / naming-style).
    */
   type EvictionSub = Sub<"cache", ttlCache.EvictionDeps>
-}
-```
-
-<a id="Unauthorized"></a>
-
-### `Unauthorized`
-
-```ts
-type Unauthorized = {
-  readonly _tag: typeof MsgType.Unauthorized;
-  readonly at: number;
-  readonly key: string;
-}
-```
-
-<a id="UnauthorizedError"></a>
-
-### `UnauthorizedError`
-
-```ts
-type UnauthorizedError = {
-  readonly _tag: "unauthorized";
-  readonly key: string;
 }
 ```
