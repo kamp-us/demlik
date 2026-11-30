@@ -256,7 +256,7 @@ export declare namespace circuitBreaker {
     /**
      * Probes admitted in `half_open` before fast-failing the rest of the round.
      * Defaults to 1 (a single probe decides recovery) — matches the circuit-
-     * breaker module's `defaultCircuitPolicy`.
+     * breaker's `circuitBreaker.defaultPolicy`.
      */
     readonly halfOpenMaxProbes?: number;
   }
@@ -275,7 +275,7 @@ export declare namespace circuitBreaker {
      */
     readonly failureThreshold: number;
     /**
-     * How long the breaker stays `open` before `canPass` starts admitting
+     * How long the breaker stays `open` before `circuitBreaker.canPass` starts admitting
      * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
      * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
      * `idempotency` window edges — a breaker opened at `t` first probes at

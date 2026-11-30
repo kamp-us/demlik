@@ -276,7 +276,7 @@ interface BatchWindowKnob<I, C extends Cmd> {
   onWindow(state: BatchWindow<I>, at: number): readonly [BatchWindow<I>, readonly C[]];
   /**
    * The window timer as an absolute deadline, listed only while a window is
-   * open — for `deadlinesSub` + `subscribeBatchWindow`. See `subsFor`.
+   * open — for `deadline.subs` + `subscribeBatchWindow`. See `subsFor`.
    */
   subs(state: BatchWindow<I>, id?: string): readonly BatchWindowSub[];
   /**
@@ -1502,9 +1502,9 @@ interface Poller<State, R> {
    * The tick deadline, listed while the poller is `"polling"` with an armed
    * `nextAtMs`; `[]` once `"done"` / `"gave_up"` (the timer disarms) or before
    * `start`. Declare it on the machine:
-   * `subs: [deadlinesSub((s) => poll.subs(s.poll))]`.
+   * `subs: [deadline.subs((s) => poll.subs(s.poll))]`.
    *
-   * The list is armed by `../deadline`'s `subscribeDeadline` runner, which the
+   * The list is armed by the `deadline.subscribe` runner, which the
    * consumer passes to `run` as `subscribe.deadline` — the poller does not
    * redraw the timer lifecycle.
    */

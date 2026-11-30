@@ -249,7 +249,7 @@ namespace circuitBreaker {
     /**
      * Probes admitted in `half_open` before fast-failing the rest of the round.
      * Defaults to 1 (a single probe decides recovery) — matches the circuit-
-     * breaker module's `defaultCircuitPolicy`.
+     * breaker's `circuitBreaker.defaultPolicy`.
      */
     readonly halfOpenMaxProbes?: number;
     /** Consecutive failures that trip the breaker open. */
@@ -264,7 +264,7 @@ namespace circuitBreaker {
    */
   interface Policy {
     /**
-     * How long the breaker stays `open` before `canPass` starts admitting
+     * How long the breaker stays `open` before `circuitBreaker.canPass` starts admitting
      * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
      * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
      * `idempotency` window edges — a breaker opened at `t` first probes at
@@ -388,14 +388,14 @@ namespace deadline {
   }
 
   /**
-   * Additive options the `deadlineSub` factory folds onto the Sub literal. This
+   * Additive options the `deadline.sub` factory folds onto the Sub literal. This
    * is the extension seam (invariant 5 — composition by reduction): future fields
    * — `repeatMs` for a re-arming deadline, `jitterMs` for spread, etc. — land HERE
    * as optional members, and every existing call site keeps compiling because the
    * factory's third parameter is optional and the fields are `readonly` optionals
    * on `Sub`. Callers are insulated from the concrete `Sub` shape:
    * they ask for what they need by name, never positionally, so a shape extension
-   * never rewrites the ~13 `deadlineSub(id, atMs)` call sites.
+   * never rewrites the ~13 `deadline.sub(id, atMs)` call sites.
    *
    * The first field to land here is Opts.name — the knob name the
    * dispatched Msg tag is derived from — and it landed exactly that way: one
@@ -448,7 +448,7 @@ namespace deadline {
    * Snake-shaped `"deadline_exceeded"` matches the tagged-Msg style this module's
    * orchestrator requested; the actor-in-name PascalCase convention
    * (`TimerFiredDeadline`) is the consumer's to apply at their own boundary if
-   * they prefer — `deadlineExceeded(...)` only fixes the wire shape, not the
+   * they prefer — `deadline.exceeded(...)` only fixes the wire shape, not the
    * consumer's local dialect.
    */
   type Exceeded<N extends string | undefined = undefined> = {
@@ -775,7 +775,7 @@ namespace resilientCall {
      *
      * The name is a value AND a type: the settle Msg types are generic in `N`, and
      * `N` is not inferable from `I` / `R`, so an opted-in knob spells all three
-     * type arguments — `createResilientCall<In, Out, "jev">({ name: "jev", … })`.
+     * type arguments — `resilientCall<In, Out, "jev">({ name: "jev", … })`.
      * The `name` field is typed at `N`, so the two cannot drift apart.
      */
     readonly name?: N;
@@ -944,10 +944,10 @@ namespace resilientCall {
   type RunErr = TaggedError<"deadline_exceeded" | "port_rejected">
 
   /**
-   * The type of the `Cmd.define` definition that `runCmdDef` returns for a
+   * The type of the `Cmd.define` definition that `resilientCall.cmd` returns for a
    * resilient call's run Cmd.
    */
-  type RunCmdDef<I, R, N extends string = resilientCall.DefaultName> = ReturnType<typeof runCmdDef>
+  type RunCmdDef<I, R, N extends string = resilientCall.DefaultName> = ReturnType<typeof resilientCall.cmd>
 
   /**
    * The run Cmd value. `R` is its settle value — `unknown` reads any knob's run

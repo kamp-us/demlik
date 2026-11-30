@@ -9,7 +9,7 @@
  *     through the engine's built-in `timer` Sub: `maxMs` counted from the
  *     transition that opened the window, so a machine needs no runner. The
  *     absolute-instant form is still here too — `subsFor` lists the same
- *     deadline for `deadlinesSub` + `subscribeDeadline`, which re-arms for the
+ *     deadline for `deadline.subs` + `deadline.subscribe`, which re-arms for the
  *     REMAINING time after a `Store` rehydrate rather than a fresh `maxMs`.
  *   - `../work-queue` — TYPE re-export only, NOT a sink this module calls. A
  *     flush emits a Cmd; the CONSUMER's interpret handler is what enqueues onto a
@@ -200,7 +200,7 @@ export interface BatchWindowKnob<I, C extends Cmd> {
   ): TimerDeps<BatchWindowExpired> | null;
   /**
    * The window timer as an absolute deadline, listed only while a window is
-   * open — for `deadlinesSub` + `subscribeBatchWindow`. See `subsFor`.
+   * open — for `deadline.subs` + `subscribeBatchWindow`. See `subsFor`.
    */
   subs(state: BatchWindow<I>, id?: string): readonly BatchWindowSub[];
 }

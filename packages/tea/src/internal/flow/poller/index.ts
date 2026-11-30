@@ -372,9 +372,9 @@ export interface Poller<
    * The tick deadline, listed while the poller is `"polling"` with an armed
    * `nextAtMs`; `[]` once `"done"` / `"gave_up"` (the timer disarms) or before
    * `start`. Declare it on the machine:
-   * `subs: [deadlinesSub((s) => poll.subs(s.poll))]`.
+   * `subs: [deadline.subs((s) => poll.subs(s.poll))]`.
    *
-   * The list is armed by `../deadline`'s `subscribeDeadline` runner, which the
+   * The list is armed by the `deadline.subscribe` runner, which the
    * consumer passes to `run` as `subscribe.deadline` — the poller does not
    * redraw the timer lifecycle.
    */

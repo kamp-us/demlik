@@ -1007,7 +1007,7 @@ export declare namespace resilientCall {
      *
      * The name is a value AND a type: the settle Msg types are generic in `N`, and
      * `N` is not inferable from `I` / `R`, so an opted-in knob spells all three
-     * type arguments — `createResilientCall<In, Out, "jev">({ name: "jev", … })`.
+     * type arguments — `resilientCall<In, Out, "jev">({ name: "jev", … })`.
      * The `name` field is typed at `N`, so the two cannot drift apart.
      */
     readonly name?: N;
@@ -1178,11 +1178,11 @@ export declare namespace resilientCall {
   type RunErr = TaggedError<"port_rejected" | "deadline_exceeded">;
 
   /**
-   * The type of the `Cmd.define` definition that `runCmdDef` returns for a
+   * The type of the `Cmd.define` definition that `resilientCall.cmd` returns for a
    * resilient call's run Cmd.
    */
   type RunCmdDef<I, R, N extends string = DefaultName> = ReturnType<
-    typeof runCmdDef<I, R, N>
+    typeof resilientCall.cmd<I, R, N>
   >;
 
   /**

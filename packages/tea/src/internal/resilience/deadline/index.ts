@@ -332,14 +332,14 @@ export declare namespace deadline {
   }
 
   /**
-   * Additive options the `deadlineSub` factory folds onto the Sub literal. This
+   * Additive options the `deadline.sub` factory folds onto the Sub literal. This
    * is the extension seam (invariant 5 — composition by reduction): future fields
    * — `repeatMs` for a re-arming deadline, `jitterMs` for spread, etc. — land HERE
    * as optional members, and every existing call site keeps compiling because the
    * factory's third parameter is optional and the fields are `readonly` optionals
    * on `Sub`. Callers are insulated from the concrete `Sub` shape:
    * they ask for what they need by name, never positionally, so a shape extension
-   * never rewrites the ~13 `deadlineSub(id, atMs)` call sites.
+   * never rewrites the ~13 `deadline.sub(id, atMs)` call sites.
    *
    * The first field to land here is {@link Opts.name} — the knob name the
    * dispatched Msg tag is derived from — and it landed exactly that way: one
@@ -395,7 +395,7 @@ export declare namespace deadline {
    * Snake-shaped `"deadline_exceeded"` matches the tagged-Msg style this module's
    * orchestrator requested; the actor-in-name PascalCase convention
    * (`TimerFiredDeadline`) is the consumer's to apply at their own boundary if
-   * they prefer — `deadlineExceeded(...)` only fixes the wire shape, not the
+   * they prefer — `deadline.exceeded(...)` only fixes the wire shape, not the
    * consumer's local dialect.
    */
   type Exceeded<N extends string | undefined = undefined> = {
