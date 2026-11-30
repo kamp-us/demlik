@@ -28,7 +28,7 @@
  * `paginated-walk` composes — they belong to `resilient-call`, which owns the
  * rate-limit gate internally. This module merely passes them through to
  * `createResilientCall` and re-uses two config TYPES at the boundary:
- * `RateLimitConfig` (re-exported by `resilient-call`) and `RetryPolicy` (from
+ * `rateLimit.Config` (from `../resilience/rate-limit`) and `RetryPolicy` (from
  * `../retry-backoff`). Pass a `rateLimit` and `resilient-call`'s token bucket
  * throttles page fetches ("don't 429 the upstream"); omit it and the walk runs
  * as fast as the upstream answers.
@@ -103,17 +103,12 @@
 
 import type { Cmd } from "../../../index";
 import type { RetryPolicy } from "../../../retry-backoff";
-import type { DeadlineSub } from "../../resilience/deadline";
+import type { circuitBreaker } from "../../resilience/circuit-breaker";
+import type { deadline } from "../../resilience/deadline";
+import type { rateLimit } from "../../resilience/rate-limit";
 import {
-  type CircuitConfig,
   createResilientCall,
-  type DeadlineConfig,
-  type FailMsg,
-  type RateLimitConfig,
-  type ResilientState,
-  type ResilientTimerMsg,
-  type RunCmd,
-  type SucceedMsg,
+  type resilientCall,
 } from "../../resilience/resilient-call";
 import {
   drain as drainWalk,
@@ -185,11 +180,11 @@ export interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
   /** Exponential-backoff retry policy for a transient page-fetch failure. */
   readonly retry?: RetryPolicy;
   /** Circuit breaker around the page fetch (one upstream → one breaker). */
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   /** Token-bucket rate limit — the "don't 429 the upstream" knob. */
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /** Overall wall-clock deadline per individual page fetch. */
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
 }
 
 // ===========================================================================
@@ -209,7 +204,7 @@ export interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
  */
 export interface PaginatedWalkState<Cursor, Page> {
   readonly walk: PaginatorState<Cursor>;
-  readonly resilience: ResilientState<Cursor, Page>;
+  readonly resilience: resilientCall.State<Cursor, Page>;
 }
 
 // ===========================================================================
@@ -222,15 +217,15 @@ export interface PaginatedWalkState<Cursor, Page> {
  * fixed `PAGE_KEY`. It is `Cmd.define`d; the handler you write for it fetches
  * one page and returns `ok(page)` or `err({ _tag: "port_rejected", … })`.
  */
-export type FetchPageCmd<Cursor> = RunCmd<Cursor>;
+export type FetchPageCmd<Cursor> = resilientCall.RunCmd<Cursor>;
 
 /** The page-settled Msgs the engine mints from that handler's outcome. */
-export type PageOkMsg<Page> = SucceedMsg<Page>;
+export type PageOkMsg<Page> = resilientCall.SucceedMsg<Page>;
 /** The Msg the engine mints when the page-fetch handler fails. */
-export type PageErrMsg = FailMsg;
+export type PageErrMsg = resilientCall.FailMsg;
 
 /** The retry / deadline timer Msg — inherited from resilient-call. */
-export type PaginatedWalkTimerMsg = ResilientTimerMsg;
+export type PaginatedWalkTimerMsg = resilientCall.TimerMsg;
 
 // ===========================================================================
 // The fixed key. A walk fetches one page at a time → exactly one logical
@@ -287,7 +282,7 @@ export function createPaginatedWalk<Cursor, Page, EmittedCmd extends Cmd = Cmd>(
   /** Replace the resilience slice, leaving `walk` untouched. */
   function withSlice(
     s: PaginatedWalkState<Cursor, Page>,
-    resilience: ResilientState<Cursor, Page>,
+    resilience: resilientCall.State<Cursor, Page>,
   ): PaginatedWalkState<Cursor, Page> {
     return { ...s, resilience };
   }
@@ -587,7 +582,7 @@ export function createPaginatedWalk<Cursor, Page, EmittedCmd extends Cmd = Cmd>(
    */
   function deadlines(
     s: PaginatedWalkState<Cursor, Page>,
-  ): readonly DeadlineSub[] {
+  ): readonly deadline.Sub[] {
     return rc.deadlines(s.resilience);
   }
 

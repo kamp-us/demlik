@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/jev";
 ```
 
-## Exports (62)
+## Exports (61)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -73,7 +73,6 @@ import { … } from "@demlik/tea/jev";
 | [`liftJevAsk`](#liftJevAsk) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience` — resilient-call's convenience, re-typed for this module's slice so a consumer wires one import. |
 | [`offlineJevAnswer`](#offlineJevAnswer) | Function | battery | The outcome with no network at all: the fallback's answer, or its refusal, or `no_answer_path` when there is no fallback. |
 | [`parseAnswers`](#parseAnswers) | Function | battery | Turn an `unknown` response body into the typed answers for `questions`, or into one `JevErr`. |
-| [`ResilientState`](#ResilientState) | Interface | battery | The slice. |
 
 ## Declarations
 
@@ -163,7 +162,7 @@ type ClassifyBatchOkMsg<C extends string> = JevSucceedMsg<ItemQuestions<C>>
 ```ts
 interface ClassifyBatchState<I, C extends string> {
   /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: TtlCache<JevChoiceAnswer<Extract<C, string>>>;
+  readonly cache: ttlCache.State<JevChoiceAnswer<Extract<C, string>>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
   /** The in-flight batches — `../../flow/fan-out`'s slice. */
@@ -284,7 +283,7 @@ function createClassifyBatch<I, C extends string>(
   subEntries: <Model>(
     select: (model: Model) => State,
     id?: string,
-  ) => readonly DepKeyedSub<Model, CacheEvictionSub | TimerSub<BatchWindowExpired>>[];
+  ) => readonly DepKeyedSub<Model, ttlCache.EvictionSub | TimerSub<BatchWindowExpired>>[];
   /**
    * The window's flush deadline while a window is open. Fan-out lists none (it
    * runs no timers). PURE.
@@ -295,7 +294,7 @@ function createClassifyBatch<I, C extends string>(
    * to `run` as `subscribe`: the cache's eviction tick.
    */
   subscribers: () => {
-    cache: SubscribeHandler<CacheEvictionSub, CacheEvictMsg, unknown>;
+    cache: SubscribeHandler<ttlCache.EvictionSub, ttlCache.EvictMsg, unknown>;
   };
 }
 ```
@@ -324,7 +323,7 @@ function createJevAsk<
     at: number,
   ) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  deadlines: (s: State) => readonly DeadlineSub<DeadlineNameOf<N>>[];
+  deadlines: (s: State) => readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[];
   /** Your handler's outcome for an HTTP reply — decodeJevReply. */
   decode: (request: JevRequest<Q>, reply: JevHttpReply) => Outcome<JevOk<Q>, JevRejected>;
   /**
@@ -374,8 +373,8 @@ function createJevAsk<
   ) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
   timer: (
-    s: ResilientState<JevRequest<Q>, JevOk<Q>>,
-  ) => TimerDeps<ResilientTimerMsg<N>> | null;
+    s: resilientCall.State<JevRequest<Q>, JevOk<Q>>,
+  ) => TimerDeps<resilientCall.TimerMsg<N>> | null;
 }
 ```
 
@@ -486,7 +485,7 @@ type JevAnswers<Q extends JevQuestionMap> = { readonly [K in keyof Q]: JevAnswer
 ### `JevAskCmd`
 
 ```ts
-type JevAskCmd<Q extends JevQuestionMap, N extends string = DefaultResilientName> = RunCmd<JevRequest<Q>, N, JevOk<Q>>
+type JevAskCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>
 ```
 
 <a id="jevAskCmdDef"></a>
@@ -516,7 +515,7 @@ function jevAskCmdDef<
 ### `JevAskConfig`
 
 ```ts
-interface JevAskConfig<Q extends JevQuestionMap, N extends string = DefaultResilientName> {
+interface JevAskConfig<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> {
   /** The pure decider for the no-key and budget-spent paths. Absent → those settle as an error. */
   readonly fallback?: JevFallback<Q>;
   /** The model id asked for. Defaults to DEFAULT_JEV_MODEL. */
@@ -612,7 +611,7 @@ interface JevChoiceQuestion<C extends JevChoiceCriteria = JevChoiceCriteria> {
 ### `JevCmd`
 
 ```ts
-type JevCmd<Q extends JevQuestionMap, N extends string = DefaultResilientName> = JevAskCmd<Q, N>
+type JevCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = JevAskCmd<Q, N>
 ```
 
 <a id="JevErr"></a>
@@ -660,7 +659,7 @@ type JevErr =
 ### `JevFailMsg`
 
 ```ts
-type JevFailMsg<N extends string = DefaultResilientName> = FailMsg<N>
+type JevFailMsg<N extends string = resilientCall.DefaultName> = resilientCall.FailMsg<N>
 ```
 
 <a id="JevFallback"></a>
@@ -864,7 +863,7 @@ type JevState = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevSucceedMsg`
 
 ```ts
-type JevSucceedMsg<Q extends JevQuestionMap, N extends string = DefaultResilientName> = SucceedMsg<JevOk<Q>, N>
+type JevSucceedMsg<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.SucceedMsg<JevOk<Q>, N>
 ```
 
 <a id="JevText"></a>
@@ -880,7 +879,7 @@ type JevText = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevTimerMsg`
 
 ```ts
-type JevTimerMsg<N extends string = DefaultResilientName> = ResilientTimerMsg<N>
+type JevTimerMsg<N extends string = resilientCall.DefaultName> = resilientCall.TimerMsg<N>
 ```
 
 <a id="JevUsage"></a>
@@ -919,13 +918,13 @@ type KeyAnswer<C extends string> =
 ```ts
 function liftJevAsk<
   S extends {
-    resilience: ResilientState<JevRequest<Q>, JevOk<Q>>;
+    resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>>;
   },
   Q extends Readonly<Record<string, JevQuestion>>,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly C[]],
+  result: readonly [resilientCall.State<JevRequest<Q>, JevOk<Q>>, readonly C[]],
 ): readonly [S, readonly C[]]
 ```
 
@@ -949,33 +948,4 @@ function parseAnswers<Q extends Readonly<Record<string, JevQuestion>>>(
   questions: Q,
   body: unknown,
 ): JevParse<Q>
-```
-
-<a id="ResilientState"></a>
-
-### `ResilientState`
-
-```ts
-interface ResilientState<I, R> {
-  readonly bucket: TokenBucket;
-  readonly cache: TtlCache<R>;
-  readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-  readonly circuit: CircuitState;
-  /**
-   * The instant of the latest clocked transition this slice saw — the `at` of
-   * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.
-   * `timer` counts the soonest deadline down from it, so the built-in `timer`
-   * Sub gets a relative `ms` without anything reading a clock. `0` until the
-   * first clocked transition.
-   */
-  readonly clockMs: number;
-  /**
-   * Per-key backoff counter. Entries minted by `backoff` are `TimedRetryState`s
-   * (they carry the streak's `firstFailureAtMs`, since every failure path holds
-   * the observation instant); the field is typed at the `RetryState` supertype
-   * because a key that has never failed has no streak, and a slice persisted
-   * before the origin existed rehydrates without one. Still plain data.
-   */
-  readonly retry: Readonly<Record<string, RetryState>>;
-}
 ```

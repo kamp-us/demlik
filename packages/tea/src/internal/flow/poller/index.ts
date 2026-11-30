@@ -60,7 +60,7 @@
  *   },
  *
  *   // Subs — the knob owns the interval/backoff deadline:
- *   types: { ..., sub: {} as DeadlinesSub },
+ *   types: { ..., sub: {} as deadline.Subs },
  *   subs: [deadlinesSub((s) => poll.subs(s.poll))],
  *   // at run: run(machine, { interpret, subscribe: { deadline: subscribeDeadline } })
  *
@@ -99,7 +99,7 @@ import {
 } from "../../../retry-backoff";
 import type { IdempotencyStore } from "../../idempotency/idempotency";
 import { idempotencyMemory } from "../../idempotency/idempotency/adapter";
-import { type DeadlineSub, deadlineSub } from "../../resilience/deadline";
+import { type deadline, deadlineSub } from "../../resilience/deadline";
 
 /**
  * The poller knob's config — the single object you hand `createPoller`.
@@ -238,7 +238,7 @@ export type PollerGaveUp<R> = Extract<PollerState<R>, { phase: "gave_up" }>;
  * The deadline the poller lists — a `../deadline` entry under the
  * `poller:tick:` id family (see `pollerSubId`).
  */
-export type PollerSub = DeadlineSub;
+export type PollerSub = deadline.Sub;
 
 /**
  * The id the poller arms its tick deadline under, keyed on the absolute target.
@@ -372,9 +372,9 @@ export interface Poller<
    * The tick deadline, listed while the poller is `"polling"` with an armed
    * `nextAtMs`; `[]` once `"done"` / `"gave_up"` (the timer disarms) or before
    * `start`. Declare it on the machine:
-   * `subs: [deadlinesSub((s) => poll.subs(s.poll))]`.
+   * `subs: [deadline.subs((s) => poll.subs(s.poll))]`.
    *
-   * The list is armed by `../deadline`'s `subscribeDeadline` runner, which the
+   * The list is armed by the `deadline.subscribe` runner, which the
    * consumer passes to `run` as `subscribe.deadline` — the poller does not
    * redraw the timer lifecycle.
    */

@@ -119,16 +119,16 @@ import {
   type LlmCall,
   type LlmOk,
   type LlmRunCmd,
-  type ResilientState,
 } from "../internal/llm-call";
 import {
-  type DeadlineSub,
-  type DeadlinesSub,
-  deadlineSub,
+  type deadline,
   deadlinesSub,
   subscribeDeadline,
 } from "../internal/resilience/deadline";
-import { createResilientCall } from "../internal/resilience/resilient-call";
+import {
+  createResilientCall,
+  type resilientCall,
+} from "../internal/resilience/resilient-call";
 import { MsgType } from "../protocol";
 import {
   type AgentCompactErrMsg,
@@ -541,7 +541,7 @@ export function createAgent<
   }
 
   /** The dedicated compaction round-trip's resilient slice type (#85, design B1). */
-  type CompactionSlice = ResilientState<
+  type CompactionSlice = resilientCall.State<
     LlmCall<CompactionPurpose>,
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
@@ -1445,12 +1445,12 @@ export function createAgent<
    * The merged deadline list — the brain-call retry timers (`../llm-call`),
    * the COMPACTION retry timers (the dedicated `$compact` slice, #85), the
    * PER-TOOL retry + timeout timers (the `$tool:`-keyed ladders, #117), and the
-   * no-progress safety deadline (`../monitored-run`). All are `DeadlineSub`s
+   * no-progress safety deadline (`../monitored-run`). All are `deadline.Sub`s
    * told apart by id (the compaction timers are keyed `resilient:*:$compact`,
    * distinct from every brain timer), armed by ONE `deadline` Sub
    * (`deadlinesSub`) and its `subscribeDeadline` runner. PURE.
    */
-  function subs(s: State): readonly DeadlineSub[] {
+  function subs(s: State): readonly deadline.Sub[] {
     return [
       ...llm.deadlines(s.resilience),
       ...compactRc.deadlines(s.compaction),
@@ -1546,7 +1546,7 @@ export function createAgent<
       State,
       AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
       AgentCmd<P, TC, boolean, boolean>,
-      DeadlinesSub,
+      deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
     readonly interpret: Interpret<
@@ -1556,7 +1556,7 @@ export function createAgent<
     >;
     readonly subscribe: Subscribe<
       AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-      DeadlinesSub,
+      deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
   } {
@@ -1715,7 +1715,7 @@ export function createAgent<
     // is the same shape as `mergeInterpret`'s one sound mapped-type identity: the
     // soundness lives in a documented seam, not smuggled at every verb.
     const machine: Omit<
-      Machine<State, M, ACmd, DeadlinesSub, Ctx>,
+      Machine<State, M, ACmd, deadline.Subs, Ctx>,
       "update"
     > & {
       readonly update: Reducer<State, M, ACmd>;
@@ -1854,14 +1854,6 @@ export function createAgent<
   };
 }
 
-/**
- * Re-export the deadline primitives so consumers (and tests) wire one import:
- * `subscribeDeadline` is the `deadline` runner, `deadlinesSub` a machine's
- * `subs` entry, and `deadlineSub` builds the entry both composed wrappers'
- * `subs` list.
- */
-export { subscribeDeadline, deadlineSub, deadlinesSub };
-export type { DeadlineSub, DeadlinesSub };
 export type {
   EndedRun,
   MonitoredRunCmd,

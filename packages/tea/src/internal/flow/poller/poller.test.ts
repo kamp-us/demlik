@@ -10,7 +10,7 @@ import {
 } from "../../../retry-backoff";
 import { bindMachine } from "../../../testing";
 import {
-  type DeadlinesSub,
+  type deadline,
   deadlineSub,
   deadlinesSub,
   subscribeDeadline,
@@ -41,7 +41,7 @@ const rngZero = () => 0; // pins jitter when a policy has any.
 // reconcile pass retires + re-arms). Tests assert against this exact shape.
 const tickSub = (atMs: number) => deadlineSub(`poller:tick:${atMs}`, atMs);
 // The running `deadline` Sub `replay` reports while one tick is armed.
-const tickDeadlines = (atMs: number): DeadlinesSub => {
+const tickDeadlines = (atMs: number): deadline.Subs => {
   const deps = [tickSub(atMs)];
   return { id: subIdOf("deadline", deps), _tag: "deadline", deps };
 };
@@ -378,7 +378,7 @@ function pollerMachine() {
       model: {} as AppState,
       msg: {} as AppMsg,
       cmd: {} as Cmd<"fetch_status">,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
       ctx: undefined,
     },
     init: (loaded) => [loaded ?? { poll: poll.init() }, []],
@@ -555,7 +555,7 @@ describe("createPoller — wired into a REAL runtime (timer-driven cadence)", ()
         model: {} as AppState,
         msg: {} as AppMsg,
         cmd: {} as Cmd<"fetch_status">,
-        sub: {} as DeadlinesSub,
+        sub: {} as deadline.Subs,
         ctx: undefined,
       },
       init: () => [{ poll: poll.init() }, []],
@@ -935,7 +935,7 @@ describe("createPoller — wired into a REAL runtime (duration-bounded outage)",
         model: {} as AppState,
         msg: {} as AppMsg,
         cmd: {} as Cmd<"fetch_status">,
-        sub: {} as DeadlinesSub,
+        sub: {} as deadline.Subs,
         ctx: undefined,
       },
       init: () => [{ poll: durationPoll.init() }, []],

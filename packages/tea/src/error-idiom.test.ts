@@ -13,7 +13,7 @@ import {
 } from "./index";
 import { TerminalTimeoutError } from "./internal/flow/await-terminal";
 import type { UnauthorizedError } from "./internal/resilience/authed-call";
-import type { DeadlineExceededError } from "./internal/resilience/resilient-call";
+import type { deadline } from "./internal/resilience/deadline";
 import { RetryExhaustedError } from "./internal/resilience/retry-to-success";
 import { PropertyFailure } from "./pbt";
 
@@ -38,7 +38,7 @@ import { PropertyFailure } from "./pbt";
 //       exactly where these live) and a bare Error round-trips to `{}`. The
 //       value MUST stay round-trip-equal under JSON — the Model durability
 //       invariant. So it is `_tag`-switchable only, by construction.
-//       → DeadlineExceededError, UnauthorizedError.
+//       → deadline.ExceededError, UnauthorizedError.
 //
 // This file is the single conformance guard: every public error is asserted
 // against its kind's idiom so the two kinds cannot silently drift back apart.
@@ -156,7 +156,7 @@ const settledCases: readonly SettledCase[] = [
       _tag: "deadline_exceeded",
       id: "resilient:deadline:k",
       atMs: 1,
-    } satisfies DeadlineExceededError,
+    } satisfies deadline.ExceededError,
     tag: "deadline_exceeded",
   },
   {

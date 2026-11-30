@@ -137,7 +137,7 @@ guides use are each defined in the [glossary](../glossary.md).
   one-field version for a `defineAgent` model call, and the policy to declare
   against a provider 429/529.
 - [Hand-wire a resilient call](./hand-wire-a-resilient-call.md) — wire
-  what `@demlik/tea/resilience`'s `createResilientCall` returns into your own
+  what `@demlik/tea/resilience`'s `resilientCall` returns into your own
   `update` [cell](../glossary.md#cell) by cell, with `settle` and an `onSettle` helper of your own, so a call
   gets retry, backoff and a circuit breaker from plain functions.
 

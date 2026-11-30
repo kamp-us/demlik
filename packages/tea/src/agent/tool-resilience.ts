@@ -26,14 +26,10 @@
  * the resilience family already holds, lifted to the tool set.
  */
 
-import type {
-  DeadlineExceeded,
-  DeadlineSub,
-} from "../internal/resilience/deadline";
+import type { deadline } from "../internal/resilience/deadline";
 import {
   createResilientCall,
-  type ResilientState,
-  type RunCmd,
+  type resilientCall,
 } from "../internal/resilience/resilient-call";
 import { toolErrorReason } from "./tool";
 import {
@@ -96,7 +92,7 @@ function keyOfTimerId(id: string): string | null {
 
 /** The per-tool-name slice map the agent Model carries. */
 export type ToolResilienceState = Readonly<
-  Record<string, ResilientState<ToolCall, null>>
+  Record<string, resilientCall.State<ToolCall, null>>
 >;
 
 /**
@@ -159,7 +155,7 @@ export interface ToolLadder<TC> {
   /** A tool ladder's timer fired: re-issue the next attempt, or give the call up. */
   readonly onTimer: (
     s: ToolResilienceState,
-    msg: DeadlineExceeded,
+    msg: deadline.Exceeded,
   ) => readonly [ToolResilienceState, ToolTimerOutcome<TC>];
   /**
    * Re-issue the in-flight attempts a cold boot found — see the note on the body.
@@ -173,7 +169,7 @@ export interface ToolLadder<TC> {
     at: number,
   ) => readonly [ToolResilienceState, ToolTimerOutcome<TC>];
   /** Every armed retry / timeout timer across every tool's ladder. */
-  readonly subs: (s: ToolResilienceState) => readonly DeadlineSub[];
+  readonly subs: (s: ToolResilienceState) => readonly deadline.Sub[];
 }
 
 /**
@@ -224,12 +220,14 @@ export function createToolLadder<TC>(
     s: ToolResilienceState,
     name: string,
     rc: ReturnType<typeof createResilientCall<ToolCall, null>>,
-  ): ResilientState<ToolCall, null> {
+  ): resilientCall.State<ToolCall, null> {
     return s[name] ?? rc.init();
   }
 
   /** Re-key the family's `resilient_run` carriers to the consumer's tool Cmds. */
-  function toLaunchCmds(runCmds: readonly RunCmd<ToolCall>[]): readonly TC[] {
+  function toLaunchCmds(
+    runCmds: readonly resilientCall.RunCmd<ToolCall>[],
+  ): readonly TC[] {
     return runCmds.map((cmd) => toolOf(cmd.input));
   }
 
@@ -384,7 +382,7 @@ export function createToolLadder<TC>(
   };
 
   const subs: ToolLadder<TC>["subs"] = (s) => {
-    const out: DeadlineSub[] = [];
+    const out: deadline.Sub[] = [];
     for (const slice of Object.values(s)) {
       // Every key in one name's slice shares that tool's policy, so any live
       // call rebuilds the instance whose `subs` knows which timers to arm. No
@@ -406,9 +404,9 @@ export function createToolLadder<TC>(
  * slice once per tool call for the whole run. PURE.
  */
 function forget(
-  s: ResilientState<ToolCall, null>,
+  s: resilientCall.State<ToolCall, null>,
   key: string,
-): ResilientState<ToolCall, null> {
+): resilientCall.State<ToolCall, null> {
   const { [key]: _settled, ...calls } = s.calls;
   const { [key]: _spent, ...retry } = s.retry;
   return { ...s, calls, retry };
@@ -416,7 +414,7 @@ function forget(
 
 /** The `ToolCall` a key's live phase remembers, or `null`. PURE. */
 function inputOf(
-  s: ResilientState<ToolCall, null>,
+  s: resilientCall.State<ToolCall, null>,
   key: string,
 ): ToolCall | null {
   const call = s.calls[key];
@@ -427,7 +425,7 @@ function inputOf(
 }
 
 /** Any live call in a slice — enough to rebuild the tool's instance. PURE. */
-function firstInput(s: ResilientState<ToolCall, null>): ToolCall | null {
+function firstInput(s: resilientCall.State<ToolCall, null>): ToolCall | null {
   for (const key of Object.keys(s.calls)) {
     const input = inputOf(s, key);
     if (input !== null) return input;

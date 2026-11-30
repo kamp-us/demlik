@@ -7,13 +7,15 @@ import {
   initTokenRefresh,
   refreshToken,
   refreshTokenCmd,
-  type Token,
-  type TokenState,
+  type tokenRefresh,
 } from "./index";
 
 // A token expiring at t=1000. Reused across the timing assertions so the skew
 // math is observable against a fixed deadline.
-const tok = (expiresAt: number, value = "abc"): Token => ({ value, expiresAt });
+const tok = (expiresAt: number, value = "abc"): tokenRefresh.Token => ({
+  value,
+  expiresAt,
+});
 
 // No-skew knob: needsRefresh triggers exactly at the hard expiry, so the
 // timing assertions test the raw `at >= expiresAt` edge.
@@ -42,20 +44,20 @@ describe("needsRefresh — the three reasons to refresh", () => {
   });
 
   it("is true when the token is marked stale, even before expiry", () => {
-    const s: TokenState = { token: tok(1000), stale: true };
+    const s: tokenRefresh.State = { token: tok(1000), stale: true };
     // at=500 is well before expiry=1000, yet the 401 flag forces a refresh.
     expect(noSkew.needsRefresh(s, 500)).toBe(true);
   });
 
   it("(no skew) flips to true exactly at expiry — half-open edge", () => {
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     expect(noSkew.needsRefresh(s, 999)).toBe(false);
     expect(noSkew.needsRefresh(s, 1000)).toBe(true); // `at >= expiresAt`
     expect(noSkew.needsRefresh(s, 1001)).toBe(true);
   });
 
   it("(skew) opens the refresh window skewMs ahead of expiry", () => {
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     // skewMs=100 → refresh due at >= 900.
     expect(skewed.needsRefresh(s, 899)).toBe(false);
     expect(skewed.needsRefresh(s, 900)).toBe(true);
@@ -64,14 +66,17 @@ describe("needsRefresh — the three reasons to refresh", () => {
 
 describe("on401 — reactive staleness", () => {
   it("marks a fresh token stale without touching its value or expiry", () => {
-    const before: TokenState = { token: tok(1000, "secret"), stale: false };
+    const before: tokenRefresh.State = {
+      token: tok(1000, "secret"),
+      stale: false,
+    };
     const after = noSkew.on401(before);
     expect(after.stale).toBe(true);
     expect(after.token).toEqual(tok(1000, "secret"));
   });
 
   it("does not mutate its input", () => {
-    const before = Object.freeze<TokenState>({
+    const before = Object.freeze<tokenRefresh.State>({
       token: tok(1000),
       stale: false,
     });
@@ -89,13 +94,16 @@ describe("on401 — reactive staleness", () => {
 
 describe("refreshed — installing a new credential", () => {
   it("replaces the token and clears stale", () => {
-    const before: TokenState = { token: tok(1000, "old"), stale: true };
+    const before: tokenRefresh.State = { token: tok(1000, "old"), stale: true };
     const after = noSkew.refreshed(before, tok(5000, "new"));
     expect(after).toEqual({ token: tok(5000, "new"), stale: false });
   });
 
   it("does not mutate its input", () => {
-    const before = Object.freeze<TokenState>({ token: null, stale: true });
+    const before = Object.freeze<tokenRefresh.State>({
+      token: null,
+      stale: true,
+    });
     const after = noSkew.refreshed(before, tok(5000));
     expect(after).not.toBe(before);
     expect(before.token).toBeNull();
@@ -118,7 +126,7 @@ describe("ensureFresh — the call-boundary verb", () => {
   });
 
   it("emits no Cmd when the held token is still fresh", () => {
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     const [next, cmds] = noSkew.ensureFresh(s, 500);
     expect(cmds).toEqual([]);
     expect(next).toBe(s); // returned unchanged by reference
@@ -133,14 +141,14 @@ describe("ensureFresh — the call-boundary verb", () => {
 
 describe("config — skewMs clamping", () => {
   it("defaults skew to 0 (refresh exactly at expiry)", () => {
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     expect(createTokenRefresh().needsRefresh(s, 999)).toBe(false);
     expect(createTokenRefresh().needsRefresh(s, 1000)).toBe(true);
   });
 
   it("clamps a negative skew to 0 (a skew past expiry is meaningless)", () => {
     const negative = createTokenRefresh({ skewMs: -500 });
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     // Negative skew clamped → behaves like skew 0, NOT like expiry+500.
     expect(negative.needsRefresh(s, 999)).toBe(false);
     expect(negative.needsRefresh(s, 1000)).toBe(true);
@@ -148,7 +156,7 @@ describe("config — skewMs clamping", () => {
 
   it("clamps a NaN skew to 0 (a miswired config never poisons the comparison)", () => {
     const nan = createTokenRefresh({ skewMs: Number.NaN });
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     // NaN > 0 is false → skew collapses to 0. If NaN leaked into the trigger,
     // `at >= expiresAt - NaN` would be `at >= NaN` → always false → fresh
     // forever; the clamp keeps needsRefresh total and behaving like skew 0.
@@ -161,14 +169,14 @@ describe("config — skewMs clamping", () => {
     // pulls the refresh-ahead window arbitrarily early. expiresAt - Infinity is
     // -Infinity, so `at >= -Infinity` is true for every finite `at`.
     const inf = createTokenRefresh({ skewMs: Number.POSITIVE_INFINITY });
-    const s: TokenState = { token: tok(1000), stale: false };
+    const s: tokenRefresh.State = { token: tok(1000), stale: false };
     expect(inf.needsRefresh(s, 0)).toBe(true);
   });
 });
 
 describe("needsRefresh — non-finite expiry fails safe toward refreshing", () => {
   it("treats a NaN expiry as needing a refresh, not fresh-forever", () => {
-    const s: TokenState = { token: tok(Number.NaN), stale: false };
+    const s: tokenRefresh.State = { token: tok(Number.NaN), stale: false };
     // `at >= NaN` is false; the guard overrides it so a broken expiry mints.
     expect(noSkew.needsRefresh(s, 0)).toBe(true);
     expect(noSkew.needsRefresh(s, 1_000_000)).toBe(true);
@@ -177,7 +185,7 @@ describe("needsRefresh — non-finite expiry fails safe toward refreshing", () =
   });
 
   it("treats a +Infinity expiry as needing a refresh, not fresh-forever", () => {
-    const s: TokenState = {
+    const s: tokenRefresh.State = {
       token: tok(Number.POSITIVE_INFINITY),
       stale: false,
     };
@@ -189,7 +197,7 @@ describe("needsRefresh — non-finite expiry fails safe toward refreshing", () =
   it("treats a -Infinity expiry as needing a refresh", () => {
     // `at >= -Infinity` is already true, but the guard makes the intent explicit
     // and uniform across all non-finite expiries.
-    const s: TokenState = {
+    const s: tokenRefresh.State = {
       token: tok(Number.NEGATIVE_INFINITY),
       stale: false,
     };
@@ -201,13 +209,13 @@ describe("needsRefresh — negative skewed-expiry trigger", () => {
   it("is due at at=0 when the skewed trigger went negative", () => {
     // expiresAt 100, skewMs 500 → trigger = 100 - 500 = -400. Any real epoch
     // `at` (>= 0) is >= -400, so the token is due from the very first call.
-    const s: TokenState = { token: tok(100), stale: false };
+    const s: tokenRefresh.State = { token: tok(100), stale: false };
     expect(skewMega.needsRefresh(s, 0)).toBe(true);
     expect(skewMega.needsRefresh(s, 50)).toBe(true);
   });
 
   it("a zero expiry with skew is due immediately (trigger = -skewMs)", () => {
-    const s: TokenState = { token: tok(0), stale: false };
+    const s: tokenRefresh.State = { token: tok(0), stale: false };
     // trigger = 0 - 500 = -500; at=0 >= -500 → due.
     expect(skewMega.needsRefresh(s, 0)).toBe(true);
   });
@@ -216,10 +224,10 @@ describe("needsRefresh — negative skewed-expiry trigger", () => {
 describe("the refresh Cmd — a host handler driven through `run`", () => {
   // A host machine: `need` asks for a fresh credential, the engine-minted
   // `refresh_token_ok` installs it, `refresh_token_err` records the failure.
-  type Host = { readonly auth: TokenState; readonly failure: unknown };
+  type Host = { readonly auth: tokenRefresh.State; readonly failure: unknown };
   type HostMsg = { readonly _tag: "need"; readonly at: number };
 
-  function hostWith(mint: () => Promise<Token>) {
+  function hostWith(mint: () => Promise<tokenRefresh.Token>) {
     const tr = createTokenRefresh();
     const machine = defineMachine({
       types: { model: {} as Host, msg: {} as HostMsg, ctx: undefined },
@@ -339,7 +347,7 @@ describe("property: needsRefresh ⇔ ensureFresh emits a Cmd", () => {
       }),
       { nil: null },
     );
-    const stateArb: fc.Arbitrary<TokenState> = fc.record({
+    const stateArb: fc.Arbitrary<tokenRefresh.State> = fc.record({
       token: tokenArb,
       stale: fc.boolean(),
     });
@@ -367,7 +375,7 @@ describe("property: needsRefresh ⇔ ensureFresh emits a Cmd", () => {
 // DURABILITY GUARD (package-wide invariant, token-refresh's share).
 //
 // Every reachable slice of THIS knob is terminal — there is no in-flight phase;
-// `TokenState` is `{ token: Token | null; stale: boolean }`, a settled record
+// `tokenRefresh.State` is `{ token: tokenRefresh.Token | null; stale: boolean }`, a settled record
 // the consumer persists into their `Store<S>`. The reachable shapes are exactly
 // those the verbs produce: `init` (no token, not stale), `on401` (sets stale),
 // and `refreshed` (installs a token, clears stale). The invariant: after ANY
@@ -381,14 +389,14 @@ describe("property: needsRefresh ⇔ ensureFresh emits a Cmd", () => {
 describe("durability — every reachable terminal slice round-trips through JSON", () => {
   type Verb =
     | { readonly kind: "on401" }
-    | { readonly kind: "refreshed"; readonly token: Token };
+    | { readonly kind: "refreshed"; readonly token: tokenRefresh.Token };
 
   // A durable token carries a FINITE expiry — the shape a healthy issuer
   // produces. Non-finite expiries (NaN/±Infinity) are a corruption JSON cannot
   // represent (it coerces them to `null`); they are guarded at READ time by
   // `needsRefresh` (fail-safe → refresh), never asserted to survive a round
   // trip. The durability invariant covers the genuinely persistable domain.
-  const tokenArb: fc.Arbitrary<Token> = fc.record({
+  const tokenArb: fc.Arbitrary<tokenRefresh.Token> = fc.record({
     value: fc.string(),
     expiresAt: fc.double({ min: -1_000_000, max: 1_000_000, noNaN: true }),
   });
@@ -405,7 +413,7 @@ describe("durability — every reachable terminal slice round-trips through JSON
         fc.array(verbArb, { maxLength: 12 }),
         (skewMs, verbs) => {
           const tr = createTokenRefresh({ skewMs });
-          let slice: TokenState = tr.init();
+          let slice: tokenRefresh.State = tr.init();
 
           // The init slice is itself a reachable terminal slice.
           expect(JSON.parse(JSON.stringify(slice))).toEqual(slice);
@@ -416,7 +424,9 @@ describe("durability — every reachable terminal slice round-trips through JSON
                 ? tr.on401(slice)
                 : tr.refreshed(slice, verb.token);
             // After EVERY verb the whole slice must round-trip equal.
-            const roundTripped: TokenState = JSON.parse(JSON.stringify(slice));
+            const roundTripped: tokenRefresh.State = JSON.parse(
+              JSON.stringify(slice),
+            );
             expect(roundTripped).toEqual(slice);
           }
           return true;

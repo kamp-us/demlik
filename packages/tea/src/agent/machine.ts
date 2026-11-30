@@ -18,11 +18,8 @@ import type {
   LlmSucceedMsg,
   LlmTimerMsg,
 } from "../internal/llm-call";
-import type {
-  DeadlineSub,
-  DeadlinesSub,
-} from "../internal/resilience/deadline";
-import type { RunCmdDef } from "../internal/resilience/resilient-call";
+import type { deadline } from "../internal/resilience/deadline";
+import type { resilientCall } from "../internal/resilience/resilient-call";
 import { MsgType } from "../protocol";
 import type {
   AgentCompactErrMsg,
@@ -152,7 +149,7 @@ export type AgentToMachine<
     AgentStateOf<Stage, P, O, R, D>,
     AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
     AgentCmd<P, TC, Snap, Compact>,
-    DeadlinesSub,
+    deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
   readonly interpret: Interpret<
@@ -162,7 +159,7 @@ export type AgentToMachine<
   >;
   readonly subscribe: Subscribe<
     AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-    DeadlinesSub,
+    deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
 };
@@ -286,7 +283,9 @@ export interface AgentKnob<
     s: AgentStateOf<Stage, P, O, R, D>,
   ) => Stage | undefined;
   readonly brainCall: (s: AgentStateOf<Stage, P, O, R, D>) => LlmCall<P>;
-  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly DeadlineSub[];
+  readonly subs: (
+    s: AgentStateOf<Stage, P, O, R, D>,
+  ) => readonly deadline.Sub[];
   readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Snap, Compact, D>;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
@@ -300,7 +299,7 @@ export interface AgentKnob<
     unknown
   >;
   /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
-  readonly brain: RunCmdDef<LlmCall<P>, LlmOk<P, O>>;
+  readonly brain: resilientCall.RunCmdDef<LlmCall<P>, LlmOk<P, O>>;
 }
 
 /** A verb taking the state + `Args`, returning the agent's `[State, Cmd[]]` tuple. */
@@ -330,9 +329,9 @@ export type AgentLlmOkMsg<
 export type AgentLlmErrMsg<P extends string> = LlmFailMsg<P>;
 
 /**
- * The timer Msg (retry + safety deadline) — `DeadlineExceeded`, the shared
+ * The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared
  * shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg`
- * are both `DeadlineExceeded`). One Msg variant covers both timers; `onTimer`
+ * are both `deadline.Exceeded`). One Msg variant covers both timers; `onTimer`
  * disambiguates by deadline id. This is also the machine Msg the
  * `subscribeDeadline` runner dispatches directly (no wrapping), matching the
  * sibling gold standard.
@@ -443,7 +442,7 @@ export type AgentMachineMsg<P extends string, O extends Record<P, unknown>, R> =
   // composed resilient settle at the handler boundary.
   | AgentCompactOkMsg
   | AgentCompactErrMsg
-  // The timer Msg is `DeadlineExceeded` itself (not wrapped) so the
+  // The timer Msg is `deadline.Exceeded` itself (not wrapped) so the
   // `subscribeDeadline` runner dispatches it straight into `update`, exactly as
   // the resilient-call / llm-call / monitored-run gold standards wire it.
   | AgentTimerMsg

@@ -100,18 +100,11 @@ import { liftSlice } from "../../../compose";
 import { describeError } from "../../../describe-error";
 import { type Cmd, Outcome } from "../../../index";
 import type { RetryPolicy } from "../../../retry-backoff";
-import type { DeadlineSub } from "../../resilience/deadline";
+import type { deadline } from "../../resilience/deadline";
 import {
   createResilientCall,
-  type DeadlineNameOf,
-  type DefaultResilientName,
-  type FailMsg,
-  type ResilientConfig,
-  type ResilientState,
-  type ResilientTimerMsg,
-  type RunCmd,
+  type resilientCall,
   runCmdDef,
-  type SucceedMsg,
 } from "../../resilience/resilient-call";
 import {
   classifyStatus,
@@ -248,7 +241,7 @@ const NO_USAGE: JevUsage = { input_tokens: 0, output_tokens: 0 };
  */
 export interface JevAskConfig<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 > {
   /** The question map every request carries; its keys type the answers. */
   readonly questions: Q;
@@ -380,7 +373,7 @@ export function offlineJevAnswer<Q extends JevQuestionMap>(
  */
 export function jevAskCmdDef<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 >(name?: N) {
   return runCmdDef<JevRequest<Q>, JevOk<Q>, N>(name);
 }
@@ -388,28 +381,29 @@ export function jevAskCmdDef<
 /** The Cmd the verbs emit — `<name>_run` carrying the request. */
 export type JevAskCmd<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
-> = RunCmd<JevRequest<Q>, N, JevOk<Q>>;
+  N extends string = resilientCall.DefaultName,
+> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>;
 
 /** The success settle Msg — resilient-call's, with `value` narrowed to {@link JevOk}. */
 export type JevSucceedMsg<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
-> = SucceedMsg<JevOk<Q>, N>;
+  N extends string = resilientCall.DefaultName,
+> = resilientCall.SucceedMsg<JevOk<Q>, N>;
 
 /**
  * The failure settle Msg the engine mints — resilient-call's. Its `error` is a
  * {@link JevRejected} when your handler used this module's builders; `fail`
  * reads it with {@link jevAskErrOf}.
  */
-export type JevFailMsg<N extends string = DefaultResilientName> = FailMsg<N>;
+export type JevFailMsg<N extends string = resilientCall.DefaultName> =
+  resilientCall.FailMsg<N>;
 
 /**
  * The retry / deadline timer Msg — resilient-call's. `deadline_exceeded` for an
  * unnamed knob, `<name>_deadline` for a named one.
  */
-export type JevTimerMsg<N extends string = DefaultResilientName> =
-  ResilientTimerMsg<N>;
+export type JevTimerMsg<N extends string = resilientCall.DefaultName> =
+  resilientCall.TimerMsg<N>;
 
 // ===========================================================================
 // The knob factory.
@@ -427,9 +421,9 @@ export type JevTimerMsg<N extends string = DefaultResilientName> =
  */
 export function createJevAsk<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 >(config: JevAskConfig<Q, N>, rng: () => number = Math.random) {
-  const resilientConfig: ResilientConfig<N> = {
+  const resilientConfig: resilientCall.Config<N> = {
     ...(config.name === undefined ? {} : { name: config.name }),
     ...(config.retry === undefined ? {} : { retry: config.retry }),
   };
@@ -440,7 +434,7 @@ export function createJevAsk<
   const model = config.model ?? DEFAULT_JEV_MODEL;
 
   /** The slice this knob owns — resilient-call's slice verbatim. */
-  type State = ResilientState<JevRequest<Q>, JevOk<Q>>;
+  type State = resilientCall.State<JevRequest<Q>, JevOk<Q>>;
 
   /** The request a call under `key` is live with, or `undefined` if it is not live. */
   function liveRequest(s: State, key: string): JevRequest<Q> | undefined {
@@ -559,7 +553,9 @@ export function createJevAsk<
   }
 
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  function deadlines(s: State): readonly DeadlineSub<DeadlineNameOf<N>>[] {
+  function deadlines(
+    s: State,
+  ): readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[] {
     return rc.deadlines(s);
   }
 
@@ -594,7 +590,7 @@ export function createJevAsk<
  */
 export type JevCmd<
   Q extends JevQuestionMap,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 > = JevAskCmd<Q, N>;
 
 /**
@@ -607,14 +603,12 @@ export type JevCmd<
  * convenience for this module, unchanged in name, signature and subpath.
  */
 export function liftJevAsk<
-  S extends { resilience: ResilientState<JevRequest<Q>, JevOk<Q>> },
+  S extends { resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>> },
   Q extends JevQuestionMap,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly C[]],
+  result: readonly [resilientCall.State<JevRequest<Q>, JevOk<Q>>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return liftSlice("resilience", state, result);
 }
-
-export type { ResilientState };

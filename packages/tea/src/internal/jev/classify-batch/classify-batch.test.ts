@@ -172,7 +172,7 @@ describe("createClassifyBatch — the composition, not a reimplementation", () =
     expect(code).not.toContain("Date.now");
     // A `slice(`-based chunk loop is what `batch-window` already owns.
     expect(code).not.toContain("slice(");
-    // The only cache is `../../resilience/cache`'s `TtlCache`.
+    // The only cache is `../../resilience/cache`'s `ttlCache.State`.
     expect(code).not.toContain("new Map(");
   });
 });

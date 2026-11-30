@@ -6,7 +6,7 @@
  * FAKE tools (no API key, no secrets, runs anywhere):
  *
  *   ACT 1  RELIABILITY — a tool call hits a flaky API (fails once, succeeds the
- *          retry). The machine calls `createResilientCall`'s plain functions
+ *          retry). The machine calls `resilientCall`'s plain functions
  *          (circuit + rateLimit + retry) from its own `update`, and it
  *          self-heals: the retry is data in the Model, never a loop in a
  *          handler.
@@ -41,16 +41,11 @@ import {
   type AgentState,
   type AgentTurn,
   createAgent,
-  type DeadlinesSub,
   type Schema,
   type ToolCall,
 } from "@demlik/tea/agent";
 import { recorder, replayTrace } from "@demlik/tea/persistence";
-import {
-  createResilientCall,
-  type ResilientState,
-  type ResilientTimerMsg,
-} from "@demlik/tea/resilience";
+import { deadline, resilientCall } from "@demlik/tea/resilience";
 
 // ===========================================================================
 // Tiny presentation helpers — narrate the story, nothing load-bearing.
@@ -73,7 +68,7 @@ async function until(cond: () => boolean, label: string): Promise<void> {
 // ACT 1 — RELIABILITY
 //
 // A focused machine: ONE agent tool call against a flaky weather API. The
-// resilience is a knob of plain functions (`createResilientCall`) the machine
+// resilience is a knob of plain functions (`resilientCall`) the machine
 // calls from its own `update`: `attempt` gates the call through circuit →
 // rate limit, `settle` folds the result or backs off, `onTimer` re-issues it,
 // and the engine's built-in `timer` arms the retry. The one effect is the
@@ -82,7 +77,7 @@ async function until(cond: () => boolean, label: string): Promise<void> {
 // ===========================================================================
 
 /** The resilience knob: the call's input is a city, its result the forecast. */
-const weatherCall = createResilientCall<string, string>(
+const weatherCall = resilientCall<string, string>(
   {
     circuit: { threshold: 3, cooldownMs: 1 }, // open after repeated failures
     rateLimit: { capacity: 5, refillPerSec: 5 }, // token bucket per call key
@@ -99,7 +94,7 @@ const weatherCall = createResilientCall<string, string>(
 
 interface ToolState {
   /** The knob's slice — plain data, so it persists and replays with the rest. */
-  readonly call: ResilientState<string, string>;
+  readonly call: resilientCall.State<string, string>;
   readonly result: string | null;
 }
 
@@ -107,7 +102,7 @@ interface ToolState {
 // (time-as-data), so the breaker and bucket compare against real wall time.
 type ToolMsg =
   | { readonly _tag: "call"; readonly city: string; readonly at: number }
-  | ResilientTimerMsg;
+  | resilientCall.TimerMsg;
 
 interface ToolCtx {
   // The flaky downstream — throws the first time, succeeds the retry.
@@ -315,7 +310,7 @@ type ResearchMachine = Machine<
   ResearchState,
   AgentMsg,
   ResearchCmd,
-  DeadlinesSub,
+  deadline.Subs,
   object
 >;
 
@@ -556,7 +551,7 @@ function buildBuggyMachine(): ResearchMachine {
       model: {} as ResearchState,
       msg: {} as AgentMsg,
       cmd: {} as ResearchCmd,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
     },
     init: good.init,
     update: buggyUpdate,

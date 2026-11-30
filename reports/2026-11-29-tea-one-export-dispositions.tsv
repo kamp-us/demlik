@@ -923,9 +923,9 @@ old_subpath	old_name	old_kind	concept_export	disposition	consumer_used	guide_nam
 ./resilience	CacheEvictionDeps	Type	ttlCache	internal	0	0	internal
 ./resilience	cacheEvictionSub	Function	ttlCache	design	0	0	ttlCache.evictionSub
 ./resilience	CacheEvictionSub	Type	ttlCache	internal	0	0	internal
-./resilience	cacheEvictionSubscribe	Variable	ttlCache	internal	0	0	internal
+./resilience	cacheEvictionSubscribe	Variable	ttlCache	design	0	0	ttlCache.subscribe
 ./resilience	cacheEvictMsg	Function	ttlCache	internal	0	0	internal
-./resilience	CacheEvictMsg	Interface	ttlCache	internal	0	0	internal
+./resilience	CacheEvictMsg	Interface	ttlCache	design	0	0	ttlCache.EvictMsg
 ./resilience	CallBudget	Interface	resilientCall	internal	0	0	internal
 ./resilience	CallPhase	Type	resilientCall	internal	0	0	internal
 ./resilience	canPass	Function	circuitBreaker	design	0	0	circuitBreaker.canPass
@@ -1092,7 +1092,7 @@ old_subpath	old_name	old_kind	concept_export	disposition	consumer_used	guide_nam
 ./timing	ThrottledInputKnob	Interface	throttledInput	internal	0	0	internal
 ./timing	ThrottledInputNoCache	Interface	throttledInput	internal	0	0	internal
 ./timing	throttledInputSettled	Function	throttledInput	design	0	0	throttledInput.settled
-./timing	ThrottledInputSettled	Type	throttledInput	internal	0	0	internal
+./timing	ThrottledInputSettled	Type	(duplicate)	deleted:duplicate	0	0	deleted
 ./timing	ThrottledInputSub	Type	throttledInput	internal	0	0	internal
 ./timing	ThrottledInputWithCache	Interface	throttledInput	internal	0	0	internal
 ./work-queue	claimNextOp	Function	workQueue	internal	0	0	internal

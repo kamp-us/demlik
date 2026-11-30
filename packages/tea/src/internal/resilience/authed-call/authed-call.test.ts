@@ -4,26 +4,21 @@ import { defineMachine, replay } from "../../../index";
 import { run } from "../../../promise";
 import { bindMachine } from "../../../testing";
 import { deadlineSub } from "../deadline";
-import { runCmdDef } from "../resilient-call";
+import { type resilientCall, runCmdDef } from "../resilient-call";
 import {
   refreshToken,
   refreshTokenCmd,
-  type Token,
-  type TokenRefreshMsg,
+  type tokenRefresh,
 } from "../token-refresh";
-import {
-  type AuthedState,
-  createAuthedCall,
-  type FailMsg,
-  type ResilientTimerMsg,
-  type RunCmd,
-  type SucceedMsg,
-} from "./index";
+import { type authedCall, createAuthedCall } from "./index";
 
 // ---------------------------------------------------------------------------
 // A token expiring at t=1000, reused across the credential-timing assertions.
 // ---------------------------------------------------------------------------
-const tok = (expiresAt: number, value = "abc"): Token => ({ value, expiresAt });
+const tok = (expiresAt: number, value = "abc"): tokenRefresh.Token => ({
+  value,
+  expiresAt,
+});
 
 // rng pinned to 0 → "full" jitter collapses backoff to exactly 0, so retryAtMs
 // == at: deterministic, observable timer targets in assertions.
@@ -32,7 +27,7 @@ const rngZero = () => 0;
 const refresh = async () => tok(10_000, "fresh");
 
 // The engine-minted `refresh_token_ok` a landed mint re-enters as.
-const refreshed = (token: Token, at: number) =>
+const refreshed = (token: tokenRefresh.Token, at: number) =>
   refreshToken.ok(refreshTokenCmd(), token, at);
 
 // A full resilient config + auth fields. retry/maxAttempts 3 so we can tell a
@@ -59,16 +54,16 @@ const fullConfig = {
 // reads a clock (invariant 2).
 // ---------------------------------------------------------------------------
 interface HostState {
-  readonly authed: AuthedState<string, string>;
+  readonly authed: authedCall.State<string, string>;
 }
 type HostMsg =
   | { _tag: "attempt"; key: string; input: string; at: number }
   | { _tag: "unauthorized"; key: string; at: number }
-  | TokenRefreshMsg
-  | SucceedMsg<string>
-  | FailMsg
-  | ResilientTimerMsg;
-type HostCmd = RunCmd<string> | { _tag: "refresh_token" };
+  | tokenRefresh.Msg
+  | resilientCall.SucceedMsg<string>
+  | resilientCall.FailMsg
+  | resilientCall.TimerMsg;
+type HostCmd = resilientCall.RunCmd<string> | { _tag: "refresh_token" };
 
 function makeMachine(
   config: Parameters<typeof createAuthedCall>[0] = fullConfig,
@@ -140,9 +135,13 @@ function deepFreeze<T>(value: T): T {
 // The engine-minted settle Msgs of the run Cmd, as a real handler's outcome
 // would produce them.
 const runDef = runCmdDef<string, string>();
-const okMsg = (key: string, result: string, at = 0): SucceedMsg<string> =>
+const okMsg = (
+  key: string,
+  result: string,
+  at = 0,
+): resilientCall.SucceedMsg<string> =>
   runDef.ok(runDef({ key, input: "in" }), result, at);
-const errMsg = (key: string, cause: unknown, at = 0): FailMsg =>
+const errMsg = (key: string, cause: unknown, at = 0): resilientCall.FailMsg =>
   runDef.err(
     runDef({ key, input: "in" }),
     { _tag: "port_rejected", cause },
@@ -583,7 +582,7 @@ describe("createAuthedCall — properties", () => {
     fc.assert(
       fc.property(fc.array(action, { maxLength: 50 }), (actions: Action[]) => {
         let s = ac.init();
-        const assertRoundTrips = (slice: AuthedState<string, string>) => {
+        const assertRoundTrips = (slice: authedCall.State<string, string>) => {
           const roundTripped = JSON.parse(JSON.stringify(slice));
           expect(roundTripped).toEqual(slice);
           for (const call of Object.values(slice.resilience.calls)) {
@@ -698,7 +697,7 @@ describe("createAuthedCall — wired end-to-end: a terminal 401 must not pollute
   // a real runtime. `at` is supplied off a ctx clock box at the boundary so the
   // reducer stays pure (it reads `at` off the Msg / a stamped value).
   interface WState {
-    readonly authed: AuthedState<string, string>;
+    readonly authed: authedCall.State<string, string>;
   }
   // The 401 trigger a host can dispatch when the backend rejects a credential;
   // it is folded by on401 — exactly the production path (the run port
@@ -707,7 +706,7 @@ describe("createAuthedCall — wired end-to-end: a terminal 401 must not pollute
     | { _tag: "attempt"; key: string; input: string; at: number }
     | { _tag: "unauthorized"; key: string; at: number }
     | { _tag: "nop" }
-    | ResilientTimerMsg;
+    | resilientCall.TimerMsg;
 
   // The downstream ports. `outcomes` is a per-key queue the run port pops: each
   // call returns "ok", throws a generic failure ("fail"), or signals a 401
@@ -800,7 +799,7 @@ describe("createAuthedCall — wired end-to-end: a terminal 401 must not pollute
     // into refresh_token_ok / refresh_token_err, and each re-enters the machine.
     const interpret = {
       resilient_run: async (
-        cmd: RunCmd<string>,
+        cmd: resilientCall.RunCmd<string>,
         {
           ok,
           err,
@@ -823,7 +822,7 @@ describe("createAuthedCall — wired end-to-end: a terminal 401 must not pollute
       },
       refresh_token: async (
         _cmd: unknown,
-        { ok }: { ok: (t: Token) => unknown },
+        { ok }: { ok: (t: tokenRefresh.Token) => unknown },
       ) => ok(await refresh()),
     };
     return { machine, interpret: interpret as never };

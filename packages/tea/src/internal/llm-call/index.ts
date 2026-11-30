@@ -73,15 +73,11 @@
 import { describeError } from "../../describe-error";
 import { type Cmd, Outcome } from "../../index";
 import type { RetryPolicy } from "../../retry-backoff";
-import type { DeadlineExceeded, DeadlineSub } from "../resilience/deadline";
+import type { deadline } from "../resilience/deadline";
 import {
   createResilientCall,
-  type FailMsg,
   liftResilience,
-  type ResilientConfig,
-  type ResilientState,
-  type RunCmd,
-  type SucceedMsg,
+  type resilientCall,
 } from "../resilience/resilient-call";
 
 // ===========================================================================
@@ -174,27 +170,30 @@ export type LlmRejected = {
 
 /**
  * The effect Cmd this module emits: run the LLM call for `key` with `input`. It
- * is `../resilient-call`'s `Cmd.define`d `RunCmd` specialized to the `LlmCall`
+ * is `../resilient-call`'s `Cmd.define`d `resilientCall.RunCmd` specialized to the `LlmCall`
  * input — NOT a re-declared shape — so the resilient verbs' return tuples
  * thread through `attempt` / `succeed` / `fail` / `onTimer` with no cast.
  */
-export type LlmRunCmd<P extends string> = RunCmd<LlmCall<P>>;
+export type LlmRunCmd<P extends string> = resilientCall.RunCmd<LlmCall<P>>;
 
 /** The success Msg the engine mints — resilient-call's, with the parsed `LlmOk`. */
 export type LlmSucceedMsg<
   P extends string,
   O extends Record<P, unknown>,
-> = SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>;
+> = resilientCall.SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>;
 
 /**
  * The failure Msg the engine mints — resilient-call's. Its `error` is the
  * handler's `port_rejected` (an {@link LlmRejected} when the handler used
  * `decode` / `rejected`); read it as the typed {@link LlmErr} with `errOf`.
  */
-export type LlmFailMsg<P extends string> = FailMsg<"resilient", LlmCall<P>>;
+export type LlmFailMsg<P extends string> = resilientCall.FailMsg<
+  "resilient",
+  LlmCall<P>
+>;
 
-/** The retry / deadline timer Msg — `DeadlineExceeded`, inherited from resilient-call. */
-export type LlmTimerMsg = DeadlineExceeded;
+/** The retry / deadline timer Msg — `deadline.Exceeded`, inherited from resilient-call. */
+export type LlmTimerMsg = deadline.Exceeded;
 
 // ===========================================================================
 // The knob factory.
@@ -219,7 +218,7 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
   // Only the `retry` brick is forwarded — a stage call is a single brain
   // invocation, not a keyed downstream target, so llm-call exposes no circuit /
   // rate-limit / cache / deadline knobs.
-  const resilientConfig: ResilientConfig = {
+  const resilientConfig: resilientCall.Config = {
     ...(config.retry === undefined ? {} : { retry: config.retry }),
   };
   const rc = createResilientCall<LlmCall<P>, LlmOk<P, O>>(
@@ -234,7 +233,7 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
   );
 
   /** The slice this knob owns — resilient-call's slice verbatim. */
-  type State = ResilientState<LlmCall<P>, LlmOk<P, O>>;
+  type State = resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
 
   /** The starting slice — resilient-call's. */
   function init(): State {
@@ -303,7 +302,7 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
   }
 
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  function deadlines(s: State): readonly DeadlineSub[] {
+  function deadlines(s: State): readonly deadline.Sub[] {
     return rc.deadlines(s);
   }
 
@@ -359,15 +358,13 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
  * ships, re-typed for the llm-call slice so consumers wire one import. Pure.
  */
 export function liftLlmCall<
-  S extends { resilience: ResilientState<LlmCall<P>, LlmOk<P, O>> },
+  S extends { resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>> },
   P extends string,
   O extends Record<P, unknown>,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<LlmCall<P>, LlmOk<P, O>>, readonly C[]],
+  result: readonly [resilientCall.State<LlmCall<P>, LlmOk<P, O>>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return liftResilience(state, result);
 }
-
-export type { DeadlineSub, DeadlineExceeded, ResilientState };

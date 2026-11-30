@@ -33,20 +33,6 @@
 // ===========================================================================
 
 /**
- * A token bucket: `tokens` of `capacity` available now, replenished at
- * `refillPerSec` tokens per second. `lastRefillMs` is the clock reading at
- * which `tokens` was last computed — `refill` advances it. All four fields are
- * plain numbers so the whole bucket is trivially JSON-serializable into a
- * consumer's `Store<S>`.
- */
-export interface TokenBucket {
-  readonly tokens: number;
-  readonly capacity: number;
-  readonly refillPerSec: number;
-  readonly lastRefillMs: number;
-}
-
-/**
  * Create a full bucket. Starts at `capacity` tokens (the conventional "a fresh
  * limiter lets the first burst through" behavior) and stamps `lastRefillMs`
  * with the caller's clock so the first `refill` measures elapsed time from
@@ -56,7 +42,7 @@ export function initBucket(
   capacity: number,
   refillPerSec: number,
   nowMs: number,
-): TokenBucket {
+): rateLimit.TokenBucket {
   return {
     tokens: capacity,
     capacity,
@@ -77,7 +63,10 @@ export function initBucket(
  * presented — the next forward step measures from there, not from a stale
  * future timestamp.
  */
-export function refill(bucket: TokenBucket, nowMs: number): TokenBucket {
+export function refill(
+  bucket: rateLimit.TokenBucket,
+  nowMs: number,
+): rateLimit.TokenBucket {
   const elapsedSec = Math.max(0, nowMs - bucket.lastRefillMs) / 1000;
   const replenished = bucket.tokens + elapsedSec * bucket.refillPerSec;
   return {
@@ -101,10 +90,10 @@ export function refill(bucket: TokenBucket, nowMs: number): TokenBucket {
  * PURE — input bucket is never mutated.
  */
 export function tryConsume(
-  bucket: TokenBucket,
+  bucket: rateLimit.TokenBucket,
   nowMs: number,
   n = 1,
-): readonly [TokenBucket, boolean] {
+): readonly [rateLimit.TokenBucket, boolean] {
   const refilled = refill(bucket, nowMs);
   if (refilled.tokens >= n) {
     return [{ ...refilled, tokens: refilled.tokens - n }, true];
@@ -116,22 +105,11 @@ export function tryConsume(
 // Sliding window log
 // ===========================================================================
 
-/**
- * A sliding-window log: the timestamps of every hit still inside the trailing
- * `windowMs`, capped at `limit` events per window. `hits` is `readonly` and
- * kept oldest-first (pruning slices the stale prefix off the front, recording
- * appends to the back), so the array is its own sorted index. Exact at the
- * window edge — unlike a token bucket's continuous refill, a hit leaves the
- * count the instant it ages past `windowMs`.
- */
-export interface SlidingWindow {
-  readonly hits: readonly number[];
-  readonly windowMs: number;
-  readonly limit: number;
-}
-
 /** Create an empty window. No hits recorded yet. */
-export function initWindow(windowMs: number, limit: number): SlidingWindow {
+export function initWindow(
+  windowMs: number,
+  limit: number,
+): rateLimit.SlidingWindow {
   return { hits: [], windowMs, limit };
 }
 
@@ -143,7 +121,10 @@ export function initWindow(windowMs: number, limit: number): SlidingWindow {
  * writer) and `remaining` (the read helper) both prune through here so a change
  * to the edge semantics can't leave the reader disagreeing with the writer.
  */
-function prune(window: SlidingWindow, nowMs: number): readonly number[] {
+function prune(
+  window: rateLimit.SlidingWindow,
+  nowMs: number,
+): readonly number[] {
   const cutoff = nowMs - window.windowMs;
   return window.hits.filter((t) => t > cutoff);
 }
@@ -163,9 +144,9 @@ function prune(window: SlidingWindow, nowMs: number): readonly number[] {
  * spread.
  */
 export function record(
-  window: SlidingWindow,
+  window: rateLimit.SlidingWindow,
   nowMs: number,
-): readonly [SlidingWindow, boolean] {
+): readonly [rateLimit.SlidingWindow, boolean] {
   const pruned = prune(window, nowMs);
   if (pruned.length < window.limit) {
     return [{ ...window, hits: [...pruned, nowMs] }, true];
@@ -179,7 +160,88 @@ export function record(
  * prunes a local copy to answer but returns no new window. Use it to render a
  * "N requests remaining" affordance without committing a hit.
  */
-export function remaining(window: SlidingWindow, nowMs: number): number {
+export function remaining(
+  window: rateLimit.SlidingWindow,
+  nowMs: number,
+): number {
   const live = prune(window, nowMs).length;
   return Math.max(0, window.limit - live);
+}
+
+// ===========================================================================
+// The concept — one export for both limiters
+// ===========================================================================
+
+/**
+ * The rate-limit battery: a token bucket that smooths bursts and a sliding
+ * window that is exact at the edge, both as pure state plus ops over a clock
+ * the caller injects. One name carries every verb, and the types ride on it
+ * ({@link rateLimit.TokenBucket}, {@link rateLimit.SlidingWindow},
+ * {@link rateLimit.Config}).
+ *
+ * @example
+ * ```ts
+ * import { rateLimit } from "@demlik/tea/resilience";
+ *
+ * let bucket = rateLimit.initBucket(10, 5, 0);
+ * const [next, allowed] = rateLimit.tryConsume(bucket, Date.now());
+ * bucket = next;
+ * const left = rateLimit.remaining(rateLimit.initWindow(1_000, 3), 500);
+ * ```
+ */
+export const rateLimit = {
+  /** Create a full token bucket of `capacity`, refilled at `refillPerSec`. */
+  initBucket,
+  /** Add the tokens accrued since the bucket's last refill reading. */
+  refill,
+  /** Refill, then take `n` tokens if the bucket holds them. */
+  tryConsume,
+  /** Create an empty sliding window of `limit` hits per `windowMs`. */
+  initWindow,
+  /** Prune the window, then record a hit at `nowMs` if there is room. */
+  record,
+  /** How many more hits the window would accept at `nowMs`. */
+  remaining,
+};
+
+/**
+ * The rate limiters' types, carried on the value of the same name (ADR 0047).
+ * Type-only: a namespace with no value in it erases to nothing at runtime.
+ */
+export declare namespace rateLimit {
+  /** Token-bucket rate-limit knob. */
+  interface Config {
+    /** Burst size — the bucket starts full at `capacity`. */
+    readonly capacity: number;
+    /** Steady-state refill rate, tokens per second. */
+    readonly refillPerSec: number;
+  }
+
+  /**
+   * A token bucket: `tokens` of `capacity` available now, replenished at
+   * `refillPerSec` tokens per second. `lastRefillMs` is the clock reading at
+   * which `tokens` was last computed — `refill` advances it. All four fields are
+   * plain numbers so the whole bucket is trivially JSON-serializable into a
+   * consumer's `Store<S>`.
+   */
+  interface TokenBucket {
+    readonly tokens: number;
+    readonly capacity: number;
+    readonly refillPerSec: number;
+    readonly lastRefillMs: number;
+  }
+
+  /**
+   * A sliding-window log: the timestamps of every hit still inside the trailing
+   * `windowMs`, capped at `limit` events per window. `hits` is `readonly` and
+   * kept oldest-first (pruning slices the stale prefix off the front, recording
+   * appends to the back), so the array is its own sorted index. Exact at the
+   * window edge — unlike a token bucket's continuous refill, a hit leaves the
+   * count the instant it ages past `windowMs`.
+   */
+  interface SlidingWindow {
+    readonly hits: readonly number[];
+    readonly windowMs: number;
+    readonly limit: number;
+  }
 }

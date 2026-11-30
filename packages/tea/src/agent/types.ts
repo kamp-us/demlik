@@ -16,12 +16,8 @@ import type {
   MonitoredRunState,
   RunFailure,
 } from "../internal/flow/monitored-run";
-import type {
-  LlmCall,
-  LlmOk,
-  ResilientState,
-  Schema,
-} from "../internal/llm-call";
+import type { LlmCall, LlmOk, Schema } from "../internal/llm-call";
+import type { resilientCall } from "../internal/resilience/resilient-call";
 import type { AnyRetryPolicy, RetryPolicy } from "../retry-backoff";
 import type {
   AgentCompactionConfig,
@@ -732,7 +728,7 @@ export interface AgentState<
   R,
 > {
   readonly run: MonitoredRunState<Stage>;
-  readonly resilience: ResilientState<LlmCall<P>, LlmOk<P, O>>;
+  readonly resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
   readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
   readonly conversation: Conversation<R> | null;
   /**
@@ -758,7 +754,7 @@ export interface AgentState<
    * compaction is in flight, or when no policy is configured) so the slice stays
    * a flat plain-data record — durable + replayable like every composed wrapper.
    */
-  readonly compaction: ResilientState<
+  readonly compaction: resilientCall.State<
     LlmCall<CompactionPurpose>,
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
@@ -779,7 +775,7 @@ export interface AgentState<
    * — which is what has to survive a reload.
    */
   readonly toolResilience: Readonly<
-    Record<string, ResilientState<ToolCall, null>>
+    Record<string, resilientCall.State<ToolCall, null>>
   >;
   /**
    * The `callId`s whose PUBLIC outcome is already a failure (#145) — a tool the

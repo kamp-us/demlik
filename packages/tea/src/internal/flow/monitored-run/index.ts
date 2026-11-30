@@ -100,8 +100,7 @@ import {
   type SnapshotWriteCmd,
 } from "../../persistence/snapshot";
 import {
-  type DeadlineExceeded,
-  type DeadlineSub,
+  type deadline,
   deadlineSub,
   nextTimer,
 } from "../../resilience/deadline";
@@ -215,7 +214,7 @@ interface RunCore<Stage> {
 /**
  * The slice — a discriminated union on `phase` so each phase carries ONLY its
  * own data and impossible combinations are unrepresentable (pattern 11), the
- * same idiom the sibling `CircuitState` / `PaginatorState` / `RunFailure` follow:
+ * same idiom the sibling `circuitBreaker.State` / `PaginatorState` / `RunFailure` follow:
  *
  *   - `idle`    — created but never started. Carries no `runId` (identity is
  *                 host-minted at `start`) and no `failure`: "not started" is its
@@ -307,7 +306,7 @@ export type StageResult =
 export type MonitoredRunCmd<V> = SnapshotWriteCmd<V>;
 
 /** The deadline Msg the safety alarm dispatches when the watchdog fires. */
-export type MonitoredRunTimerMsg = DeadlineExceeded;
+export type MonitoredRunTimerMsg = deadline.Exceeded;
 
 // ===========================================================================
 // Deadline-id family. The safety alarm is keyed on `progressSeq` so a progress
@@ -731,7 +730,7 @@ export function createMonitoredRun<Stage, V = unknown>(
    * defect. `start` is the only transition out of `idle`, so the watchdog exists
    * exactly once a real run is in flight.
    */
-  function deadlines(s: MonitoredRunState<Stage>): readonly DeadlineSub[] {
+  function deadlines(s: MonitoredRunState<Stage>): readonly deadline.Sub[] {
     if (config.deadlineMs === undefined) return [];
     if (s.phase !== "running" && s.phase !== "stale") return [];
     return [

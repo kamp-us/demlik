@@ -45,31 +45,8 @@ import type { DepKeyedSub, Sub } from "../../../index";
 import { fromInterval } from "../../../subs";
 import type { SubscribeHandler } from "../../../subs/types";
 
-/**
- * A cached entry: the `value` and the absolute clock reading `expiresAtMs` it
- * expires at. Unlike `/idempotency`'s entry (which stores `atMs` and derives
- * expiry from a store-level `ttlMs`), the expiry instant is baked in at write
- * time — so per-entry TTLs are a first-class capability. Both fields are plain
- * data so the whole cache is trivially JSON-serializable into a consumer's
- * `Store<S>`.
- */
-export interface CacheEntry<V> {
-  readonly value: V;
-  readonly expiresAtMs: number;
-}
-
-/**
- * The cache: a map of `key → entry`. No `order` ledger and no `capacity` (cf.
- * `/idempotency`) — a TTL cache bounds itself by expiry + periodic eviction,
- * not by LRU count. Each entry carries its own `expiresAtMs`, so the cache
- * needs no store-level TTL policy field.
- */
-export interface TtlCache<V> {
-  readonly entries: Readonly<Record<string, CacheEntry<V>>>;
-}
-
 /** Create an empty cache. */
-export function initCache<V>(): TtlCache<V> {
+export function initCache<V>(): ttlCache.State<V> {
   return { entries: {} };
 }
 
@@ -79,7 +56,7 @@ export function initCache<V>(): TtlCache<V> {
  * matching `/idempotency` and `/rate-limit`'s window-edge cutoff — a value
  * cached at `t` with a `ttlMs` lifetime is gone at exactly `t + ttlMs`.
  */
-function isExpired<V>(entry: CacheEntry<V>, nowMs: number): boolean {
+function isExpired<V>(entry: ttlCache.Entry<V>, nowMs: number): boolean {
   return nowMs >= entry.expiresAtMs;
 }
 
@@ -90,7 +67,7 @@ function isExpired<V>(entry: CacheEntry<V>, nowMs: number): boolean {
  * drops it. PURE — reads only, never mutates.
  */
 export function get<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   nowMs: number,
 ): V | undefined {
@@ -104,7 +81,7 @@ export function get<V>(
  * `get` for callers that only need presence, not the value. PURE.
  */
 export function has<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   nowMs: number,
 ): boolean {
@@ -120,13 +97,13 @@ export function has<V>(
  * untouched (a fresh shallow copy of `entries`).
  */
 export function set<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   value: V,
   nowMs: number,
   ttlMs: number,
-): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = { ...cache.entries };
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = { ...cache.entries };
   nextEntries[key] = { value, expiresAtMs: nowMs + ttlMs };
   return { ...cache, entries: nextEntries };
 }
@@ -136,8 +113,11 @@ export function set<V>(
  * untouched. Removing an absent key returns an equivalent cache (the shallow
  * copy still happens, but no entry is dropped).
  */
-export function remove<V>(cache: TtlCache<V>, key: string): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = { ...cache.entries };
+export function remove<V>(
+  cache: ttlCache.State<V>,
+  key: string,
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = { ...cache.entries };
   delete nextEntries[key];
   return { ...cache, entries: nextEntries };
 }
@@ -150,10 +130,10 @@ export function remove<V>(cache: TtlCache<V>, key: string): TtlCache<V> {
  * correctness one. PURE — the input cache is never mutated.
  */
 export function evictExpired<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   nowMs: number,
-): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = {};
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = {};
   for (const [key, entry] of Object.entries(cache.entries)) {
     if (isExpired(entry, nowMs)) continue;
     nextEntries[key] = entry;
@@ -181,39 +161,10 @@ export function evictExpired<V>(
 // invariant 9 (named, small Sub surface composed on the shared factory).
 // ---------------------------------------------------------------------------
 
-/**
- * The Msg the eviction Sub dispatches each tick. `id` is the cache's name so a
- * consumer with multiple caches can route the tick to the matching cache. The
- * reducer reads `Date.now()`-free time by stamping `nowMs` itself at the Sub
- * boundary if needed; the canonical reducer cell is
- * `cache_evict: (s) => [{ ...s, cache: evictExpired(s.cache, nowMs) }, []]`.
- */
-export interface CacheEvictMsg {
-  readonly _tag: "cache_evict";
-  readonly id: string;
-}
-
 /** Construct a `cache_evict` Msg for the cache identified by `id`. */
-export function cacheEvictMsg(id: string): CacheEvictMsg {
+export function cacheEvictMsg(id: string): ttlCache.EvictMsg {
   return { _tag: "cache_evict", id };
 }
-
-/**
- * The `deps` of an eviction Sub: which cache it ticks for (`name`, echoed as
- * the Msg's `id`) and the tick period (`intervalMs`, which `fromInterval`
- * reads).
- */
-export type CacheEvictionDeps = {
-  readonly name: string;
-  readonly intervalMs: number;
-};
-
-/**
- * The running eviction Sub: a `setInterval`-shaped Sub whose `deps` carry the
- * cache's name and tick period. `_tag: "cache"` is the lowercase source-noun
- * Sub convention (canon §2.5 / naming-style).
- */
-export type CacheEvictionSub = Sub<"cache", CacheEvictionDeps>;
 
 /**
  * The `subs` entry for an eviction tick on the cache named `name`, every
@@ -229,7 +180,7 @@ export type CacheEvictionSub = Sub<"cache", CacheEvictionDeps>;
 export function cacheEvictionSub(
   name: string,
   everyMs: number,
-): DepKeyedSub<unknown, CacheEvictionSub> {
+): DepKeyedSub<unknown, ttlCache.EvictionSub> {
   return { _tag: "cache", deps: () => ({ name, intervalMs: everyMs }) };
 }
 
@@ -244,7 +195,105 @@ export function cacheEvictionSub(
  * the interval when the Sub stops.
  */
 export const cacheEvictionSubscribe: SubscribeHandler<
-  CacheEvictionSub,
-  CacheEvictMsg,
+  ttlCache.EvictionSub,
+  ttlCache.EvictMsg,
   unknown
 > = fromInterval((sub) => cacheEvictMsg(sub.deps.name));
+
+/**
+ * The TTL cache as one name: `@demlik/tea/resilience` exports this object and
+ * nothing else for the concept (ADR 0047), so one import carries the whole
+ * brick. The cache's types ride on it as `ttlCache.State`, `ttlCache.Entry`,
+ * `ttlCache.Config`, `ttlCache.EvictionSub` and `ttlCache.EvictionDeps`.
+ *
+ * @example
+ * ```ts
+ * import { ttlCache } from "@demlik/tea/resilience";
+ *
+ * let cache = ttlCache.init<string>();
+ * const at = Date.now();
+ * cache = ttlCache.set(cache, "k", "v", at, 60_000);
+ * export const hit = ttlCache.get(cache, "k", at);
+ * ```
+ */
+export const ttlCache = {
+  /** Create an empty cache. */
+  init: initCache,
+  /** The cached `value` for `key` iff present AND unexpired at `nowMs`. */
+  get,
+  /** True iff `key` is present AND unexpired at `nowMs`. */
+  has,
+  /** Write `key → value` with an absolute expiry of `nowMs + ttlMs`. */
+  set,
+  /** Drop `key` regardless of expiry. */
+  remove,
+  /** Physically drop every entry expired at `nowMs`. */
+  evictExpired,
+  /** The `subs` entry for an eviction tick on the cache named `name`. */
+  evictionSub: cacheEvictionSub,
+  /**
+   * The `cache` runner for the eviction Sub. Hand it to `run`:
+   * `run(machine, { subscribe: { cache: ttlCache.subscribe } })`.
+   */
+  subscribe: cacheEvictionSubscribe,
+};
+
+export declare namespace ttlCache {
+  /** Per-entry TTL cache knob. */
+  interface Config {
+    /** How long a cached success stays fresh, in ms. */
+    readonly ttlMs: number;
+  }
+
+  /**
+   * A cached entry: the `value` and the absolute clock reading `expiresAtMs` it
+   * expires at. Unlike `/idempotency`'s entry (which stores `atMs` and derives
+   * expiry from a store-level `ttlMs`), the expiry instant is baked in at write
+   * time — so per-entry TTLs are a first-class capability. Both fields are plain
+   * data so the whole cache is trivially JSON-serializable into a consumer's
+   * `Store<S>`.
+   */
+  interface Entry<V> {
+    readonly value: V;
+    readonly expiresAtMs: number;
+  }
+
+  /**
+   * The cache: a map of `key → entry`. No `order` ledger and no `capacity` (cf.
+   * `/idempotency`) — a TTL cache bounds itself by expiry + periodic eviction,
+   * not by LRU count. Each entry carries its own `expiresAtMs`, so the cache
+   * needs no store-level TTL policy field.
+   */
+  interface State<V> {
+    readonly entries: Readonly<Record<string, Entry<V>>>;
+  }
+
+  /**
+   * The `deps` of an eviction Sub: which cache it ticks for (`name`, echoed as
+   * the Msg's `id`) and the tick period (`intervalMs`, which `fromInterval`
+   * reads).
+   */
+  type EvictionDeps = {
+    readonly name: string;
+    readonly intervalMs: number;
+  };
+
+  /**
+   * The running eviction Sub: a `setInterval`-shaped Sub whose `deps` carry the
+   * cache's name and tick period. `_tag: "cache"` is the lowercase source-noun
+   * Sub convention (canon §2.5 / naming-style).
+   */
+  type EvictionSub = Sub<"cache", EvictionDeps>;
+
+  /**
+   * The Msg the eviction Sub dispatches each tick. `id` is the cache's name so a
+   * consumer with multiple caches can route the tick to the matching cache. The
+   * reducer reads `Date.now()`-free time by stamping `nowMs` itself at the Sub
+   * boundary if needed; the canonical reducer cell is
+   * `cache_evict: (s) => [{ ...s, cache: ttlCache.evictExpired(s.cache, nowMs) }, []]`.
+   */
+  interface EvictMsg {
+    readonly _tag: "cache_evict";
+    readonly id: string;
+  }
+}

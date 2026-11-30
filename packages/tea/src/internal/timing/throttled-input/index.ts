@@ -15,7 +15,7 @@
  * not the same, so this list keeps them apart):
  *
  *   - `../cache` — COMPOSED directly. The DEDUPE / memoize layer is `../cache`'s
- *     `TtlCache` plus its `get` / `set` / `initCache` ops, called at runtime —
+ *     `ttlCache.State` plus its `get` / `set` / `initCache` ops, called at runtime —
  *     not reinvented. While `cacheTtlMs` is set, an input whose `cacheKey` is
  *     already cached and unexpired is served from the cache and emits NOTHING
  *     (the downstream effect ran once for that key within its TTL); a fresh emit
@@ -72,7 +72,7 @@
  *   // update cells:
  *   //   QueryTyped:   (s, m) => mapInput(s, search.input(s.search, m.value, m.at))
  *   //   SettleFired:  (s, m) => mapInput(s, search.onFlush(s.search, m.atMs))
- *   // types.sub:    {} as DeadlinesSub
+ *   // types.sub:    {} as deadline.Subs
  *   // subs:         [deadlinesSub((s: Model) => search.subs(s.search))]
  *   // at run:       run(machine, { interpret, subscribe: { deadline: subscribeThrottledInput } })
  *
@@ -92,9 +92,9 @@ import {
   get as cacheGet,
   set as cacheSet,
   initCache,
-  type TtlCache,
+  type ttlCache,
 } from "../../resilience/cache";
-import { type DeadlineSub, deadlineSub } from "../../resilience/deadline";
+import { type deadline, deadlineSub } from "../../resilience/deadline";
 
 // `../throttle` + `../debounce` — host-boundary pre-transformers (see file
 // header). Re-exported so a consumer that wants to throttle/debounce a bursty
@@ -227,7 +227,7 @@ export interface ThrottledInputWithCache<V, C extends Cmd>
 export interface ThrottledInput<V> {
   readonly lastAt: number | null;
   readonly pending: PendingInput<V> | null;
-  readonly cache?: TtlCache<V>;
+  readonly cache?: ttlCache.State<V>;
 }
 
 /**
@@ -249,7 +249,7 @@ export interface PendingInput<V> {
  * subscribe / rehydrate, and so a consumer running several gates routes each by
  * `id`). `atMs` is the absolute settle-by instant (`pendingAt + debounceMs`).
  */
-export type ThrottledInputSub = DeadlineSub;
+export type ThrottledInputSub = deadline.Sub;
 
 /**
  * The stable id the gate arms its settle deadline under. A single gate arms
@@ -296,7 +296,7 @@ function cacheConfig<V, C extends Cmd>(
   state: ThrottledInput<V>,
 ): {
   readonly config: ThrottledInputWithCache<V, C>;
-  readonly cache: TtlCache<V>;
+  readonly cache: ttlCache.State<V>;
 } | null {
   return config.cacheTtlMs !== undefined && state.cache !== undefined
     ? { config, cache: state.cache }
@@ -621,14 +621,13 @@ export function createThrottledInput<V, C extends Cmd>(
  *     `max(0, atMs - now)`, dispatches the deadline Msg, returns a cleanup that
  *     clears them. The consumer passes it to `run`:
  *     `subscribe: { deadline: subscribeThrottledInput }`.
- *   - `throttledInputSettled` (= `../deadline`'s `deadlineExceeded`) +
- *     `ThrottledInputSettled` (= `DeadlineExceeded`) — the settle-timer Msg
- *     constructor and type the consumer handles via `onFlush`. Sharing one
+ *   - `throttledInputSettled` (= `../deadline`'s `deadlineExceeded`) — the
+ *     settle-timer Msg constructor; its Msg is `deadline.Exceeded`, which the
+ *     consumer handles via `onFlush`. Sharing one
  *     constructor with the runner keeps the two from drifting; the
  *     reducer reads `msg.atMs` as the `at` it threads into `onFlush`.
  */
 export {
-  type DeadlineExceeded as ThrottledInputSettled,
   deadlineExceeded as throttledInputSettled,
   subscribeDeadline as subscribeThrottledInput,
 } from "../../resilience/deadline";

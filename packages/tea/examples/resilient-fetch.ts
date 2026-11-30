@@ -25,21 +25,7 @@ import {
   tryInterpret,
 } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
-import {
-  type CircuitState,
-  get as cacheGet,
-  set as cacheSet,
-  canPass,
-  defaultCircuitPolicy,
-  initBucket,
-  initCache,
-  initCircuit,
-  onFailure,
-  onSuccess,
-  type TokenBucket,
-  type TtlCache,
-  tryConsume,
-} from "@demlik/tea/resilience";
+import { circuitBreaker, rateLimit, ttlCache } from "@demlik/tea/resilience";
 import {
   defaultRetryPolicy,
   initRetry,
@@ -67,10 +53,10 @@ interface State {
   retryAtMs: number;
   retryInMs: number;
   // Each behavior module's state is just a field. update() folds their pure ops.
-  circuit: CircuitState;
-  bucket: TokenBucket;
+  circuit: circuitBreaker.State;
+  bucket: rateLimit.TokenBucket;
   retry: RetryState;
-  cache: TtlCache<string>;
+  cache: ttlCache.State<string>;
 }
 
 // === Msgs: note `at` rides on every time-driven Msg ===
@@ -99,7 +85,7 @@ function attempt(
   at: number,
 ): readonly [State, readonly DoFetch[]] {
   // 1) Serve from cache if still fresh — no effect at all.
-  const cached = cacheGet(state.cache, url, at);
+  const cached = ttlCache.get(state.cache, url, at);
   if (cached !== undefined) {
     return [
       { ...state, phase: "succeeded", url, body: cached, error: null },
@@ -108,13 +94,17 @@ function attempt(
   }
 
   // 2) Circuit-breaker gate. canPass returns [nextCircuit, allowed] — pure.
-  const [circuit, circuitOk] = canPass(state.circuit, defaultCircuitPolicy, at);
+  const [circuit, circuitOk] = circuitBreaker.canPass(
+    state.circuit,
+    circuitBreaker.defaultPolicy,
+    at,
+  );
   if (!circuitOk) {
     return [{ ...state, circuit, phase: "circuit_open", url }, []];
   }
 
   // 3) Rate-limit gate. tryConsume returns [nextBucket, allowed] — pure.
-  const [bucket, hasToken] = tryConsume(state.bucket, at);
+  const [bucket, hasToken] = rateLimit.tryConsume(state.bucket, at);
   if (!hasToken) {
     // Rate-limited: treat as a transient failure and back off via retry-backoff.
     const retry = recordFailure(state.retry, "rate_limited");
@@ -173,10 +163,10 @@ export const resilientFetch = defineMachine({
             error: null,
             retryAtMs: 0,
             retryInMs: 0,
-            circuit: initCircuit(),
-            bucket: initBucket(10, 5, 0), // 10 tokens, refill 5/sec
+            circuit: circuitBreaker.init(),
+            bucket: rateLimit.initBucket(10, 5, 0), // 10 tokens, refill 5/sec
             retry: initRetry(),
-            cache: initCache<string>(),
+            cache: ttlCache.init<string>(),
           },
           [],
         ],
@@ -187,8 +177,11 @@ export const resilientFetch = defineMachine({
     fetch_ok: (s, m) => [
       {
         ...s,
-        circuit: onSuccess(s.circuit, defaultCircuitPolicy), // success closes the breaker
-        cache: cacheSet(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
+        circuit: circuitBreaker.onSuccess(
+          s.circuit,
+          circuitBreaker.defaultPolicy,
+        ), // success closes the breaker
+        cache: ttlCache.set(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
         retry: initRetry(), // reset the retry counter
         phase: "succeeded",
         body: m.body,
@@ -198,7 +191,11 @@ export const resilientFetch = defineMachine({
     ],
 
     fetch_err: (s, m) => {
-      const circuit = onFailure(s.circuit, defaultCircuitPolicy, m.at); // may trip the breaker
+      const circuit = circuitBreaker.onFailure(
+        s.circuit,
+        circuitBreaker.defaultPolicy,
+        m.at,
+      ); // may trip the breaker
       const retry = recordFailure(s.retry, m.error);
       if (!shouldRetry(retry, defaultRetryPolicy)) {
         return [{ ...s, circuit, retry, phase: "failed", error: m.error }, []];

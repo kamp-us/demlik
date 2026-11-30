@@ -23,7 +23,7 @@ import { … } from "@demlik/tea/flow";
 | [`batchWindowExpired`](#batchWindowExpired) | Function | battery | Construct the window-expired Msg for the window identified by `id`, flushing by `atMs`. |
 | [`BatchWindowExpired`](#BatchWindowExpired) | Type | battery | The Msg a closed-by-time window dispatches. |
 | [`BatchWindowKnob`](#BatchWindowKnob) | Interface | battery | The bound knob returned by `createBatchWindow`. |
-| [`BatchWindowSub`](#BatchWindowSub) | Type | battery | The deadline a batch window's open timer lists: it IS `../deadline`'s `DeadlineSub`, not a re-tagged copy. |
+| [`BatchWindowSub`](#BatchWindowSub) | Type | battery | The deadline a batch window's open timer lists: it IS `../deadline`'s `deadline.Sub`, not a re-tagged copy. |
 | [`CompensatingWorkflow`](#CompensatingWorkflow) | Interface | battery | A workflow unwinding after a forward failure (#125): the compensations of the `completed` steps are being emitted in STRICT REVERSE order, one at a time, on the same #67 ledger. |
 | [`CompensationCmd`](#CompensationCmd) | Type | battery | The Cmd a workflow emits to run one compensation, the inverse of an earlier activity. |
 | [`CompensationErr`](#CompensationErr) | Interface | battery | A compensation itself failed (#125): the inverse activity bounced (a refund that won't go through). |
@@ -69,7 +69,7 @@ import { … } from "@demlik/tea/flow";
 | [`liftRun`](#liftRun) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.run`. |
 | [`MonitoredRunCmd`](#MonitoredRunCmd) | Type | battery | The checkpoint-write Cmd, generic over the consumer's checkpoint value `V`. |
 | [`MonitoredRunConfig`](#MonitoredRunConfig) | Interface | battery | The monitored-run knob. |
-| [`MonitoredRunState`](#MonitoredRunState) | Type | battery | The slice — a discriminated union on `phase` so each phase carries ONLY its own data and impossible combinations are unrepresentable (pattern 11), the same idiom the sibling `CircuitState` / `PaginatorState` / `RunFailure` follow: - `idle` — created but never started. |
+| [`MonitoredRunState`](#MonitoredRunState) | Type | battery | The slice — a discriminated union on `phase` so each phase carries ONLY its own data and impossible combinations are unrepresentable (pattern 11), the same idiom the sibling `circuitBreaker.State` / `PaginatorState` / `RunFailure` follow: - `idle` — created but never started. |
 | [`MonitoredRunTimerMsg`](#MonitoredRunTimerMsg) | Type | battery | The deadline Msg the safety alarm dispatches when the watchdog fires. |
 | [`onWindow`](#onWindow) | Function | battery | Flush the open window because its time bound was reached. |
 | [`Poller`](#Poller) | Interface | battery | The knob handle returned by `createPoller`. |
@@ -252,7 +252,7 @@ function batchWindowExpired(id: string, atMs: number): BatchWindowExpired
 ### `BatchWindowExpired`
 
 ```ts
-type BatchWindowExpired = DeadlineExceeded
+type BatchWindowExpired = deadline.Exceeded
 ```
 
 <a id="BatchWindowKnob"></a>
@@ -276,7 +276,7 @@ interface BatchWindowKnob<I, C extends Cmd> {
   onWindow(state: BatchWindow<I>, at: number): readonly [BatchWindow<I>, readonly C[]];
   /**
    * The window timer as an absolute deadline, listed only while a window is
-   * open — for `deadlinesSub` + `subscribeBatchWindow`. See `subsFor`.
+   * open — for `deadline.subs` + `subscribeBatchWindow`. See `subsFor`.
    */
   subs(state: BatchWindow<I>, id?: string): readonly BatchWindowSub[];
   /**
@@ -293,7 +293,7 @@ interface BatchWindowKnob<I, C extends Cmd> {
 ### `BatchWindowSub`
 
 ```ts
-type BatchWindowSub = DeadlineSub
+type BatchWindowSub = deadline.Sub
 ```
 
 <a id="CompensatingWorkflow"></a>
@@ -623,7 +623,7 @@ function createMonitoredRun<Stage, V = unknown>(
    * defect. `start` is the only transition out of `idle`, so the watchdog exists
    * exactly once a real run is in flight.
    */
-  deadlines: (s: MonitoredRunState<Stage>) => readonly DeadlineSub[];
+  deadlines: (s: MonitoredRunState<Stage>) => readonly deadline.Sub<undefined>[];
   /** The starting slice for a never-started run: the `idle` phase, no `runId`. */
   init: () => MonitoredRunState<Stage>;
   /**
@@ -748,7 +748,7 @@ function createReconciler<
    * apply settles via the consumer's own Msg), so once the scan finishes the
    * list empties.
    */
-  deadlines: (s: State) => readonly DeadlineSub[];
+  deadlines: (s: State) => readonly deadline.Sub<undefined>[];
   /** The starting slice: idle, fresh walk + empty accumulator / plan / ledger. */
   init: () => State;
   /**
@@ -822,7 +822,7 @@ function createReconciler<
    * The built-in `timer` Sub's deps for the scan. Declare
    * `{ _tag: "timer", deps: (s) => rec.timer(s.rec) }`.
    */
-  timer: (s: State) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+  timer: (s: State) => TimerDeps<resilientCall.TimerMsg<"resilient">> | null;
 }
 ```
 
@@ -1455,7 +1455,7 @@ type MonitoredRunState<Stage> =
 ### `MonitoredRunTimerMsg`
 
 ```ts
-type MonitoredRunTimerMsg = DeadlineExceeded
+type MonitoredRunTimerMsg = deadline.Exceeded
 ```
 
 <a id="onWindow"></a>
@@ -1502,9 +1502,9 @@ interface Poller<State, R> {
    * The tick deadline, listed while the poller is `"polling"` with an armed
    * `nextAtMs`; `[]` once `"done"` / `"gave_up"` (the timer disarms) or before
    * `start`. Declare it on the machine:
-   * `subs: [deadlinesSub((s) => poll.subs(s.poll))]`.
+   * `subs: [deadline.subs((s) => poll.subs(s.poll))]`.
    *
-   * The list is armed by `../deadline`'s `subscribeDeadline` runner, which the
+   * The list is armed by the `deadline.subscribe` runner, which the
    * consumer passes to `run` as `subscribe.deadline` — the poller does not
    * redraw the timer lifecycle.
    */
@@ -1698,7 +1698,7 @@ type PollerState<R> =
 ### `PollerSub`
 
 ```ts
-type PollerSub = DeadlineSub
+type PollerSub = deadline.Sub
 ```
 
 <a id="ReconcilePhase"></a>
@@ -1723,9 +1723,9 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
    */
   readonly apply: (change: Change) => ApplyCmd;
   /** Circuit breaker around the scan fetch (one upstream → one breaker). */
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   /** Overall wall-clock deadline per individual scan-page fetch. */
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
   /**
    * The DESIRED spec to converge on. Held verbatim and handed to `diff` once the
    * scan completes. Any JSON-serializable value — a list of specs, a target map,
@@ -1774,7 +1774,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
    */
   readonly nextCursor: (page: Page) => Cursor | null;
   /** Token-bucket rate limit on the scan — the "don't 429 the listing API" knob. */
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /** Exponential-backoff retry policy for a transient scan-page failure. */
   readonly retry?: RetryPolicy;
 }
@@ -1787,7 +1787,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
 ```ts
 interface ReconcilerState<Actual, Change, Page, Cursor = number> {
   readonly actual: readonly Actual[];
-  readonly applied: TtlCache<Change>;
+  readonly applied: ttlCache.State<Change>;
   readonly appliedCursor: number;
   readonly phase: ReconcilePhase;
   readonly plan: readonly Change[];
@@ -1994,7 +1994,7 @@ type StepId = number
 ### `subscribeBatchWindow`
 
 ```ts
-const subscribeBatchWindow: Subscribe<BatchWindowExpired, DeadlinesSub, unknown>["deadline"]
+const subscribeBatchWindow: Subscribe<BatchWindowExpired, deadline.Subs, unknown>["deadline"]
 ```
 
 <a id="subsFor"></a>

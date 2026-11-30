@@ -60,19 +60,7 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
       "internal/flow/workflow",
     ],
   ],
-  [
-    "resilience",
-    [
-      "internal/resilience/authed-call",
-      "internal/resilience/cache",
-      "internal/resilience/circuit-breaker",
-      "internal/resilience/deadline",
-      "internal/resilience/rate-limit",
-      "internal/resilience/resilient-call",
-      "internal/resilience/retry-to-success",
-      "internal/resilience/token-refresh",
-    ],
-  ],
+  ["resilience", ["internal/resilience/retry-to-success"]],
   [
     "timing",
     [
@@ -109,17 +97,7 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
  * Every entry here is a collision the subpath had to resolve, and recording it is
  * what keeps "renamed deliberately" distinguishable from "quietly dropped".
  */
-const RENAMED: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map([
-  [
-    "resilience",
-    new Map([
-      [
-        "DeadlineConfig@internal/resilience/resilient-call",
-        "ResilientCallDeadlineConfig",
-      ],
-    ]),
-  ],
-]);
+const RENAMED: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
 
 /** `src/`-relative module path → the file that path means. */
 function sourceFileFor(relPath: string): string {

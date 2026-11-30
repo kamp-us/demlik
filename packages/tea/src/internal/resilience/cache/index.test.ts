@@ -2,7 +2,6 @@ import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { subIdOf } from "../../../index";
 import {
-  type CacheEvictionSub,
   cacheEvictionSub,
   cacheEvictionSubscribe,
   cacheEvictMsg,
@@ -12,7 +11,7 @@ import {
   initCache,
   remove,
   set,
-  type TtlCache,
+  type ttlCache,
 } from "./index";
 
 describe("get / set / has", () => {
@@ -94,14 +93,14 @@ describe("remove", () => {
 describe("immutability (no input mutation)", () => {
   it("set never mutates the input cache", () => {
     const c0 = initCache<string>();
-    const before: TtlCache<string> = { entries: { ...c0.entries } };
+    const before: ttlCache.State<string> = { entries: { ...c0.entries } };
     set(c0, "k", "v", 0, 1000);
     expect(c0).toEqual(before);
   });
 
   it("remove never mutates the input cache", () => {
     const c0 = set(initCache<string>(), "k", "v", 0, 1000);
-    const before: TtlCache<string> = { entries: { ...c0.entries } };
+    const before: ttlCache.State<string> = { entries: { ...c0.entries } };
     remove(c0, "k");
     expect(c0).toEqual(before);
   });
@@ -109,7 +108,7 @@ describe("immutability (no input mutation)", () => {
   it("evictExpired never mutates the input cache", () => {
     let c = set(initCache<string>(), "a", "1", 0, 100);
     c = set(c, "b", "2", 0, 1000);
-    const before: TtlCache<string> = { entries: { ...c.entries } };
+    const before: ttlCache.State<string> = { entries: { ...c.entries } };
     evictExpired(c, 100);
     expect(c).toEqual(before);
   });
@@ -125,7 +124,9 @@ describe("cacheEvictMsg", () => {
 });
 
 // The running Sub the engine hands the `cache` runner for an eviction entry.
-function running(entry: ReturnType<typeof cacheEvictionSub>): CacheEvictionSub {
+function running(
+  entry: ReturnType<typeof cacheEvictionSub>,
+): ttlCache.EvictionSub {
   const deps = entry.deps(undefined);
   if (deps == null) throw new Error("an eviction entry is always on");
   return { id: subIdOf(entry._tag, deps), _tag: entry._tag, deps };

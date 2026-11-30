@@ -21,7 +21,7 @@ These are the ones to read first:
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 | [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (166)
+## Exports (161)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ These are the ones to read first:
 | [`AgentStateOf`](#AgentStateOf) | Type | experimental | The agent's Model with its domain slice: AgentState when no domain is configured (`D = never`), and AgentState plus `domain: D` otherwise. |
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
-| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `DeadlineExceeded`, the shared shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg` are both `DeadlineExceeded`). |
+| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg` are both `deadline.Exceeded`). |
 | [`AgentToMachine`](#AgentToMachine) | Type | experimental | The `toMachine` signature. |
 | [`agentTool`](#agentTool) | Function | experimental | Wrap a child `defineAgent` as a tool a parent `defineAgent` calls and awaits — pass it the child, how to phrase its input and how to read its answer, and get back a tool definition the parent's `tools` accepts like any `tool()`. |
 | [`AgentToolError`](#AgentToolError) | Type | experimental | The failures an agent tool settles with beside `thrown`. |
@@ -79,10 +79,6 @@ These are the ones to read first:
 | [`contentParts`](#contentParts) | Function | experimental | A message's content as parts — a string reads as one text part, so an adapter maps one shape whichever it was handed. |
 | [`Conversation`](#Conversation) | Interface | experimental | The agentic-stage conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
 | [`createAgent`](#createAgent) | Function | experimental | Assemble an agent from `config` — the model, the stages it walks, and how a tool call is turned into a command — and get back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it into one machine you hand to `run`, which is the layer to reach for only once `defineAgent` cannot express the run you want — a newcomer starts there, not here. |
-| [`deadlinesSub`](#deadlinesSub) | Function | experimental | The `subs` entry that arms whatever deadlines `select` lists at a state: subs: [deadlinesSub((s: State) => rc.subs(s.resilience))], // run(machine, { subscribe: { deadline: subscribeDeadline } }) |
-| [`DeadlinesSub`](#DeadlinesSub) | Type | experimental | The running `"deadline"` Sub: its `deps` is the non-empty list of deadlines to arm. |
-| [`deadlineSub`](#deadlineSub) | Function | experimental | Build a deadline literal. |
-| [`DeadlineSub`](#DeadlineSub) | Type | experimental | One deadline, as a battery lists it. |
 | [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself, which is the entry point a newcomer picks, `createAgent` being the layer underneath that you drop to only to walk a stage pipeline of your own. |
 | [`DefineAgentCompaction`](#DefineAgentCompaction) | Type | experimental | The lid's compaction budget: when a transcript is too long, and how much of it survives the fold. |
 | [`DefineAgentConfig`](#DefineAgentConfig) | Interface | experimental | What `defineAgent` takes: the model, the tools and the instructions, plus the four optional guards that stop a run — `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff ladder, and `continueWhen`, the caller's rule for refusing an early finish. |
@@ -146,7 +142,6 @@ These are the ones to read first:
 | [`SnapshotInterpret`](#SnapshotInterpret) | Type | experimental | The CONFIG-DERIVED snapshot obligation on `toMachine`'s `toolInterpret`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
 | [`StreamingModel`](#StreamingModel) | Type | experimental | The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`. |
-| [`subscribeDeadline`](#subscribeDeadline) | Variable | experimental | The `deadline` runner for the DEFAULT `setTimeout` backing. |
 | [`TaggedFailure`](#TaggedFailure) | Type | experimental | The failure arm typed against a KNOWN tag union — `{ kind, reason }` beside each arm of `E`, distributed, so a `switch` on `_tag` narrows the payload and an unhandled tag is a compile error. |
 | [`TextPart`](#TextPart) | Interface | experimental | A run of text. |
 | [`tool`](#tool) | Function | experimental | Declare one tool the model may call — its name, the schemas for its arguments and result, the failures it may return and the handler that runs it — and get back a `Cmd<T, Ok, E>` definition, whose `Ok` is what `ok` parses and whose `E` is the `err` tag union, that you pass to `toolRouter` or `defineAgent`. |
@@ -681,7 +676,7 @@ interface AgentKnob<
    * Only a State with no run, or a different `runId`, starts a run.
    */
   readonly start: AgentVerb1<Stage, P, O, R, TC, [runId: string, at: number], D>;
-  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly DeadlineSub[];
+  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly deadline.Sub<undefined>[];
   readonly succeed: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmOkMsg<P, O>, at: number], D>;
   readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Snap, Compact, D>;
   /**
@@ -876,7 +871,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * compaction is in flight, or when no policy is configured) so the slice stays
    * a flat plain-data record — durable + replayable like every composed wrapper.
    */
-  readonly compaction: ResilientState<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
+  readonly compaction: resilientCall.State<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
   readonly conversation: Conversation<R> | null;
   readonly failure: AgentFailure | null;
   /**
@@ -943,7 +938,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * retire on purpose — that is exactly when a late settle arrives.
    */
   readonly refusedCalls: readonly string[];
-  readonly resilience: ResilientState<LlmCall<P>, LlmOk<P, O>>;
+  readonly resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
   readonly run: MonitoredRunState<Stage>;
   /**
    * The per-tool timeout / retry ladders (#117) — one dedicated resilient-call
@@ -961,7 +956,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * which attempt is out, when the next one is due, and when the budget is spent
    * — which is what has to survive a reload.
    */
-  readonly toolResilience: Readonly<Record<string, ResilientState<ToolCall, null>>>;
+  readonly toolResilience: Readonly<Record<string, resilientCall.State<ToolCall, null>>>;
   readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
   /**
    * The run's running usage total (#332, #354): every brain turn of this RUN
@@ -1053,8 +1048,8 @@ type AgentToMachine<
   },
 ) => {
   readonly interpret: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, DeadlinesSub, Ctx & ToolsCtx<T>>;
-  readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, DeadlinesSub, Ctx & ToolsCtx<T>>;
+  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
 }
 ```
 
@@ -1366,58 +1361,6 @@ function createAgent<
     readonly snapshotEvery?: undefined;
   },
 ): AgentKnob<Stage, P, O, R, TC, false, false, D>
-```
-
-<a id="deadlinesSub"></a>
-
-### `deadlinesSub`
-
-```ts
-function deadlinesSub<S, N extends string | undefined = undefined>(
-  select: (state: S) => readonly DeadlineSub<N>[],
-): {
-  readonly _tag: "deadline";
-  /**
-   * The slice of state this Sub depends on. `null` or `undefined` ⇒ off in
-   * this state (see `depsInactive`), so `(s) => s.optionalRunId` gates
-   * correctly. Pure (invariant 2). Plain JSON-compatible data only
-   * (invariant 1): the structural hash THROWS on a `Date`, `Map`, `Set`,
-   * `Error` or class instance rather than collapsing them onto one id.
-   */
-  readonly deps: (state: S) => readonly DeadlineSub<N>[] | null | undefined;
-}
-```
-
-<a id="DeadlinesSub"></a>
-
-### `DeadlinesSub`
-
-```ts
-type DeadlinesSub<N extends string | undefined = undefined> = Sub<"deadline", readonly DeadlineSub<N>[]>
-```
-
-<a id="deadlineSub"></a>
-
-### `deadlineSub`
-
-```ts
-function deadlineSub<N extends string | undefined = undefined>(
-  id: string,
-  atMs: number,
-  opts?: DeadlineOpts<N>,
-): DeadlineSub<N>
-```
-
-<a id="DeadlineSub"></a>
-
-### `DeadlineSub`
-
-```ts
-type DeadlineSub<N extends string | undefined = undefined> = {
-  readonly _tag: "deadline";
-  readonly atMs: number;
-  readonly id: SubId;
-} & DeadlineOpts<N>
 ```
 
 <a id="defineAgent"></a>
@@ -1751,7 +1694,7 @@ type DefinedAgentInterpret<T extends AnyToolDef> = Interpret<DefinedAgentMsg<T>,
 ### `DefinedAgentMachine`
 
 ```ts
-type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<DefinedAgentState<T, D>, DefinedAgentMsg<T>, DefinedAgentCmd<T>, DeadlinesSub, DefinedAgentCtx<T>>
+type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<DefinedAgentState<T, D>, DefinedAgentMsg<T>, DefinedAgentCmd<T>, deadline.Subs, DefinedAgentCtx<T>>
 ```
 
 <a id="DefinedAgentModel"></a>
@@ -1877,7 +1820,7 @@ type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<string, L
 type DefinedAgentWired<T extends AnyToolDef, D = never> = {
   readonly interpret: DefinedAgentInterpret<T>;
   readonly machine: DefinedAgentMachine<T, D>;
-  readonly subscribe: Subscribe<DefinedAgentMsg<T>, DeadlinesSub, DefinedAgentCtx<T>>;
+  readonly subscribe: Subscribe<DefinedAgentMsg<T>, deadline.Subs, DefinedAgentCtx<T>>;
 }
 ```
 
@@ -2066,7 +2009,7 @@ interface LlmErr<P extends string> {
 ### `LlmFailMsg`
 
 ```ts
-type LlmFailMsg<P extends string> = FailMsg<"resilient", LlmCall<P>>
+type LlmFailMsg<P extends string> = resilientCall.FailMsg<"resilient", LlmCall<P>>
 ```
 
 <a id="LlmOk"></a>
@@ -2086,7 +2029,7 @@ interface LlmOk<P extends string, O extends Record<P, unknown>> {
 ### `LlmRunCmd`
 
 ```ts
-type LlmRunCmd<P extends string> = RunCmd<LlmCall<P>>
+type LlmRunCmd<P extends string> = resilientCall.RunCmd<LlmCall<P>>
 ```
 
 <a id="LlmSucceedMsg"></a>
@@ -2094,7 +2037,7 @@ type LlmRunCmd<P extends string> = RunCmd<LlmCall<P>>
 ### `LlmSucceedMsg`
 
 ```ts
-type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>
+type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = resilientCall.SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>
 ```
 
 <a id="MediaReference"></a>
@@ -2357,18 +2300,6 @@ function status<Stage, P extends string, O extends Record<P, unknown>, R>(
 
 ```ts
 type StreamingModel<Msg, T = unknown> = (messages: readonly Msg[], stream: ModelStream) => Promise<T>
-```
-
-<a id="subscribeDeadline"></a>
-
-### `subscribeDeadline`
-
-```ts
-const subscribeDeadline: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
-  ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
-) => Dispose
 ```
 
 <a id="TaggedFailure"></a>

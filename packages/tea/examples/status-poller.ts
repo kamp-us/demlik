@@ -1,12 +1,7 @@
 import { type Cmd, defineMachine, type Interpret } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
 import { createPoller, type PollerState } from "@demlik/tea/flow";
-import {
-  type DeadlineExceeded,
-  type DeadlinesSub,
-  deadlinesSub,
-  subscribeDeadline,
-} from "@demlik/tea/resilience";
+import { deadline } from "@demlik/tea/resilience";
 
 type JobStatus = {
   readonly status: "pending" | "ready";
@@ -24,7 +19,7 @@ type Msg =
   | { _tag: "start_polling"; at: number }
   | { _tag: "poll_result"; result: JobStatus; at: number }
   | { _tag: "poll_failed"; error: string; at: number }
-  | DeadlineExceeded;
+  | deadline.Exceeded;
 
 interface Ctx {
   readStatus: (jobId: string) => Promise<JobStatus>;
@@ -49,7 +44,7 @@ export const statusPoller = defineMachine({
     model: {} as State,
     msg: {} as Msg,
     cmd: {} as ReadStatus,
-    sub: {} as DeadlinesSub,
+    sub: {} as deadline.Subs,
     ctx: {} as Ctx,
   },
   init: (loaded) =>
@@ -80,7 +75,7 @@ export const statusPoller = defineMachine({
   },
 
   // The poller lists its tick deadline; one `deadline` Sub arms it.
-  subs: [deadlinesSub((s: State) => poll.subs(s.poll))],
+  subs: [deadline.subs((s: State) => poll.subs(s.poll))],
 });
 
 // The Cmd handlers ride beside the machine, never on it: `run` takes them.
@@ -115,7 +110,7 @@ async function main() {
 
   const runtime = await run(statusPoller, {
     interpret: statusPollerInterpret,
-    subscribe: { deadline: subscribeDeadline },
+    subscribe: { deadline: deadline.subscribe },
     ctx: { readStatus: fakeSource(), clock },
   }).ready;
 

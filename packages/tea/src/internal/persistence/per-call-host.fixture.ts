@@ -26,14 +26,16 @@ import {
 import { memoryJournal } from "../../mem";
 import { fileJournal } from "../../node";
 import { eventSourcedStore } from "../../persistence";
-import {
-  type DeadlinesSub,
-  deadlineExceeded,
-  deadlineSub,
-  deadlinesSub,
-} from "../../resilience";
+import { deadline } from "../../resilience";
 import type { Journal } from "../journal";
 import { durableView, messageId } from "./durable-log/format";
+
+// The short names this fixture uses, each a member of `deadline`.
+const {
+  exceeded: deadlineExceeded,
+  sub: deadlineSub,
+  subs: deadlinesSub,
+} = deadline;
 
 const state = z.object({
   steps: z.array(z.number()),
@@ -70,7 +72,7 @@ export function machine(timer = false) {
       model: {} as State,
       msg: {} as Msg,
       cmd: {} as Work,
-      sub: {} as DeadlinesSub | TimerSub<Msg>,
+      sub: {} as deadline.Subs | TimerSub<Msg>,
     },
     init: (loaded) => [
       loaded ?? { steps: [], completed: [], fired: [], due: [] },
@@ -314,7 +316,7 @@ export const answerMachine = (reject = false) =>
     types: {
       model: {} as AnswerState,
       msg: {} as Exclude<AnswerMsg, Settled<typeof job>>,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
     },
     cmds: [job],
     init: (loaded) => [

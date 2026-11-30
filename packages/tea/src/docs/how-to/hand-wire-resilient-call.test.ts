@@ -25,12 +25,7 @@ import { describe, expect, it } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
 
 // #region knob
-import {
-  createResilientCall,
-  type ResilientState,
-  type ResilientTimerMsg,
-  type SettleResult,
-} from "@demlik/tea/resilience";
+import { resilientCall } from "@demlik/tea/resilience";
 
 export interface User {
   readonly id: string;
@@ -38,7 +33,7 @@ export interface User {
 }
 
 /** The knob: the call's input is a user id, its result a `User`. */
-export const rc = createResilientCall<string, User>({
+export const rc = resilientCall<string, User>({
   retry: {
     baseMs: 200,
     factor: 2,
@@ -52,7 +47,7 @@ export const rc = createResilientCall<string, User>({
 // #region model
 export interface UserState {
   /** The knob's slice. Plain data, so it persists and replays with the rest. */
-  readonly call: ResilientState<string, User>;
+  readonly call: resilientCall.State<string, User>;
   readonly user: User | null;
   readonly error: unknown;
 }
@@ -63,7 +58,7 @@ export interface Load {
   readonly at: number;
 }
 
-export type UserMsg = Load | ResilientTimerMsg;
+export type UserMsg = Load | resilientCall.TimerMsg;
 export type UserCmd = ReturnType<typeof rc.run>;
 // #endregion model
 
@@ -75,7 +70,7 @@ export type UserCmd = ReturnType<typeof rc.run>;
  */
 function onSettle(
   s: UserState,
-  r: SettleResult<string, User>,
+  r: resilientCall.SettleResult<string, User>,
 ): readonly [UserState, readonly UserCmd[]] {
   const next = { ...s, call: r.call };
   switch (r.outcome.kind) {
@@ -143,7 +138,7 @@ import { drive } from "@demlik/tea/testing/promise";
 const initial: UserState = { call: rc.init(), user: null, error: null };
 const ada: User = { id: "u1", name: "Ada" };
 const load: Load = { _tag: "load", id: "u1", at: 0 };
-const retryFires: ResilientTimerMsg = {
+const retryFires: resilientCall.TimerMsg = {
   _tag: "deadline_exceeded",
   id: "resilient:retry:u1",
   atMs: 1_000,

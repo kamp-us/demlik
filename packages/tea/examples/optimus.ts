@@ -17,14 +17,7 @@ import {
   type PaginatedWalkTimerMsg,
 } from "@demlik/tea/paginate";
 import { recorder, replayTrace } from "@demlik/tea/persistence";
-import {
-  createResilientCall,
-  type FailMsg,
-  type ResilientState,
-  type ResilientTimerMsg,
-  type RunCmd,
-  type SucceedMsg,
-} from "@demlik/tea/resilience";
+import { resilientCall } from "@demlik/tea/resilience";
 
 type Stage = "plan" | "crawl" | "audit" | "report";
 type Purpose = Stage;
@@ -213,7 +206,7 @@ type WalkMsg =
   | PageOkMsg<SitemapPage>
   | PageErrMsg
   | PaginatedWalkTimerMsg;
-type WalkCmd = RunCmd<WalkCursor>;
+type WalkCmd = resilientCall.RunCmd<WalkCursor>;
 type WalkCtx = {
   readonly fetchPage: (cursor: WalkCursor) => Promise<SitemapPage>;
 };
@@ -310,19 +303,19 @@ async function runCrawlSubRun(): Promise<readonly string[]> {
 }
 
 type AuditCallState = {
-  readonly resilience: ResilientState<string, AuditFinding>;
+  readonly resilience: resilientCall.State<string, AuditFinding>;
 };
 type AuditCallMsg =
   | { readonly _tag: "audit_start"; readonly url: string; readonly at: number }
-  | SucceedMsg<AuditFinding>
-  | FailMsg
-  | ResilientTimerMsg;
-type AuditCallCmd = RunCmd<string>;
+  | resilientCall.SucceedMsg<AuditFinding>
+  | resilientCall.FailMsg
+  | resilientCall.TimerMsg;
+type AuditCallCmd = resilientCall.RunCmd<string>;
 type AuditCtx = {
   readonly callAuditEngine: (url: string) => Promise<AuditFinding>;
 };
 
-const auditCall = createResilientCall<string, AuditFinding>(
+const auditCall = resilientCall<string, AuditFinding>(
   {
     circuit: { threshold: 5, cooldownMs: 1 },
     retry: { baseMs: 1, factor: 2, capMs: 4, maxAttempts: 5, jitter: "none" },
@@ -518,7 +511,7 @@ type ReportSink = {
 // `publish_run_ok` / `publish_run_err`) the uploader calls from its own
 // `update`. Circuit + rate limit + retry gate the ship, and the `deadline`
 // brick caps it — plain functions over the uploader's own slice.
-const publish = createResilientCall<string, string, "publish">(
+const publish = resilientCall<string, string, "publish">(
   {
     name: "publish",
     circuit: { threshold: 3, cooldownMs: 1 },
@@ -533,11 +526,11 @@ const SINK_KEY = "report-sink";
 
 type UploaderState = {
   readonly phase: "idle" | "shipping" | "shipped" | "failed";
-  readonly sink: ResilientState<string, string>;
+  readonly sink: resilientCall.State<string, string>;
 };
 type UploaderMsg =
   | { readonly _tag: "ship"; readonly report: string; readonly at: number }
-  | ResilientTimerMsg<"publish">;
+  | resilientCall.TimerMsg<"publish">;
 
 /** The uploader's phase, read off the settled sink call. */
 function phaseOf(sink: UploaderState["sink"]): UploaderState["phase"] {
@@ -725,7 +718,7 @@ async function main() {
 
   line("resilience-on-the-fold-tool: plain functions at the audit call");
   console.log(
-    "the run_audit tool runs a createResilientCall SUB-RUN (circuit+retry).",
+    "the run_audit tool runs a resilientCall SUB-RUN (circuit+retry).",
   );
   console.log(
     `audit('/pricing') hit the flaky engine: 1 throw, then recovered (flakyHits=${flakyHits})`,

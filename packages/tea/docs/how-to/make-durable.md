@@ -268,12 +268,12 @@ Use the [executable per-call recipe](https://github.com/kamp-us/demlik/blob/main
 (the `per-call` region) when the host destroys its activation between calls:
 
 1. Keep absolute deadlines in State. Give the feature one `deadlinesFor` selector,
-   and use it in both `deadlinesSub(deadlinesFor)` and the host.
+   and use it in both `deadline.subs(deadlinesFor)` and the host.
 2. Open a fresh journal handle over the same retained storage for every call.
-   Boot on `eventSourcedStore`. The recipe's `subscribeWith(() => () => {})`
+   Boot on `eventSourcedStore`. The recipe's `deadline.subscribeWith(() => () => {})`
    backing starts no in-isolate timer because the host owns the external alarm.
 3. Select deadlines due at the host's current epoch time, and send their existing
-   `deadlineExceeded(id, atMs)` messages with stable caller ids. Send the call's
+   `deadline.exceeded(id, atMs)` messages with stable caller ids. Send the call's
    inputs and await each dispatch at its default quiescent settlement.
 4. Await `stop()`, read the earliest absolute `atMs` from
    `deadlinesFor(rt.getState())`, and close the journal handle. Set the platform's

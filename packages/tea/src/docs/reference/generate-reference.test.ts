@@ -162,12 +162,14 @@ describe("reference generator", { timeout: 120_000 }, () => {
       }
     });
 
-    it("no generated page leaves a namespace type alias without its declaration", async () => {
+    // A same-name re-export (`type Journal = JournalContract.Journal`) hides the declaration, so it must
+    // print as its target. A renamed alias (`type PageErrMsg = resilientCall.FailMsg`) says what it is.
+    it("no generated page leaves a same-name namespace re-export without its declaration", async () => {
       const docs = renderReferenceDocs(await inputs());
       const emptyAliases = [...docs].flatMap(([file, page]) =>
         [
           ...page.matchAll(
-            /^type [A-Za-z]+(<[^>]*>)? = [A-Za-z]+\.[A-Za-z]+(<[^>]*>)?;?$/gm,
+            /^type ([A-Za-z]+)(<[^>]*>)? = [A-Za-z]+\.\1(<[^>]*>)?;?$/gm,
           ),
         ].map(([line]) => `${file}: ${line}`),
       );

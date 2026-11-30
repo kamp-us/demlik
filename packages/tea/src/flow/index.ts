@@ -29,7 +29,7 @@
  * which may break in a minor provided the changelog for that minor says so.
  *
  * `monitored-run` and `reconciler` both re-export the deadline primitives
- * (`DeadlineSub`, `DeadlinesSub`, `deadlineSub`, `deadlinesSub`,
+ * (`deadline.Sub`, `deadline.Subs`, `deadlineSub`, `deadlinesSub`,
  * `subscribeDeadline`) from the one declaration
  * in `internal/resilience/deadline`, so the repeat is one symbol seen twice,
  * not two symbols contending for a name. Nothing is dropped.

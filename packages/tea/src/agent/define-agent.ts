@@ -13,7 +13,7 @@
 import type { Machine, Subscribe } from "../index";
 import type { EndedRun } from "../internal/flow/monitored-run";
 import type { LlmCall } from "../internal/llm-call";
-import type { DeadlinesSub } from "../internal/resilience/deadline";
+import type { deadline } from "../internal/resilience/deadline";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOf, type Interpret } from "../pure/core";
@@ -211,7 +211,7 @@ export type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<
   DefinedAgentState<T, D>,
   DefinedAgentMsg<T>,
   DefinedAgentCmd<T>,
-  DeadlinesSub,
+  deadline.Subs,
   DefinedAgentCtx<T>
 >;
 
@@ -226,7 +226,7 @@ export type DefinedAgentWired<T extends AnyToolDef, D = never> = {
   readonly interpret: DefinedAgentInterpret<T>;
   readonly subscribe: Subscribe<
     DefinedAgentMsg<T>,
-    DeadlinesSub,
+    deadline.Subs,
     DefinedAgentCtx<T>
   >;
 };
@@ -237,7 +237,7 @@ type RunOptionsOf<T extends AnyToolDef, D = never> = Parameters<
     DefinedAgentState<T, D>,
     DefinedAgentMsg<T>,
     DefinedAgentCmd<T>,
-    DeadlinesSub,
+    deadline.Subs,
     DefinedAgentCtx<T>,
     AgentEvent<ToolResult<T>>
   >

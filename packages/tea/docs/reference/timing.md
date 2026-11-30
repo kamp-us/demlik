@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/timing";
 ```
 
-## Exports (19)
+## Exports (18)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -27,8 +27,7 @@ import { … } from "@demlik/tea/timing";
 | [`ThrottledInputConfig`](#ThrottledInputConfig) | Type | battery | Configuration for a throttled input — the knob. |
 | [`ThrottledInputKnob`](#ThrottledInputKnob) | Interface | battery | The bound knob returned by `createThrottledInput`. |
 | [`ThrottledInputNoCache`](#ThrottledInputNoCache) | Interface | battery | The no-dedupe config variant: gates only, no cache. |
-| [`throttledInputSettled`](#throttledInputSettled) | Function | battery | Construct the Msg the deadline dispatches. |
-| [`ThrottledInputSettled`](#ThrottledInputSettled) | Type | battery | The Msg the deadline dispatches when the wall clock crosses `atMs`. |
+| [`throttledInputSettled`](#throttledInputSettled) | Function | battery | The settle-timer wiring, RE-EXPORTED from `../deadline` (not redrawn) so the timer lifecycle stays owned there. |
 | [`ThrottledInputSub`](#ThrottledInputSub) | Type | battery | The deadline a throttled input's settle timer lists — a `../deadline` entry (so the window fires at the correct ABSOLUTE moment even after a late subscribe / rehydrate, and so a consumer running several gates routes each by `id`). |
 | [`ThrottledInputWithCache`](#ThrottledInputWithCache) | Interface | battery | The dedupe config variant: a per-entry TTL plus a REQUIRED `cacheKey`. |
 
@@ -164,9 +163,9 @@ interface PendingInput<V> {
 
 ```ts
 const subscribeThrottledInput: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
+  sub: deadline.Subs<N>,
   ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
+  dispatch: (msg: deadline.Exceeded<N>) => void,
 ) => Dispose
 ```
 
@@ -261,7 +260,7 @@ interface Throttled<A extends readonly unknown[]> {
 
 ```ts
 interface ThrottledInput<V> {
-  readonly cache?: TtlCache<V>;
+  readonly cache?: ttlCache.State<V>;
   readonly lastAt: number | null;
   readonly pending: PendingInput<V> | null;
 }
@@ -323,19 +322,7 @@ function throttledInputSettled<N extends string | undefined = undefined>(
   id: string,
   atMs: number,
   name?: N,
-): DeadlineExceeded<N>
-```
-
-<a id="ThrottledInputSettled"></a>
-
-### `ThrottledInputSettled`
-
-```ts
-type ThrottledInputSettled<N extends string | undefined = undefined> = {
-  readonly _tag: DeadlineMsgType<N>;
-  readonly atMs: number;
-  readonly id: string;
-}
+): deadline.Exceeded<N>
 ```
 
 <a id="ThrottledInputSub"></a>
@@ -343,7 +330,7 @@ type ThrottledInputSettled<N extends string | undefined = undefined> = {
 ### `ThrottledInputSub`
 
 ```ts
-type ThrottledInputSub = DeadlineSub
+type ThrottledInputSub = deadline.Sub
 ```
 
 <a id="ThrottledInputWithCache"></a>

@@ -9,7 +9,7 @@
  *     through the engine's built-in `timer` Sub: `maxMs` counted from the
  *     transition that opened the window, so a machine needs no runner. The
  *     absolute-instant form is still here too — `subsFor` lists the same
- *     deadline for `deadlinesSub` + `subscribeDeadline`, which re-arms for the
+ *     deadline for `deadline.subs` + `deadline.subscribe`, which re-arms for the
  *     REMAINING time after a `Store` rehydrate rather than a fresh `maxMs`.
  *   - `../work-queue` — TYPE re-export only, NOT a sink this module calls. A
  *     flush emits a Cmd; the CONSUMER's interpret handler is what enqueues onto a
@@ -67,9 +67,7 @@ import type { Cmd, Subscribe, TimerDeps } from "../../../index";
 export { type Debounced, debounce } from "../../timing/debounce";
 
 import {
-  type DeadlineExceeded,
-  type DeadlineSub,
-  type DeadlinesSub,
+  type deadline,
   deadlineExceeded,
   deadlineSub,
   subscribeDeadline,
@@ -142,16 +140,16 @@ export function initBatchWindow<I>(): BatchWindow<I> {
 
 /**
  * The deadline a batch window's open timer lists: it IS `../deadline`'s
- * `DeadlineSub`, not a re-tagged copy. `atMs` is the absolute flush-by instant
+ * `deadline.Sub`, not a re-tagged copy. `atMs` is the absolute flush-by instant
  * (`openedAt + maxMs`). Aliasing the deadline type (rather than redeclaring an
  * identical shape) is what lets `subsFor` return `deadlineSub(...)` with no
  * cast — the value's static type already satisfies this name. Consumers running
  * several windows route each one by the deadline's `id`, not by a distinct type.
  */
-export type BatchWindowSub = DeadlineSub;
+export type BatchWindowSub = deadline.Sub;
 
 /** The Msg a closed-by-time window dispatches. Alias of `deadline`'s Msg. */
-export type BatchWindowExpired = DeadlineExceeded;
+export type BatchWindowExpired = deadline.Exceeded;
 
 /**
  * Construct the window-expired Msg for the window identified by `id`, flushing
@@ -202,7 +200,7 @@ export interface BatchWindowKnob<I, C extends Cmd> {
   ): TimerDeps<BatchWindowExpired> | null;
   /**
    * The window timer as an absolute deadline, listed only while a window is
-   * open — for `deadlinesSub` + `subscribeBatchWindow`. See `subsFor`.
+   * open — for `deadline.subs` + `subscribeBatchWindow`. See `subsFor`.
    */
   subs(state: BatchWindow<I>, id?: string): readonly BatchWindowSub[];
 }
@@ -310,7 +308,7 @@ export function subsFor<I, C extends Cmd>(
   // Closed window → no timer. The invariant (empty buffer IFF openedAt null)
   // means either check suffices; we read `openedAt` so the `atMs` arithmetic
   // below is non-null without a `!`. `deadlineSub` already returns a
-  // `DeadlineSub`, which IS `BatchWindowSub` — no cast.
+  // `deadline.Sub`, which IS `BatchWindowSub` — no cast.
   if (state.openedAt === null) return [];
   return [deadlineSub(id, state.openedAt + config.maxMs)];
 }
@@ -350,7 +348,7 @@ export function timerFor<I, C extends Cmd>(
  */
 export const subscribeBatchWindow: Subscribe<
   BatchWindowExpired,
-  DeadlinesSub,
+  deadline.Subs,
   unknown
 >["deadline"] = subscribeDeadline;
 

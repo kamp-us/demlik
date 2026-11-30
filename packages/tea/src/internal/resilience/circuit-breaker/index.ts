@@ -85,65 +85,18 @@
  */
 
 /**
- * Circuit-breaker policy — pure configuration, no mutable state. One policy is
- * shared across all the calls guarded by one logical breaker (often a
- * module-scope const). `CircuitState` carries the mutable counts; this carries
- * the thresholds those counts are compared against.
- */
-export interface CircuitPolicy {
-  /**
-   * Consecutive failures in `closed` that trip the breaker `open`. The
-   * `failureThreshold`-th failure is the one that trips — with a threshold of
-   * 5, the breaker survives 4 failures and opens on the 5th.
-   */
-  readonly failureThreshold: number;
-  /**
-   * How long the breaker stays `open` before `canPass` starts admitting
-   * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
-   * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
-   * `idempotency` window edges — a breaker opened at `t` first probes at
-   * `t + cooldownMs`.
-   */
-  readonly cooldownMs: number;
-  /**
-   * How many probe calls `half_open` admits before fast-failing the rest of
-   * the round. Caps the load on a recovering target — a single slow probe
-   * can't be joined by every queued caller. The round ends when a probe
-   * resolves: success closes the breaker, failure re-opens it.
-   */
-  readonly halfOpenMaxProbes: number;
-}
-
-/**
  * Sensible defaults: trip after 5 consecutive failures, cool down for 30s,
  * admit a single probe before deciding. Tuned for guarding a network backend;
  * override per call site rather than mutating this shared const.
  */
-export const defaultCircuitPolicy: CircuitPolicy = {
+export const defaultCircuitPolicy: circuitBreaker.Policy = {
   failureThreshold: 5,
   cooldownMs: 30_000,
   halfOpenMaxProbes: 1,
 };
 
-/**
- * The breaker's phase. A discriminated union on `phase` so each phase carries
- * ONLY its own data and impossible combinations are unrepresentable (pattern
- * 11): there is no state with both a failure count AND an open timestamp,
- * because such a state is meaningless. `phase` is the discriminant; every field
- * is `readonly` so the whole value is trivially JSON-serializable into a
- * consumer's `Store<S>` and safe to thread through a pure reducer.
- *
- *   - `closed`    carries `failures`   — consecutive failures since last success.
- *   - `open`      carries `openedAtMs` — clock reading when it tripped.
- *   - `half_open` carries `probes`     — probes admitted this round.
- */
-export type CircuitState =
-  | { readonly phase: "closed"; readonly failures: number }
-  | { readonly phase: "open"; readonly openedAtMs: number }
-  | { readonly phase: "half_open"; readonly probes: number };
-
 /** The starting state: closed with zero recorded failures. */
-export function initCircuit(): CircuitState {
+export function initCircuit(): circuitBreaker.State {
   return { phase: "closed", failures: 0 };
 }
 
@@ -158,9 +111,9 @@ export function initCircuit(): CircuitState {
  *                   not silently un-trip the breaker. See module header note ¹.
  */
 export function onSuccess(
-  state: CircuitState,
-  _policy: CircuitPolicy,
-): CircuitState {
+  state: circuitBreaker.State,
+  _policy: circuitBreaker.Policy,
+): circuitBreaker.State {
   switch (state.phase) {
     case "closed":
       // Already closed at 0 → return the same shape (cheap; the consumer's
@@ -188,10 +141,10 @@ export function onSuccess(
  *                   failures. See module header note ¹.
  */
 export function onFailure(
-  state: CircuitState,
-  policy: CircuitPolicy,
+  state: circuitBreaker.State,
+  policy: circuitBreaker.Policy,
   nowMs: number,
-): CircuitState {
+): circuitBreaker.State {
   switch (state.phase) {
     case "closed": {
       const failures = state.failures + 1;
@@ -234,10 +187,10 @@ export function onFailure(
  * `openedAtMs`. See the module header's probe-admission note.
  */
 export function canPass(
-  state: CircuitState,
-  policy: CircuitPolicy,
+  state: circuitBreaker.State,
+  policy: circuitBreaker.Policy,
   nowMs: number,
-): readonly [CircuitState, boolean] {
+): readonly [circuitBreaker.State, boolean] {
   switch (state.phase) {
     case "closed":
       return [state, true];
@@ -256,4 +209,102 @@ export function canPass(
       }
       return [state, false];
   }
+}
+
+/**
+ * The circuit breaker as one name: `@demlik/tea/resilience` exports this object
+ * and nothing else for the concept (ADR 0047), so one import carries the whole
+ * brick. The breaker's types ride on it as `circuitBreaker.State`,
+ * `circuitBreaker.Policy` and `circuitBreaker.Config`.
+ *
+ * @example
+ * ```ts
+ * import { circuitBreaker } from "@demlik/tea/resilience";
+ *
+ * let circuit = circuitBreaker.init();
+ * const at = Date.now();
+ * const [next, allowed] = circuitBreaker.canPass(
+ *   circuit,
+ *   circuitBreaker.defaultPolicy,
+ *   at,
+ * );
+ * circuit = allowed
+ *   ? circuitBreaker.onSuccess(next, circuitBreaker.defaultPolicy)
+ *   : circuitBreaker.onFailure(next, circuitBreaker.defaultPolicy, at);
+ * ```
+ */
+export const circuitBreaker = {
+  /** The starting state: closed with zero recorded failures. */
+  init: initCircuit,
+  /** Decide whether a call may pass, returning `[next, allowed]`. */
+  canPass,
+  /** Record a failed guarded call; may trip the breaker open. */
+  onFailure,
+  /** Record a successful guarded call; may close the breaker. */
+  onSuccess,
+  /** Trip after 5 failures, cool down for 30s, admit one probe. */
+  defaultPolicy: defaultCircuitPolicy,
+};
+
+export declare namespace circuitBreaker {
+  /** Circuit-breaker knob — only the two numbers a consumer ever tunes. */
+  interface Config {
+    /** Consecutive failures that trip the breaker open. */
+    readonly threshold: number;
+    /** How long the breaker stays open before admitting a probe, in ms. */
+    readonly cooldownMs: number;
+    /**
+     * Probes admitted in `half_open` before fast-failing the rest of the round.
+     * Defaults to 1 (a single probe decides recovery) — matches the circuit-
+     * breaker's `circuitBreaker.defaultPolicy`.
+     */
+    readonly halfOpenMaxProbes?: number;
+  }
+
+  /**
+   * Circuit-breaker policy — pure configuration, no mutable state. One policy is
+   * shared across all the calls guarded by one logical breaker (often a
+   * module-scope const). `State` carries the mutable counts; this carries the
+   * thresholds those counts are compared against.
+   */
+  interface Policy {
+    /**
+     * Consecutive failures in `closed` that trip the breaker `open`. The
+     * `failureThreshold`-th failure is the one that trips — with a threshold of
+     * 5, the breaker survives 4 failures and opens on the 5th.
+     */
+    readonly failureThreshold: number;
+    /**
+     * How long the breaker stays `open` before `circuitBreaker.canPass` starts admitting
+     * probes, in milliseconds. Measured from `openedAtMs`; the cutoff is
+     * half-open (`elapsed >= cooldownMs` admits), matching `rate-limit` /
+     * `idempotency` window edges — a breaker opened at `t` first probes at
+     * `t + cooldownMs`.
+     */
+    readonly cooldownMs: number;
+    /**
+     * How many probe calls `half_open` admits before fast-failing the rest of
+     * the round. Caps the load on a recovering target — a single slow probe
+     * can't be joined by every queued caller. The round ends when a probe
+     * resolves: success closes the breaker, failure re-opens it.
+     */
+    readonly halfOpenMaxProbes: number;
+  }
+
+  /**
+   * The breaker's phase. A discriminated union on `phase` so each phase carries
+   * ONLY its own data and impossible combinations are unrepresentable (pattern
+   * 11): there is no state with both a failure count AND an open timestamp,
+   * because such a state is meaningless. `phase` is the discriminant; every field
+   * is `readonly` so the whole value is trivially JSON-serializable into a
+   * consumer's `Store<S>` and safe to thread through a pure reducer.
+   *
+   *   - `closed`    carries `failures`   — consecutive failures since last success.
+   *   - `open`      carries `openedAtMs` — clock reading when it tripped.
+   *   - `half_open` carries `probes`     — probes admitted this round.
+   */
+  type State =
+    | { readonly phase: "closed"; readonly failures: number }
+    | { readonly phase: "open"; readonly openedAtMs: number }
+    | { readonly phase: "half_open"; readonly probes: number };
 }
