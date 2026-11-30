@@ -58,7 +58,7 @@ These are the ones to read first:
 | [`AgentStateOf`](#AgentStateOf) | Type | experimental | The agent's Model with its domain slice: AgentState when no domain is configured (`D = never`), and AgentState plus `domain: D` otherwise. |
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
-| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `DeadlineExceeded`, the shared shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg` are both `DeadlineExceeded`). |
+| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg` are both `deadline.Exceeded`). |
 | [`AgentToMachine`](#AgentToMachine) | Type | experimental | The `toMachine` signature. |
 | [`agentTool`](#agentTool) | Function | experimental | Wrap a child `defineAgent` as a tool a parent `defineAgent` calls and awaits — pass it the child, how to phrase its input and how to read its answer, and get back a tool definition the parent's `tools` accepts like any `tool()`. |
 | [`AgentToolError`](#AgentToolError) | Type | experimental | The failures an agent tool settles with beside `thrown`. |
@@ -676,7 +676,7 @@ interface AgentKnob<
    * Only a State with no run, or a different `runId`, starts a run.
    */
   readonly start: AgentVerb1<Stage, P, O, R, TC, [runId: string, at: number], D>;
-  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly DeadlineSub[];
+  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly deadline.Sub<undefined>[];
   readonly succeed: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmOkMsg<P, O>, at: number], D>;
   readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Snap, Compact, D>;
   /**
@@ -1048,8 +1048,8 @@ type AgentToMachine<
   },
 ) => {
   readonly interpret: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, DeadlinesSub, Ctx & ToolsCtx<T>>;
-  readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, DeadlinesSub, Ctx & ToolsCtx<T>>;
+  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
 }
 ```
 
@@ -1694,7 +1694,7 @@ type DefinedAgentInterpret<T extends AnyToolDef> = Interpret<DefinedAgentMsg<T>,
 ### `DefinedAgentMachine`
 
 ```ts
-type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<DefinedAgentState<T, D>, DefinedAgentMsg<T>, DefinedAgentCmd<T>, DeadlinesSub, DefinedAgentCtx<T>>
+type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<DefinedAgentState<T, D>, DefinedAgentMsg<T>, DefinedAgentCmd<T>, deadline.Subs, DefinedAgentCtx<T>>
 ```
 
 <a id="DefinedAgentModel"></a>
@@ -1820,7 +1820,7 @@ type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<string, L
 type DefinedAgentWired<T extends AnyToolDef, D = never> = {
   readonly interpret: DefinedAgentInterpret<T>;
   readonly machine: DefinedAgentMachine<T, D>;
-  readonly subscribe: Subscribe<DefinedAgentMsg<T>, DeadlinesSub, DefinedAgentCtx<T>>;
+  readonly subscribe: Subscribe<DefinedAgentMsg<T>, deadline.Subs, DefinedAgentCtx<T>>;
 }
 ```
 
@@ -2009,7 +2009,7 @@ interface LlmErr<P extends string> {
 ### `LlmFailMsg`
 
 ```ts
-type LlmFailMsg<P extends string> = FailMsg<"resilient", LlmCall<P>>
+type LlmFailMsg<P extends string> = resilientCall.FailMsg<"resilient", LlmCall<P>>
 ```
 
 <a id="LlmOk"></a>
@@ -2029,7 +2029,7 @@ interface LlmOk<P extends string, O extends Record<P, unknown>> {
 ### `LlmRunCmd`
 
 ```ts
-type LlmRunCmd<P extends string> = RunCmd<LlmCall<P>>
+type LlmRunCmd<P extends string> = resilientCall.RunCmd<LlmCall<P>>
 ```
 
 <a id="LlmSucceedMsg"></a>
@@ -2037,7 +2037,7 @@ type LlmRunCmd<P extends string> = RunCmd<LlmCall<P>>
 ### `LlmSucceedMsg`
 
 ```ts
-type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>
+type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = resilientCall.SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>
 ```
 
 <a id="MediaReference"></a>

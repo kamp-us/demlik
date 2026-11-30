@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineMachine, replay, subId, subIdOf } from "../../../index";
 import {
-  type DeadlineExceeded,
-  type DeadlineSub,
-  type DeadlinesSub,
   type deadline,
   deadlineExceeded,
   deadlineSub,
@@ -30,7 +27,7 @@ afterEach(() => {
 const BASE = 1_000_000;
 
 // The running `deadline` Sub the engine hands the runner for `list`.
-function running(...list: DeadlineSub[]): DeadlinesSub {
+function running(...list: deadline.Sub[]): deadline.Subs {
   return { id: subIdOf("deadline", list), _tag: "deadline", deps: list };
 }
 
@@ -58,7 +55,7 @@ describe("deadlineSub", () => {
 describe("subscribeDeadline", () => {
   it("fires once after exactly (atMs - now), dispatching deadlineExceeded", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     const sub = deadlineSub("guard", BASE + 5000); // 5s from now
 
     subscribeDeadline(running(sub), undefined, (m) => dispatched.push(m));
@@ -78,7 +75,7 @@ describe("subscribeDeadline", () => {
 
   it("does NOT fire before the deadline", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     const sub = deadlineSub("guard", BASE + 1000);
 
     subscribeDeadline(running(sub), undefined, (m) => dispatched.push(m));
@@ -89,7 +86,7 @@ describe("subscribeDeadline", () => {
 
   it("cleanup cancels the pending timer — no dispatch after cleanup", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     const sub = deadlineSub("guard", BASE + 5000);
 
     const cleanup = subscribeDeadline(running(sub), undefined, (m) =>
@@ -104,7 +101,7 @@ describe("subscribeDeadline", () => {
 
   it("a deadline already in the past fires on the NEXT tick, not synchronously", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     // atMs is 1s in the PAST relative to `now` — simulates a late subscribe
     // after a rehydrate.
     const sub = deadlineSub("guard", BASE - 1000);
@@ -124,7 +121,7 @@ describe("subscribeDeadline", () => {
     // remaining delay must be (atMs - now) = 2000, not the original 5000.
     const atMs = BASE + 5000;
     vi.setSystemTime(BASE + 3000);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     const sub = deadlineSub("guard", atMs);
 
     subscribeDeadline(running(sub), undefined, (m) => dispatched.push(m));
@@ -145,7 +142,7 @@ describe("subscribeDeadline", () => {
 describe("the deadline list — one Sub arms many", () => {
   it("arms every listed deadline and the cleanup clears them all", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     const cleanup = subscribeDeadline(
       running(deadlineSub("a", BASE + 1000), deadlineSub("b", BASE + 3000)),
       undefined,
@@ -170,7 +167,7 @@ describe("the deadline list — one Sub arms many", () => {
     type S = { readonly at: number | null };
     type M = { readonly _tag: "arm"; readonly at: number };
     const machine = defineMachine({
-      types: { model: {} as S, msg: {} as M, sub: {} as DeadlinesSub },
+      types: { model: {} as S, msg: {} as M, sub: {} as deadline.Subs },
       init: () => [{ at: null }, []],
       update: { arm: (_s, m) => [{ at: m.at }, []] },
       subs: [
@@ -188,9 +185,9 @@ describe("the deadline list — one Sub arms many", () => {
 describe("subscribeWith — the host-plugged timer backing", () => {
   it("hands the host the Sub's id, the ABSOLUTE atMs, and the Msg to fire", () => {
     vi.setSystemTime(BASE);
-    const armed: Array<{ id: string; atMs: number; msg: DeadlineExceeded }> =
+    const armed: Array<{ id: string; atMs: number; msg: deadline.Exceeded }> =
       [];
-    const recordingArmTimer: deadline.ArmTimer<DeadlineExceeded> = (
+    const recordingArmTimer: deadline.ArmTimer<deadline.Exceeded> = (
       id,
       atMs,
       msg,
@@ -215,11 +212,11 @@ describe("subscribeWith — the host-plugged timer backing", () => {
   });
 
   it("dispatches the Msg the host fires, and returns the host's cleanup", () => {
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
     let cancelled = 0;
     // A registry-shaped fake host: park the fire, let the test trigger it.
     let parked: (() => void) | null = null;
-    const registryArmTimer: deadline.ArmTimer<DeadlineExceeded> = (
+    const registryArmTimer: deadline.ArmTimer<deadline.Exceeded> = (
       _id,
       _atMs,
       msg,
@@ -249,8 +246,8 @@ describe("subscribeWith — the host-plugged timer backing", () => {
 
   it("never arms a timer of its own — a host that arms nothing fires nothing", () => {
     vi.setSystemTime(BASE);
-    const dispatched: DeadlineExceeded[] = [];
-    const inertArmTimer: deadline.ArmTimer<DeadlineExceeded> = () => () => {};
+    const dispatched: deadline.Exceeded[] = [];
+    const inertArmTimer: deadline.ArmTimer<deadline.Exceeded> = () => () => {};
 
     subscribeWith(inertArmTimer)(
       running(deadlineSub("guard", BASE + 5000)),
@@ -269,7 +266,7 @@ describe("setTimeoutArmTimer — the default backing", () => {
   it("arms for the REMAINING time, so a late arm still hits the absolute target", () => {
     const atMs = BASE + 5000;
     vi.setSystemTime(BASE + 3000); // 3s late
-    const dispatched: DeadlineExceeded[] = [];
+    const dispatched: deadline.Exceeded[] = [];
 
     setTimeoutArmTimer()(
       subId("guard"),
@@ -289,8 +286,8 @@ describe("setTimeoutArmTimer — the default backing", () => {
     // pins `subscribeDeadline === subscribeWith(setTimeoutArmTimer())` by
     // behaviour, so the two can never drift on the remaining-delay math.
     vi.setSystemTime(BASE);
-    const viaDefault: DeadlineExceeded[] = [];
-    const viaSeam: DeadlineExceeded[] = [];
+    const viaDefault: deadline.Exceeded[] = [];
+    const viaSeam: deadline.Exceeded[] = [];
     const sub = deadlineSub("guard", BASE + 2000);
 
     subscribeDeadline(running(sub), undefined, (m) => viaDefault.push(m));

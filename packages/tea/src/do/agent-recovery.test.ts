@@ -56,7 +56,7 @@ import {
 } from "../agent/index";
 import type { Cmd, Interpret, Migrated, Store, Wired } from "../index";
 import { RuntimeStoppedError } from "../internal/engine/loop";
-import type { DeadlinesSub } from "../internal/resilience/deadline";
+import type { deadline } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { DispatchDiscardedError } from "../runtime-types";
 import { createAgentHost } from "./agent-host";
@@ -80,7 +80,7 @@ interface Outputs extends Record<Purpose, AgentTurn> {
 type ReadCmd = { readonly _tag: "read" } & ToolCall;
 type S = AgentState<Stage, Purpose, Outputs, string>;
 type M = AgentMachineMsg<Purpose, Outputs, string>;
-type AgentWired<C extends Cmd> = Wired<S, M, C, DeadlinesSub, object>;
+type AgentWired<C extends Cmd> = Wired<S, M, C, deadline.Subs, object>;
 
 const DOCUMENTS = 4;
 const VALUE = "document text ".repeat(4096);
@@ -202,7 +202,7 @@ function hostOver<C extends Cmd>(
     string,
     null,
     C,
-    DeadlinesSub,
+    deadline.Subs,
     object
   >({
     run: (machine, options) =>
@@ -1131,7 +1131,7 @@ function hostReporting<C extends Cmd>(
     string,
     null,
     C,
-    DeadlinesSub,
+    deadline.Subs,
     object
   >({
     run: (machine, options) => {

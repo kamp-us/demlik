@@ -119,7 +119,7 @@ import {
   type ttlCache,
 } from "../../resilience/cache";
 import type { circuitBreaker } from "../../resilience/circuit-breaker";
-import type { DeadlineSub, deadline } from "../../resilience/deadline";
+import type { deadline } from "../../resilience/deadline";
 import type { rateLimit } from "../../resilience/rate-limit";
 
 // ===========================================================================
@@ -631,7 +631,7 @@ export function createReconciler<
    * apply settles via the consumer's own Msg), so once the scan finishes the
    * list empties.
    */
-  function deadlines(s: State): readonly DeadlineSub[] {
+  function deadlines(s: State): readonly deadline.Sub[] {
     return walk.deadlines(s.walk);
   }
 

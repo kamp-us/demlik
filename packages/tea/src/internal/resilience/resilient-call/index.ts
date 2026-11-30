@@ -17,7 +17,7 @@
  *     breaker / one bucket — the example's implicit single-target assumption
  *     made explicit).
  *   - It is **config-driven**. You hand `createResilientCall` a
- *     `ResilientConfig` and get back plain functions: `init()`, the verbs
+ *     `resilientCall.Config` and get back plain functions: `init()`, the verbs
  *     (`attempt` / `settle` / `onTimer` / `resume` / `settleFailed`), the
  *     `deadlines(state)` list and the `timer(state)` that arms it, and `run` —
  *     the `Cmd.define`d Cmd the knob emits. You call them from your own
@@ -170,12 +170,7 @@ import {
   onFailure,
   onSuccess,
 } from "../circuit-breaker";
-import {
-  type DeadlineSub,
-  type deadline,
-  deadlineSub,
-  nextTimer,
-} from "../deadline";
+import { type deadline, deadlineSub, nextTimer } from "../deadline";
 import { initBucket, type rateLimit, tryConsume } from "../rate-limit";
 
 // ===========================================================================
@@ -252,7 +247,7 @@ export function runCmdDef<I, R, N extends string = resilientCall.DefaultName>(
 
 // A circuit policy is only built when the brick is configured; absence is
 // represented as `null` so the gate can short-circuit to "always pass".
-function circuitPolicy(config: ResilientConfig<string>) {
+function circuitPolicy(config: resilientCall.Config<string>) {
   if (config.circuit === undefined) return null;
   return {
     failureThreshold: config.circuit.threshold,
@@ -297,14 +292,16 @@ function deadlineTimerId(name: string, key: string): string {
 
 /**
  * The deadline Sub's `name` for a knob's family — the value side of
- * {@link DeadlineNameOf}. The default family maps to `undefined` (no name),
+ * {@link resilientCall.DeadlineNameOf}. The default family maps to `undefined` (no name),
  * which is what keeps an unnamed knob dispatching the bare `deadline_exceeded`
  * literal rather than a `resilient_deadline` nobody is wired for.
  */
-function deadlineNameOf<N extends string>(name: N): DeadlineNameOf<N> {
+function deadlineNameOf<N extends string>(
+  name: N,
+): resilientCall.DeadlineNameOf<N> {
   return (
     name === DEFAULT_RESILIENT_NAME ? undefined : name
-  ) as DeadlineNameOf<N>;
+  ) as resilientCall.DeadlineNameOf<N>;
 }
 
 // ===========================================================================
@@ -326,7 +323,7 @@ export function createResilientCall<
   R,
   N extends string = resilientCall.DefaultName,
 >(
-  config: ResilientConfig<N> & {
+  config: resilientCall.Config<N> & {
     readonly settledCmd?: (
       cmd: CmdValue<
         resilientCall.RunType<N>,
@@ -460,7 +457,10 @@ export function createResilientCall<
     input: I,
     at: number,
     budget: resilientCall.Budget,
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     // 0) Budget gate. Skipped without the deadline brick (`remainingMs` stays 0
     // and never moves). A spent budget settles here — before the cache read, the
     // token spend and the circuit probe, none of which a dead call should touch.
@@ -554,7 +554,10 @@ export function createResilientCall<
     error: unknown,
     at: number,
     budget: resilientCall.Budget,
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     if (config.retry === undefined) {
       return [setCall(s, key, { phase: "failed", error }), []];
     }
@@ -602,7 +605,10 @@ export function createResilientCall<
     key: string,
     input: I,
     at: number,
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     return gate(tick(s, at), key, input, at, budgetFor(s, key, at));
   }
 
@@ -644,7 +650,7 @@ export function createResilientCall<
    */
   function recordOk(
     s: resilientCall.State<I, R>,
-    msg: Extract<SettleMsg<R, N>, { readonly value: R }>,
+    msg: Extract<resilientCall.SettleMsg<R, N>, { readonly value: R }>,
   ): resilientCall.State<I, R> {
     const { key } = msg.cmd;
     const circuit =
@@ -674,8 +680,11 @@ export function createResilientCall<
    */
   function recordErr(
     s: resilientCall.State<I, R>,
-    msg: Extract<SettleMsg<R, N>, { readonly error: unknown }>,
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+    msg: Extract<resilientCall.SettleMsg<R, N>, { readonly error: unknown }>,
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     const { key } = msg.cmd;
     const circuit =
       cPolicy !== null ? onFailure(s.circuit, cPolicy, msg.at) : s.circuit;
@@ -695,8 +704,8 @@ export function createResilientCall<
   }
 
   function isOk(
-    msg: SettleMsg<R, N>,
-  ): msg is Extract<SettleMsg<R, N>, { readonly value: R }> {
+    msg: resilientCall.SettleMsg<R, N>,
+  ): msg is Extract<resilientCall.SettleMsg<R, N>, { readonly value: R }> {
     return "value" in msg;
   }
 
@@ -719,8 +728,8 @@ export function createResilientCall<
    */
   function settle(
     s: resilientCall.State<I, R>,
-    msg: SettleMsg<R, N>,
-  ): SettleResult<I, R, N> {
+    msg: resilientCall.SettleMsg<R, N>,
+  ): resilientCall.SettleResult<I, R, N> {
     const now = tick(s, msg.at);
     if (isOk(msg)) {
       return {
@@ -776,7 +785,10 @@ export function createResilientCall<
     key: string,
     error: unknown,
     at: number,
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     return [setCall(tick(s, at), key, { phase: "failed", error }), []];
   }
 
@@ -798,7 +810,10 @@ export function createResilientCall<
   function onTimer(
     slice: resilientCall.State<I, R>,
     msg: { readonly id: string; readonly atMs: number },
-  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [
+    resilientCall.State<I, R>,
+    readonly resilientCall.RunCmd<I, N, R>[],
+  ] {
     const s = tick(slice, msg.atMs);
     for (const [key, call] of Object.entries(s.calls)) {
       if (msg.id === retryTimerId(name, key)) {
@@ -851,8 +866,8 @@ export function createResilientCall<
    */
   function deadlines(
     s: resilientCall.State<I, R>,
-  ): readonly DeadlineSub<DeadlineNameOf<N>>[] {
-    const out: DeadlineSub<DeadlineNameOf<N>>[] = [];
+  ): readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[] {
+    const out: deadline.Sub<resilientCall.DeadlineNameOf<N>>[] = [];
     for (const [key, call] of Object.entries(s.calls)) {
       if (call.phase === "waiting_retry") {
         out.push(
@@ -896,7 +911,7 @@ export function createResilientCall<
    */
   function timer(
     s: resilientCall.State<I, R>,
-  ): TimerDeps<ResilientTimerMsg<N>> | null {
+  ): TimerDeps<resilientCall.TimerMsg<N>> | null {
     return nextTimer(deadlines(s), s.clockMs);
   }
 
@@ -1260,46 +1275,3 @@ export declare namespace resilientCall {
     readonly outcome: SettleOutcome<R>;
   }
 }
-
-/**
- * Internal short names of the `resilientCall` types, for the compositions
- * behind it. Not public.
- */
-export type ResilientConfig<N extends string = resilientCall.DefaultName> =
-  resilientCall.Config<N>;
-export type ResilientDeadlineType<
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.DeadlineType<N>;
-export type DeadlineNameOf<N extends string = resilientCall.DefaultName> =
-  resilientCall.DeadlineNameOf<N>;
-export type ResilientTimerMsg<N extends string = resilientCall.DefaultName> =
-  resilientCall.TimerMsg<N>;
-export type RunCmdDef<
-  I,
-  R,
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.RunCmdDef<I, R, N>;
-export type RunCmd<
-  I,
-  N extends string = resilientCall.DefaultName,
-  R = unknown,
-> = resilientCall.RunCmd<I, N, R>;
-export type SucceedMsg<
-  R,
-  N extends string = resilientCall.DefaultName,
-  I = unknown,
-> = resilientCall.SucceedMsg<R, N, I>;
-export type FailMsg<
-  N extends string = resilientCall.DefaultName,
-  I = unknown,
-  E = resilientCall.RunErr | MalformedResult,
-> = resilientCall.FailMsg<N, I, E>;
-export type SettleMsg<
-  R,
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.SettleMsg<R, N>;
-export type SettleResult<
-  I,
-  R,
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.SettleResult<I, R, N>;

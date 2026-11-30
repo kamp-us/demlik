@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subIdOf } from "../../../index";
-import { type DeadlinesSub, deadlineSub } from "../../resilience/deadline";
+import { type deadline, deadlineSub } from "../../resilience/deadline";
 import {
   addItem,
   type BatchWindow,
@@ -203,7 +203,7 @@ describe("subscribeBatchWindow — the window timer fires", () => {
 
   // The running `deadline` Sub the engine hands the runner: its deps list the
   // one window deadline.
-  const windowSub = (id: string, atMs: number): DeadlinesSub => {
+  const windowSub = (id: string, atMs: number): deadline.Subs => {
     const deps = [deadlineSub(id, atMs)];
     return { id: subIdOf("deadline", deps), _tag: "deadline", deps };
   };

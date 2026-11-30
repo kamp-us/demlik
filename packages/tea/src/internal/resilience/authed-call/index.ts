@@ -12,7 +12,7 @@
  *     / `fail` / `onTimer` verbs here are thin delegations that thread the
  *     composed slice's `resilience` field through the resilient-call verb —
  *     `succeed` and `fail` both through its one `settle`. Whatever resilience config a consumer passes flows straight
- *     down — every `ResilientConfig` field is still optional, still "omit a
+ *     down — every `resilientCall.Config` field is still optional, still "omit a
  *     brick → omit its gate".
  *
  *   - `../token-refresh` owns the credential lifecycle: the `{ token, stale }`
@@ -94,15 +94,8 @@
 import type { Cmd } from "../../../index";
 import type { MsgType } from "../../../protocol";
 import { without } from "../../../pure/core";
-import type { DeadlineSub } from "../deadline";
-import {
-  createResilientCall,
-  type FailMsg,
-  type ResilientTimerMsg,
-  type RunCmd,
-  type resilientCall,
-  type SucceedMsg,
-} from "../resilient-call";
+import type { deadline } from "../deadline";
+import { createResilientCall, type resilientCall } from "../resilient-call";
 import {
   createTokenRefresh,
   refreshTokenCmd,
@@ -166,7 +159,7 @@ export function createAuthedCall<I, R>(
 ) {
   // Delegate ALL call resilience to the root composition. The resilient config
   // is exactly `config` minus the two auth-only fields — but since
-  // `ResilientConfig` only reads the brick fields it knows, passing the wider
+  // `resilientCall.Config` only reads the brick fields it knows, passing the wider
   // `config` is harmless. We pass it directly so future resilient bricks flow
   // through without a re-spread.
   const rc = createResilientCall<I, R>(config, rng);
@@ -190,7 +183,7 @@ export function createAuthedCall<I, R>(
     s: authedCall.State<I, R>,
     [resilience, cmds]: readonly [
       resilientCall.State<I, R>,
-      readonly RunCmd<I>[],
+      readonly resilientCall.RunCmd<I>[],
     ],
   ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     return [{ ...s, resilience }, cmds];
@@ -250,7 +243,7 @@ export function createAuthedCall<I, R>(
    */
   function succeed(
     s: authedCall.State<I, R>,
-    msg: SucceedMsg<R>,
+    msg: resilientCall.SucceedMsg<R>,
   ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const settled = clearAuthKey(s, msg.cmd.key);
     const { call, cmds } = rc.settle(settled.resilience, msg);
@@ -271,7 +264,7 @@ export function createAuthedCall<I, R>(
    */
   function fail(
     s: authedCall.State<I, R>,
-    msg: FailMsg,
+    msg: resilientCall.FailMsg,
   ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     // If the resilient verb settles this call, forget its auth bookkeeping too.
     const { call: resilience, cmds } = rc.settle(s.resilience, msg);
@@ -399,7 +392,9 @@ export function createAuthedCall<I, R>(
    */
   function onTimer(
     s: authedCall.State<I, R>,
-    msg: ResilientTimerMsg | { readonly id: string; readonly atMs: number },
+    msg:
+      | resilientCall.TimerMsg
+      | { readonly id: string; readonly atMs: number },
   ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const [resilience, cmds] = rc.onTimer(s.resilience, msg);
     const next = settleAuthIfDone({ ...s, resilience }, undefined, resilience);
@@ -436,7 +431,7 @@ export function createAuthedCall<I, R>(
    * refresh is a one-shot Cmd, and the parked-call re-issue is driven by the
    * `refresh_token_ok` Msg, not a timer.
    */
-  function deadlines(s: authedCall.State<I, R>): readonly DeadlineSub[] {
+  function deadlines(s: authedCall.State<I, R>): readonly deadline.Sub[] {
     return rc.deadlines(s.resilience);
   }
 

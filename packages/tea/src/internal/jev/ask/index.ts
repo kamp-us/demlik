@@ -100,17 +100,11 @@ import { liftSlice } from "../../../compose";
 import { describeError } from "../../../describe-error";
 import { type Cmd, Outcome } from "../../../index";
 import type { RetryPolicy } from "../../../retry-backoff";
-import type { DeadlineSub } from "../../resilience/deadline";
+import type { deadline } from "../../resilience/deadline";
 import {
   createResilientCall,
-  type DeadlineNameOf,
-  type FailMsg,
-  type ResilientConfig,
-  type ResilientTimerMsg,
-  type RunCmd,
   type resilientCall,
   runCmdDef,
-  type SucceedMsg,
 } from "../../resilience/resilient-call";
 import {
   classifyStatus,
@@ -388,13 +382,13 @@ export function jevAskCmdDef<
 export type JevAskCmd<
   Q extends JevQuestionMap,
   N extends string = resilientCall.DefaultName,
-> = RunCmd<JevRequest<Q>, N, JevOk<Q>>;
+> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>;
 
 /** The success settle Msg — resilient-call's, with `value` narrowed to {@link JevOk}. */
 export type JevSucceedMsg<
   Q extends JevQuestionMap,
   N extends string = resilientCall.DefaultName,
-> = SucceedMsg<JevOk<Q>, N>;
+> = resilientCall.SucceedMsg<JevOk<Q>, N>;
 
 /**
  * The failure settle Msg the engine mints — resilient-call's. Its `error` is a
@@ -402,14 +396,14 @@ export type JevSucceedMsg<
  * reads it with {@link jevAskErrOf}.
  */
 export type JevFailMsg<N extends string = resilientCall.DefaultName> =
-  FailMsg<N>;
+  resilientCall.FailMsg<N>;
 
 /**
  * The retry / deadline timer Msg — resilient-call's. `deadline_exceeded` for an
  * unnamed knob, `<name>_deadline` for a named one.
  */
 export type JevTimerMsg<N extends string = resilientCall.DefaultName> =
-  ResilientTimerMsg<N>;
+  resilientCall.TimerMsg<N>;
 
 // ===========================================================================
 // The knob factory.
@@ -429,7 +423,7 @@ export function createJevAsk<
   Q extends JevQuestionMap,
   N extends string = resilientCall.DefaultName,
 >(config: JevAskConfig<Q, N>, rng: () => number = Math.random) {
-  const resilientConfig: ResilientConfig<N> = {
+  const resilientConfig: resilientCall.Config<N> = {
     ...(config.name === undefined ? {} : { name: config.name }),
     ...(config.retry === undefined ? {} : { retry: config.retry }),
   };
@@ -559,7 +553,9 @@ export function createJevAsk<
   }
 
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  function deadlines(s: State): readonly DeadlineSub<DeadlineNameOf<N>>[] {
+  function deadlines(
+    s: State,
+  ): readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[] {
     return rc.deadlines(s);
   }
 

@@ -163,9 +163,9 @@ interface PendingInput<V> {
 
 ```ts
 const subscribeThrottledInput: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
+  sub: deadline.Subs<N>,
   ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
+  dispatch: (msg: deadline.Exceeded<N>) => void,
 ) => Dispose
 ```
 
@@ -322,7 +322,7 @@ function throttledInputSettled<N extends string | undefined = undefined>(
   id: string,
   atMs: number,
   name?: N,
-): DeadlineExceeded<N>
+): deadline.Exceeded<N>
 ```
 
 <a id="ThrottledInputSub"></a>
@@ -330,7 +330,7 @@ function throttledInputSettled<N extends string | undefined = undefined>(
 ### `ThrottledInputSub`
 
 ```ts
-type ThrottledInputSub = DeadlineSub
+type ThrottledInputSub = deadline.Sub
 ```
 
 <a id="ThrottledInputWithCache"></a>

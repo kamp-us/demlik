@@ -4,10 +4,10 @@
  *
  * Generalizes the recurring "auto-fail a machine at T+N" / "15-minute stale
  * guard" pattern: a deadline a battery lists only while it should be armed,
- * which dispatches a single `DeadlineExceeded` Msg when the wall clock crosses
+ * which dispatches a single `deadline.Exceeded` Msg when the wall clock crosses
  * `atMs`.
  *
- * A battery's `subs(slice)` returns its deadlines as a LIST (`DeadlineSub[]`,
+ * A battery's `subs(slice)` returns its deadlines as a LIST (`deadline.Sub[]`,
  * one per retry timer, say). A machine declares that list as ONE Sub of type
  * `"deadline"` whose `deps` is the list (`deadlinesSub(select)`), and the
  * `deadline` runner arms every deadline in it. A change to the list restarts
@@ -74,8 +74,8 @@ type EngineSub<Tag extends string, Deps> = Sub<Tag, Deps>;
  * (`driveToDone` reads live Subs to tell a waiting machine from a stalled one).
  */
 export function deadlines<N extends string | undefined = undefined>(
-  list: readonly DeadlineSub<N>[],
-): readonly DeadlineSub<N>[] | null {
+  list: readonly deadline.Sub<N>[],
+): readonly deadline.Sub<N>[] | null {
   return list.length === 0 ? null : list;
 }
 
@@ -86,8 +86,8 @@ export function deadlines<N extends string | undefined = undefined>(
  *   // run(machine, { subscribe: { deadline: subscribeDeadline } })
  */
 export function deadlinesSub<S, N extends string | undefined = undefined>(
-  select: (state: S) => readonly DeadlineSub<N>[],
-): DepKeyedSub<S, DeadlinesSub<N>> {
+  select: (state: S) => readonly deadline.Sub<N>[],
+): DepKeyedSub<S, deadline.Subs<N>> {
   return { _tag: "deadline", deps: (state) => deadlines(select(state)) };
 }
 
@@ -106,7 +106,7 @@ export function deadlinesSub<S, N extends string | undefined = undefined>(
  * @param atMs Absolute target in epoch milliseconds (e.g. `Date.now() + 900_000`
  *             for a 15-minute guard, or a persisted `expiresAt`).
  * @param opts Optional additive fields folded onto the Sub literal (see
- *             {@link DeadlineOpts}). Omit it for the common case; pass it when a
+ *             {@link deadline.Opts}). Omit it for the common case; pass it when a
  *             future field (e.g. `repeatMs`) needs to ride on the deadline. The
  *             optionality is the future-proofing seam — extending the shape
  *             never breaks an existing `deadlineSub(id, atMs)` call site.
@@ -114,8 +114,8 @@ export function deadlinesSub<S, N extends string | undefined = undefined>(
 export function deadlineSub<N extends string | undefined = undefined>(
   id: string,
   atMs: number,
-  opts?: DeadlineOpts<N>,
-): DeadlineSub<N> {
+  opts?: deadline.Opts<N>,
+): deadline.Sub<N> {
   return { ...opts, id: subId(id), _tag: "deadline", atMs };
 }
 
@@ -142,11 +142,11 @@ export function deadlineSub<N extends string | undefined = undefined>(
  * one anchor, not a second one per host.
  */
 export function subscribeWith<N extends string | undefined = undefined>(
-  armTimer: deadline.ArmTimer<DeadlineExceeded<N>>,
+  armTimer: deadline.ArmTimer<deadline.Exceeded<N>>,
 ): (
-  sub: DeadlinesSub<N>,
+  sub: deadline.Subs<N>,
   ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
+  dispatch: (msg: deadline.Exceeded<N>) => void,
 ) => Dispose {
   return (sub, _ctx, dispatch) => {
     const cancels = sub.deps.map((deadline) =>
@@ -174,7 +174,7 @@ export function subscribeWith<N extends string | undefined = undefined>(
  */
 export function setTimeoutArmTimer<
   N extends string | undefined = undefined,
->(): deadline.ArmTimer<DeadlineExceeded<N>> {
+>(): deadline.ArmTimer<deadline.Exceeded<N>> {
   return (_id, atMs, msg, dispatch) => {
     // Recompute the remaining delay from the CURRENT clock so a late start
     // (post-rehydrate, or a restart) still targets the same absolute moment.
@@ -203,13 +203,13 @@ export function setTimeoutArmTimer<
  * listing a named knob's deadlines beside an unnamed one's wires this once.
  */
 export const subscribeDeadline: <N extends string | undefined = undefined>(
-  sub: DeadlinesSub<N>,
+  sub: deadline.Subs<N>,
   ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
+  dispatch: (msg: deadline.Exceeded<N>) => void,
 ) => Dispose = <N extends string | undefined>(
-  sub: DeadlinesSub<N>,
+  sub: deadline.Subs<N>,
   ctx: unknown,
-  dispatch: (msg: DeadlineExceeded<N>) => void,
+  dispatch: (msg: deadline.Exceeded<N>) => void,
 ) => subscribeWith<N>(setTimeoutArmTimer<N>())(sub, ctx, dispatch);
 
 /**
@@ -221,7 +221,7 @@ export function deadlineExceeded<N extends string | undefined = undefined>(
   id: string,
   atMs: number,
   name?: N,
-): DeadlineExceeded<N> {
+): deadline.Exceeded<N> {
   return { _tag: deadlineMsgType(name), id, atMs };
 }
 
@@ -247,7 +247,7 @@ export function deadlineMsgType<N extends string | undefined>(
  * This is how a battery arms a whole deadline list through the engine's
  * built-in `timer` instead of a `deadline` runner: a machine declares ONE
  * `{ _tag: "timer", deps: (s) => nextTimer(list(s), clock(s)) }` entry. The
- * timer fires the soonest deadline's `DeadlineExceeded` Msg; the transition it
+ * timer fires the soonest deadline's `deadline.Exceeded` Msg; the transition it
  * causes drops that deadline from the list, and the next soonest is armed.
  *
  * `nowMs` is the instant the list was last computed against — the battery's
@@ -256,10 +256,10 @@ export function deadlineMsgType<N extends string | undefined>(
  * deps, every new `nowMs` restarts the countdown from that instant. PURE.
  */
 export function nextTimer<N extends string | undefined = undefined>(
-  list: readonly DeadlineSub<N>[],
+  list: readonly deadline.Sub<N>[],
   nowMs: number,
-): TimerDeps<DeadlineExceeded<N>> | null {
-  let soonest: DeadlineSub<N> | undefined;
+): TimerDeps<deadline.Exceeded<N>> | null {
+  let soonest: deadline.Sub<N> | undefined;
   for (const deadline of list) {
     if (soonest === undefined || deadline.atMs < soonest.atMs) {
       soonest = deadline;
@@ -407,7 +407,7 @@ export declare namespace deadline {
   /**
    * The dispatched Msg's tag, derived from the deadline's optional name. A named
    * deadline speaks `` `${N}_deadline` ``; an unnamed one speaks the bare
-   * `"deadline_exceeded"` literal, which is what `DeadlineExceeded` with no type
+   * `"deadline_exceeded"` literal, which is what `Exceeded` with no type
    * argument still means — so every machine wired before the name existed keeps
    * the exact type it had.
    */
@@ -451,12 +451,3 @@ export declare namespace deadline {
     readonly atMs: number;
   };
 }
-
-export type DeadlineOpts<N extends string | undefined = undefined> =
-  deadline.Opts<N>;
-export type DeadlineSub<N extends string | undefined = undefined> =
-  deadline.Sub<N>;
-export type DeadlinesSub<N extends string | undefined = undefined> =
-  deadline.Subs<N>;
-export type DeadlineExceeded<N extends string | undefined = undefined> =
-  deadline.Exceeded<N>;

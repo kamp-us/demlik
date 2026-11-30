@@ -36,7 +36,6 @@ const {
   sub: deadlineSub,
   subs: deadlinesSub,
 } = deadline;
-type DeadlinesSub = deadline.Subs;
 
 const state = z.object({
   steps: z.array(z.number()),
@@ -73,7 +72,7 @@ export function machine(timer = false) {
       model: {} as State,
       msg: {} as Msg,
       cmd: {} as Work,
-      sub: {} as DeadlinesSub | TimerSub<Msg>,
+      sub: {} as deadline.Subs | TimerSub<Msg>,
     },
     init: (loaded) => [
       loaded ?? { steps: [], completed: [], fired: [], due: [] },
@@ -317,7 +316,7 @@ export const answerMachine = (reject = false) =>
     types: {
       model: {} as AnswerState,
       msg: {} as Exclude<AnswerMsg, Settled<typeof job>>,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
     },
     cmds: [job],
     init: (loaded) => [

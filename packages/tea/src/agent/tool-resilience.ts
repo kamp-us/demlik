@@ -26,13 +26,9 @@
  * the resilience family already holds, lifted to the tool set.
  */
 
-import type {
-  DeadlineExceeded,
-  DeadlineSub,
-} from "../internal/resilience/deadline";
+import type { deadline } from "../internal/resilience/deadline";
 import {
   createResilientCall,
-  type RunCmd,
   type resilientCall,
 } from "../internal/resilience/resilient-call";
 import { toolErrorReason } from "./tool";
@@ -159,7 +155,7 @@ export interface ToolLadder<TC> {
   /** A tool ladder's timer fired: re-issue the next attempt, or give the call up. */
   readonly onTimer: (
     s: ToolResilienceState,
-    msg: DeadlineExceeded,
+    msg: deadline.Exceeded,
   ) => readonly [ToolResilienceState, ToolTimerOutcome<TC>];
   /**
    * Re-issue the in-flight attempts a cold boot found — see the note on the body.
@@ -173,7 +169,7 @@ export interface ToolLadder<TC> {
     at: number,
   ) => readonly [ToolResilienceState, ToolTimerOutcome<TC>];
   /** Every armed retry / timeout timer across every tool's ladder. */
-  readonly subs: (s: ToolResilienceState) => readonly DeadlineSub[];
+  readonly subs: (s: ToolResilienceState) => readonly deadline.Sub[];
 }
 
 /**
@@ -229,7 +225,9 @@ export function createToolLadder<TC>(
   }
 
   /** Re-key the family's `resilient_run` carriers to the consumer's tool Cmds. */
-  function toLaunchCmds(runCmds: readonly RunCmd<ToolCall>[]): readonly TC[] {
+  function toLaunchCmds(
+    runCmds: readonly resilientCall.RunCmd<ToolCall>[],
+  ): readonly TC[] {
     return runCmds.map((cmd) => toolOf(cmd.input));
   }
 
@@ -384,7 +382,7 @@ export function createToolLadder<TC>(
   };
 
   const subs: ToolLadder<TC>["subs"] = (s) => {
-    const out: DeadlineSub[] = [];
+    const out: deadline.Sub[] = [];
     for (const slice of Object.values(s)) {
       // Every key in one name's slice shares that tool's policy, so any live
       // call rebuilds the instance whose `subs` knows which timers to arm. No

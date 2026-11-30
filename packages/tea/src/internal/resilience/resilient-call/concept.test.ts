@@ -15,10 +15,6 @@ import type { deadline } from "../deadline";
 import {
   createResilientCall,
   DEFAULT_RESILIENT_NAME,
-  type DeadlineNameOf,
-  type ResilientConfig,
-  type ResilientDeadlineType,
-  type ResilientTimerMsg,
   resilientCall,
   runCmdDef,
 } from "./index";
@@ -50,8 +46,8 @@ describe("resilientCall — the concept beside the verbs", () => {
   });
 
   it("declares each type once: the short names are the namespace's", () => {
-    expectTypeOf<ResilientConfig>().toEqualTypeOf<resilientCall.Config>();
-    expectTypeOf<ResilientConfig<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.Config>().toEqualTypeOf<resilientCall.Config>();
+    expectTypeOf<resilientCall.Config<"jev">>().toEqualTypeOf<
       resilientCall.Config<"jev">
     >();
     expectTypeOf<resilientCall.State<string, number>>().toEqualTypeOf<
@@ -71,13 +67,13 @@ describe("resilientCall — the concept beside the verbs", () => {
     expectTypeOf<resilientCall.ErrType<"jev">>().toEqualTypeOf<
       resilientCall.ErrType<"jev">
     >();
-    expectTypeOf<ResilientDeadlineType<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.DeadlineType<"jev">>().toEqualTypeOf<
       resilientCall.DeadlineType<"jev">
     >();
-    expectTypeOf<DeadlineNameOf<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.DeadlineNameOf<"jev">>().toEqualTypeOf<
       resilientCall.DeadlineNameOf<"jev">
     >();
-    expectTypeOf<ResilientTimerMsg<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.TimerMsg<"jev">>().toEqualTypeOf<
       resilientCall.TimerMsg<"jev">
     >();
   });

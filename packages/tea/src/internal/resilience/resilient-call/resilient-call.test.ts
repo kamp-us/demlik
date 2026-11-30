@@ -9,14 +9,7 @@ import type {
 } from "../../../retry-backoff";
 import { bindMachine } from "../../../testing";
 import { type deadline, deadlineExceeded, deadlineSub } from "../deadline";
-import {
-  createResilientCall,
-  type FailMsg,
-  type ResilientTimerMsg,
-  type RunCmd,
-  type resilientCall,
-  type SucceedMsg,
-} from "./index";
+import { createResilientCall, type resilientCall } from "./index";
 
 // ---------------------------------------------------------------------------
 // A minimal host machine that wires the knob's slice as a single `resilience`
@@ -29,10 +22,10 @@ interface HostState {
 }
 type HostMsg =
   | { _tag: "attempt"; key: string; input: string; at: number }
-  | SucceedMsg<string>
-  | FailMsg<"resilient", unknown, unknown>
-  | ResilientTimerMsg;
-type HostCmd = RunCmd<string>;
+  | resilientCall.SucceedMsg<string>
+  | resilientCall.FailMsg<"resilient", unknown, unknown>
+  | resilientCall.TimerMsg;
+type HostCmd = resilientCall.RunCmd<string>;
 
 // rng pinned to 0 → "full" jitter collapses the backoff delay to exactly 0,
 // so retryAtMs == at: deterministic, observable timer targets in assertions.
@@ -135,7 +128,7 @@ describe("createResilientCall — settle hands back how the call ended (#271)", 
       jitter: "full" as const,
     },
   };
-  const err = (at: number): FailMsg => ({
+  const err = (at: number): resilientCall.FailMsg => ({
     _tag: "resilient_run_err",
     cmd: { key: "k" },
     error: { _tag: "backend_down" },
@@ -304,7 +297,7 @@ describe("createResilientCall — the gate (attempt)", () => {
     const rc = createResilientCall<string, string>(fullConfig, rngZero);
     let s = rc.init();
     // capacity 2 → two attempts pass, the third is throttled.
-    let cmds: readonly RunCmd<string>[];
+    let cmds: readonly resilientCall.RunCmd<string>[];
     [s, cmds] = rc.attempt(s, "a", "in", 0);
     expect(cmds.length).toBe(1);
     [s, cmds] = rc.attempt(s, "b", "in", 0);
@@ -765,7 +758,7 @@ describe("createResilientCall — a hand-written outcome handler (ADR 0021)", ()
   // engine mints `resilient_run_ok` / `resilient_run_err` from it.
   async function settleOnce(
     handler: (
-      cmd: RunCmd<string>,
+      cmd: resilientCall.RunCmd<string>,
       helpers: {
         ok: (v: string) => unknown;
         err: (e: { _tag: "port_rejected"; cause?: unknown }) => unknown;
@@ -878,7 +871,7 @@ describe("createResilientCall — properties", () => {
       fc.property(fc.array(action, { maxLength: 30 }), (actions: Action[]) => {
         let s = rc.init();
         for (const a of actions) {
-          let cmds: readonly RunCmd<string>[] = [];
+          let cmds: readonly resilientCall.RunCmd<string>[] = [];
           switch (a.kind) {
             case "attempt":
               [s, cmds] = rc.attempt(s, a.key, "in", a.at);
@@ -1123,10 +1116,10 @@ describe("createResilientCall — wired end-to-end: breaker recovers (defect 1)"
   type WMsg =
     | { _tag: "attempt"; key: string; input: string; at: number }
     | { _tag: "nop" }
-    | SucceedMsg<string>
-    | FailMsg
-    | ResilientTimerMsg;
-  type WCmd = RunCmd<string>;
+    | resilientCall.SucceedMsg<string>
+    | resilientCall.FailMsg
+    | resilientCall.TimerMsg;
+  type WCmd = resilientCall.RunCmd<string>;
 
   // The single downstream port. A queue of outcomes the worker pops per call —
   // the ONLY place a "backend call" happens, so its length is the ground-truth
@@ -1449,9 +1442,9 @@ describe("createResilientCall — wired end-to-end: duration-bounded outage", ()
     }
     type DMsg =
       | { _tag: "attempt"; key: string; input: string; at: number }
-      | SucceedMsg<string>
-      | FailMsg
-      | ResilientTimerMsg;
+      | resilientCall.SucceedMsg<string>
+      | resilientCall.FailMsg
+      | resilientCall.TimerMsg;
 
     const rc = createResilientCall<string, string>(
       { retry: outageBudget },
@@ -1461,7 +1454,7 @@ describe("createResilientCall — wired end-to-end: duration-bounded outage", ()
       types: {
         model: {} as DState,
         msg: {} as DMsg,
-        cmd: {} as RunCmd<string>,
+        cmd: {} as resilientCall.RunCmd<string>,
         ctx: {} as object,
       },
       init: (loaded) =>
@@ -1495,7 +1488,7 @@ describe("createResilientCall — wired end-to-end: duration-bounded outage", ()
         ctx: {},
         interpret: {
           resilient_run: async (
-            _cmd: RunCmd<string>,
+            _cmd: resilientCall.RunCmd<string>,
             h: { err: (e: { _tag: "port_rejected" }) => unknown },
           ) => {
             callAt.push(Date.now());
@@ -1556,13 +1549,15 @@ describe("createResilientCall — two named knobs in one machine", () => {
   type TwoMsg =
     | { _tag: "ask"; key: string; input: string; at: number }
     | { _tag: "draft"; key: string; input: string; at: number }
-    | SucceedMsg<Answer, "jev">
-    | FailMsg<"jev", unknown, unknown>
-    | SucceedMsg<Draft, "llm">
-    | FailMsg<"llm", unknown, unknown>
-    | ResilientTimerMsg<"jev">
-    | ResilientTimerMsg<"llm">;
-  type TwoCmd = RunCmd<string, "jev"> | RunCmd<string, "llm">;
+    | resilientCall.SucceedMsg<Answer, "jev">
+    | resilientCall.FailMsg<"jev", unknown, unknown>
+    | resilientCall.SucceedMsg<Draft, "llm">
+    | resilientCall.FailMsg<"llm", unknown, unknown>
+    | resilientCall.TimerMsg<"jev">
+    | resilientCall.TimerMsg<"llm">;
+  type TwoCmd =
+    | resilientCall.RunCmd<string, "jev">
+    | resilientCall.RunCmd<string, "llm">;
 
   const jev = createResilientCall<string, Answer, "jev">(
     { name: "jev", ...fullConfig },

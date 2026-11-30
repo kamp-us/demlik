@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineMachine, subIdOf } from "../../../index";
 import { bindMachine } from "../../../testing";
 import {
-  type DeadlinesSub,
+  type deadline,
   deadlineSub,
   deadlinesSub,
 } from "../../resilience/deadline";
@@ -366,7 +366,7 @@ describe("throttledInputSettled — the settle Msg constructor", () => {
 
 // The running `deadline` Sub whose deps list one settle deadline — what the
 // runner receives, and what `replay` reports while a value is held.
-function settleSub(id: string, atMs: number): DeadlinesSub {
+function settleSub(id: string, atMs: number): deadline.Subs {
   const deps = [deadlineSub(id, atMs)];
   return { id: subIdOf("deadline", deps), _tag: "deadline", deps };
 }
@@ -453,7 +453,7 @@ describe("createThrottledInput — wired into a machine", () => {
       model: {} as AppState,
       msg: {} as AppMsg,
       cmd: {} as EmitCmd,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
       ctx: undefined,
     },
     init: (loaded) => [loaded ?? { search: gate.init() }, []],

@@ -11,7 +11,7 @@
  */
 import type { AgentMachineMsg, AgentState, AgentTurn } from "../agent/index";
 import type { Cmd, Interpret, Machine, Store, Subscribe } from "../index";
-import type { DeadlinesSub } from "../internal/resilience/deadline";
+import type { deadline } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { type AgentHost, type AgentHostConfig, createAgentHost } from "./host";
 
@@ -27,7 +27,7 @@ type S = AgentState<Stage, Purpose, Outputs, ToolResult>;
 type M = AgentMachineMsg<Purpose, Outputs, ToolResult>;
 
 type MyCmd = Cmd<"tool_run"> & { readonly arg: string };
-type MySub = DeadlinesSub;
+type MySub = deadline.Subs;
 type MyCtx = { readonly db: string };
 type OtherCtx = { readonly queue: number };
 

@@ -23,7 +23,7 @@ import { … } from "@demlik/tea/flow";
 | [`batchWindowExpired`](#batchWindowExpired) | Function | battery | Construct the window-expired Msg for the window identified by `id`, flushing by `atMs`. |
 | [`BatchWindowExpired`](#BatchWindowExpired) | Type | battery | The Msg a closed-by-time window dispatches. |
 | [`BatchWindowKnob`](#BatchWindowKnob) | Interface | battery | The bound knob returned by `createBatchWindow`. |
-| [`BatchWindowSub`](#BatchWindowSub) | Type | battery | The deadline a batch window's open timer lists: it IS `../deadline`'s `DeadlineSub`, not a re-tagged copy. |
+| [`BatchWindowSub`](#BatchWindowSub) | Type | battery | The deadline a batch window's open timer lists: it IS `../deadline`'s `deadline.Sub`, not a re-tagged copy. |
 | [`CompensatingWorkflow`](#CompensatingWorkflow) | Interface | battery | A workflow unwinding after a forward failure (#125): the compensations of the `completed` steps are being emitted in STRICT REVERSE order, one at a time, on the same #67 ledger. |
 | [`CompensationCmd`](#CompensationCmd) | Type | battery | The Cmd a workflow emits to run one compensation, the inverse of an earlier activity. |
 | [`CompensationErr`](#CompensationErr) | Interface | battery | A compensation itself failed (#125): the inverse activity bounced (a refund that won't go through). |
@@ -252,7 +252,7 @@ function batchWindowExpired(id: string, atMs: number): BatchWindowExpired
 ### `BatchWindowExpired`
 
 ```ts
-type BatchWindowExpired = DeadlineExceeded
+type BatchWindowExpired = deadline.Exceeded
 ```
 
 <a id="BatchWindowKnob"></a>
@@ -293,7 +293,7 @@ interface BatchWindowKnob<I, C extends Cmd> {
 ### `BatchWindowSub`
 
 ```ts
-type BatchWindowSub = DeadlineSub
+type BatchWindowSub = deadline.Sub
 ```
 
 <a id="CompensatingWorkflow"></a>
@@ -623,7 +623,7 @@ function createMonitoredRun<Stage, V = unknown>(
    * defect. `start` is the only transition out of `idle`, so the watchdog exists
    * exactly once a real run is in flight.
    */
-  deadlines: (s: MonitoredRunState<Stage>) => readonly DeadlineSub[];
+  deadlines: (s: MonitoredRunState<Stage>) => readonly deadline.Sub<undefined>[];
   /** The starting slice for a never-started run: the `idle` phase, no `runId`. */
   init: () => MonitoredRunState<Stage>;
   /**
@@ -748,7 +748,7 @@ function createReconciler<
    * apply settles via the consumer's own Msg), so once the scan finishes the
    * list empties.
    */
-  deadlines: (s: State) => readonly DeadlineSub[];
+  deadlines: (s: State) => readonly deadline.Sub<undefined>[];
   /** The starting slice: idle, fresh walk + empty accumulator / plan / ledger. */
   init: () => State;
   /**
@@ -822,7 +822,7 @@ function createReconciler<
    * The built-in `timer` Sub's deps for the scan. Declare
    * `{ _tag: "timer", deps: (s) => rec.timer(s.rec) }`.
    */
-  timer: (s: State) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+  timer: (s: State) => TimerDeps<resilientCall.TimerMsg<"resilient">> | null;
 }
 ```
 
@@ -1455,7 +1455,7 @@ type MonitoredRunState<Stage> =
 ### `MonitoredRunTimerMsg`
 
 ```ts
-type MonitoredRunTimerMsg = DeadlineExceeded
+type MonitoredRunTimerMsg = deadline.Exceeded
 ```
 
 <a id="onWindow"></a>
@@ -1698,7 +1698,7 @@ type PollerState<R> =
 ### `PollerSub`
 
 ```ts
-type PollerSub = DeadlineSub
+type PollerSub = deadline.Sub
 ```
 
 <a id="ReconcilePhase"></a>
@@ -1994,7 +1994,7 @@ type StepId = number
 ### `subscribeBatchWindow`
 
 ```ts
-const subscribeBatchWindow: Subscribe<BatchWindowExpired, DeadlinesSub, unknown>["deadline"]
+const subscribeBatchWindow: Subscribe<BatchWindowExpired, deadline.Subs, unknown>["deadline"]
 ```
 
 <a id="subsFor"></a>

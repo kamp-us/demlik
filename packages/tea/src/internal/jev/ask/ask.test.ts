@@ -106,7 +106,7 @@ type Ask = ReturnType<typeof createJevAsk<Questions>>;
 
 function hostMachine(ask: Ask) {
   // The machine is typed with `types.cmd` and gets `cmds` spread on after:
-  // the verbs emit `JevAskCmd` (resilient-call's `RunCmd`, whose `Ok` phantom
+  // the verbs emit `JevAskCmd` (resilient-call's `resilientCall.RunCmd`, whose `Ok` phantom
   // is `unknown`), which the `cmds`-derived `C` (`Ok` = `JevOk`) refuses.
   const machine = defineMachine({
     types: {

@@ -59,7 +59,7 @@ const authedCall: <I, R>(
    * refresh is a one-shot Cmd, and the parked-call re-issue is driven by the
    * `refresh_token_ok` Msg, not a timer.
    */
-  deadlines: (s: authedCall.State<I, R>) => readonly DeadlineSub[];
+  deadlines: (s: authedCall.State<I, R>) => readonly deadline.Sub<undefined>[];
   /**
    * Record a NON-auth failure for `key` (a 5xx, a network drop — anything that
    * is not a 401). Delegate to resilient-call's `settle`, which trips the breaker
@@ -72,7 +72,7 @@ const authedCall: <I, R>(
    */
   fail: (
     s: authedCall.State<I, R>,
-    msg: FailMsg,
+    msg: resilientCall.FailMsg,
   ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /** The starting slice — both bricks' inits plus empty auth-retry bookkeeping. */
   init: () => authedCall.State<I, R>;
@@ -135,7 +135,7 @@ const authedCall: <I, R>(
    */
   onTimer: (
     s: authedCall.State<I, R>,
-    msg: ResilientTimerMsg | { readonly atMs: number; readonly id: string },
+    msg: resilientCall.TimerMsg<"resilient"> | { readonly atMs: number; readonly id: string },
   ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /** token-refresh's `refresh_token` Cmd def — list it in `cmds`. */
   refresh: CmdDef<"refresh_token", Record<string, never>, tokenRefresh.Token, {
@@ -158,13 +158,15 @@ const authedCall: <I, R>(
    */
   succeed: (
     s: authedCall.State<I, R>,
-    msg: SucceedMsg<R>,
+    msg: resilientCall.SucceedMsg<R>,
   ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /**
    * The built-in `timer` Sub's deps: resilient-call's `timer` over the
    * `resilience` field. Declare `{ _tag: "timer", deps: (s) => ac.timer(s) }`.
    */
-  timer: (s: authedCall.State<I, R>) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+  timer: (
+    s: authedCall.State<I, R>,
+  ) => TimerDeps<resilientCall.TimerMsg<"resilient">> | null;
 }
 
 namespace authedCall {
@@ -319,29 +321,29 @@ namespace circuitBreaker {
 ```ts
 const deadline: {
   /** The `setTimeout`-backed timer `subscribe` is built on. */
-  armTimer: <N extends string | undefined = undefined>() => deadline.ArmTimer<DeadlineExceeded<N>>;
+  armTimer: <N extends string | undefined = undefined>() => deadline.ArmTimer<deadline.Exceeded<N>>;
   /** The Msg a deadline dispatches when its `atMs` passes. */
   exceeded: <N extends string | undefined = undefined>(
     id: string,
     atMs: number,
     name?: N,
-  ) => DeadlineExceeded<N>;
+  ) => deadline.Exceeded<N>;
   /** The tag of that Msg: `deadline_exceeded`, or `<name>_deadline` for a named deadline. */
   msgType: <N extends string | undefined>(name?: N) => deadline.MsgType<N>;
   /** The soonest of a list as the `timer` Sub's deps, counted down from `nowMs`; `null` when the list is empty. */
   nextTimer: <N extends string | undefined = undefined>(
-    list: readonly DeadlineSub<N>[],
+    list: readonly deadline.Sub<N>[],
     nowMs: number,
-  ) => TimerDeps<DeadlineExceeded<N>> | null;
+  ) => TimerDeps<deadline.Exceeded<N>> | null;
   /** Build one deadline: a stable `id` and the absolute `atMs` it fires at. */
   sub: <N extends string | undefined = undefined>(
     id: string,
     atMs: number,
-    opts?: DeadlineOpts<N>,
-  ) => DeadlineSub<N>;
+    opts?: deadline.Opts<N>,
+  ) => deadline.Sub<N>;
   /** The `subs` entry of a machine: arms whatever deadlines `select` lists at a State. */
   subs: <S, N extends string | undefined = undefined>(
-    select: (state: S) => readonly DeadlineSub<N>[],
+    select: (state: S) => readonly deadline.Sub<N>[],
   ) => {
     readonly _tag: "deadline";
     /**
@@ -355,17 +357,17 @@ const deadline: {
   };
   /** The `deadline` runner on `setTimeout`. */
   subscribe: <N extends string | undefined = undefined>(
-    sub: DeadlinesSub<N>,
+    sub: deadline.Subs<N>,
     ctx: unknown,
-    dispatch: (msg: DeadlineExceeded<N>) => void,
+    dispatch: (msg: deadline.Exceeded<N>) => void,
   ) => Dispose;
   /** The `deadline` runner on a host-plugged timer (a Durable Object alarm, a fake timer). */
   subscribeWith: <N extends string | undefined = undefined>(
-    armTimer: deadline.ArmTimer<DeadlineExceeded<N>>,
+    armTimer: deadline.ArmTimer<deadline.Exceeded<N>>,
   ) => (
-    sub: DeadlinesSub<N>,
+    sub: deadline.Subs<N>,
     ctx: unknown,
-    dispatch: (msg: DeadlineExceeded<N>) => void,
+    dispatch: (msg: deadline.Exceeded<N>) => void,
   ) => Dispose;
 }
 
@@ -458,7 +460,7 @@ namespace deadline {
   /**
    * The dispatched Msg's tag, derived from the deadline's optional name. A named
    * deadline speaks `` `${N}_deadline` ``; an unnamed one speaks the bare
-   * `"deadline_exceeded"` literal, which is what `DeadlineExceeded` with no type
+   * `"deadline_exceeded"` literal, which is what `Exceeded` with no type
    * argument still means — so every machine wired before the name existed keeps
    * the exact type it had.
    */
@@ -569,7 +571,7 @@ namespace rateLimit {
 
 ```ts
 const resilientCall: (<I, R, N extends string = "resilient">(
-  config: ResilientConfig<N> & {
+  config: resilientCall.Config<N> & {
     readonly settledCmd?: (
       cmd: CmdValue<`${N}_run`, { readonly input: I; readonly key: string }, R, resilientCall.RunErr>,
     ) => CmdValue<`${N}_run`, { readonly input: I; readonly key: string }, R, resilientCall.RunErr>;
@@ -592,7 +594,13 @@ const resilientCall: (<I, R, N extends string = "resilient">(
     key: string,
     input: I,
     at: number,
-  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly CmdValue<`${N}_run`, { readonly input: I; readonly key: string }, R, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "deadline_exceeded";
+  } | {
+    readonly [detail: string]: unknown;
+    readonly _tag: "port_rejected";
+  }>[]];
   /**
    * The deadlines this slice is waiting on: a retry timer for every
    * `waiting_retry` call, and (when the `deadline` brick is configured) an
@@ -601,7 +609,7 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    */
   deadlines: (
     s: resilientCall.State<I, R>,
-  ) => readonly DeadlineSub<resilientCall.DeadlineNameOf<N>>[];
+  ) => readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[];
   /** The starting slice. Bricks not in `config` still get a default value. */
   init: () => resilientCall.State<I, R>;
   name: N;
@@ -621,7 +629,13 @@ const resilientCall: (<I, R, N extends string = "resilient">(
   onTimer: (
     slice: resilientCall.State<I, R>,
     msg: { readonly atMs: number; readonly id: string },
-  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly CmdValue<`${N}_run`, { readonly input: I; readonly key: string }, R, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "deadline_exceeded";
+  } | {
+    readonly [detail: string]: unknown;
+    readonly _tag: "port_rejected";
+  }>[]];
   /**
    * Re-anchor every live call's charging clock to `at`: the verb a host calls
    * once on the boot path, before any Sub is armed or any attempt re-issued.
@@ -657,7 +671,10 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * cell cannot fold the answer into its Model before the slice has settled —
    * the order that used to leave a call stuck at `running` cannot be written.
    */
-  settle: (s: resilientCall.State<I, R>, msg: SettleMsg<R, N>) => SettleResult<I, R, N>;
+  settle: (
+    s: resilientCall.State<I, R>,
+    msg: resilientCall.SettleMsg<R, N>,
+  ) => resilientCall.SettleResult<I, R, N>;
   /**
    * Settle `key` to terminal `failed` with `error` WITHOUT touching the circuit
    * breaker or this key's retry counter. PURE.
@@ -692,7 +709,13 @@ const resilientCall: (<I, R, N extends string = "resilient">(
     key: string,
     error: unknown,
     at: number,
-  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly CmdValue<`${N}_run`, { readonly input: I; readonly key: string }, R, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "deadline_exceeded";
+  } | {
+    readonly [detail: string]: unknown;
+    readonly _tag: "port_rejected";
+  }>[]];
   /**
    * The built-in `timer` Sub's deps for this slice: the soonest of
    * deadlines, counted down from the slice's `clockMs`, or `null` when
@@ -705,7 +728,7 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * drops the matching deadline, and the new deps restart the countdown — no
    * manual `clearTimeout`. PURE.
    */
-  timer: (s: resilientCall.State<I, R>) => TimerDeps<ResilientTimerMsg<N>> | null;
+  timer: (s: resilientCall.State<I, R>) => TimerDeps<resilientCall.TimerMsg<N>> | null;
 }) & {
   /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */
   readonly cmd: <I, R, N extends string = "resilient">(

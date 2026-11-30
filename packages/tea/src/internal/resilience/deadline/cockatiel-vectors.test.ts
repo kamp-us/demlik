@@ -33,9 +33,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { subIdOf } from "../../../index";
 import {
-  type DeadlineExceeded,
-  type DeadlineSub,
-  type DeadlinesSub,
+  type deadline,
   deadlineExceeded,
   deadlineSub,
   subscribeDeadline,
@@ -53,7 +51,7 @@ afterEach(() => {
 const BASE = 1_000_000;
 
 // The running `deadline` Sub the engine hands the runner for `list`.
-function running(...list: DeadlineSub[]): DeadlinesSub {
+function running(...list: deadline.Sub[]): deadline.Subs {
   return { id: subIdOf("deadline", list), _tag: "deadline", deps: list };
 }
 
@@ -74,7 +72,7 @@ describe("cockatiel timeout vectors → tea deadline", () => {
   describe("T1 — fast work, deadline never fires", () => {
     it("does not dispatch when the Sub is dropped before atMs (work resolved first)", () => {
       vi.setSystemTime(BASE);
-      const dispatched: DeadlineExceeded[] = [];
+      const dispatched: deadline.Exceeded[] = [];
       // timeout(1000) ⇒ atMs = subscribeTime + 1000.
       const sub = deadlineSub("t", BASE + 1000);
 
@@ -115,7 +113,7 @@ describe("cockatiel timeout vectors → tea deadline", () => {
   describe("T2 — deadline crosses, fires exactly once", () => {
     it("dispatches exactly one deadline_exceeded when the clock crosses atMs (Aggressive fire semantics)", () => {
       vi.setSystemTime(BASE);
-      const dispatched: DeadlineExceeded[] = [];
+      const dispatched: deadline.Exceeded[] = [];
       // timeout(2) ⇒ atMs = BASE + 2. The "work" (never resolved here) is
       // slower than the deadline, so the deadline must win the race.
       const sub = deadlineSub("t", BASE + 2);
@@ -161,7 +159,7 @@ describe("cockatiel timeout vectors → tea deadline", () => {
   describe("T3 — past deadline → next tick (cross-ref: covered in index.test.ts)", () => {
     it("never dispatches synchronously inside subscribe, even for a deadline already in the past", () => {
       vi.setSystemTime(BASE);
-      const dispatched: DeadlineExceeded[] = [];
+      const dispatched: deadline.Exceeded[] = [];
       // atMs 5s in the PAST — the degenerate race cockatiel arms with
       // setTimeout; tea clamps remainingMs to 0.
       const sub = deadlineSub("t", BASE - 5000);
@@ -199,7 +197,7 @@ describe("cockatiel timeout vectors → tea deadline", () => {
       const atMs = BASE + 5000;
       const ORIGINAL_FULL_SPAN = 5000;
       vi.setSystemTime(BASE + 3000); // late subscribe, 3s after the deadline was set
-      const dispatched: DeadlineExceeded[] = [];
+      const dispatched: deadline.Exceeded[] = [];
       const sub = deadlineSub("guard", atMs);
 
       subscribeDeadline(running(sub), undefined, (m) => dispatched.push(m));

@@ -72,7 +72,7 @@
  *   // update cells:
  *   //   QueryTyped:   (s, m) => mapInput(s, search.input(s.search, m.value, m.at))
  *   //   SettleFired:  (s, m) => mapInput(s, search.onFlush(s.search, m.atMs))
- *   // types.sub:    {} as DeadlinesSub
+ *   // types.sub:    {} as deadline.Subs
  *   // subs:         [deadlinesSub((s: Model) => search.subs(s.search))]
  *   // at run:       run(machine, { interpret, subscribe: { deadline: subscribeThrottledInput } })
  *
@@ -94,7 +94,7 @@ import {
   initCache,
   type ttlCache,
 } from "../../resilience/cache";
-import { type DeadlineSub, deadlineSub } from "../../resilience/deadline";
+import { type deadline, deadlineSub } from "../../resilience/deadline";
 
 // `../throttle` + `../debounce` — host-boundary pre-transformers (see file
 // header). Re-exported so a consumer that wants to throttle/debounce a bursty
@@ -249,7 +249,7 @@ export interface PendingInput<V> {
  * subscribe / rehydrate, and so a consumer running several gates routes each by
  * `id`). `atMs` is the absolute settle-by instant (`pendingAt + debounceMs`).
  */
-export type ThrottledInputSub = DeadlineSub;
+export type ThrottledInputSub = deadline.Sub;
 
 /**
  * The stable id the gate arms its settle deadline under. A single gate arms

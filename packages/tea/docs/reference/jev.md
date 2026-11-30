@@ -323,7 +323,7 @@ function createJevAsk<
     at: number,
   ) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  deadlines: (s: State) => readonly DeadlineSub<DeadlineNameOf<N>>[];
+  deadlines: (s: State) => readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[];
   /** Your handler's outcome for an HTTP reply — decodeJevReply. */
   decode: (request: JevRequest<Q>, reply: JevHttpReply) => Outcome<JevOk<Q>, JevRejected>;
   /**
@@ -374,7 +374,7 @@ function createJevAsk<
   /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
   timer: (
     s: resilientCall.State<JevRequest<Q>, JevOk<Q>>,
-  ) => TimerDeps<ResilientTimerMsg<N>> | null;
+  ) => TimerDeps<resilientCall.TimerMsg<N>> | null;
 }
 ```
 
@@ -485,7 +485,7 @@ type JevAnswers<Q extends JevQuestionMap> = { readonly [K in keyof Q]: JevAnswer
 ### `JevAskCmd`
 
 ```ts
-type JevAskCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = RunCmd<JevRequest<Q>, N, JevOk<Q>>
+type JevAskCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>
 ```
 
 <a id="jevAskCmdDef"></a>
@@ -659,7 +659,7 @@ type JevErr =
 ### `JevFailMsg`
 
 ```ts
-type JevFailMsg<N extends string = resilientCall.DefaultName> = FailMsg<N>
+type JevFailMsg<N extends string = resilientCall.DefaultName> = resilientCall.FailMsg<N>
 ```
 
 <a id="JevFallback"></a>
@@ -863,7 +863,7 @@ type JevState = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevSucceedMsg`
 
 ```ts
-type JevSucceedMsg<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = SucceedMsg<JevOk<Q>, N>
+type JevSucceedMsg<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.SucceedMsg<JevOk<Q>, N>
 ```
 
 <a id="JevText"></a>
@@ -879,7 +879,7 @@ type JevText = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevTimerMsg`
 
 ```ts
-type JevTimerMsg<N extends string = resilientCall.DefaultName> = ResilientTimerMsg<N>
+type JevTimerMsg<N extends string = resilientCall.DefaultName> = resilientCall.TimerMsg<N>
 ```
 
 <a id="JevUsage"></a>

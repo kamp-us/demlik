@@ -49,7 +49,7 @@ function createPaginatedWalk<Cursor, Page, EmittedCmd extends Cmd = Cmd>(
    * the fetch is `waiting_retry`, and (with the `deadline` brick) a per-fetch
    * deadline timer while it is active.
    */
-  deadlines: (s: PaginatedWalkState<Cursor, Page>) => readonly DeadlineSub[];
+  deadlines: (s: PaginatedWalkState<Cursor, Page>) => readonly deadline.Sub<undefined>[];
   /**
    * Acknowledge that the consumer finished processing `n` items, lowering the
    * paginator's backpressure gauge (`seen`). PURE — no clock. Delegates to
@@ -215,7 +215,7 @@ function createPaginatedWalk<Cursor, Page, EmittedCmd extends Cmd = Cmd>(
    */
   timer: (
     s: PaginatedWalkState<Cursor, Page>,
-  ) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+  ) => TimerDeps<resilientCall.TimerMsg<"resilient">> | null;
 }
 ```
 
@@ -243,7 +243,7 @@ function drain<Cursor>(
 ### `FetchPageCmd`
 
 ```ts
-type FetchPageCmd<Cursor> = RunCmd<Cursor>
+type FetchPageCmd<Cursor> = resilientCall.RunCmd<Cursor>
 ```
 
 <a id="initPaginator"></a>
@@ -313,7 +313,7 @@ const PAGE_KEY: "page"
 ### `PageErrMsg`
 
 ```ts
-type PageErrMsg = FailMsg
+type PageErrMsg = resilientCall.FailMsg
 ```
 
 <a id="PageOkMsg"></a>
@@ -321,7 +321,7 @@ type PageErrMsg = FailMsg
 ### `PageOkMsg`
 
 ```ts
-type PageOkMsg<Page> = SucceedMsg<Page>
+type PageOkMsg<Page> = resilientCall.SucceedMsg<Page>
 ```
 
 <a id="PaginatedWalkConfig"></a>
@@ -388,7 +388,7 @@ interface PaginatedWalkState<Cursor, Page> {
 ### `PaginatedWalkTimerMsg`
 
 ```ts
-type PaginatedWalkTimerMsg = ResilientTimerMsg
+type PaginatedWalkTimerMsg = resilientCall.TimerMsg
 ```
 
 <a id="PaginatorPolicy"></a>
