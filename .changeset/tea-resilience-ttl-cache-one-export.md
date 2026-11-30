@@ -8,7 +8,7 @@
 - `get`, `has`, `set`, `remove` and `evictExpired` are `ttlCache.get`, `ttlCache.has`, `ttlCache.set`, `ttlCache.remove` and `ttlCache.evictExpired`.
 - `cacheEvictionSub(name, everyMs)` is `ttlCache.evictionSub(name, everyMs)`.
 - `TtlCache<V>` is `ttlCache.State<V>`, `CacheEntry<V>` is `ttlCache.Entry<V>`, `CacheConfig` (the knob of a resilient call) is `ttlCache.Config`, `CacheEvictionSub` is `ttlCache.EvictionSub` and `CacheEvictionDeps` is `ttlCache.EvictionDeps`.
-- `cacheEvictionSubscribe`, `cacheEvictMsg` and `CacheEvictMsg` are internal.
+- `cacheEvictionSubscribe` is `ttlCache.subscribe` (the runner you hand `run` for the eviction Sub) and `CacheEvictMsg` is `ttlCache.EvictMsg`. `cacheEvictMsg` is internal: the tick builds the Msg, a machine only matches on `cache_evict`.
 
 Before:
 

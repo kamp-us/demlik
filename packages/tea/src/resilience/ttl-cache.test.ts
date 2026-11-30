@@ -11,7 +11,9 @@
  * survives a JSON round trip.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { defineMachine } from "../index";
+import { run } from "../promise";
 import * as barrel from "./index";
 import { ttlCache } from "./index";
 
@@ -48,7 +50,7 @@ describe("@demlik/tea/resilience — ttlCache is one export", () => {
     for (const name of OLD_NAMES) expect(barrel).not.toHaveProperty(name);
   });
 
-  it("carries the seven members and no value for a type", () => {
+  it("carries the eight members and no value for a type", () => {
     expect(Object.keys(ttlCache).sort()).toEqual([
       "evictExpired",
       "evictionSub",
@@ -57,6 +59,7 @@ describe("@demlik/tea/resilience — ttlCache is one export", () => {
       "init",
       "remove",
       "set",
+      "subscribe",
     ]);
     expect(ttlCache.init<string>()).toEqual({ entries: {} });
   });
@@ -122,5 +125,43 @@ describe("200 profile lookups under three lifetimes", () => {
     const entry: ttlCache.Entry<string> | undefined = cache.entries["user:5"];
     expect(entry).toEqual({ value: "name-5", expiresAtMs: 60_000 });
     expect(JSON.parse(JSON.stringify(cache))).toEqual(cache);
+  });
+});
+
+// The periodic sweep, driven only through `ttlCache`: a machine declares the eviction Sub, `run`
+// takes `ttlCache.subscribe` for it, and each tick folds `ttlCache.EvictMsg` into a sweep.
+type Sweeping = { cache: ttlCache.State<string>; sweeps: number };
+type SweepMsg = ttlCache.EvictMsg | { _tag: "put"; key: string; ttlMs: number };
+const sweeping = defineMachine<Sweeping, SweepMsg>({
+  init: (loaded) => [loaded ?? { cache: ttlCache.init<string>(), sweeps: 0 }, []],
+  update: {
+    put: (s, m) => [{ ...s, cache: ttlCache.set(s.cache, m.key, m.key, Date.now(), m.ttlMs) }, []],
+    cache_evict: (s) => [{ cache: ttlCache.evictExpired(s.cache, Date.now()), sweeps: s.sweeps + 1 }, []],
+  },
+  subs: [ttlCache.evictionSub("profiles", 1_000)],
+});
+
+describe("the periodic sweep, wired through run", () => {
+  it("evicts lapsed entries on each tick of ttlCache.subscribe and keeps fresh ones", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    try {
+      const rt = await run(sweeping, { subscribe: { cache: ttlCache.subscribe } }).ready;
+      for (let id = 0; id < USERS; id++) {
+        await rt.dispatch({ _tag: "put", key: `user:${id}`, ttlMs: ttlOf(id) });
+      }
+      await vi.advanceTimersByTimeAsync(999);
+      expect(rt.getState().sweeps).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      // At 1 s the 1 s entries have lapsed and the sweep drops them.
+      expect(rt.getState().sweeps).toBe(1);
+      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(USERS - Math.ceil(USERS / 3));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(rt.getState().sweeps).toBe(5);
+      expect(Object.keys(rt.getState().cache.entries)).toHaveLength(Math.floor(USERS / 3));
+      await rt.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

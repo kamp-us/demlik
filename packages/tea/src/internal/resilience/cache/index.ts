@@ -158,17 +158,6 @@ export function evictExpired<V>(
 // invariant 9 (named, small Sub surface composed on the shared factory).
 // ---------------------------------------------------------------------------
 
-/**
- * The Msg the eviction Sub dispatches each tick. `id` is the cache's name so a
- * consumer with multiple caches can route the tick to the matching cache. The
- * reducer reads `Date.now()`-free time by stamping `nowMs` itself at the Sub
- * boundary if needed; the canonical reducer cell is
- * `cache_evict: (s) => [{ ...s, cache: evictExpired(s.cache, nowMs) }, []]`.
- */
-export interface CacheEvictMsg {
-  readonly _tag: "cache_evict";
-  readonly id: string;
-}
 
 /** Construct a `cache_evict` Msg for the cache identified by `id`. */
 export function cacheEvictMsg(id: string): CacheEvictMsg {
@@ -240,6 +229,11 @@ export const ttlCache = {
   evictExpired,
   /** The `subs` entry for an eviction tick on the cache named `name`. */
   evictionSub: cacheEvictionSub,
+  /**
+   * The `cache` runner for the eviction Sub. Hand it to `run`:
+   * `run(machine, { subscribe: { cache: ttlCache.subscribe } })`.
+   */
+  subscribe: cacheEvictionSubscribe,
 };
 
 export declare namespace ttlCache {
@@ -288,6 +282,18 @@ export declare namespace ttlCache {
    * Sub convention (canon §2.5 / naming-style).
    */
   type EvictionSub = Sub<"cache", EvictionDeps>;
+
+  /**
+   * The Msg the eviction Sub dispatches each tick. `id` is the cache's name so a
+   * consumer with multiple caches can route the tick to the matching cache. The
+   * reducer reads `Date.now()`-free time by stamping `nowMs` itself at the Sub
+   * boundary if needed; the canonical reducer cell is
+   * `cache_evict: (s) => [{ ...s, cache: ttlCache.evictExpired(s.cache, nowMs) }, []]`.
+   */
+  interface EvictMsg {
+    readonly _tag: "cache_evict";
+    readonly id: string;
+  }
 }
 
 /** Internal short name for {@link ttlCache.Entry} — not public. */
@@ -304,3 +310,6 @@ export type CacheEvictionDeps = ttlCache.EvictionDeps;
 
 /** Internal short name for {@link ttlCache.EvictionSub} — not public. */
 export type CacheEvictionSub = ttlCache.EvictionSub;
+
+/** Internal short name for {@link ttlCache.EvictMsg} — not public. */
+export type CacheEvictMsg = ttlCache.EvictMsg;
