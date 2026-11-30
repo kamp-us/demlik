@@ -158,7 +158,6 @@ export function evictExpired<V>(
 // invariant 9 (named, small Sub surface composed on the shared factory).
 // ---------------------------------------------------------------------------
 
-
 /** Construct a `cache_evict` Msg for the cache identified by `id`. */
 export function cacheEvictMsg(id: string): CacheEvictMsg {
   return { _tag: "cache_evict", id };
