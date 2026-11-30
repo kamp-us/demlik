@@ -73,7 +73,7 @@ import { … } from "@demlik/tea/jev";
 | [`liftJevAsk`](#liftJevAsk) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience` — resilient-call's convenience, re-typed for this module's slice so a consumer wires one import. |
 | [`offlineJevAnswer`](#offlineJevAnswer) | Function | battery | The outcome with no network at all: the fallback's answer, or its refusal, or `no_answer_path` when there is no fallback. |
 | [`parseAnswers`](#parseAnswers) | Function | battery | Turn an `unknown` response body into the typed answers for `questions`, or into one `JevErr`. |
-| [`ResilientState`](#ResilientState) | Interface | battery | The slice. |
+| [`ResilientState`](#ResilientState) | Type | battery | The slice a resilient call owns: a flat record of its bricks' states and its calls, plain data you keep in your Model. |
 
 ## Declarations
 
@@ -318,13 +318,13 @@ function createJevAsk<
    * all values) and delegates straight to resilient-call's gate.
    */
   attempt: (
-    s: State,
+    s: ResilientState,
     key: string,
     content: JevState,
     at: number,
-  ) => readonly [State, readonly JevAskCmd<Q, N>[]];
+  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  deadlines: (s: State) => readonly DeadlineSub<DeadlineNameOf<N>>[];
+  deadlines: (s: ResilientState) => readonly DeadlineSub<DeadlineNameOf<N>>[];
   /** Your handler's outcome for an HTTP reply — decodeJevReply. */
   decode: (request: JevRequest<Q>, reply: JevHttpReply) => Outcome<JevOk<Q>, JevRejected>;
   /**
@@ -346,14 +346,20 @@ function createJevAsk<
    * The slice's `failed` phase stores the typed JevAskErr, never the
    * JevRejected carrier.
    */
-  fail: (s: State, msg: JevFailMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
+  fail: (
+    s: ResilientState,
+    msg: JevFailMsg<N>,
+  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
   /** The starting slice — resilient-call's. */
-  init: () => State;
+  init: () => ResilientState;
   name: N;
   /** Your handler's outcome with no network — offlineJevAnswer. */
   offline: (request: JevRequest<Q>) => Outcome<JevOk<Q>, JevRejected>;
   /** A retry / deadline timer fired. PURE — resilient-call's `onTimer`. */
-  onTimer: (s: State, msg: JevTimerMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
+  onTimer: (
+    s: ResilientState,
+    msg: JevTimerMsg<N>,
+  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
   /** Your handler's outcome when the call threw — jevCallThrew. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /** The `Cmd.define`d run Cmd — list it in the machine's `cmds`. */
@@ -369,9 +375,9 @@ function createJevAsk<
   }>;
   /** Record a settled answer. PURE — resilient-call's `settle`. */
   succeed: (
-    s: State,
+    s: ResilientState,
     msg: JevSucceedMsg<Q, N>,
-  ) => readonly [State, readonly JevAskCmd<Q, N>[]];
+  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
   /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
   timer: (
     s: ResilientState<JevRequest<Q>, JevOk<Q>>,
@@ -956,26 +962,5 @@ function parseAnswers<Q extends Readonly<Record<string, JevQuestion>>>(
 ### `ResilientState`
 
 ```ts
-interface ResilientState<I, R> {
-  readonly bucket: rateLimit.TokenBucket;
-  readonly cache: TtlCache<R>;
-  readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-  readonly circuit: circuitBreaker.State;
-  /**
-   * The instant of the latest clocked transition this slice saw — the `at` of
-   * the last `attempt` / `resume` / `settleFailed`, settled Msg or timer fire.
-   * `timer` counts the soonest deadline down from it, so the built-in `timer`
-   * Sub gets a relative `ms` without anything reading a clock. `0` until the
-   * first clocked transition.
-   */
-  readonly clockMs: number;
-  /**
-   * Per-key backoff counter. Entries minted by `backoff` are `TimedRetryState`s
-   * (they carry the streak's `firstFailureAtMs`, since every failure path holds
-   * the observation instant); the field is typed at the `RetryState` supertype
-   * because a key that has never failed has no streak, and a slice persisted
-   * before the origin existed rehydrates without one. Still plain data.
-   */
-  readonly retry: Readonly<Record<string, RetryState>>;
-}
+type ResilientState<I, R> = resilientCall.State<I, R>
 ```
