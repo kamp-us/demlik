@@ -278,7 +278,7 @@ machine, `onSettle` included. The settle Msgs are the engine-minted
 
 ## 7. Replace `succeed` / `fail` on a resilient call with `settle`
 
-`createResilientCall(...)` returns one `settle(slice, msg)` in place of
+`resilientCall(...)` returns one `settle(slice, msg)` in place of
 `succeed` and `fail`. It reads the key off the Msg and returns
 `{ call, cmds, outcome }`.
 
@@ -349,7 +349,7 @@ const resilient = withResilience(machine, {
 run(resilient, { ctx });
 
 // after
-const rc = createResilientCall<string, User>({
+const rc = resilientCall<string, User>({
   retry: { baseMs: 200, factor: 2, capMs: 5_000, maxAttempts: 3, jitter: "full" },
 });
 // …wire `rc` into your update as in section 6.

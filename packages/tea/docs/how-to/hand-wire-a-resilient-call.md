@@ -1,7 +1,7 @@
 # Hand-wire a resilient call
 
 To put retry, backoff and a circuit breaker around a call in a machine you wrote
-yourself, wire `@demlik/tea/resilience`'s `createResilientCall` knob straight
+yourself, wire `@demlik/tea/resilience`'s `resilientCall` knob straight
 into your `update`. You write every cell and the one handler that does the work.
 The one thing you cannot get wrong is the settle order: `settle` hands back the
 settled slice and the result together, so there is no way to read the result
@@ -12,12 +12,7 @@ This page builds one machine that loads a user by id.
 ## 1. Make the knob
 
 ```ts
-import {
-  createResilientCall,
-  type ResilientState,
-  type ResilientTimerMsg,
-  type SettleResult,
-} from "@demlik/tea/resilience";
+import { resilientCall } from "@demlik/tea/resilience";
 
 export interface User {
   readonly id: string;
@@ -25,7 +20,7 @@ export interface User {
 }
 
 /** The knob: the call's input is a user id, its result a `User`. */
-export const rc = createResilientCall<string, User>({
+export const rc = resilientCall<string, User>({
   retry: {
     baseMs: 200,
     factor: 2,
@@ -44,7 +39,7 @@ the config and the knob gates on it; leave one out and that gate is skipped.
 ```ts
 export interface UserState {
   /** The knob's slice. Plain data, so it persists and replays with the rest. */
-  readonly call: ResilientState<string, User>;
+  readonly call: resilientCall.State<string, User>;
   readonly user: User | null;
   readonly error: unknown;
 }
@@ -55,7 +50,7 @@ export interface Load {
   readonly at: number;
 }
 
-export type UserMsg = Load | ResilientTimerMsg;
+export type UserMsg = Load | resilientCall.TimerMsg;
 export type UserCmd = ReturnType<typeof rc.run>;
 ```
 
@@ -78,7 +73,7 @@ that when one machine holds two knobs.
  */
 function onSettle(
   s: UserState,
-  r: SettleResult<string, User>,
+  r: resilientCall.SettleResult<string, User>,
 ): readonly [UserState, readonly UserCmd[]] {
   const next = { ...s, call: r.call };
   switch (r.outcome.kind) {
