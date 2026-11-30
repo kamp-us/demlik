@@ -957,7 +957,7 @@ function parseAnswers<Q extends Readonly<Record<string, JevQuestion>>>(
 
 ```ts
 interface ResilientState<I, R> {
-  readonly bucket: TokenBucket;
+  readonly bucket: rateLimit.TokenBucket;
   readonly cache: TtlCache<R>;
   readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
   readonly circuit: circuitBreaker.State;

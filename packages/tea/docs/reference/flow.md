@@ -1774,7 +1774,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
    */
   readonly nextCursor: (page: Page) => Cursor | null;
   /** Token-bucket rate limit on the scan — the "don't 429 the listing API" knob. */
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /** Exponential-backoff retry policy for a transient scan-page failure. */
   readonly retry?: RetryPolicy;
 }

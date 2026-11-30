@@ -366,7 +366,7 @@ interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
    */
   readonly pageSize?: (page: Page) => number;
   /** Token-bucket rate limit — the "don't 429 the upstream" knob. */
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /** Exponential-backoff retry policy for a transient page-fetch failure. */
   readonly retry?: RetryPolicy;
 }

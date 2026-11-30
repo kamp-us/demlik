@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (88)
+## Exports (80)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -49,20 +49,15 @@ import { … } from "@demlik/tea/resilience";
 | [`FailMsg`](#FailMsg) | Type | battery | The Msg the engine mints when a resilient call's handler fails: `<name>_run_err`, carrying the Cmd and the error. |
 | [`get`](#get) | Function | battery | The cached `value` for `key` iff present AND unexpired at `nowMs`, else `undefined`. |
 | [`has`](#has) | Function | battery | True iff `key` is present AND unexpired at `nowMs`. |
-| [`initBucket`](#initBucket) | Function | battery | Create a full bucket. |
 | [`initCache`](#initCache) | Function | battery | Create an empty cache. |
 | [`initTokenRefresh`](#initTokenRefresh) | Function | battery | The starting slice: no token held, not stale. |
-| [`initWindow`](#initWindow) | Function | battery | Create an empty window. |
 | [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`liftResilience`](#liftResilience) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`. |
 | [`nextTimer`](#nextTimer) | Function | battery | The built-in `timer` Sub's deps for the SOONEST deadline in `list`, counted from `nowMs`; `null` when the list is empty (no timer armed). |
-| [`RateLimitConfig`](#RateLimitConfig) | Interface | battery | Token-bucket rate-limit knob. |
-| [`record`](#record) | Function | battery | Prune hits older than `nowMs - windowMs`, then record `nowMs` if there is room. |
-| [`refill`](#refill) | Function | battery | Add the tokens accrued since `lastRefillMs`, clamped to `capacity`, and advance `lastRefillMs` to `nowMs`. |
+| [`rateLimit`](#rateLimit) | Variable and namespace | battery | The rate-limit battery: a token bucket that smooths bursts and a sliding window that is exact at the edge, both as pure state plus ops over a clock the caller injects. |
 | [`refreshToken`](#refreshToken) | Variable | battery | The Cmd this knob emits to ask the runtime to mint a fresh token. |
 | [`refreshTokenCmd`](#refreshTokenCmd) | Function | battery | Construct a `refresh_token` Cmd. |
 | [`RefreshTokenCmd`](#RefreshTokenCmd) | Type | battery | The `refresh_token` Cmd value that `refreshTokenCmd` builds. |
-| [`remaining`](#remaining) | Function | battery | How many more hits `record` would accept at `nowMs` without blocking — `limit` minus the live (post-prune) hit count, floored at 0. |
 | [`remove`](#remove) | Function | battery | Drop `key` regardless of expiry. |
 | [`ResilientCallDeadlineConfig`](#ResilientCallDeadlineConfig) | Interface | battery | Overall deadline knob — a budget of IN-PROCESS time per in-flight call. |
 | [`ResilientConfig`](#ResilientConfig) | Interface | battery | The resilience knob. |
@@ -84,19 +79,16 @@ import { … } from "@demlik/tea/resilience";
 | [`SettleMsg`](#SettleMsg) | Type | battery | What `settle` reads off a settled Msg: the call's `key` (on `cmd`), the engine's `at`, and the handler's `value` or `error`. |
 | [`SettleOutcome`](#SettleOutcome) | Type | battery | How a settled call ended — the third thing `settle` hands back, and the only place the port's value can be read from. |
 | [`SettleResult`](#SettleResult) | Interface | battery | What `settle` returns: the settled slice, the Cmds it emitted, and the SettleOutcome. |
-| [`SlidingWindow`](#SlidingWindow) | Interface | battery | A sliding-window log: the timestamps of every hit still inside the trailing `windowMs`, capped at `limit` events per window. |
 | [`subscribeDeadline`](#subscribeDeadline) | Variable | battery | The `deadline` runner for the DEFAULT `setTimeout` backing. |
 | [`subscribeWith`](#subscribeWith) | Function | battery | Build the `deadline` runner from a host-plugged `armTimer`. |
 | [`SucceedMsg`](#SucceedMsg) | Type | battery | The settle Msgs the engine mints from a run handler's outcome: `<name>_run_ok` carrying the handler's `value`, `<name>_run_err` carrying its declared `error`. |
 | [`Token`](#Token) | Interface | battery | A minted credential: the opaque `value` to send on the wire, and the absolute `expiresAt` (epoch milliseconds — the `Date.now()` scale) the issuer stamped it with. |
-| [`TokenBucket`](#TokenBucket) | Interface | battery | A token bucket: `tokens` of `capacity` available now, replenished at `refillPerSec` tokens per second. |
 | [`TokenRefresh`](#TokenRefresh) | Type | battery | The shape `createTokenRefresh` returns — useful for typing a held knob. |
 | [`TokenRefreshConfig`](#TokenRefreshConfig) | Interface | battery | Pure configuration — the knob's only field. |
 | [`TokenRefreshedMsg`](#TokenRefreshedMsg) | Type | battery | The Msg the engine mints when the `refresh_token` handler returns `ok(token)`: `value` is the freshly minted `Token`. |
 | [`TokenRefreshFailedMsg`](#TokenRefreshFailedMsg) | Type | battery | The Msg the engine mints when the handler returns `err({ _tag: "token_refresh_failed", … })` — errors are data, never swallowed. |
 | [`TokenRefreshMsg`](#TokenRefreshMsg) | Type | battery | The two Msgs a refresh can settle with. |
 | [`TokenState`](#TokenState) | Interface | battery | The token slice this knob owns — the Model field a consumer spreads in via `init()`. |
-| [`tryConsume`](#tryConsume) | Function | battery | Refill against `nowMs`, then attempt to take `n` tokens (default 1). |
 | [`TtlCache`](#TtlCache) | Interface | battery | The cache: a map of `key → entry`. |
 | [`Unauthorized`](#Unauthorized) | Type | battery | Every Msg the knob's verbs fold. |
 | [`UnauthorizedError`](#UnauthorizedError) | Type | battery | The plain-data error a 401 we cannot fix settles with. |
@@ -979,18 +971,6 @@ function get<V>(cache: TtlCache<V>, key: string, nowMs: number): V | undefined
 function has<V>(cache: TtlCache<V>, key: string, nowMs: number): boolean
 ```
 
-<a id="initBucket"></a>
-
-### `initBucket`
-
-```ts
-function initBucket(
-  capacity: number,
-  refillPerSec: number,
-  nowMs: number,
-): TokenBucket
-```
-
 <a id="initCache"></a>
 
 ### `initCache`
@@ -1005,14 +985,6 @@ function initCache<V>(): TtlCache<V>
 
 ```ts
 function initTokenRefresh(): TokenState
-```
-
-<a id="initWindow"></a>
-
-### `initWindow`
-
-```ts
-function initWindow(windowMs: number, limit: number): SlidingWindow
 ```
 
 <a id="liftAuthed"></a>
@@ -1058,36 +1030,70 @@ function nextTimer<N extends string | undefined = undefined>(
 ): TimerDeps<DeadlineExceeded<N>> | null
 ```
 
-<a id="RateLimitConfig"></a>
+<a id="rateLimit"></a>
 
-### `RateLimitConfig`
+### `rateLimit`
 
 ```ts
-interface RateLimitConfig {
-  /** Burst size — the bucket starts full at `capacity`. */
-  readonly capacity: number;
-  /** Steady-state refill rate, tokens per second. */
-  readonly refillPerSec: number;
+const rateLimit: {
+  /** Create a full token bucket of `capacity`, refilled at `refillPerSec`. */
+  initBucket: (capacity: number, refillPerSec: number, nowMs: number) => rateLimit.TokenBucket;
+  /** Create an empty sliding window of `limit` hits per `windowMs`. */
+  initWindow: (windowMs: number, limit: number) => rateLimit.SlidingWindow;
+  /** Prune the window, then record a hit at `nowMs` if there is room. */
+  record: (
+    window: rateLimit.SlidingWindow,
+    nowMs: number,
+  ) => readonly [rateLimit.SlidingWindow, boolean];
+  /** Add the tokens accrued since the bucket's last refill reading. */
+  refill: (bucket: rateLimit.TokenBucket, nowMs: number) => rateLimit.TokenBucket;
+  /** How many more hits the window would accept at `nowMs`. */
+  remaining: (window: rateLimit.SlidingWindow, nowMs: number) => number;
+  /** Refill, then take `n` tokens if the bucket holds them. */
+  tryConsume: (
+    bucket: rateLimit.TokenBucket,
+    nowMs: number,
+    n?: number,
+  ) => readonly [rateLimit.TokenBucket, boolean];
 }
-```
 
-<a id="record"></a>
+namespace rateLimit {
+  /** Token-bucket rate-limit knob. */
+  interface Config {
+    /** Burst size — the bucket starts full at `capacity`. */
+    readonly capacity: number;
+    /** Steady-state refill rate, tokens per second. */
+    readonly refillPerSec: number;
+  }
 
-### `record`
+  /**
+   * A token bucket: `tokens` of `capacity` available now, replenished at
+   * `refillPerSec` tokens per second. `lastRefillMs` is the clock reading at
+   * which `tokens` was last computed — `refill` advances it. All four fields are
+   * plain numbers so the whole bucket is trivially JSON-serializable into a
+   * consumer's `Store<S>`.
+   */
+  interface TokenBucket {
+    readonly capacity: number;
+    readonly lastRefillMs: number;
+    readonly refillPerSec: number;
+    readonly tokens: number;
+  }
 
-```ts
-function record(
-  window: SlidingWindow,
-  nowMs: number,
-): readonly [SlidingWindow, boolean]
-```
-
-<a id="refill"></a>
-
-### `refill`
-
-```ts
-function refill(bucket: TokenBucket, nowMs: number): TokenBucket
+  /**
+   * A sliding-window log: the timestamps of every hit still inside the trailing
+   * `windowMs`, capped at `limit` events per window. `hits` is `readonly` and
+   * kept oldest-first (pruning slices the stale prefix off the front, recording
+   * appends to the back), so the array is its own sorted index. Exact at the
+   * window edge — unlike a token bucket's continuous refill, a hit leaves the
+   * count the instant it ages past `windowMs`.
+   */
+  interface SlidingWindow {
+    readonly hits: readonly number[];
+    readonly limit: number;
+    readonly windowMs: number;
+  }
+}
 ```
 
 <a id="refreshToken"></a>
@@ -1115,14 +1121,6 @@ function refreshTokenCmd(): CmdValue
 
 ```ts
 type RefreshTokenCmd = CmdOf<typeof refreshToken>
-```
-
-<a id="remaining"></a>
-
-### `remaining`
-
-```ts
-function remaining(window: SlidingWindow, nowMs: number): number
 ```
 
 <a id="remove"></a>
@@ -1171,7 +1169,7 @@ interface ResilientConfig<N extends string = DefaultResilientName> {
    * The `name` field is typed at `N`, so the two cannot drift apart.
    */
   readonly name?: N;
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /**
    * The backoff brick. Omit and a failure is terminal (no backoff, no timer).
    *
@@ -1225,7 +1223,7 @@ type ResilientRunType<N extends string> = `${N}_run`
 
 ```ts
 interface ResilientState<I, R> {
-  readonly bucket: TokenBucket;
+  readonly bucket: rateLimit.TokenBucket;
   readonly cache: TtlCache<R>;
   readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
   readonly circuit: circuitBreaker.State;
@@ -1441,18 +1439,6 @@ interface SettleResult<I, R, N extends string = DefaultResilientName> {
 }
 ```
 
-<a id="SlidingWindow"></a>
-
-### `SlidingWindow`
-
-```ts
-interface SlidingWindow {
-  readonly hits: readonly number[];
-  readonly limit: number;
-  readonly windowMs: number;
-}
-```
-
 <a id="subscribeDeadline"></a>
 
 ### `subscribeDeadline`
@@ -1502,19 +1488,6 @@ interface Token {
   readonly expiresAt: number;
   /** The opaque credential to present on each request (bearer token, API key). */
   readonly value: string;
-}
-```
-
-<a id="TokenBucket"></a>
-
-### `TokenBucket`
-
-```ts
-interface TokenBucket {
-  readonly capacity: number;
-  readonly lastRefillMs: number;
-  readonly refillPerSec: number;
-  readonly tokens: number;
 }
 ```
 
@@ -1579,18 +1552,6 @@ interface TokenState {
   /** The held credential, or `null` if none is available (boot / failed refresh). */
   readonly token: Token | null;
 }
-```
-
-<a id="tryConsume"></a>
-
-### `tryConsume`
-
-```ts
-function tryConsume(
-  bucket: TokenBucket,
-  nowMs: number,
-  n?: number,
-): readonly [TokenBucket, boolean]
 ```
 
 <a id="TtlCache"></a>
