@@ -69,7 +69,7 @@ import { … } from "@demlik/tea/flow";
 | [`liftRun`](#liftRun) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.run`. |
 | [`MonitoredRunCmd`](#MonitoredRunCmd) | Type | battery | The checkpoint-write Cmd, generic over the consumer's checkpoint value `V`. |
 | [`MonitoredRunConfig`](#MonitoredRunConfig) | Interface | battery | The monitored-run knob. |
-| [`MonitoredRunState`](#MonitoredRunState) | Type | battery | The slice — a discriminated union on `phase` so each phase carries ONLY its own data and impossible combinations are unrepresentable (pattern 11), the same idiom the sibling `CircuitState` / `PaginatorState` / `RunFailure` follow: - `idle` — created but never started. |
+| [`MonitoredRunState`](#MonitoredRunState) | Type | battery | The slice — a discriminated union on `phase` so each phase carries ONLY its own data and impossible combinations are unrepresentable (pattern 11), the same idiom the sibling `circuitBreaker.State` / `PaginatorState` / `RunFailure` follow: - `idle` — created but never started. |
 | [`MonitoredRunTimerMsg`](#MonitoredRunTimerMsg) | Type | battery | The deadline Msg the safety alarm dispatches when the watchdog fires. |
 | [`onWindow`](#onWindow) | Function | battery | Flush the open window because its time bound was reached. |
 | [`Poller`](#Poller) | Interface | battery | The knob handle returned by `createPoller`. |
@@ -1787,7 +1787,7 @@ interface ReconcilerConfig<Actual, Desired, Page, Change, ApplyCmd extends Cmd, 
 ```ts
 interface ReconcilerState<Actual, Change, Page, Cursor = number> {
   readonly actual: readonly Actual[];
-  readonly applied: TtlCache<Change>;
+  readonly applied: ttlCache.State<Change>;
   readonly appliedCursor: number;
   readonly phase: ReconcilePhase;
   readonly plan: readonly Change[];

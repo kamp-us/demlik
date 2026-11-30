@@ -21,8 +21,7 @@
  *   It writes no chunker, cache, limiter or retry; it is the wiring.
  *
  * No name is declared twice behind this subpath, so every module is starred and
- * nothing is enumerated by hand — unlike `../resilience/index.ts`, which has to
- * name a winner for its `DeadlineConfig`. The slice `ask` keeps in your Model is
+ * nothing is enumerated by hand. The slice `ask` keeps in your Model is
  * `resilientCall.State`, from `@demlik/tea/resilience`.
  *
  * `battery` tier (MAINTAINING.md): a published named pattern over the kernel,

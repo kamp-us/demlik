@@ -158,14 +158,12 @@ import {
 } from "../../../retry-backoff";
 import { unchecked } from "../../schema";
 import {
-  type CacheConfig,
   get as cacheGet,
   set as cacheSet,
   initCache,
   type ttlCache,
 } from "../cache";
 import {
-  type CircuitConfig,
   canPass,
   type circuitBreaker,
   initCircuit,
@@ -173,34 +171,19 @@ import {
   onSuccess,
 } from "../circuit-breaker";
 import {
-  type DeadlineConfig,
-  type DeadlineExceededError,
   type DeadlineSub,
   type deadline,
   deadlineSub,
   nextTimer,
 } from "../deadline";
-import {
-  initBucket,
-  type RateLimitConfig,
-  type rateLimit,
-  tryConsume,
-} from "../rate-limit";
+import { initBucket, type rateLimit, tryConsume } from "../rate-limit";
 
 // ===========================================================================
 // Config — the knob. Every brick optional; omit a brick → omit its gate.
 // ===========================================================================
 
-// The brick knobs are `circuitBreaker.Config`, `rateLimit.Config` and
-// `ttlCache.Config`, each declared with its brick. The compositions that take
-// one still import its short name from here.
-export type {
-  CacheConfig,
-  CircuitConfig,
-  DeadlineConfig,
-  DeadlineExceededError,
-  RateLimitConfig,
-};
+// The brick knobs are declared on their own concepts: `circuitBreaker.Config`,
+// `rateLimit.Config`, `deadline.Config` and `ttlCache.Config`.
 
 // ===========================================================================
 // The Msg-name family — one `name` derives the Cmd and both settle Msgs.
@@ -239,23 +222,23 @@ void [_runIsProtocol, _okIsProtocol, _errIsProtocol];
  * engine mints `<name>_run_ok` / `<name>_run_err` (ADR 0021). It carries no
  * closure — `input` is plain data (invariant 3).
  */
-export function runCmdDef<I, R, N extends string = DefaultResilientName>(
+export function runCmdDef<I, R, N extends string = resilientCall.DefaultName>(
   name: N = DEFAULT_RESILIENT_NAME as N,
   settledCmd?: (
     cmd: CmdValue<
-      ResilientRunType<N>,
+      resilientCall.RunType<N>,
       { readonly key: string; readonly input: I },
       R,
-      RunErr
+      resilientCall.RunErr
     >,
   ) => CmdValue<
-    ResilientRunType<N>,
+    resilientCall.RunType<N>,
     { readonly key: string; readonly input: I },
     R,
-    RunErr
+    resilientCall.RunErr
   >,
 ) {
-  return Cmd.define(`${name}_run` as ResilientRunType<N>, {
+  return Cmd.define(`${name}_run` as resilientCall.RunType<N>, {
     input: unchecked<{ readonly key: string; readonly input: I }>(),
     ok: unchecked<R>(),
     err: ["port_rejected", "deadline_exceeded"],
@@ -280,7 +263,7 @@ function circuitPolicy(config: ResilientConfig<string>) {
 
 /**
  * Close the open charging segment at `at` and open the next one there: the ONE
- * place a {@link CallBudget} is debited. Every caller holds `at` as data (a
+ * place a {@link resilientCall.Budget} is debited. Every caller holds `at` as data (a
  * verb's argument, a Msg's stamp), so the budget advances without any verb
  * reading a clock. PURE.
  *
@@ -289,7 +272,10 @@ function circuitPolicy(config: ResilientConfig<string>) {
  * `at` before the anchor cannot happen on a monotonic feed, but a clamped charge
  * keeps a skewed one from CREDITING budget back.
  */
-function charge(budget: CallBudget, at: number): CallBudget {
+function charge(
+  budget: resilientCall.Budget,
+  at: number,
+): resilientCall.Budget {
   if (budget.remainingMs <= 0) return { ...budget, chargingSinceMs: at };
   const elapsed = Math.max(0, at - budget.chargingSinceMs);
   return { remainingMs: budget.remainingMs - elapsed, chargingSinceMs: at };
@@ -338,21 +324,21 @@ function deadlineNameOf<N extends string>(name: N): DeadlineNameOf<N> {
 export function createResilientCall<
   I,
   R,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 >(
   config: ResilientConfig<N> & {
     readonly settledCmd?: (
       cmd: CmdValue<
-        ResilientRunType<N>,
+        resilientCall.RunType<N>,
         { readonly key: string; readonly input: I },
         R,
-        RunErr
+        resilientCall.RunErr
       >,
     ) => CmdValue<
-      ResilientRunType<N>,
+      resilientCall.RunType<N>,
       { readonly key: string; readonly input: I },
       R,
-      RunErr
+      resilientCall.RunErr
     >;
   },
   rng: () => number = Math.random,
@@ -373,7 +359,7 @@ export function createResilientCall<
   const deadlineName = deadlineNameOf(name);
 
   /** The starting slice. Bricks not in `config` still get a default value. */
-  function init(): ResilientState<I, R> {
+  function init(): resilientCall.State<I, R> {
     return {
       circuit: initCircuit(),
       // The bucket carries a default value even without the rateLimit brick so
@@ -396,17 +382,20 @@ export function createResilientCall<
   }
 
   /** Record `at` as the latest instant this slice saw (see `clockMs`). */
-  function tick(s: ResilientState<I, R>, at: number): ResilientState<I, R> {
+  function tick(
+    s: resilientCall.State<I, R>,
+    at: number,
+  ): resilientCall.State<I, R> {
     return s.clockMs === at ? s : { ...s, clockMs: at };
   }
 
   /** Read this key's retry state, defaulting to a fresh one. */
-  function retryOf(s: ResilientState<I, R>, key: string): RetryState {
+  function retryOf(s: resilientCall.State<I, R>, key: string): RetryState {
     return s.retry[key] ?? initRetry();
   }
 
   /** A fresh full budget for a call starting at `at` (`remainingMs` 0 = no cap). */
-  function freshBudget(at: number): CallBudget {
+  function freshBudget(at: number): resilientCall.Budget {
     return {
       remainingMs: config.deadline ? config.deadline.ms : 0,
       chargingSinceMs: at,
@@ -420,10 +409,10 @@ export function createResilientCall<
    * new one — the in-process invariant the deadline brick has always had.
    */
   function budgetFor(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     at: number,
-  ): CallBudget {
+  ): resilientCall.Budget {
     const call = s.calls[key];
     if (call?.phase === "running" || call?.phase === "waiting_retry") {
       return charge(call.budget, at);
@@ -466,12 +455,12 @@ export function createResilientCall<
    * that emits the effect.
    */
   function gate(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     input: I,
     at: number,
-    budget: CallBudget,
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+    budget: resilientCall.Budget,
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     // 0) Budget gate. Skipped without the deadline brick (`remainingMs` stays 0
     // and never moves). A spent budget settles here — before the cache read, the
     // token spend and the circuit probe, none of which a dead call should touch.
@@ -483,7 +472,7 @@ export function createResilientCall<
             _tag: "deadline_exceeded",
             id: deadlineTimerId(name, key),
             atMs: at,
-          } satisfies DeadlineExceededError,
+          } satisfies deadline.ExceededError,
         }),
         [],
       ];
@@ -559,13 +548,13 @@ export function createResilientCall<
    * only an unbroken run of failures grows toward a duration budget.
    */
   function backoff(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     input: I,
     error: unknown,
     at: number,
-    budget: CallBudget,
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+    budget: resilientCall.Budget,
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     if (config.retry === undefined) {
       return [setCall(s, key, { phase: "failed", error }), []];
     }
@@ -588,10 +577,10 @@ export function createResilientCall<
 
   // Set the phase for one key, leaving every other field untouched.
   function setCall(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
-    phase: CallPhase<I, R>,
-  ): ResilientState<I, R> {
+    phase: resilientCall.Phase<I, R>,
+  ): resilientCall.State<I, R> {
     return { ...s, calls: { ...s.calls, [key]: phase } };
   }
 
@@ -609,11 +598,11 @@ export function createResilientCall<
    * call starts a full budget.
    */
   function attempt(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     input: I,
     at: number,
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     return gate(tick(s, at), key, input, at, budgetFor(s, key, at));
   }
 
@@ -630,8 +619,11 @@ export function createResilientCall<
    * absence rather than on the tool's slowness. `remainingMs` — the durable half
    * of the budget — is left exactly as the last live transition set it. PURE.
    */
-  function resume(s: ResilientState<I, R>, at: number): ResilientState<I, R> {
-    const calls: Record<string, CallPhase<I, R>> = { ...s.calls };
+  function resume(
+    s: resilientCall.State<I, R>,
+    at: number,
+  ): resilientCall.State<I, R> {
+    const calls: Record<string, resilientCall.Phase<I, R>> = { ...s.calls };
     for (const [key, call] of Object.entries(calls)) {
       if (call.phase !== "running" && call.phase !== "waiting_retry") continue;
       calls[key] = {
@@ -651,9 +643,9 @@ export function createResilientCall<
    * verb.
    */
   function recordOk(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     msg: Extract<SettleMsg<R, N>, { readonly value: R }>,
-  ): ResilientState<I, R> {
+  ): resilientCall.State<I, R> {
     const { key } = msg.cmd;
     const circuit =
       cPolicy !== null ? onSuccess(s.circuit, cPolicy) : s.circuit;
@@ -681,9 +673,9 @@ export function createResilientCall<
    * fresh one per attempt. Private: {@link settle} is the verb.
    */
   function recordErr(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     msg: Extract<SettleMsg<R, N>, { readonly error: unknown }>,
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     const { key } = msg.cmd;
     const circuit =
       cPolicy !== null ? onFailure(s.circuit, cPolicy, msg.at) : s.circuit;
@@ -726,7 +718,7 @@ export function createResilientCall<
    * the order that used to leave a call stuck at `running` cannot be written.
    */
   function settle(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     msg: SettleMsg<R, N>,
   ): SettleResult<I, R, N> {
     const now = tick(s, msg.at);
@@ -780,11 +772,11 @@ export function createResilientCall<
    * since ending a call can change which deadline `timer` counts down to.
    */
   function settleFailed(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     error: unknown,
     at: number,
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     return [setCall(tick(s, at), key, { phase: "failed", error }), []];
   }
 
@@ -804,9 +796,9 @@ export function createResilientCall<
    * slice's clock, so `timer` re-arms from it. PURE.
    */
   function onTimer(
-    slice: ResilientState<I, R>,
+    slice: resilientCall.State<I, R>,
     msg: { readonly id: string; readonly atMs: number },
-  ): readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]] {
+  ): readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]] {
     const s = tick(slice, msg.atMs);
     for (const [key, call] of Object.entries(s.calls)) {
       if (msg.id === retryTimerId(name, key)) {
@@ -840,7 +832,7 @@ export function createResilientCall<
               _tag: "deadline_exceeded",
               id: msg.id,
               atMs: msg.atMs,
-            } satisfies DeadlineExceededError,
+            } satisfies deadline.ExceededError,
           }),
           [],
         ];
@@ -858,7 +850,7 @@ export function createResilientCall<
    * instant; `timer` arms the soonest. PURE.
    */
   function deadlines(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
   ): readonly DeadlineSub<DeadlineNameOf<N>>[] {
     const out: DeadlineSub<DeadlineNameOf<N>>[] = [];
     for (const [key, call] of Object.entries(s.calls)) {
@@ -903,7 +895,7 @@ export function createResilientCall<
    * manual `clearTimeout`. PURE.
    */
   function timer(
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
   ): TimerDeps<ResilientTimerMsg<N>> | null {
     return nextTimer(deadlines(s), s.clockMs);
   }
@@ -936,13 +928,13 @@ export function createResilientCall<
  * unchanged in name, signature and subpath.
  */
 export function liftResilience<
-  S extends { resilience: ResilientState<I, R> },
+  S extends { resilience: resilientCall.State<I, R> },
   I,
   R,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<I, R>, readonly C[]],
+  result: readonly [resilientCall.State<I, R>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return liftSlice("resilience", state, result);
 }
@@ -1273,54 +1265,41 @@ export declare namespace resilientCall {
  * Internal short names of the `resilientCall` types, for the compositions
  * behind it. Not public.
  */
-export type ResilientConfig<N extends string = DefaultResilientName> =
+export type ResilientConfig<N extends string = resilientCall.DefaultName> =
   resilientCall.Config<N>;
-/**
- * The slice a resilient call owns: a flat record of its bricks' states and its
- * calls, plain data you keep in your Model. It is `resilientCall.State`, under
- * the name `ask` forwards and the compositions behind it import.
- */
-export type ResilientState<I, R> = resilientCall.State<I, R>;
-export type CallPhase<I, R> = resilientCall.Phase<I, R>;
-export type CallBudget = resilientCall.Budget;
-export type DefaultResilientName = resilientCall.DefaultName;
-export type ResilientRunType<N extends string> = resilientCall.RunType<N>;
-export type ResilientOkType<N extends string> = resilientCall.OkType<N>;
-export type ResilientErrType<N extends string> = resilientCall.ErrType<N>;
-export type ResilientDeadlineType<N extends string = DefaultResilientName> =
-  resilientCall.DeadlineType<N>;
-export type DeadlineNameOf<N extends string = DefaultResilientName> =
+export type ResilientDeadlineType<
+  N extends string = resilientCall.DefaultName,
+> = resilientCall.DeadlineType<N>;
+export type DeadlineNameOf<N extends string = resilientCall.DefaultName> =
   resilientCall.DeadlineNameOf<N>;
-export type ResilientTimerMsg<N extends string = DefaultResilientName> =
+export type ResilientTimerMsg<N extends string = resilientCall.DefaultName> =
   resilientCall.TimerMsg<N>;
-export type RunErr = resilientCall.RunErr;
 export type RunCmdDef<
   I,
   R,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 > = resilientCall.RunCmdDef<I, R, N>;
 export type RunCmd<
   I,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
   R = unknown,
 > = resilientCall.RunCmd<I, N, R>;
 export type SucceedMsg<
   R,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
   I = unknown,
 > = resilientCall.SucceedMsg<R, N, I>;
 export type FailMsg<
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
   I = unknown,
-  E = RunErr | MalformedResult,
+  E = resilientCall.RunErr | MalformedResult,
 > = resilientCall.FailMsg<N, I, E>;
 export type SettleMsg<
   R,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 > = resilientCall.SettleMsg<R, N>;
-export type SettleOutcome<R> = resilientCall.SettleOutcome<R>;
 export type SettleResult<
   I,
   R,
-  N extends string = DefaultResilientName,
+  N extends string = resilientCall.DefaultName,
 > = resilientCall.SettleResult<I, R, N>;

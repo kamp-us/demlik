@@ -93,7 +93,7 @@ import { unchecked } from "../../schema";
  * this returns `true` (no token), so a consumer's first guarded call mints a
  * credential before going out.
  */
-export function initTokenRefresh(): TokenState {
+export function initTokenRefresh(): tokenRefresh.State {
   return { token: null, stale: false };
 }
 
@@ -107,12 +107,12 @@ export function initTokenRefresh(): TokenState {
  */
 export const refreshToken = Cmd.define("refresh_token", {
   input: unchecked<Record<string, never>>(),
-  ok: unchecked<Token>(),
+  ok: unchecked<tokenRefresh.Token>(),
   err: ["token_refresh_failed"],
 });
 
 /** Construct a `refresh_token` Cmd. */
-export function refreshTokenCmd(): RefreshTokenCmd {
+export function refreshTokenCmd(): tokenRefresh.Cmd {
   return refreshToken({});
 }
 
@@ -129,7 +129,7 @@ export function refreshTokenCmd(): RefreshTokenCmd {
  * const [s1, cmds] = tr.ensureFresh(s0, Date.now()); // cmds = [tokenRefresh.cmd()]
  * ```
  */
-export function createTokenRefresh(config: TokenRefreshConfig = {}) {
+export function createTokenRefresh(config: tokenRefresh.Config = {}) {
   // Clamp once at construction: a negative skew would push the refresh trigger
   // PAST expiry, which inverts the knob's intent ("refresh ahead"). NaN (a
   // miswired config) collapses to 0 so `needsRefresh`'s comparison stays total.
@@ -156,7 +156,7 @@ export function createTokenRefresh(config: TokenRefreshConfig = {}) {
    * `rate-limit` / `cache` / `circuit-breaker`: a token minted to expire at `t`
    * with zero skew is considered due at exactly `t`.
    */
-  function needsRefresh(state: TokenState, at: number): boolean {
+  function needsRefresh(state: tokenRefresh.State, at: number): boolean {
     if (state.token === null) return true;
     if (state.stale) return true;
     // Non-finite expiry (NaN/±Infinity) can never be compared into a "due"
@@ -179,7 +179,7 @@ export function createTokenRefresh(config: TokenRefreshConfig = {}) {
    * Idempotent: a second 401 on an already-stale slice returns the same shape.
    * A 401 with no token held is a no-op (already needs a refresh).
    */
-  function on401(state: TokenState): TokenState {
+  function on401(state: tokenRefresh.State): tokenRefresh.State {
     if (state.stale) return state;
     return { ...state, stale: true };
   }
@@ -201,8 +201,11 @@ export function createTokenRefresh(config: TokenRefreshConfig = {}) {
    * them loses no information and makes the un-round-trippable state
    * unrepresentable in the slice by construction.
    */
-  function refreshed(state: TokenState, token: Token): TokenState {
-    const normalized: Token = Object.is(token.expiresAt, -0)
+  function refreshed(
+    state: tokenRefresh.State,
+    token: tokenRefresh.Token,
+  ): tokenRefresh.State {
+    const normalized: tokenRefresh.Token = Object.is(token.expiresAt, -0)
       ? { ...token, expiresAt: 0 }
       : token;
     return { ...state, token: normalized, stale: false };
@@ -223,9 +226,9 @@ export function createTokenRefresh(config: TokenRefreshConfig = {}) {
    * keeping the verb pure and `replay`-able.
    */
   function ensureFresh(
-    state: TokenState,
+    state: tokenRefresh.State,
     at: number,
-  ): readonly [TokenState, readonly RefreshTokenCmd[]] {
+  ): readonly [tokenRefresh.State, readonly tokenRefresh.Cmd[]] {
     if (needsRefresh(state, at)) {
       return [state, [refreshTokenCmd()]];
     }
@@ -357,14 +360,3 @@ export declare namespace tokenRefresh {
     | SettledOk<"refresh_token", Cmd, Token>
     | SettledErr<"refresh_token", Cmd, TaggedError<"token_refresh_failed">>;
 }
-
-/** Internal short name of `tokenRefresh.Token`. Not public. */
-export type Token = tokenRefresh.Token;
-/** Internal short name of `tokenRefresh.Config`. Not public. */
-export type TokenRefreshConfig = tokenRefresh.Config;
-/** Internal short name of `tokenRefresh.State`. Not public. */
-export type TokenState = tokenRefresh.State;
-/** Internal short name of `tokenRefresh.Cmd`. Not public. */
-export type RefreshTokenCmd = tokenRefresh.Cmd;
-/** Internal short name of `tokenRefresh.Msg`. Not public. */
-export type TokenRefreshMsg = tokenRefresh.Msg;

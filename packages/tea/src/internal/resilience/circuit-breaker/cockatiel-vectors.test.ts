@@ -27,9 +27,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  type CircuitPolicy,
-  type CircuitState,
   canPass,
+  type circuitBreaker,
   initCircuit,
   onFailure,
   onSuccess,
@@ -38,7 +37,7 @@ import {
 // Matches cockatiel's `ConsecutiveBreaker(N)` family with the canonical
 // single-probe half-open default (`halfOpenSampling: { calls: 1, threshold: 0 }`),
 // which is the ONLY sampling config tea models 1:1.
-const policy: CircuitPolicy = {
+const policy: circuitBreaker.Policy = {
   failureThreshold: 3,
   cooldownMs: 1000,
   halfOpenMaxProbes: 1,
@@ -53,7 +52,7 @@ describe("B1 — closed → open at the consecutive failure threshold", () => {
   // a single success() resets the consecutive run.
   // tea: onFailure folds; the threshold-th failure trips to open(nowMs).
   it("trips on the threshold-th failure, not the (threshold-1)-th", () => {
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     s = onFailure(s, policy, 0);
     expect(s).toEqual({ phase: "closed", failures: 1 }); // 1st — survives
     s = onFailure(s, policy, 0);
@@ -63,7 +62,7 @@ describe("B1 — closed → open at the consecutive failure threshold", () => {
   });
 
   it("a single success fully resets the consecutive run", () => {
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     s = onFailure(s, policy, 0);
     s = onFailure(s, policy, 0); // 2 failures, one short of tripping
     s = onSuccess(s, policy);
@@ -81,7 +80,7 @@ describe("B1 — closed → open at the consecutive failure threshold", () => {
     // BrokenCircuitError and does NOT call the guarded stub (`s.calledTwice`).
     // tea: canPass(open, …) within cooldown returns [open, false] — the caller
     // branches on false and never emits the guarded effect.
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     s = onFailure(s, policy, 0);
     s = onFailure(s, policy, 0);
     s = onFailure(s, policy, 0);
@@ -98,7 +97,7 @@ describe("B2 — open → half_open after cooldown, probe SUCCESS closes", () =>
   // tea: canPass(open, …, openedAtMs + cooldownMs) admits probe 1; onSuccess
   // on half_open closes.
   it("admits the first probe exactly at the cooldown boundary, then closes on success", () => {
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     const [halfOpen, allowed] = canPass(open, policy, 1000 + policy.cooldownMs);
     expect(allowed).toBe(true);
     expect(halfOpen).toEqual({ phase: "half_open", probes: 1 });
@@ -111,7 +110,7 @@ describe("B2 — open → half_open after cooldown, probe SUCCESS closes", () =>
 
   it("the boundary is inclusive: elapsed === cooldownMs admits (tea >=, matches cockatiel)", () => {
     // cockatiel cutoff: elapsed < duration throws; elapsed === duration admits.
-    const open: CircuitState = { phase: "open", openedAtMs: 0 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 0 };
     // One tick short of the boundary → still cooling down.
     expect(canPass(open, policy, policy.cooldownMs - 1)[1]).toBe(false);
     // Exactly the boundary → admitted.
@@ -123,7 +122,7 @@ describe("B3 — half_open probe FAILURE re-opens", () => {
   // cockatiel: a throwing probe in HalfOpen reopens (Open), bumping attemptNo.
   // tea: onFailure on half_open → open(nowMs), restarting the cooldown clock.
   it("re-opens and re-stamps the cooldown clock on a probe failure", () => {
-    const halfOpen: CircuitState = { phase: "half_open", probes: 1 };
+    const halfOpen: circuitBreaker.State = { phase: "half_open", probes: 1 };
     expect(onFailure(halfOpen, policy, 4242)).toEqual({
       phase: "open",
       openedAtMs: 4242, // fresh trip time — a fresh cooldown must elapse next
@@ -151,7 +150,7 @@ describe("B4 — still-open before cooldown fast-fails without admitting a probe
   // Date.now() - openedAt < backoff.duration; the guarded fn is never called.
   // tea: canPass returns [open, false] — state unchanged, no probe.
   it("rejects at one tick below the cooldown and leaves the state unchanged", () => {
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     const [next, allowed] = canPass(open, policy, 1000 + policy.cooldownMs - 1);
     expect(allowed).toBe(false);
     expect(next).toEqual(open); // unchanged — no Open→HalfOpen flip, no probe
@@ -172,7 +171,7 @@ describe("B10 — parameter validation, ported as tea's CLAMP boundaries (not Ra
   // tea's real clamp contract, NOT a throw.
 
   it("failureThreshold: 0 trips on the first failure (no RangeError, no over-count)", () => {
-    const p: CircuitPolicy = { ...policy, failureThreshold: 0 };
+    const p: circuitBreaker.Policy = { ...policy, failureThreshold: 0 };
     // 1 >= 0 → trips immediately, stamped with nowMs.
     expect(onFailure(initCircuit(), p, 42)).toEqual({
       phase: "open",
@@ -181,7 +180,7 @@ describe("B10 — parameter validation, ported as tea's CLAMP boundaries (not Ra
   });
 
   it("a negative failureThreshold also trips immediately (already-exceeded count)", () => {
-    const p: CircuitPolicy = { ...policy, failureThreshold: -1 };
+    const p: circuitBreaker.Policy = { ...policy, failureThreshold: -1 };
     expect(onFailure(initCircuit(), p, 7)).toEqual({
       phase: "open",
       openedAtMs: 7,
@@ -189,8 +188,8 @@ describe("B10 — parameter validation, ported as tea's CLAMP boundaries (not Ra
   });
 
   it("a negative cooldownMs makes every elapsed satisfy the cutoff — admits immediately", () => {
-    const p: CircuitPolicy = { ...policy, cooldownMs: -100 };
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const p: circuitBreaker.Policy = { ...policy, cooldownMs: -100 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     // elapsed 0 >= -100 → first probe admitted with no wait.
     expect(canPass(open, p, 1000)).toEqual([
       { phase: "half_open", probes: 1 },
@@ -204,8 +203,8 @@ describe("B10 — parameter validation, ported as tea's CLAMP boundaries (not Ra
     // caller as the first probe'). The cap only gates SUBSEQUENT half_open
     // callers. A 0-cap therefore admits exactly one probe (the entry) and
     // refuses every overflow — graceful clamp, no throw.
-    const p: CircuitPolicy = { ...policy, halfOpenMaxProbes: 0 };
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const p: circuitBreaker.Policy = { ...policy, halfOpenMaxProbes: 0 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     expect(canPass(open, p, 1000 + p.cooldownMs)).toEqual([
       { phase: "half_open", probes: 1 },
       true,

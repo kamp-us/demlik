@@ -116,14 +116,11 @@ import {
   get as cacheGet,
   set as cacheSet,
   initCache,
-  type TtlCache,
+  type ttlCache,
 } from "../../resilience/cache";
-import type { DeadlineSub } from "../../resilience/deadline";
-import type {
-  CircuitConfig,
-  DeadlineConfig,
-  RateLimitConfig,
-} from "../../resilience/resilient-call";
+import type { circuitBreaker } from "../../resilience/circuit-breaker";
+import type { DeadlineSub, deadline } from "../../resilience/deadline";
+import type { rateLimit } from "../../resilience/rate-limit";
 
 // ===========================================================================
 // Config — the knob. `desired` / `diff` / `apply` / `idOf` describe the
@@ -222,11 +219,11 @@ export interface ReconcilerConfig<
   /** Exponential-backoff retry policy for a transient scan-page failure. */
   readonly retry?: RetryPolicy;
   /** Circuit breaker around the scan fetch (one upstream → one breaker). */
-  readonly circuit?: CircuitConfig;
+  readonly circuit?: circuitBreaker.Config;
   /** Token-bucket rate limit on the scan — the "don't 429 the listing API" knob. */
-  readonly rateLimit?: RateLimitConfig;
+  readonly rateLimit?: rateLimit.Config;
   /** Overall wall-clock deadline per individual scan-page fetch. */
-  readonly deadline?: DeadlineConfig;
+  readonly deadline?: deadline.Config;
 }
 
 // ===========================================================================
@@ -279,7 +276,7 @@ export interface ReconcilerState<Actual, Change, Page, Cursor = number> {
   readonly actual: readonly Actual[];
   readonly plan: readonly Change[];
   readonly appliedCursor: number;
-  readonly applied: TtlCache<Change>;
+  readonly applied: ttlCache.State<Change>;
 }
 
 // ===========================================================================

@@ -4,8 +4,7 @@
  * builds the knob, `cmd` and `DEFAULT_NAME` are its members, and the types of
  * the knob's config, slice and timer ride on it as a type-only namespace
  * (`resilientCall.Config`, `.State`, `.Phase`, `.Budget`, `.TimerMsg`, ...).
- * The short names the compositions import (`ResilientState`, `CallPhase`, ...)
- * stay as aliases of those types, so no type is declared twice.
+ * Compositions import the concept and name its types on that namespace.
  *
  * The public barrel switches in the second half
  * (`src/resilience/resilient-call.test.ts`).
@@ -14,18 +13,11 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { deadline } from "../deadline";
 import {
-  type CallBudget,
-  type CallPhase,
   createResilientCall,
   DEFAULT_RESILIENT_NAME,
   type DeadlineNameOf,
-  type DefaultResilientName,
   type ResilientConfig,
   type ResilientDeadlineType,
-  type ResilientErrType,
-  type ResilientOkType,
-  type ResilientRunType,
-  type ResilientState,
   type ResilientTimerMsg,
   resilientCall,
   runCmdDef,
@@ -62,21 +54,21 @@ describe("resilientCall — the concept beside the verbs", () => {
     expectTypeOf<ResilientConfig<"jev">>().toEqualTypeOf<
       resilientCall.Config<"jev">
     >();
-    expectTypeOf<ResilientState<string, number>>().toEqualTypeOf<
+    expectTypeOf<resilientCall.State<string, number>>().toEqualTypeOf<
       resilientCall.State<string, number>
     >();
-    expectTypeOf<CallPhase<string, number>>().toEqualTypeOf<
+    expectTypeOf<resilientCall.Phase<string, number>>().toEqualTypeOf<
       resilientCall.Phase<string, number>
     >();
-    expectTypeOf<CallBudget>().toEqualTypeOf<resilientCall.Budget>();
-    expectTypeOf<DefaultResilientName>().toEqualTypeOf<resilientCall.DefaultName>();
-    expectTypeOf<ResilientRunType<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.Budget>().toEqualTypeOf<resilientCall.Budget>();
+    expectTypeOf<resilientCall.DefaultName>().toEqualTypeOf<resilientCall.DefaultName>();
+    expectTypeOf<resilientCall.RunType<"jev">>().toEqualTypeOf<
       resilientCall.RunType<"jev">
     >();
-    expectTypeOf<ResilientOkType<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.OkType<"jev">>().toEqualTypeOf<
       resilientCall.OkType<"jev">
     >();
-    expectTypeOf<ResilientErrType<"jev">>().toEqualTypeOf<
+    expectTypeOf<resilientCall.ErrType<"jev">>().toEqualTypeOf<
       resilientCall.ErrType<"jev">
     >();
     expectTypeOf<ResilientDeadlineType<"jev">>().toEqualTypeOf<

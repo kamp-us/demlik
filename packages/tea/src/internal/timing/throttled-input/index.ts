@@ -15,7 +15,7 @@
  * not the same, so this list keeps them apart):
  *
  *   - `../cache` — COMPOSED directly. The DEDUPE / memoize layer is `../cache`'s
- *     `TtlCache` plus its `get` / `set` / `initCache` ops, called at runtime —
+ *     `ttlCache.State` plus its `get` / `set` / `initCache` ops, called at runtime —
  *     not reinvented. While `cacheTtlMs` is set, an input whose `cacheKey` is
  *     already cached and unexpired is served from the cache and emits NOTHING
  *     (the downstream effect ran once for that key within its TTL); a fresh emit
@@ -92,7 +92,7 @@ import {
   get as cacheGet,
   set as cacheSet,
   initCache,
-  type TtlCache,
+  type ttlCache,
 } from "../../resilience/cache";
 import { type DeadlineSub, deadlineSub } from "../../resilience/deadline";
 
@@ -227,7 +227,7 @@ export interface ThrottledInputWithCache<V, C extends Cmd>
 export interface ThrottledInput<V> {
   readonly lastAt: number | null;
   readonly pending: PendingInput<V> | null;
-  readonly cache?: TtlCache<V>;
+  readonly cache?: ttlCache.State<V>;
 }
 
 /**
@@ -296,7 +296,7 @@ function cacheConfig<V, C extends Cmd>(
   state: ThrottledInput<V>,
 ): {
   readonly config: ThrottledInputWithCache<V, C>;
-  readonly cache: TtlCache<V>;
+  readonly cache: ttlCache.State<V>;
 } | null {
   return config.cacheTtlMs !== undefined && state.cache !== undefined
     ? { config, cache: state.cache }

@@ -36,7 +36,7 @@
  * default, but it is not universal: a Durable Object that hibernates has no
  * live `setTimeout` to wake it, so its deadline must be backed by a `do_alarm`
  * registered on the alarm registry; a test host wants a fake-timer schedule.
- * That backing is the `ArmTimer` seam — `subscribeWith(armTimer)` builds the
+ * That backing is the `deadline.ArmTimer` seam — `subscribeWith(armTimer)` builds the
  * `subscribe.deadline` handler from a host-plugged timer, and `subscribeDeadline`
  * IS `subscribeWith(setTimeoutArmTimer())`. One deadline surface, three hosts;
  * there is no second Sub type and no second `atMs` anchor to keep in sync.
@@ -142,7 +142,7 @@ export function deadlineSub<N extends string | undefined = undefined>(
  * one anchor, not a second one per host.
  */
 export function subscribeWith<N extends string | undefined = undefined>(
-  armTimer: ArmTimer<DeadlineExceeded<N>>,
+  armTimer: deadline.ArmTimer<DeadlineExceeded<N>>,
 ): (
   sub: DeadlinesSub<N>,
   ctx: unknown,
@@ -174,7 +174,7 @@ export function subscribeWith<N extends string | undefined = undefined>(
  */
 export function setTimeoutArmTimer<
   N extends string | undefined = undefined,
->(): ArmTimer<DeadlineExceeded<N>> {
+>(): deadline.ArmTimer<DeadlineExceeded<N>> {
   return (_id, atMs, msg, dispatch) => {
     // Recompute the remaining delay from the CURRENT clock so a late start
     // (post-rehydrate, or a restart) still targets the same absolute moment.
@@ -234,10 +234,10 @@ export function deadlineExceeded<N extends string | undefined = undefined>(
  */
 export function deadlineMsgType<N extends string | undefined>(
   name?: N,
-): DeadlineMsgType<N> {
+): deadline.MsgType<N> {
   return (
     name === undefined ? "deadline_exceeded" : `${name}_deadline`
-  ) as DeadlineMsgType<N>;
+  ) as deadline.MsgType<N>;
 }
 
 /**
@@ -452,8 +452,6 @@ export declare namespace deadline {
   };
 }
 
-/** Internal short names of the `deadline` types, for the compositions behind it. Not public. */
-export type DeadlineConfig = deadline.Config;
 export type DeadlineOpts<N extends string | undefined = undefined> =
   deadline.Opts<N>;
 export type DeadlineSub<N extends string | undefined = undefined> =
@@ -462,6 +460,3 @@ export type DeadlinesSub<N extends string | undefined = undefined> =
   deadline.Subs<N>;
 export type DeadlineExceeded<N extends string | undefined = undefined> =
   deadline.Exceeded<N>;
-export type DeadlineMsgType<N extends string | undefined> = deadline.MsgType<N>;
-export type ArmTimer<M> = deadline.ArmTimer<M>;
-export type DeadlineExceededError = deadline.ExceededError;

@@ -162,7 +162,7 @@ type ClassifyBatchOkMsg<C extends string> = JevSucceedMsg<ItemQuestions<C>>
 ```ts
 interface ClassifyBatchState<I, C extends string> {
   /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: TtlCache<JevChoiceAnswer<Extract<C, string>>>;
+  readonly cache: ttlCache.State<JevChoiceAnswer<Extract<C, string>>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
   /** The in-flight batches — `../../flow/fan-out`'s slice. */
@@ -317,13 +317,13 @@ function createJevAsk<
    * all values) and delegates straight to resilient-call's gate.
    */
   attempt: (
-    s: ResilientState,
+    s: State,
     key: string,
     content: JevState,
     at: number,
-  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
+  ) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The call's deadlines — resilient-call's retry and deadline timers. */
-  deadlines: (s: ResilientState) => readonly DeadlineSub<DeadlineNameOf<N>>[];
+  deadlines: (s: State) => readonly DeadlineSub<DeadlineNameOf<N>>[];
   /** Your handler's outcome for an HTTP reply — decodeJevReply. */
   decode: (request: JevRequest<Q>, reply: JevHttpReply) => Outcome<JevOk<Q>, JevRejected>;
   /**
@@ -345,20 +345,14 @@ function createJevAsk<
    * The slice's `failed` phase stores the typed JevAskErr, never the
    * JevRejected carrier.
    */
-  fail: (
-    s: ResilientState,
-    msg: JevFailMsg<N>,
-  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
+  fail: (s: State, msg: JevFailMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The starting slice — resilient-call's. */
-  init: () => ResilientState;
+  init: () => State;
   name: N;
   /** Your handler's outcome with no network — offlineJevAnswer. */
   offline: (request: JevRequest<Q>) => Outcome<JevOk<Q>, JevRejected>;
   /** A retry / deadline timer fired. PURE — resilient-call's `onTimer`. */
-  onTimer: (
-    s: ResilientState,
-    msg: JevTimerMsg<N>,
-  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
+  onTimer: (s: State, msg: JevTimerMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** Your handler's outcome when the call threw — jevCallThrew. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /** The `Cmd.define`d run Cmd — list it in the machine's `cmds`. */
@@ -374,12 +368,12 @@ function createJevAsk<
   }>;
   /** Record a settled answer. PURE — resilient-call's `settle`. */
   succeed: (
-    s: ResilientState,
+    s: State,
     msg: JevSucceedMsg<Q, N>,
-  ) => readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly JevAskCmd<Q, N>[]];
+  ) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
   timer: (
-    s: ResilientState<JevRequest<Q>, JevOk<Q>>,
+    s: resilientCall.State<JevRequest<Q>, JevOk<Q>>,
   ) => TimerDeps<ResilientTimerMsg<N>> | null;
 }
 ```
@@ -491,7 +485,7 @@ type JevAnswers<Q extends JevQuestionMap> = { readonly [K in keyof Q]: JevAnswer
 ### `JevAskCmd`
 
 ```ts
-type JevAskCmd<Q extends JevQuestionMap, N extends string = DefaultResilientName> = RunCmd<JevRequest<Q>, N, JevOk<Q>>
+type JevAskCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = RunCmd<JevRequest<Q>, N, JevOk<Q>>
 ```
 
 <a id="jevAskCmdDef"></a>
@@ -521,7 +515,7 @@ function jevAskCmdDef<
 ### `JevAskConfig`
 
 ```ts
-interface JevAskConfig<Q extends JevQuestionMap, N extends string = DefaultResilientName> {
+interface JevAskConfig<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> {
   /** The pure decider for the no-key and budget-spent paths. Absent → those settle as an error. */
   readonly fallback?: JevFallback<Q>;
   /** The model id asked for. Defaults to DEFAULT_JEV_MODEL. */
@@ -617,7 +611,7 @@ interface JevChoiceQuestion<C extends JevChoiceCriteria = JevChoiceCriteria> {
 ### `JevCmd`
 
 ```ts
-type JevCmd<Q extends JevQuestionMap, N extends string = DefaultResilientName> = JevAskCmd<Q, N>
+type JevCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = JevAskCmd<Q, N>
 ```
 
 <a id="JevErr"></a>
@@ -665,7 +659,7 @@ type JevErr =
 ### `JevFailMsg`
 
 ```ts
-type JevFailMsg<N extends string = DefaultResilientName> = FailMsg<N>
+type JevFailMsg<N extends string = resilientCall.DefaultName> = FailMsg<N>
 ```
 
 <a id="JevFallback"></a>
@@ -869,7 +863,7 @@ type JevState = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevSucceedMsg`
 
 ```ts
-type JevSucceedMsg<Q extends JevQuestionMap, N extends string = DefaultResilientName> = SucceedMsg<JevOk<Q>, N>
+type JevSucceedMsg<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = SucceedMsg<JevOk<Q>, N>
 ```
 
 <a id="JevText"></a>
@@ -885,7 +879,7 @@ type JevText = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevTimerMsg`
 
 ```ts
-type JevTimerMsg<N extends string = DefaultResilientName> = ResilientTimerMsg<N>
+type JevTimerMsg<N extends string = resilientCall.DefaultName> = ResilientTimerMsg<N>
 ```
 
 <a id="JevUsage"></a>
@@ -924,13 +918,13 @@ type KeyAnswer<C extends string> =
 ```ts
 function liftJevAsk<
   S extends {
-    resilience: ResilientState<JevRequest<Q>, JevOk<Q>>;
+    resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>>;
   },
   Q extends Readonly<Record<string, JevQuestion>>,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<JevRequest<Q>, JevOk<Q>>, readonly C[]],
+  result: readonly [resilientCall.State<JevRequest<Q>, JevOk<Q>>, readonly C[]],
 ): readonly [S, readonly C[]]
 ```
 

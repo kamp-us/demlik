@@ -3,11 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   initBucket,
   initWindow,
+  type rateLimit,
   record,
   refill,
   remaining,
-  type SlidingWindow,
-  type TokenBucket,
   tryConsume,
 } from "./index";
 
@@ -31,7 +30,7 @@ describe("token bucket", () => {
 
   it("refills over elapsed time at refillPerSec", () => {
     // 5 tokens/sec, drained to 0, then 2s elapse → 10 accrued, clamped lower.
-    const drained: TokenBucket = {
+    const drained: rateLimit.TokenBucket = {
       tokens: 0,
       capacity: 100,
       refillPerSec: 5,
@@ -43,7 +42,7 @@ describe("token bucket", () => {
   });
 
   it("never exceeds capacity on refill", () => {
-    const drained: TokenBucket = {
+    const drained: rateLimit.TokenBucket = {
       tokens: 0,
       capacity: 4,
       refillPerSec: 100,
@@ -77,7 +76,7 @@ describe("token bucket", () => {
   });
 
   it("does not refill or remove tokens on a backwards clock", () => {
-    const b: TokenBucket = {
+    const b: rateLimit.TokenBucket = {
       tokens: 3,
       capacity: 5,
       refillPerSec: 10,
@@ -153,7 +152,7 @@ describe("sliding window log", () => {
   });
 
   it("never mutates the input window", () => {
-    const w: SlidingWindow = {
+    const w: rateLimit.SlidingWindow = {
       hits: Object.freeze([0, 100]),
       windowMs: 1000,
       limit: 5,

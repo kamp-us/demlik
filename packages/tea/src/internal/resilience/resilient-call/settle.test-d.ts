@@ -9,10 +9,10 @@
 //      `value` exists only on `done`, `error` only on `failed`.
 //   3. The knob carries no `succeed` / `fail` and no `handlers`.
 
-import { createResilientCall, type ResilientState } from "./index";
+import { createResilientCall, type resilientCall } from "./index";
 
 const rc = createResilientCall<string, number, "job">({ name: "job" });
-const slice: ResilientState<string, number> = rc.init();
+const slice: resilientCall.State<string, number> = rc.init();
 const cmd = rc.run({ key: "k", input: "in" });
 
 // 1 — both settle Msgs are accepted, as the engine mints them.
@@ -30,7 +30,7 @@ rc.settle(slice, { _tag: "resilient_run_ok", cmd, value: 1, at: 0 });
 
 // 2 — the three fields, and the value only through `outcome`.
 const r = rc.settle(slice, rc.run.ok(cmd, 1, 0));
-const next: ResilientState<string, number> = r.call;
+const next: resilientCall.State<string, number> = r.call;
 void next;
 void r.cmds;
 switch (r.outcome.kind) {

@@ -5,6 +5,7 @@ import { run } from "../../promise";
 import { cmdContractOver } from "../../pure/core";
 import { bindMachine } from "../../testing";
 import { deadlineSub } from "../resilience/deadline";
+import type { resilientCall } from "../resilience/resilient-call";
 import {
   createLlmCall,
   type LlmCall,
@@ -14,7 +15,6 @@ import {
   type LlmRunCmd,
   type LlmSucceedMsg,
   type LlmTimerMsg,
-  type ResilientState,
   type Schema,
 } from "./index";
 
@@ -296,7 +296,7 @@ describe("createLlmCall — decode / rejected / errOf: the pure outcome pieces",
 // ---------------------------------------------------------------------------
 
 interface HostState {
-  readonly resilience: ResilientState<
+  readonly resilience: resilientCall.State<
     LlmCall<Purpose>,
     LlmOk<Purpose, Outputs>
   >;

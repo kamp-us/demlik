@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineMachine, replay, subId, subIdOf } from "../../../index";
 import {
-  type ArmTimer,
   type DeadlineExceeded,
   type DeadlineSub,
   type DeadlinesSub,
+  type deadline,
   deadlineExceeded,
   deadlineSub,
   deadlines,
@@ -137,7 +137,7 @@ describe("subscribeDeadline", () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// The host-pluggable ArmTimer seam. `setTimeout` is the universal default but
+// The host-pluggable deadline.ArmTimer seam. `setTimeout` is the universal default but
 // not the universal backing — a hibernating Durable Object must register a
 // `do_alarm` instead. `subscribeWith(armTimer)` is the one seam that swap goes
 // through; `subscribeDeadline` IS the default plugged into it.
@@ -190,7 +190,11 @@ describe("subscribeWith — the host-plugged timer backing", () => {
     vi.setSystemTime(BASE);
     const armed: Array<{ id: string; atMs: number; msg: DeadlineExceeded }> =
       [];
-    const recordingArmTimer: ArmTimer<DeadlineExceeded> = (id, atMs, msg) => {
+    const recordingArmTimer: deadline.ArmTimer<DeadlineExceeded> = (
+      id,
+      atMs,
+      msg,
+    ) => {
       armed.push({ id, atMs, msg });
       return () => {};
     };
@@ -215,7 +219,7 @@ describe("subscribeWith — the host-plugged timer backing", () => {
     let cancelled = 0;
     // A registry-shaped fake host: park the fire, let the test trigger it.
     let parked: (() => void) | null = null;
-    const registryArmTimer: ArmTimer<DeadlineExceeded> = (
+    const registryArmTimer: deadline.ArmTimer<DeadlineExceeded> = (
       _id,
       _atMs,
       msg,
@@ -246,7 +250,7 @@ describe("subscribeWith — the host-plugged timer backing", () => {
   it("never arms a timer of its own — a host that arms nothing fires nothing", () => {
     vi.setSystemTime(BASE);
     const dispatched: DeadlineExceeded[] = [];
-    const inertArmTimer: ArmTimer<DeadlineExceeded> = () => () => {};
+    const inertArmTimer: deadline.ArmTimer<DeadlineExceeded> = () => () => {};
 
     subscribeWith(inertArmTimer)(
       running(deadlineSub("guard", BASE + 5000)),

@@ -42,7 +42,7 @@ export function initBucket(
   capacity: number,
   refillPerSec: number,
   nowMs: number,
-): TokenBucket {
+): rateLimit.TokenBucket {
   return {
     tokens: capacity,
     capacity,
@@ -63,7 +63,10 @@ export function initBucket(
  * presented — the next forward step measures from there, not from a stale
  * future timestamp.
  */
-export function refill(bucket: TokenBucket, nowMs: number): TokenBucket {
+export function refill(
+  bucket: rateLimit.TokenBucket,
+  nowMs: number,
+): rateLimit.TokenBucket {
   const elapsedSec = Math.max(0, nowMs - bucket.lastRefillMs) / 1000;
   const replenished = bucket.tokens + elapsedSec * bucket.refillPerSec;
   return {
@@ -87,10 +90,10 @@ export function refill(bucket: TokenBucket, nowMs: number): TokenBucket {
  * PURE — input bucket is never mutated.
  */
 export function tryConsume(
-  bucket: TokenBucket,
+  bucket: rateLimit.TokenBucket,
   nowMs: number,
   n = 1,
-): readonly [TokenBucket, boolean] {
+): readonly [rateLimit.TokenBucket, boolean] {
   const refilled = refill(bucket, nowMs);
   if (refilled.tokens >= n) {
     return [{ ...refilled, tokens: refilled.tokens - n }, true];
@@ -103,7 +106,10 @@ export function tryConsume(
 // ===========================================================================
 
 /** Create an empty window. No hits recorded yet. */
-export function initWindow(windowMs: number, limit: number): SlidingWindow {
+export function initWindow(
+  windowMs: number,
+  limit: number,
+): rateLimit.SlidingWindow {
   return { hits: [], windowMs, limit };
 }
 
@@ -115,7 +121,10 @@ export function initWindow(windowMs: number, limit: number): SlidingWindow {
  * writer) and `remaining` (the read helper) both prune through here so a change
  * to the edge semantics can't leave the reader disagreeing with the writer.
  */
-function prune(window: SlidingWindow, nowMs: number): readonly number[] {
+function prune(
+  window: rateLimit.SlidingWindow,
+  nowMs: number,
+): readonly number[] {
   const cutoff = nowMs - window.windowMs;
   return window.hits.filter((t) => t > cutoff);
 }
@@ -135,9 +144,9 @@ function prune(window: SlidingWindow, nowMs: number): readonly number[] {
  * spread.
  */
 export function record(
-  window: SlidingWindow,
+  window: rateLimit.SlidingWindow,
   nowMs: number,
-): readonly [SlidingWindow, boolean] {
+): readonly [rateLimit.SlidingWindow, boolean] {
   const pruned = prune(window, nowMs);
   if (pruned.length < window.limit) {
     return [{ ...window, hits: [...pruned, nowMs] }, true];
@@ -151,7 +160,10 @@ export function record(
  * prunes a local copy to answer but returns no new window. Use it to render a
  * "N requests remaining" affordance without committing a hit.
  */
-export function remaining(window: SlidingWindow, nowMs: number): number {
+export function remaining(
+  window: rateLimit.SlidingWindow,
+  nowMs: number,
+): number {
   const live = prune(window, nowMs).length;
   return Math.max(0, window.limit - live);
 }
@@ -233,21 +245,3 @@ export declare namespace rateLimit {
     readonly limit: number;
   }
 }
-
-/**
- * Internal short name for {@link rateLimit.TokenBucket}; not public — reach for
- * `rateLimit.TokenBucket` instead.
- */
-export type TokenBucket = rateLimit.TokenBucket;
-
-/**
- * Internal short name for {@link rateLimit.SlidingWindow}; not public — reach for
- * `rateLimit.SlidingWindow` instead.
- */
-export type SlidingWindow = rateLimit.SlidingWindow;
-
-/**
- * Internal short name for {@link rateLimit.Config}; not public — reach for
- * `rateLimit.Config` instead.
- */
-export type RateLimitConfig = rateLimit.Config;

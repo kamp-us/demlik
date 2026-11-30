@@ -32,8 +32,8 @@ import type {
 } from "../internal/resilience/deadline";
 import {
   createResilientCall,
-  type ResilientState,
   type RunCmd,
+  type resilientCall,
 } from "../internal/resilience/resilient-call";
 import { toolErrorReason } from "./tool";
 import {
@@ -96,7 +96,7 @@ function keyOfTimerId(id: string): string | null {
 
 /** The per-tool-name slice map the agent Model carries. */
 export type ToolResilienceState = Readonly<
-  Record<string, ResilientState<ToolCall, null>>
+  Record<string, resilientCall.State<ToolCall, null>>
 >;
 
 /**
@@ -224,7 +224,7 @@ export function createToolLadder<TC>(
     s: ToolResilienceState,
     name: string,
     rc: ReturnType<typeof createResilientCall<ToolCall, null>>,
-  ): ResilientState<ToolCall, null> {
+  ): resilientCall.State<ToolCall, null> {
     return s[name] ?? rc.init();
   }
 
@@ -406,9 +406,9 @@ export function createToolLadder<TC>(
  * slice once per tool call for the whole run. PURE.
  */
 function forget(
-  s: ResilientState<ToolCall, null>,
+  s: resilientCall.State<ToolCall, null>,
   key: string,
-): ResilientState<ToolCall, null> {
+): resilientCall.State<ToolCall, null> {
   const { [key]: _settled, ...calls } = s.calls;
   const { [key]: _spent, ...retry } = s.retry;
   return { ...s, calls, retry };
@@ -416,7 +416,7 @@ function forget(
 
 /** The `ToolCall` a key's live phase remembers, or `null`. PURE. */
 function inputOf(
-  s: ResilientState<ToolCall, null>,
+  s: resilientCall.State<ToolCall, null>,
   key: string,
 ): ToolCall | null {
   const call = s.calls[key];
@@ -427,7 +427,7 @@ function inputOf(
 }
 
 /** Any live call in a slice — enough to rebuild the tool's instance. PURE. */
-function firstInput(s: ResilientState<ToolCall, null>): ToolCall | null {
+function firstInput(s: resilientCall.State<ToolCall, null>): ToolCall | null {
   for (const key of Object.keys(s.calls)) {
     const input = inputOf(s, key);
     if (input !== null) return input;

@@ -79,8 +79,8 @@ import {
   type FailMsg,
   liftResilience,
   type ResilientConfig,
-  type ResilientState,
   type RunCmd,
+  type resilientCall,
   type SucceedMsg,
 } from "../resilience/resilient-call";
 
@@ -234,7 +234,7 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
   );
 
   /** The slice this knob owns — resilient-call's slice verbatim. */
-  type State = ResilientState<LlmCall<P>, LlmOk<P, O>>;
+  type State = resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
 
   /** The starting slice — resilient-call's. */
   function init(): State {
@@ -359,15 +359,15 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
  * ships, re-typed for the llm-call slice so consumers wire one import. Pure.
  */
 export function liftLlmCall<
-  S extends { resilience: ResilientState<LlmCall<P>, LlmOk<P, O>> },
+  S extends { resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>> },
   P extends string,
   O extends Record<P, unknown>,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [ResilientState<LlmCall<P>, LlmOk<P, O>>, readonly C[]],
+  result: readonly [resilientCall.State<LlmCall<P>, LlmOk<P, O>>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return liftResilience(state, result);
 }
 
-export type { DeadlineSub, DeadlineExceeded, ResilientState };
+export type { DeadlineSub, DeadlineExceeded };

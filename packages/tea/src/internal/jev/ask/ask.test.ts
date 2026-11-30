@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defineMachine } from "../../../index";
 import { drive } from "../../../testing/promise";
 import { deadlineSub } from "../../resilience/deadline";
-import type { ResilientState } from "../../resilience/resilient-call";
+import type { resilientCall } from "../../resilience/resilient-call";
 import {
   type JevAnswers,
   type JevErr,
@@ -92,7 +92,10 @@ const request: JevRequest<Questions> = {
 // ---------------------------------------------------------------------------
 
 interface HostState {
-  readonly resilience: ResilientState<JevRequest<Questions>, JevOk<Questions>>;
+  readonly resilience: resilientCall.State<
+    JevRequest<Questions>,
+    JevOk<Questions>
+  >;
 }
 type HostMsg =
   | { _tag: "ask"; key: string; content: string; at: number }
@@ -510,7 +513,10 @@ describe("createJevAsk — a named knob", () => {
       rngZero,
     );
     interface JudgeState {
-      readonly judge: ResilientState<JevRequest<Questions>, JevOk<Questions>>;
+      readonly judge: resilientCall.State<
+        JevRequest<Questions>,
+        JevOk<Questions>
+      >;
     }
     type JudgeMsg = { _tag: "ask"; content: string } | JevTimerMsg<"judge">;
     const machine = defineMachine({

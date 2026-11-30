@@ -23,7 +23,7 @@
  *
  * So the slice is exactly *resilient-call's slice + token-refresh's slice*:
  *
- *   { resilience: ResilientState<I,R>, auth: TokenState }
+ *   { resilience: resilientCall.State<I,R>, auth: tokenRefresh.State }
  *
  * and the verb set is *resilient-call's four verbs + `on401`*, precisely the
  * spec's "resilient-call's + `on401(s)` (refresh → retry once)".
@@ -49,7 +49,7 @@
  *
  * ## The two non-negotiables (canon — inherited from both bricks)
  *
- *   - **Durable** — the slice is `ResilientState` (plain data) + `TokenState`
+ *   - **Durable** — the slice is `resilientCall.State` (plain data) + `tokenRefresh.State`
  *     (plain data) + a plain `Record<string, number>` retry budget. All JSON-
  *     serializable, so it survives a Durable Object eviction / reload.
  *   - **Replayable** — every verb returns `readonly [State, Cmd[]]` and never
@@ -86,7 +86,7 @@
  *   run(machine, {
  *     interpret: {
  *       resilient_run: async (cmd, { ok, err }) => …,  // the call itself
- *       refresh_token: async (_cmd, { ok, err }) => …, // mint a Token
+ *       refresh_token: async (_cmd, { ok, err }) => …, // mint a tokenRefresh.Token
  *     },
  *   });
  */
@@ -98,7 +98,6 @@ import type { DeadlineSub } from "../deadline";
 import {
   createResilientCall,
   type FailMsg,
-  type ResilientState,
   type ResilientTimerMsg,
   type RunCmd,
   type resilientCall,
@@ -107,9 +106,6 @@ import {
 import {
   createTokenRefresh,
   refreshTokenCmd,
-  type Token,
-  type TokenRefreshMsg,
-  type TokenState,
   type tokenRefresh,
 } from "../token-refresh";
 
@@ -142,7 +138,7 @@ export type Unauthorized = {
  * sentinel — NEVER a `new Error(...)` — so the slice stays JSON-serializable
  * (an Error object round-trips to `{}` under JSON and carries a stack trace,
  * both of which break the slice's durability invariant once it is persisted
- * into a `Store<S>` and reloaded). Mirrors resilient-call's `DeadlineExceededError`
+ * into a `Store<S>` and reloaded). Mirrors `deadline.ExceededError`'s
  * sentinel discipline. `key` echoes the call that was rejected so a consumer can
  * attribute the failure.
  */
@@ -165,7 +161,7 @@ export type UnauthorizedError = {
  * `onRefreshed`, `installToken`). `I` is the port input type, `R` the result.
  */
 export function createAuthedCall<I, R>(
-  config: AuthedConfig = {},
+  config: authedCall.Config = {},
   rng: () => number = Math.random,
 ) {
   // Delegate ALL call resilience to the root composition. The resilient config
@@ -178,7 +174,7 @@ export function createAuthedCall<I, R>(
   const tr = createTokenRefresh({ skewMs: config.skewMs });
 
   /** The starting slice — both bricks' inits plus empty auth-retry bookkeeping. */
-  function init(): AuthedState<I, R> {
+  function init(): authedCall.State<I, R> {
     return {
       resilience: rc.init(),
       auth: tr.init(),
@@ -188,12 +184,15 @@ export function createAuthedCall<I, R>(
   }
 
   // Rebuild the host record after a resilient-call verb, preserving the auth
-  // dimension. The single seam where a `[ResilientState, Cmd[]]` becomes a
-  // `[AuthedState, Cmd[]]`.
+  // dimension. The single seam where a `[resilientCall.State, Cmd[]]` becomes a
+  // `[authedCall.State, Cmd[]]`.
   function liftResilient(
-    s: AuthedState<I, R>,
-    [resilience, cmds]: readonly [ResilientState<I, R>, readonly RunCmd<I>[]],
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+    s: authedCall.State<I, R>,
+    [resilience, cmds]: readonly [
+      resilientCall.State<I, R>,
+      readonly RunCmd<I>[],
+    ],
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     return [{ ...s, resilience }, cmds];
   }
 
@@ -202,7 +201,10 @@ export function createAuthedCall<I, R>(
   // clear TOGETHER. These two records form a coupled invariant — a call that
   // settles, restarts, or gives up on its 401 dance drops both — so the joint
   // clear lives in one place rather than being open-coded at each site.
-  function clearAuthKey(s: AuthedState<I, R>, key: string): AuthedState<I, R> {
+  function clearAuthKey(
+    s: authedCall.State<I, R>,
+    key: string,
+  ): authedCall.State<I, R> {
     return {
       ...s,
       authRetry: without(s.authRetry, key),
@@ -226,11 +228,11 @@ export function createAuthedCall<I, R>(
    * reactive auth (no proactive refresh) wires nothing extra.
    */
   function attempt(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     key: string,
     input: I,
     at: number,
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const cleared = clearAuthKey(s, key);
     return liftResilient(
       cleared,
@@ -247,9 +249,9 @@ export function createAuthedCall<I, R>(
    * forgotten. PURE.
    */
   function succeed(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: SucceedMsg<R>,
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const settled = clearAuthKey(s, msg.cmd.key);
     const { call, cmds } = rc.settle(settled.resilience, msg);
     return liftResilient(settled, [call, cmds]);
@@ -268,9 +270,9 @@ export function createAuthedCall<I, R>(
    * resilient retry budget on a credential that a plain re-issue cannot fix.
    */
   function fail(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: FailMsg,
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     // If the resilient verb settles this call, forget its auth bookkeeping too.
     const { call: resilience, cmds } = rc.settle(s.resilience, msg);
     const next = settleAuthIfDone(
@@ -307,10 +309,10 @@ export function createAuthedCall<I, R>(
    * PURE — `at` is the instant a terminal 401 settles the call at.
    */
   function on401(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     key: string,
     at: number,
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const spent = s.authRetry[key] ?? 0;
     const call = s.resilience.calls[key];
     // A 401 can arrive while the call is `running` OR after a transient failure
@@ -352,7 +354,10 @@ export function createAuthedCall<I, R>(
    * the parked calls. Split from `onRefreshed` so a consumer can install a token
    * without auto-retrying (e.g. a proactive expiry refresh with nothing parked).
    */
-  function installToken(s: AuthedState<I, R>, token: Token): AuthedState<I, R> {
+  function installToken(
+    s: authedCall.State<I, R>,
+    token: tokenRefresh.Token,
+  ): authedCall.State<I, R> {
     return { ...s, auth: tr.refreshed(s.auth, token) };
   }
 
@@ -370,14 +375,14 @@ export function createAuthedCall<I, R>(
    * a proactive (expiry) refresh with nothing in flight costs nothing.
    */
   function onRefreshed(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     at: number,
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const parked = Object.entries(s.pendingAuthRetry);
     if (parked.length === 0) return [s, []];
 
     let resilience = s.resilience;
-    const cmds: AuthedCmd<I>[] = [];
+    const cmds: authedCall.Cmd<I>[] = [];
     for (const [key, input] of parked) {
       const [next, runCmds] = rc.attempt(resilience, key, input, at);
       resilience = next;
@@ -393,9 +398,9 @@ export function createAuthedCall<I, R>(
    * delegated verb settled the call, forget its auth bookkeeping. PURE.
    */
   function onTimer(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: ResilientTimerMsg | { readonly id: string; readonly atMs: number },
-  ): readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]] {
+  ): readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]] {
     const [resilience, cmds] = rc.onTimer(s.resilience, msg);
     const next = settleAuthIfDone({ ...s, resilience }, undefined, resilience);
     return [next, cmds];
@@ -408,10 +413,10 @@ export function createAuthedCall<I, R>(
   // scan to one key when the verb targeted one (fail); `undefined` scans all
   // (onTimer can settle a deadline on any key).
   function settleAuthIfDone(
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     onlyKey: string | undefined,
-    resilience: ResilientState<I, R>,
-  ): AuthedState<I, R> {
+    resilience: resilientCall.State<I, R>,
+  ): authedCall.State<I, R> {
     const keys = onlyKey !== undefined ? [onlyKey] : Object.keys(s.authRetry);
     let next = s;
     for (const key of keys) {
@@ -431,7 +436,7 @@ export function createAuthedCall<I, R>(
    * refresh is a one-shot Cmd, and the parked-call re-issue is driven by the
    * `refresh_token_ok` Msg, not a timer.
    */
-  function deadlines(s: AuthedState<I, R>): readonly DeadlineSub[] {
+  function deadlines(s: authedCall.State<I, R>): readonly DeadlineSub[] {
     return rc.deadlines(s.resilience);
   }
 
@@ -439,7 +444,7 @@ export function createAuthedCall<I, R>(
    * The built-in `timer` Sub's deps: resilient-call's `timer` over the
    * `resilience` field. Declare `{ _tag: "timer", deps: (s) => ac.timer(s) }`.
    */
-  function timer(s: AuthedState<I, R>) {
+  function timer(s: authedCall.State<I, R>) {
     return rc.timer(s.resilience);
   }
 
@@ -457,7 +462,7 @@ export function createAuthedCall<I, R>(
     onRefreshed,
     onTimer,
     /** token-refresh's call-boundary verb, re-exposed for proactive expiry refresh. */
-    needsRefresh: (s: AuthedState<I, R>, at: number) =>
+    needsRefresh: (s: authedCall.State<I, R>, at: number) =>
       tr.needsRefresh(s.auth, at),
     deadlines,
     timer,
@@ -474,31 +479,16 @@ export type AuthedCall<I, R> = ReturnType<typeof createAuthedCall<I, R>>;
  * rebuild, no clock / RNG.
  */
 export function liftAuthed<
-  S extends { authed: AuthedState<I, R> },
+  S extends { authed: authedCall.State<I, R> },
   I,
   R,
   C extends Cmd,
 >(
   state: S,
-  [slice, cmds]: readonly [AuthedState<I, R>, readonly C[]],
+  [slice, cmds]: readonly [authedCall.State<I, R>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return [{ ...state, authed: slice }, cmds];
 }
-
-/**
- * Re-export the types a consumer wires into their reducer, so the whole
- * composition imports from one subpath.
- */
-export type {
-  ResilientState,
-  TokenState,
-  Token,
-  TokenRefreshMsg,
-  SucceedMsg,
-  FailMsg,
-  ResilientTimerMsg,
-  RunCmd,
-};
 
 // ===========================================================================
 // The concept — ONE export (ADR 0047). Its types ride on it as a type-only
@@ -567,10 +557,3 @@ export declare namespace authedCall {
   /** The two effects this knob emits: resilient-call's run, token-refresh's mint. */
   type Cmd<I> = resilientCall.RunCmd<I> | tokenRefresh.Cmd;
 }
-
-/** Internal short name of `authedCall.Config`. Not public. */
-export type AuthedConfig = authedCall.Config;
-/** Internal short name of `authedCall.State`. Not public. */
-export type AuthedState<I, R> = authedCall.State<I, R>;
-/** Internal short name of `authedCall.Cmd`. Not public. */
-export type AuthedCmd<I> = authedCall.Cmd<I>;

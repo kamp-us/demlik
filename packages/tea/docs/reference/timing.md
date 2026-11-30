@@ -260,7 +260,7 @@ interface Throttled<A extends readonly unknown[]> {
 
 ```ts
 interface ThrottledInput<V> {
-  readonly cache?: TtlCache<V>;
+  readonly cache?: ttlCache.State<V>;
   readonly lastAt: number | null;
   readonly pending: PendingInput<V> | null;
 }

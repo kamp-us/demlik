@@ -871,7 +871,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * compaction is in flight, or when no policy is configured) so the slice stays
    * a flat plain-data record — durable + replayable like every composed wrapper.
    */
-  readonly compaction: ResilientState<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
+  readonly compaction: resilientCall.State<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
   readonly conversation: Conversation<R> | null;
   readonly failure: AgentFailure | null;
   /**
@@ -938,7 +938,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * retire on purpose — that is exactly when a late settle arrives.
    */
   readonly refusedCalls: readonly string[];
-  readonly resilience: ResilientState<LlmCall<P>, LlmOk<P, O>>;
+  readonly resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
   readonly run: MonitoredRunState<Stage>;
   /**
    * The per-tool timeout / retry ladders (#117) — one dedicated resilient-call
@@ -956,7 +956,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * which attempt is out, when the next one is due, and when the budget is spent
    * — which is what has to survive a reload.
    */
-  readonly toolResilience: Readonly<Record<string, ResilientState<ToolCall, null>>>;
+  readonly toolResilience: Readonly<Record<string, resilientCall.State<ToolCall, null>>>;
   readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
   /**
    * The run's running usage total (#332, #354): every brain turn of this RUN

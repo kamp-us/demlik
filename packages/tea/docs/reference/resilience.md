@@ -48,18 +48,18 @@ const authedCall: <I, R>(
    * reactive auth (no proactive refresh) wires nothing extra.
    */
   attempt: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     key: string,
     input: I,
     at: number,
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /**
    * The deadlines this slice waits on — exactly resilient-call's (retry +
    * deadline timers keyed per call). The auth dimension arms NO timers: a
    * refresh is a one-shot Cmd, and the parked-call re-issue is driven by the
    * `refresh_token_ok` Msg, not a timer.
    */
-  deadlines: (s: AuthedState<I, R>) => readonly DeadlineSub[];
+  deadlines: (s: authedCall.State<I, R>) => readonly DeadlineSub[];
   /**
    * Record a NON-auth failure for `key` (a 5xx, a network drop — anything that
    * is not a 401). Delegate to resilient-call's `settle`, which trips the breaker
@@ -71,11 +71,11 @@ const authedCall: <I, R>(
    * resilient retry budget on a credential that a plain re-issue cannot fix.
    */
   fail: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: FailMsg,
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /** The starting slice — both bricks' inits plus empty auth-retry bookkeeping. */
-  init: () => AuthedState<I, R>;
+  init: () => authedCall.State<I, R>;
   /**
    * Fold a freshly minted `token` into the auth slice (delegates to token-
    * refresh's `refreshed`: installs the token, clears `stale`). PURE. Call this
@@ -83,9 +83,9 @@ const authedCall: <I, R>(
    * the parked calls. Split from `onRefreshed` so a consumer can install a token
    * without auto-retrying (e.g. a proactive expiry refresh with nothing parked).
    */
-  installToken: (s: AuthedState<I, R>, token: tokenRefresh.Token) => AuthedState<I, R>;
+  installToken: (s: authedCall.State<I, R>, token: tokenRefresh.Token) => authedCall.State<I, R>;
   /** token-refresh's call-boundary verb, re-exposed for proactive expiry refresh. */
-  needsRefresh: (s: AuthedState<I, R>, at: number) => boolean;
+  needsRefresh: (s: authedCall.State<I, R>, at: number) => boolean;
   /**
    * The auth dimension's one verb: the server rejected `key`'s call as
    * unauthorized. "Refresh → retry once":
@@ -110,10 +110,10 @@ const authedCall: <I, R>(
    * PURE — `at` is the instant a terminal 401 settles the call at.
    */
   on401: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     key: string,
     at: number,
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /**
    * Re-issue every call parked by a 401 now that a fresh token has landed. Runs
    * each parked input back through resilient-call's `attempt` gate (so the
@@ -126,17 +126,17 @@ const authedCall: <I, R>(
    * a proactive (expiry) refresh with nothing in flight costs nothing.
    */
   onRefreshed: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     at: number,
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /**
    * A retry / deadline timer fired — delegate straight to resilient-call. If the
    * delegated verb settled the call, forget its auth bookkeeping. PURE.
    */
   onTimer: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: ResilientTimerMsg | { readonly atMs: number; readonly id: string },
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /** token-refresh's `refresh_token` Cmd def — list it in `cmds`. */
   refresh: CmdDef<"refresh_token", Record<string, never>, tokenRefresh.Token, {
     readonly [detail: string]: unknown;
@@ -157,14 +157,14 @@ const authedCall: <I, R>(
    * forgotten. PURE.
    */
   succeed: (
-    s: AuthedState<I, R>,
+    s: authedCall.State<I, R>,
     msg: SucceedMsg<R>,
-  ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
+  ) => readonly [authedCall.State<I, R>, readonly authedCall.Cmd<I>[]];
   /**
    * The built-in `timer` Sub's deps: resilient-call's `timer` over the
    * `resilience` field. Declare `{ _tag: "timer", deps: (s) => ac.timer(s) }`.
    */
-  timer: (s: AuthedState<I, R>) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
+  timer: (s: authedCall.State<I, R>) => TimerDeps<ResilientTimerMsg<"resilient">> | null;
 }
 
 namespace authedCall {
@@ -319,7 +319,7 @@ namespace circuitBreaker {
 ```ts
 const deadline: {
   /** The `setTimeout`-backed timer `subscribe` is built on. */
-  armTimer: <N extends string | undefined = undefined>() => ArmTimer<DeadlineExceeded<N>>;
+  armTimer: <N extends string | undefined = undefined>() => deadline.ArmTimer<DeadlineExceeded<N>>;
   /** The Msg a deadline dispatches when its `atMs` passes. */
   exceeded: <N extends string | undefined = undefined>(
     id: string,
@@ -361,7 +361,7 @@ const deadline: {
   ) => Dispose;
   /** The `deadline` runner on a host-plugged timer (a Durable Object alarm, a fake timer). */
   subscribeWith: <N extends string | undefined = undefined>(
-    armTimer: ArmTimer<DeadlineExceeded<N>>,
+    armTimer: deadline.ArmTimer<DeadlineExceeded<N>>,
   ) => (
     sub: DeadlinesSub<N>,
     ctx: unknown,
@@ -588,11 +588,11 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * call starts a full budget.
    */
   attempt: (
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     input: I,
     at: number,
-  ) => readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
   /**
    * The deadlines this slice is waiting on: a retry timer for every
    * `waiting_retry` call, and (when the `deadline` brick is configured) an
@@ -600,10 +600,10 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * instant; `timer` arms the soonest. PURE.
    */
   deadlines: (
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
   ) => readonly DeadlineSub<resilientCall.DeadlineNameOf<N>>[];
   /** The starting slice. Bricks not in `config` still get a default value. */
-  init: () => ResilientState<I, R>;
+  init: () => resilientCall.State<I, R>;
   name: N;
   /**
    * A timer fired for some key. Two kinds, disambiguated by the Sub id:
@@ -619,9 +619,9 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * slice's clock, so `timer` re-arms from it. PURE.
    */
   onTimer: (
-    slice: ResilientState<I, R>,
+    slice: resilientCall.State<I, R>,
     msg: { readonly atMs: number; readonly id: string },
-  ) => readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
   /**
    * Re-anchor every live call's charging clock to `at`: the verb a host calls
    * once on the boot path, before any Sub is armed or any attempt re-issued.
@@ -633,7 +633,7 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * absence rather than on the tool's slowness. `remainingMs` — the durable half
    * of the budget — is left exactly as the last live transition set it. PURE.
    */
-  resume: (s: ResilientState<I, R>, at: number) => ResilientState<I, R>;
+  resume: (s: resilientCall.State<I, R>, at: number) => resilientCall.State<I, R>;
   /** The `Cmd.define`d run Cmd; list it in the machine's `cmds`. */
   run: CmdDef<`${N}_run`, { readonly input: I; readonly key: string }, R, {
     readonly [detail: string]: unknown;
@@ -657,7 +657,7 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * cell cannot fold the answer into its Model before the slice has settled —
    * the order that used to leave a call stuck at `running` cannot be written.
    */
-  settle: (s: ResilientState<I, R>, msg: SettleMsg<R, N>) => SettleResult<I, R, N>;
+  settle: (s: resilientCall.State<I, R>, msg: SettleMsg<R, N>) => SettleResult<I, R, N>;
   /**
    * Settle `key` to terminal `failed` with `error` WITHOUT touching the circuit
    * breaker or this key's retry counter. PURE.
@@ -688,11 +688,11 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * since ending a call can change which deadline `timer` counts down to.
    */
   settleFailed: (
-    s: ResilientState<I, R>,
+    s: resilientCall.State<I, R>,
     key: string,
     error: unknown,
     at: number,
-  ) => readonly [ResilientState<I, R>, readonly RunCmd<I, N, R>[]];
+  ) => readonly [resilientCall.State<I, R>, readonly RunCmd<I, N, R>[]];
   /**
    * The built-in `timer` Sub's deps for this slice: the soonest of
    * deadlines, counted down from the slice's `clockMs`, or `null` when
@@ -705,7 +705,7 @@ const resilientCall: (<I, R, N extends string = "resilient">(
    * drops the matching deadline, and the new deps restart the countdown — no
    * manual `clearTimeout`. PURE.
    */
-  timer: (s: ResilientState<I, R>) => TimerDeps<ResilientTimerMsg<N>> | null;
+  timer: (s: resilientCall.State<I, R>) => TimerDeps<ResilientTimerMsg<N>> | null;
 }) & {
   /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */
   readonly cmd: <I, R, N extends string = "resilient">(
@@ -1283,7 +1283,7 @@ namespace tokenRefresh {
 ```ts
 const ttlCache: {
   /** Physically drop every entry expired at `nowMs`. */
-  evictExpired: <V>(cache: TtlCache<V>, nowMs: number) => TtlCache<V>;
+  evictExpired: <V>(cache: ttlCache.State<V>, nowMs: number) => ttlCache.State<V>;
   /** The `subs` entry for an eviction tick on the cache named `name`. */
   evictionSub: (
     name: string,
@@ -1300,21 +1300,21 @@ const ttlCache: {
     readonly deps: (state: unknown) => ttlCache.EvictionDeps | null | undefined;
   };
   /** The cached `value` for `key` iff present AND unexpired at `nowMs`. */
-  get: <V>(cache: TtlCache<V>, key: string, nowMs: number) => V | undefined;
+  get: <V>(cache: ttlCache.State<V>, key: string, nowMs: number) => V | undefined;
   /** True iff `key` is present AND unexpired at `nowMs`. */
-  has: <V>(cache: TtlCache<V>, key: string, nowMs: number) => boolean;
+  has: <V>(cache: ttlCache.State<V>, key: string, nowMs: number) => boolean;
   /** Create an empty cache. */
-  init: <V>() => TtlCache<V>;
+  init: <V>() => ttlCache.State<V>;
   /** Drop `key` regardless of expiry. */
-  remove: <V>(cache: TtlCache<V>, key: string) => TtlCache<V>;
+  remove: <V>(cache: ttlCache.State<V>, key: string) => ttlCache.State<V>;
   /** Write `key → value` with an absolute expiry of `nowMs + ttlMs`. */
   set: <V>(
-    cache: TtlCache<V>,
+    cache: ttlCache.State<V>,
     key: string,
     value: V,
     nowMs: number,
     ttlMs: number,
-  ) => TtlCache<V>;
+  ) => ttlCache.State<V>;
   /**
    * The `cache` runner for the eviction Sub. Hand it to `run`:
    * `run(machine, { subscribe: { cache: ttlCache.subscribe } })`.

@@ -1,9 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  type CircuitPolicy,
-  type CircuitState,
   canPass,
+  type circuitBreaker,
   defaultCircuitPolicy,
   initCircuit,
   onFailure,
@@ -11,7 +10,7 @@ import {
 } from "./index";
 
 // A small, explicit policy so the thresholds in assertions are obvious.
-const policy: CircuitPolicy = {
+const policy: circuitBreaker.Policy = {
   failureThreshold: 3,
   cooldownMs: 1000,
   halfOpenMaxProbes: 2,
@@ -25,7 +24,7 @@ describe("initCircuit", () => {
 
 describe("closed → open trip", () => {
   it("trips to open after exactly failureThreshold failures", () => {
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     // First two failures keep it closed, incrementing the count.
     s = onFailure(s, policy, 0);
     expect(s).toEqual({ phase: "closed", failures: 1 });
@@ -37,7 +36,7 @@ describe("closed → open trip", () => {
   });
 
   it("resets the failure count on a success before the threshold", () => {
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     s = onFailure(s, policy, 0);
     s = onFailure(s, policy, 0);
     expect(s).toEqual({ phase: "closed", failures: 2 });
@@ -55,7 +54,7 @@ describe("closed → open trip", () => {
 
 describe("open phase fast-fails within cooldown", () => {
   it("rejects calls while open and the cooldown has not elapsed", () => {
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     // 999ms < cooldownMs (1000) → still cooling down.
     const [next, allowed] = canPass(open, policy, 1999);
     expect(allowed).toBe(false);
@@ -63,7 +62,7 @@ describe("open phase fast-fails within cooldown", () => {
   });
 
   it("onFailure / onSuccess on open leave it unchanged", () => {
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     expect(onFailure(open, policy, 5000)).toEqual(open);
     expect(onSuccess(open, policy)).toEqual(open);
   });
@@ -71,7 +70,7 @@ describe("open phase fast-fails within cooldown", () => {
 
 describe("open → half_open after cooldown", () => {
   it("transitions to half_open and admits a probe once cooldown elapses", () => {
-    const open: CircuitState = { phase: "open", openedAtMs: 1000 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 1000 };
     // Exactly cooldownMs later → half-open cutoff admits the first probe.
     const [next, allowed] = canPass(open, policy, 2000);
     expect(allowed).toBe(true);
@@ -81,7 +80,7 @@ describe("open → half_open after cooldown", () => {
 
 describe("half_open resolution", () => {
   it("closes the breaker on a probe success", () => {
-    const halfOpen: CircuitState = { phase: "half_open", probes: 1 };
+    const halfOpen: circuitBreaker.State = { phase: "half_open", probes: 1 };
     expect(onSuccess(halfOpen, policy)).toEqual({
       phase: "closed",
       failures: 0,
@@ -89,7 +88,7 @@ describe("half_open resolution", () => {
   });
 
   it("re-opens and resets the cooldown clock on a probe failure", () => {
-    const halfOpen: CircuitState = { phase: "half_open", probes: 1 };
+    const halfOpen: circuitBreaker.State = { phase: "half_open", probes: 1 };
     // Re-open is stamped with the new nowMs — the cooldown restarts from here.
     expect(onFailure(halfOpen, policy, 4242)).toEqual({
       phase: "open",
@@ -99,7 +98,7 @@ describe("half_open resolution", () => {
 
   it("caps admitted probes at halfOpenMaxProbes", () => {
     // Drive open → half_open(1), then admit up to the cap (2), then fast-fail.
-    const open: CircuitState = { phase: "open", openedAtMs: 0 };
+    const open: circuitBreaker.State = { phase: "open", openedAtMs: 0 };
     let [s, allowed] = canPass(open, policy, 1000);
     expect(allowed).toBe(true);
     expect(s).toEqual({ phase: "half_open", probes: 1 });
@@ -118,7 +117,7 @@ describe("half_open resolution", () => {
 
 describe("full recovery cycle", () => {
   it("closed → open → half_open → closed end to end", () => {
-    let s: CircuitState = initCircuit();
+    let s: circuitBreaker.State = initCircuit();
     // Trip it.
     s = onFailure(s, policy, 0);
     s = onFailure(s, policy, 0);
@@ -140,15 +139,15 @@ describe("full recovery cycle", () => {
 
 describe("no input mutation", () => {
   it("onSuccess / onFailure / canPass never mutate their input state", () => {
-    const closed: CircuitState = Object.freeze({
+    const closed: circuitBreaker.State = Object.freeze({
       phase: "closed",
       failures: 2,
     });
-    const open: CircuitState = Object.freeze({
+    const open: circuitBreaker.State = Object.freeze({
       phase: "open",
       openedAtMs: 1000,
     });
-    const halfOpen: CircuitState = Object.freeze({
+    const halfOpen: circuitBreaker.State = Object.freeze({
       phase: "half_open",
       probes: 1,
     });
@@ -197,12 +196,12 @@ describe("property: open within cooldown always rejects", () => {
         ) => {
           // Force elapsed strictly below the cooldown so the precondition holds.
           const elapsed = elapsedRaw % cooldownMs;
-          const p: CircuitPolicy = {
+          const p: circuitBreaker.Policy = {
             cooldownMs,
             failureThreshold,
             halfOpenMaxProbes,
           };
-          const open: CircuitState = { phase: "open", openedAtMs };
+          const open: circuitBreaker.State = { phase: "open", openedAtMs };
           const nowMs = openedAtMs + elapsed;
           const [next, allowed] = canPass(open, p, nowMs);
           // Precondition: nowMs - openedAtMs < cooldownMs. Postcondition: rejected,

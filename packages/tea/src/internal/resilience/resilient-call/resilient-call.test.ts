@@ -8,14 +8,13 @@ import type {
   TimedRetryState,
 } from "../../../retry-backoff";
 import { bindMachine } from "../../../testing";
-import { deadlineExceeded, deadlineSub } from "../deadline";
+import { type deadline, deadlineExceeded, deadlineSub } from "../deadline";
 import {
   createResilientCall,
-  type DeadlineExceededError,
   type FailMsg,
-  type ResilientState,
   type ResilientTimerMsg,
   type RunCmd,
+  type resilientCall,
   type SucceedMsg,
 } from "./index";
 
@@ -26,7 +25,7 @@ import {
 // ---------------------------------------------------------------------------
 
 interface HostState {
-  readonly resilience: ResilientState<string, string>;
+  readonly resilience: resilientCall.State<string, string>;
 }
 type HostMsg =
   | { _tag: "attempt"; key: string; input: string; at: number }
@@ -987,7 +986,7 @@ describe("createResilientCall — properties", () => {
               _tag: "deadline_exceeded",
               id: `resilient:deadline:${key}`,
               atMs: at + 5_000,
-            } satisfies DeadlineExceededError);
+            } satisfies deadline.ExceededError);
           }
           return true;
         },
@@ -1119,7 +1118,7 @@ describe("createResilientCall — wired end-to-end: breaker recovers (defect 1)"
 
   // The wired host: input string, result string. Drives the real verbs.
   interface WState {
-    readonly resilience: ResilientState<string, string>;
+    readonly resilience: resilientCall.State<string, string>;
   }
   type WMsg =
     | { _tag: "attempt"; key: string; input: string; at: number }
@@ -1327,7 +1326,7 @@ describe("createResilientCall — duration-bounded retry (the outage budget)", (
   // Fold one failure at `at` through `fail`, returning the new slice.
   const failAt = (
     rc: ReturnType<typeof createResilientCall<string, string>>,
-    s: ResilientState<string, string>,
+    s: resilientCall.State<string, string>,
     at: number,
   ) =>
     pair(
@@ -1446,7 +1445,7 @@ describe("createResilientCall — wired end-to-end: duration-bounded outage", ()
     const callAt: number[] = [];
 
     interface DState {
-      readonly resilience: ResilientState<string, string>;
+      readonly resilience: resilientCall.State<string, string>;
     }
     type DMsg =
       | { _tag: "attempt"; key: string; input: string; at: number }
@@ -1551,8 +1550,8 @@ describe("createResilientCall — two named knobs in one machine", () => {
   }
 
   interface TwoState {
-    readonly jev: ResilientState<string, Answer>;
-    readonly llm: ResilientState<string, Draft>;
+    readonly jev: resilientCall.State<string, Answer>;
+    readonly llm: resilientCall.State<string, Draft>;
   }
   type TwoMsg =
     | { _tag: "ask"; key: string; input: string; at: number }

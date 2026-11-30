@@ -11,7 +11,7 @@ import * as barrel from "./index";
 export type GoneState = barrel.ResilientState<string, string>;
 
 describe("@demlik/tea/jev — one declaration of the slice", () => {
-  it("does not export ResilientState", () => {
+  it("does not export the old state alias", () => {
     expect(barrel).not.toHaveProperty("ResilientState");
   });
 });

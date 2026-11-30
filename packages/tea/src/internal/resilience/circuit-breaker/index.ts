@@ -89,14 +89,14 @@
  * admit a single probe before deciding. Tuned for guarding a network backend;
  * override per call site rather than mutating this shared const.
  */
-export const defaultCircuitPolicy: CircuitPolicy = {
+export const defaultCircuitPolicy: circuitBreaker.Policy = {
   failureThreshold: 5,
   cooldownMs: 30_000,
   halfOpenMaxProbes: 1,
 };
 
 /** The starting state: closed with zero recorded failures. */
-export function initCircuit(): CircuitState {
+export function initCircuit(): circuitBreaker.State {
   return { phase: "closed", failures: 0 };
 }
 
@@ -111,9 +111,9 @@ export function initCircuit(): CircuitState {
  *                   not silently un-trip the breaker. See module header note ¹.
  */
 export function onSuccess(
-  state: CircuitState,
-  _policy: CircuitPolicy,
-): CircuitState {
+  state: circuitBreaker.State,
+  _policy: circuitBreaker.Policy,
+): circuitBreaker.State {
   switch (state.phase) {
     case "closed":
       // Already closed at 0 → return the same shape (cheap; the consumer's
@@ -141,10 +141,10 @@ export function onSuccess(
  *                   failures. See module header note ¹.
  */
 export function onFailure(
-  state: CircuitState,
-  policy: CircuitPolicy,
+  state: circuitBreaker.State,
+  policy: circuitBreaker.Policy,
   nowMs: number,
-): CircuitState {
+): circuitBreaker.State {
   switch (state.phase) {
     case "closed": {
       const failures = state.failures + 1;
@@ -187,10 +187,10 @@ export function onFailure(
  * `openedAtMs`. See the module header's probe-admission note.
  */
 export function canPass(
-  state: CircuitState,
-  policy: CircuitPolicy,
+  state: circuitBreaker.State,
+  policy: circuitBreaker.Policy,
   nowMs: number,
-): readonly [CircuitState, boolean] {
+): readonly [circuitBreaker.State, boolean] {
   switch (state.phase) {
     case "closed":
       return [state, true];
@@ -308,12 +308,3 @@ export declare namespace circuitBreaker {
     | { readonly phase: "open"; readonly openedAtMs: number }
     | { readonly phase: "half_open"; readonly probes: number };
 }
-
-/** Internal short name for {@link circuitBreaker.State} — not public. */
-export type CircuitState = circuitBreaker.State;
-
-/** Internal short name for {@link circuitBreaker.Policy} — not public. */
-export type CircuitPolicy = circuitBreaker.Policy;
-
-/** Internal short name for {@link circuitBreaker.Config} — not public. */
-export type CircuitConfig = circuitBreaker.Config;

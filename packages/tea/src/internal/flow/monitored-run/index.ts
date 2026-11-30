@@ -215,7 +215,7 @@ interface RunCore<Stage> {
 /**
  * The slice — a discriminated union on `phase` so each phase carries ONLY its
  * own data and impossible combinations are unrepresentable (pattern 11), the
- * same idiom the sibling `CircuitState` / `PaginatorState` / `RunFailure` follow:
+ * same idiom the sibling `circuitBreaker.State` / `PaginatorState` / `RunFailure` follow:
  *
  *   - `idle`    — created but never started. Carries no `runId` (identity is
  *                 host-minted at `start`) and no `failure`: "not started" is its

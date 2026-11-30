@@ -378,7 +378,7 @@ interface PaginatedWalkConfig<Cursor, Page, EmittedCmd extends Cmd> {
 
 ```ts
 interface PaginatedWalkState<Cursor, Page> {
-  readonly resilience: ResilientState<Cursor, Page>;
+  readonly resilience: resilientCall.State<Cursor, Page>;
   readonly walk: PaginatorState<Cursor>;
 }
 ```

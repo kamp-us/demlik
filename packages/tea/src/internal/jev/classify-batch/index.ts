@@ -78,7 +78,6 @@ import {
 } from "../../flow/batch-window";
 import { createFanOut, type FanOutState } from "../../flow/fan-out";
 import {
-  type CacheEvictionSub,
   cacheEvictionSub,
   cacheEvictionSubscribe,
   get as cacheGet,
@@ -86,7 +85,7 @@ import {
   set as cacheSet,
   evictExpired,
   initCache,
-  type TtlCache,
+  type ttlCache,
 } from "../../resilience/cache";
 import {
   DEFAULT_JEV_MODEL,
@@ -224,7 +223,7 @@ export interface ClassifyBatchState<I, C extends string> {
   /** The in-flight batches — `../../flow/fan-out`'s slice. */
   readonly fanOut: FanOutState<Batch<I>, JevOk<ItemQuestions<C>>>;
   /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: TtlCache<ItemAnswer<C>>;
+  readonly cache: ttlCache.State<ItemAnswer<C>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
 }
@@ -536,7 +535,7 @@ export function createClassifyBatch<I, C extends string>(
     id = "jev-classify-batch",
   ): readonly DepKeyedSub<
     Model,
-    TimerSub<BatchWindowExpired> | CacheEvictionSub
+    TimerSub<BatchWindowExpired> | ttlCache.EvictionSub
   >[] {
     const flush: DepKeyedSub<Model, TimerSub<BatchWindowExpired>> = {
       _tag: "timer",

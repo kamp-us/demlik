@@ -46,7 +46,7 @@ import { fromInterval } from "../../../subs";
 import type { SubscribeHandler } from "../../../subs/types";
 
 /** Create an empty cache. */
-export function initCache<V>(): TtlCache<V> {
+export function initCache<V>(): ttlCache.State<V> {
   return { entries: {} };
 }
 
@@ -56,7 +56,7 @@ export function initCache<V>(): TtlCache<V> {
  * matching `/idempotency` and `/rate-limit`'s window-edge cutoff — a value
  * cached at `t` with a `ttlMs` lifetime is gone at exactly `t + ttlMs`.
  */
-function isExpired<V>(entry: CacheEntry<V>, nowMs: number): boolean {
+function isExpired<V>(entry: ttlCache.Entry<V>, nowMs: number): boolean {
   return nowMs >= entry.expiresAtMs;
 }
 
@@ -67,7 +67,7 @@ function isExpired<V>(entry: CacheEntry<V>, nowMs: number): boolean {
  * drops it. PURE — reads only, never mutates.
  */
 export function get<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   nowMs: number,
 ): V | undefined {
@@ -81,7 +81,7 @@ export function get<V>(
  * `get` for callers that only need presence, not the value. PURE.
  */
 export function has<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   nowMs: number,
 ): boolean {
@@ -97,13 +97,13 @@ export function has<V>(
  * untouched (a fresh shallow copy of `entries`).
  */
 export function set<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   key: string,
   value: V,
   nowMs: number,
   ttlMs: number,
-): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = { ...cache.entries };
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = { ...cache.entries };
   nextEntries[key] = { value, expiresAtMs: nowMs + ttlMs };
   return { ...cache, entries: nextEntries };
 }
@@ -113,8 +113,11 @@ export function set<V>(
  * untouched. Removing an absent key returns an equivalent cache (the shallow
  * copy still happens, but no entry is dropped).
  */
-export function remove<V>(cache: TtlCache<V>, key: string): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = { ...cache.entries };
+export function remove<V>(
+  cache: ttlCache.State<V>,
+  key: string,
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = { ...cache.entries };
   delete nextEntries[key];
   return { ...cache, entries: nextEntries };
 }
@@ -127,10 +130,10 @@ export function remove<V>(cache: TtlCache<V>, key: string): TtlCache<V> {
  * correctness one. PURE — the input cache is never mutated.
  */
 export function evictExpired<V>(
-  cache: TtlCache<V>,
+  cache: ttlCache.State<V>,
   nowMs: number,
-): TtlCache<V> {
-  const nextEntries: Record<string, CacheEntry<V>> = {};
+): ttlCache.State<V> {
+  const nextEntries: Record<string, ttlCache.Entry<V>> = {};
   for (const [key, entry] of Object.entries(cache.entries)) {
     if (isExpired(entry, nowMs)) continue;
     nextEntries[key] = entry;
@@ -159,7 +162,7 @@ export function evictExpired<V>(
 // ---------------------------------------------------------------------------
 
 /** Construct a `cache_evict` Msg for the cache identified by `id`. */
-export function cacheEvictMsg(id: string): CacheEvictMsg {
+export function cacheEvictMsg(id: string): ttlCache.EvictMsg {
   return { _tag: "cache_evict", id };
 }
 
@@ -177,7 +180,7 @@ export function cacheEvictMsg(id: string): CacheEvictMsg {
 export function cacheEvictionSub(
   name: string,
   everyMs: number,
-): DepKeyedSub<unknown, CacheEvictionSub> {
+): DepKeyedSub<unknown, ttlCache.EvictionSub> {
   return { _tag: "cache", deps: () => ({ name, intervalMs: everyMs }) };
 }
 
@@ -192,8 +195,8 @@ export function cacheEvictionSub(
  * the interval when the Sub stops.
  */
 export const cacheEvictionSubscribe: SubscribeHandler<
-  CacheEvictionSub,
-  CacheEvictMsg,
+  ttlCache.EvictionSub,
+  ttlCache.EvictMsg,
   unknown
 > = fromInterval((sub) => cacheEvictMsg(sub.deps.name));
 
@@ -294,21 +297,3 @@ export declare namespace ttlCache {
     readonly id: string;
   }
 }
-
-/** Internal short name for {@link ttlCache.Entry} — not public. */
-export type CacheEntry<V> = ttlCache.Entry<V>;
-
-/** Internal short name for {@link ttlCache.State} — not public. */
-export type TtlCache<V> = ttlCache.State<V>;
-
-/** Internal short name for {@link ttlCache.Config} — not public. */
-export type CacheConfig = ttlCache.Config;
-
-/** Internal short name for {@link ttlCache.EvictionDeps} — not public. */
-export type CacheEvictionDeps = ttlCache.EvictionDeps;
-
-/** Internal short name for {@link ttlCache.EvictionSub} — not public. */
-export type CacheEvictionSub = ttlCache.EvictionSub;
-
-/** Internal short name for {@link ttlCache.EvictMsg} — not public. */
-export type CacheEvictMsg = ttlCache.EvictMsg;

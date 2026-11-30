@@ -119,7 +119,6 @@ import {
   type LlmCall,
   type LlmOk,
   type LlmRunCmd,
-  type ResilientState,
 } from "../internal/llm-call";
 import {
   type DeadlineSub,
@@ -127,7 +126,10 @@ import {
   deadlinesSub,
   subscribeDeadline,
 } from "../internal/resilience/deadline";
-import { createResilientCall } from "../internal/resilience/resilient-call";
+import {
+  createResilientCall,
+  type resilientCall,
+} from "../internal/resilience/resilient-call";
 import { MsgType } from "../protocol";
 import {
   type AgentCompactErrMsg,
@@ -540,7 +542,7 @@ export function createAgent<
   }
 
   /** The dedicated compaction round-trip's resilient slice type (#85, design B1). */
-  type CompactionSlice = ResilientState<
+  type CompactionSlice = resilientCall.State<
     LlmCall<CompactionPurpose>,
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
