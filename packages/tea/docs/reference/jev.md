@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/jev";
 ```
 
-## Exports (62)
+## Exports (61)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -73,7 +73,6 @@ import { … } from "@demlik/tea/jev";
 | [`liftJevAsk`](#liftJevAsk) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience` — resilient-call's convenience, re-typed for this module's slice so a consumer wires one import. |
 | [`offlineJevAnswer`](#offlineJevAnswer) | Function | battery | The outcome with no network at all: the fallback's answer, or its refusal, or `no_answer_path` when there is no fallback. |
 | [`parseAnswers`](#parseAnswers) | Function | battery | Turn an `unknown` response body into the typed answers for `questions`, or into one `JevErr`. |
-| [`ResilientState`](#ResilientState) | Type | battery | The slice a resilient call owns: a flat record of its bricks' states and its calls, plain data you keep in your Model. |
 
 ## Declarations
 
@@ -955,12 +954,4 @@ function parseAnswers<Q extends Readonly<Record<string, JevQuestion>>>(
   questions: Q,
   body: unknown,
 ): JevParse<Q>
-```
-
-<a id="ResilientState"></a>
-
-### `ResilientState`
-
-```ts
-type ResilientState<I, R> = resilientCall.State<I, R>
 ```
