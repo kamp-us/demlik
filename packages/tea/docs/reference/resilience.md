@@ -1315,6 +1315,11 @@ const ttlCache: {
     nowMs: number,
     ttlMs: number,
   ) => TtlCache<V>;
+  /**
+   * The `cache` runner for the eviction Sub. Hand it to `run`:
+   * `run(machine, { subscribe: { cache: ttlCache.subscribe } })`.
+   */
+  subscribe: SubscribeHandler<ttlCache.EvictionSub, ttlCache.EvictMsg, unknown>;
 }
 
 namespace ttlCache {
@@ -1363,5 +1368,17 @@ namespace ttlCache {
    * Sub convention (canon §2.5 / naming-style).
    */
   type EvictionSub = Sub<"cache", ttlCache.EvictionDeps>
+
+  /**
+   * The Msg the eviction Sub dispatches each tick. `id` is the cache's name so a
+   * consumer with multiple caches can route the tick to the matching cache. The
+   * reducer reads `Date.now()`-free time by stamping `nowMs` itself at the Sub
+   * boundary if needed; the canonical reducer cell is
+   * `cache_evict: (s) => [{ ...s, cache: ttlCache.evictExpired(s.cache, nowMs) }, []]`.
+   */
+  interface EvictMsg {
+    readonly _tag: "cache_evict";
+    readonly id: string;
+  }
 }
 ```

@@ -294,7 +294,7 @@ function createClassifyBatch<I, C extends string>(
    * to `run` as `subscribe`: the cache's eviction tick.
    */
   subscribers: () => {
-    cache: SubscribeHandler<ttlCache.EvictionSub, CacheEvictMsg, unknown>;
+    cache: SubscribeHandler<ttlCache.EvictionSub, ttlCache.EvictMsg, unknown>;
   };
 }
 ```
