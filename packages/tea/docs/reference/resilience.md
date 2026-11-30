@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/resilience";
 ```
 
-## Exports (50)
+## Exports (42)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -21,19 +21,14 @@ import { … } from "@demlik/tea/resilience";
 | [`circuitBreaker`](#circuitBreaker) | Variable and namespace | battery | The circuit breaker as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
 | [`createAuthedCall`](#createAuthedCall) | Function | battery | Build an authed-call knob from `config`. |
 | [`createResilientCall`](#createResilientCall) | Function | battery | Build a resilient-call knob from `config`. |
-| [`createTokenRefresh`](#createTokenRefresh) | Function | battery | The knob: hand it a config, get back the slice initializer and the pure verbs, plus the `refresh_token` Cmd def (`run`) to list in `cmds`. |
 | [`deadline`](#deadline) | Variable and namespace | battery | Absolute wall-clock deadlines as plain data and one `deadline` Sub. |
 | [`DeadlineNameOf`](#DeadlineNameOf) | Type | battery | The name a deadline carries for the `N` family — `undefined` for the default family (no name at all, so the bare literal is dispatched), the name itself otherwise. |
 | [`DEFAULT_RESILIENT_NAME`](#DEFAULT_RESILIENT_NAME) | Variable | battery | The family every unnamed knob speaks: `resilient_run` / `resilient_run_ok` / `resilient_run_err`. |
 | [`DefaultResilientName`](#DefaultResilientName) | Type | battery | The Msg-name family a resilient call uses when it is given no name: `resilient`. |
 | [`FailMsg`](#FailMsg) | Type | battery | The Msg the engine mints when a resilient call's handler fails: `<name>_run_err`, carrying the Cmd and the error. |
-| [`initTokenRefresh`](#initTokenRefresh) | Function | battery | The starting slice: no token held, not stale. |
 | [`liftAuthed`](#liftAuthed) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.authed`. |
 | [`liftResilience`](#liftResilience) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`. |
 | [`rateLimit`](#rateLimit) | Variable and namespace | battery | The rate-limit battery: a token bucket that smooths bursts and a sliding window that is exact at the edge, both as pure state plus ops over a clock the caller injects. |
-| [`refreshToken`](#refreshToken) | Variable | battery | The Cmd this knob emits to ask the runtime to mint a fresh token. |
-| [`refreshTokenCmd`](#refreshTokenCmd) | Function | battery | Construct a `refresh_token` Cmd. |
-| [`RefreshTokenCmd`](#RefreshTokenCmd) | Type | battery | The `refresh_token` Cmd value that `refreshTokenCmd` builds. |
 | [`ResilientConfig`](#ResilientConfig) | Interface | battery | The resilience knob. |
 | [`ResilientDeadlineType`](#ResilientDeadlineType) | Type | battery | The deadline Msg tag this knob's timers dispatch, derived from its name the same way the settle Msgs are. |
 | [`ResilientErrType`](#ResilientErrType) | Type | battery | The failure settle Msg's `_tag` for the `N` family — minted by the engine. |
@@ -52,13 +47,10 @@ import { … } from "@demlik/tea/resilience";
 | [`SettleOutcome`](#SettleOutcome) | Type | battery | How a settled call ended — the third thing `settle` hands back, and the only place the port's value can be read from. |
 | [`SettleResult`](#SettleResult) | Interface | battery | What `settle` returns: the settled slice, the Cmds it emitted, and the SettleOutcome. |
 | [`SucceedMsg`](#SucceedMsg) | Type | battery | The settle Msgs the engine mints from a run handler's outcome: `<name>_run_ok` carrying the handler's `value`, `<name>_run_err` carrying its declared `error`. |
-| [`Token`](#Token) | Interface | battery | A minted credential: the opaque `value` to send on the wire, and the absolute `expiresAt` (epoch milliseconds — the `Date.now()` scale) the issuer stamped it with. |
-| [`TokenRefresh`](#TokenRefresh) | Type | battery | The shape `createTokenRefresh` returns — useful for typing a held knob. |
-| [`TokenRefreshConfig`](#TokenRefreshConfig) | Interface | battery | Pure configuration — the knob's only field. |
-| [`TokenRefreshedMsg`](#TokenRefreshedMsg) | Type | battery | The Msg the engine mints when the `refresh_token` handler returns `ok(token)`: `value` is the freshly minted `Token`. |
-| [`TokenRefreshFailedMsg`](#TokenRefreshFailedMsg) | Type | battery | The Msg the engine mints when the handler returns `err({ _tag: "token_refresh_failed", … })` — errors are data, never swallowed. |
-| [`TokenRefreshMsg`](#TokenRefreshMsg) | Type | battery | The two Msgs a refresh can settle with. |
-| [`TokenState`](#TokenState) | Interface | battery | The token slice this knob owns — the Model field a consumer spreads in via `init()`. |
+| [`Token`](#Token) | Type | battery | Internal short name of `tokenRefresh.Token`. |
+| [`tokenRefresh`](#tokenRefresh) | Variable and namespace | battery | A credential's lifecycle as plain data and pure verbs. |
+| [`TokenRefreshMsg`](#TokenRefreshMsg) | Type | battery | Internal short name of `tokenRefresh.Msg`. |
+| [`TokenState`](#TokenState) | Type | battery | Internal short name of `tokenRefresh.State`. |
 | [`ttlCache`](#ttlCache) | Variable and namespace | battery | The TTL cache as one name: `@demlik/tea/resilience` exports this object and nothing else for the concept (ADR 0047), so one import carries the whole brick. |
 | [`Unauthorized`](#Unauthorized) | Type | battery | Every Msg the knob's verbs fold. |
 | [`UnauthorizedError`](#UnauthorizedError) | Type | battery | The plain-data error a 401 we cannot fix settles with. |
@@ -95,7 +87,7 @@ type AuthedConfig = ResilientConfig & TokenRefreshConfig
 
 ```ts
 interface AuthedState<I, R> {
-  readonly auth: TokenState;
+  readonly auth: tokenRefresh.State;
   readonly authRetry: Readonly<Record<string, number>>;
   readonly pendingAuthRetry: Readonly<Record<string, I>>;
   readonly resilience: ResilientState<I, R>;
@@ -304,7 +296,7 @@ function createAuthedCall<I, R>(
    * the parked calls. Split from `onRefreshed` so a consumer can install a token
    * without auto-retrying (e.g. a proactive expiry refresh with nothing parked).
    */
-  installToken: (s: AuthedState<I, R>, token: Token) => AuthedState<I, R>;
+  installToken: (s: AuthedState<I, R>, token: tokenRefresh.Token) => AuthedState<I, R>;
   /** token-refresh's call-boundary verb, re-exposed for proactive expiry refresh. */
   needsRefresh: (s: AuthedState<I, R>, at: number) => boolean;
   /**
@@ -359,7 +351,7 @@ function createAuthedCall<I, R>(
     msg: ResilientTimerMsg | { readonly atMs: number; readonly id: string },
   ) => readonly [AuthedState<I, R>, readonly AuthedCmd<I>[]];
   /** token-refresh's `refresh_token` Cmd def — list it in `cmds`. */
-  refresh: CmdDef<"refresh_token", Record<string, never>, Token, {
+  refresh: CmdDef<"refresh_token", Record<string, never>, tokenRefresh.Token, {
     readonly [detail: string]: unknown;
     readonly _tag: "token_refresh_failed";
   }>;
@@ -548,97 +540,6 @@ function createResilientCall<I, R, N extends string = "resilient">(
    * manual `clearTimeout`. PURE.
    */
   timer: (s: ResilientState<I, R>) => TimerDeps<ResilientTimerMsg<N>> | null;
-}
-```
-
-<a id="createTokenRefresh"></a>
-
-### `createTokenRefresh`
-
-```ts
-function createTokenRefresh(
-  config?: TokenRefreshConfig,
-): {
-  /**
-   * The verb a consumer calls at the call boundary: "make sure I have a fresh
-   * credential before the next request." PURE — returns `[next, cmds]`. When a
-   * refresh is due (`needsRefresh(state, at)`), emits a single `refresh_token`
-   * Cmd; otherwise emits none. The slice is returned UNCHANGED in both branches
-   * — the refresh itself is async and lands later via `refreshed`, so there is
-   * no in-flight phase to record here. (A consumer that wants single-flight —
-   * "don't fire a second refresh while one is pending" — layers that in their
-   * own reducer, e.g. by tracking a pending flag; this brick stays minimal and
-   * lets the consumer own that policy.)
-   *
-   * The `at` is the caller's stamped clock reading (epoch ms), never read here —
-   * keeping the verb pure and `replay`-able.
-   */
-  ensureFresh: (
-    state: TokenState,
-    at: number,
-  ) => readonly [TokenState, readonly CmdValue<"refresh_token", Record<string, never>, Token, {
-    readonly [detail: string]: unknown;
-    readonly _tag: "token_refresh_failed";
-  }>[]];
-  /** The slice initializer — spread into the consumer's `init`. */
-  init: () => TokenState;
-  /**
-   * Whether the held token must be refreshed before the next guarded call, at
-   * the injected instant `at` (epoch ms). PURE — reads only, no clock, no
-   * mutation. True iff ANY of:
-   *
-   *   - no token is held (`token === null`) — nothing to present;
-   *   - the token was marked `stale` by a 401 — the server disagrees with the
-   *     client's belief that it is valid;
-   *   - the token's `expiresAt` is not a finite number (`NaN` / `±Infinity`) —
-   *     a miswired issuer or a corrupted slice; we cannot reason about when it
-   *     lapses, so we fail SAFE toward minting a fresh one rather than letting
-   *     `at >= NaN` (always `false`) or `at >= Infinity` (always `false`) mask
-   *     a broken expiry as "fresh forever";
-   *   - the token is at or past its skewed expiry (`at >= expiresAt - skewMs`)
-   *     — the proactive refresh-ahead window has opened.
-   *
-   * The expiry cutoff is half-open (`>=`), matching the window edges in
-   * `rate-limit` / `cache` / `circuit-breaker`: a token minted to expire at `t`
-   * with zero skew is considered due at exactly `t`.
-   */
-  needsRefresh: (state: TokenState, at: number) => boolean;
-  /**
-   * Mark the held token unusable because a request the client believed valid
-   * came back 401. PURE — returns a new slice; the input is never mutated.
-   * Sets `stale` regardless of `expiresAt`, so the next `needsRefresh` returns
-   * true even when the clock still says the token is fine. The token VALUE is
-   * kept (not nulled) — it is the consumer's last-known credential until a
-   * refresh replaces it, and keeping it lets observability show what was
-   * rejected.
-   *
-   * Idempotent: a second 401 on an already-stale slice returns the same shape.
-   * A 401 with no token held is a no-op (already needs a refresh).
-   */
-  on401: (state: TokenState) => TokenState;
-  /**
-   * Install a freshly minted `token`, clearing `stale`. PURE — returns a new
-   * slice; the input is never mutated. This is the fold for the
-   * `token_refreshed` Msg: after it, `needsRefresh(state, at)` is false for any
-   * `at` below the new skewed expiry, and the stale flag is gone (the new
-   * credential supersedes whatever the 401 rejected).
-   *
-   * This is the slice's WRITE boundary for a credential, so it is where the
-   * durability invariant is paid for: it normalizes a negative-zero `expiresAt`
-   * to `+0` before the value enters the slice. `-0` is the one finite double
-   * JSON cannot round-trip — `JSON.stringify(-0)` is `"0"`, which parses back as
-   * `+0`, so a slice carrying `-0` would diverge from its persisted form across
-   * a Durable Object eviction / page reload (invariant: the boundary parses, the
-   * core trusts). `-0` and `+0` denote the same epoch-ms instant, so collapsing
-   * them loses no information and makes the un-round-trippable state
-   * unrepresentable in the slice by construction.
-   */
-  refreshed: (state: TokenState, token: Token) => TokenState;
-  /** The `refresh_token` Cmd def — list it in the machine's `cmds`. */
-  run: CmdDef<"refresh_token", Record<string, never>, Token, {
-    readonly [detail: string]: unknown;
-    readonly _tag: "token_refresh_failed";
-  }>;
 }
 ```
 
@@ -868,14 +769,6 @@ type FailMsg<
 }
 ```
 
-<a id="initTokenRefresh"></a>
-
-### `initTokenRefresh`
-
-```ts
-function initTokenRefresh(): TokenState
-```
-
 <a id="liftAuthed"></a>
 
 ### `liftAuthed`
@@ -972,33 +865,6 @@ namespace rateLimit {
     readonly windowMs: number;
   }
 }
-```
-
-<a id="refreshToken"></a>
-
-### `refreshToken`
-
-```ts
-const refreshToken: CmdDef<"refresh_token", Record<string, never>, Token, {
-  readonly [detail: string]: unknown;
-  readonly _tag: "token_refresh_failed";
-}>
-```
-
-<a id="refreshTokenCmd"></a>
-
-### `refreshTokenCmd`
-
-```ts
-function refreshTokenCmd(): CmdValue
-```
-
-<a id="RefreshTokenCmd"></a>
-
-### `RefreshTokenCmd`
-
-```ts
-type RefreshTokenCmd = CmdOf<typeof refreshToken>
 ```
 
 <a id="ResilientConfig"></a>
@@ -1295,53 +1161,194 @@ type SucceedMsg<R, N extends string = DefaultResilientName, I = unknown> = {
 
 ```ts
 interface Token {
-  /** Absolute expiry instant, epoch milliseconds. The `Date.now()` scale. */
-  readonly expiresAt: number;
-  /** The opaque credential to present on each request (bearer token, API key). */
-  readonly value: string;
-}
+    /** The opaque credential to present on each request (bearer token, API key). */
+    readonly value: string;
+    /** Absolute expiry instant, epoch milliseconds. The `Date.now()` scale. */
+    readonly expiresAt: number;
+  }
 ```
 
-<a id="TokenRefresh"></a>
+<a id="tokenRefresh"></a>
 
-### `TokenRefresh`
-
-```ts
-type TokenRefresh = ReturnType<typeof createTokenRefresh>
-```
-
-<a id="TokenRefreshConfig"></a>
-
-### `TokenRefreshConfig`
+### `tokenRefresh`
 
 ```ts
-interface TokenRefreshConfig {
+const tokenRefresh: ((
+  config?: tokenRefresh.Config,
+) => {
   /**
-   * Refresh-ahead skew, in milliseconds. A token is treated as needing a
-   * refresh once `at >= expiresAt - skewMs`, i.e. `skewMs` BEFORE its hard
-   * expiry. This buys headroom so a call that starts just under the wire never
-   * races a token that lapses mid-flight, and absorbs small client/server clock
-   * disagreement. `0` means "refresh exactly at expiry"; a negative value is
-   * clamped to `0` (a skew that pushes the trigger past expiry is meaningless).
+   * The verb a consumer calls at the call boundary: "make sure I have a fresh
+   * credential before the next request." PURE — returns `[next, cmds]`. When a
+   * refresh is due (`needsRefresh(state, at)`), emits a single `refresh_token`
+   * Cmd; otherwise emits none. The slice is returned UNCHANGED in both branches
+   * — the refresh itself is async and lands later via `refreshed`, so there is
+   * no in-flight phase to record here. (A consumer that wants single-flight —
+   * "don't fire a second refresh while one is pending" — layers that in their
+   * own reducer, e.g. by tracking a pending flag; this brick stays minimal and
+   * lets the consumer own that policy.)
+   *
+   * The `at` is the caller's stamped clock reading (epoch ms), never read here —
+   * keeping the verb pure and `replay`-able.
    */
-  readonly skewMs?: number;
+  ensureFresh: (
+    state: tokenRefresh.State,
+    at: number,
+  ) => readonly [tokenRefresh.State, readonly CmdValue<"refresh_token", Record<string, never>, tokenRefresh.Token, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "token_refresh_failed";
+  }>[]];
+  /** The slice initializer — spread into the consumer's `init`. */
+  init: () => tokenRefresh.State;
+  /**
+   * Whether the held token must be refreshed before the next guarded call, at
+   * the injected instant `at` (epoch ms). PURE — reads only, no clock, no
+   * mutation. True iff ANY of:
+   *
+   *   - no token is held (`token === null`) — nothing to present;
+   *   - the token was marked `stale` by a 401 — the server disagrees with the
+   *     client's belief that it is valid;
+   *   - the token's `expiresAt` is not a finite number (`NaN` / `±Infinity`) —
+   *     a miswired issuer or a corrupted slice; we cannot reason about when it
+   *     lapses, so we fail SAFE toward minting a fresh one rather than letting
+   *     `at >= NaN` (always `false`) or `at >= Infinity` (always `false`) mask
+   *     a broken expiry as "fresh forever";
+   *   - the token is at or past its skewed expiry (`at >= expiresAt - skewMs`)
+   *     — the proactive refresh-ahead window has opened.
+   *
+   * The expiry cutoff is half-open (`>=`), matching the window edges in
+   * `rate-limit` / `cache` / `circuit-breaker`: a token minted to expire at `t`
+   * with zero skew is considered due at exactly `t`.
+   */
+  needsRefresh: (state: tokenRefresh.State, at: number) => boolean;
+  /**
+   * Mark the held token unusable because a request the client believed valid
+   * came back 401. PURE — returns a new slice; the input is never mutated.
+   * Sets `stale` regardless of `expiresAt`, so the next `needsRefresh` returns
+   * true even when the clock still says the token is fine. The token VALUE is
+   * kept (not nulled) — it is the consumer's last-known credential until a
+   * refresh replaces it, and keeping it lets observability show what was
+   * rejected.
+   *
+   * Idempotent: a second 401 on an already-stale slice returns the same shape.
+   * A 401 with no token held is a no-op (already needs a refresh).
+   */
+  on401: (state: tokenRefresh.State) => tokenRefresh.State;
+  /**
+   * Install a freshly minted `token`, clearing `stale`. PURE — returns a new
+   * slice; the input is never mutated. This is the fold for the
+   * `token_refreshed` Msg: after it, `needsRefresh(state, at)` is false for any
+   * `at` below the new skewed expiry, and the stale flag is gone (the new
+   * credential supersedes whatever the 401 rejected).
+   *
+   * This is the slice's WRITE boundary for a credential, so it is where the
+   * durability invariant is paid for: it normalizes a negative-zero `expiresAt`
+   * to `+0` before the value enters the slice. `-0` is the one finite double
+   * JSON cannot round-trip — `JSON.stringify(-0)` is `"0"`, which parses back as
+   * `+0`, so a slice carrying `-0` would diverge from its persisted form across
+   * a Durable Object eviction / page reload (invariant: the boundary parses, the
+   * core trusts). `-0` and `+0` denote the same epoch-ms instant, so collapsing
+   * them loses no information and makes the un-round-trippable state
+   * unrepresentable in the slice by construction.
+   */
+  refreshed: (state: tokenRefresh.State, token: tokenRefresh.Token) => tokenRefresh.State;
+  /** The `refresh_token` Cmd def — list it in the machine's `cmds`. */
+  run: CmdDef<"refresh_token", Record<string, never>, tokenRefresh.Token, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "token_refresh_failed";
+  }>;
+}) & {
+  /** Construct the `refresh_token` Cmd that asks the engine for a fresh credential. */
+  cmd: () => CmdValue;
+  /** The slice initializer — spread into the consumer's `init`. */
+  init: () => tokenRefresh.State;
+  /** The `refresh_token` Cmd def — list it in the machine's `cmds`. */
+  refreshToken: CmdDef<"refresh_token", Record<string, never>, tokenRefresh.Token, {
+    readonly [detail: string]: unknown;
+    readonly _tag: "token_refresh_failed";
+  }>;
 }
-```
 
-<a id="TokenRefreshedMsg"></a>
+namespace tokenRefresh {
+  /**
+   * A minted credential: the opaque `value` to send on the wire, and the absolute
+   * `expiresAt` (epoch milliseconds — the `Date.now()` scale) the issuer stamped
+   * it with. Both fields are plain data so a `Token` is trivially serializable
+   * into a consumer's `Store<S>`.
+   *
+   * `value` is `string` because that is the universal shape of a bearer token /
+   * API key / session cookie on the wire. A consumer whose refresh port yields a
+   * richer object can JSON-encode it into `value`, or keep this module's slice as
+   * the "is it fresh?" gate and hold the richer object elsewhere in their Model.
+   */
+  interface Token {
+    /** Absolute expiry instant, epoch milliseconds. The `Date.now()` scale. */
+    readonly expiresAt: number;
+    /** The opaque credential to present on each request (bearer token, API key). */
+    readonly value: string;
+  }
 
-### `TokenRefreshedMsg`
+  /**
+   * Pure configuration — the knob's only field. Carries no mutable state;
+   * `State` does. One config is shared across all the refreshes of one
+   * logical credential (often a module-scope const).
+   */
+  interface Config {
+    /**
+     * Refresh-ahead skew, in milliseconds. A token is treated as needing a
+     * refresh once `at >= expiresAt - skewMs`, i.e. `skewMs` BEFORE its hard
+     * expiry. This buys headroom so a call that starts just under the wire never
+     * races a token that lapses mid-flight, and absorbs small client/server clock
+     * disagreement. `0` means "refresh exactly at expiry"; a negative value is
+     * clamped to `0` (a skew that pushes the trigger past expiry is meaningless).
+     */
+    readonly skewMs?: number;
+  }
 
-```ts
-type TokenRefreshedMsg = SettledOk<"refresh_token", RefreshTokenCmd, Token>
-```
+  /**
+   * The token slice this knob owns — the Model field a consumer spreads in via
+   * `init()`. A two-field record rather than a phase union because the two
+   * dimensions are orthogonal: a token can be present-and-fresh, present-but-stale
+   * (a 401 came back), absent, or absent-and-stale (cleared after a failed
+   * refresh). Every combination is meaningful, so neither field implies the
+   * other's value and a discriminated union would only manufacture impossible
+   * arms.
+   *
+   *   - `token` — the currently held credential, or `null` when none has been
+   *     minted yet (fresh boot) or the last refresh failed.
+   *   - `stale` — set by `on401` when the server rejected a request the client
+   *     believed valid. Forces the next `needsRefresh` to true regardless of
+   *     `expiresAt`; cleared by `refreshed` once a new credential lands.
+   *
+   * Both fields `readonly` so the whole slice threads safely through a pure
+   * reducer and serializes into a `Store<S>`.
+   */
+  interface State {
+    /** Whether a 401 has marked the held token unusable ahead of its `expiresAt`. */
+    readonly stale: boolean;
+    /** The held credential, or `null` if none is available (boot / failed refresh). */
+    readonly token: tokenRefresh.Token | null;
+  }
 
-<a id="TokenRefreshFailedMsg"></a>
+  /** The `refresh_token` Cmd value that `cmd()` builds. */
+  type Cmd = CmdOf<typeof refreshToken>
 
-### `TokenRefreshFailedMsg`
-
-```ts
-type TokenRefreshFailedMsg = SettledErr<"refresh_token", RefreshTokenCmd, TaggedError<"token_refresh_failed">>
+  /**
+   * The two Msgs a refresh can settle with, so a consumer unions `Msg` into
+   * their machine's Msg type.
+   *
+   *   - `refresh_token_ok` — the engine mints it when the `refresh_token`
+   *     handler returns `ok(token)`: `value` is the freshly minted `Token`.
+   *     Fold it with `refreshed(state, msg.value)`.
+   *   - `refresh_token_err` — the engine mints it when the handler returns
+   *     `err({ _tag: "token_refresh_failed", … })`; errors are data, never
+   *     swallowed. The slice is left untouched by a failed refresh: the held
+   *     token (if any) stays held and `stale` stays set, so the consumer can
+   *     retry; clearing it is the consumer's policy, expressed in their reducer.
+   */
+  type Msg =
+    | SettledOk<"refresh_token", tokenRefresh.Cmd, tokenRefresh.Token>
+    | SettledErr<"refresh_token", tokenRefresh.Cmd, TaggedError<"token_refresh_failed">>
+}
 ```
 
 <a id="TokenRefreshMsg"></a>
@@ -1349,7 +1356,7 @@ type TokenRefreshFailedMsg = SettledErr<"refresh_token", RefreshTokenCmd, Tagged
 ### `TokenRefreshMsg`
 
 ```ts
-type TokenRefreshMsg = TokenRefreshedMsg | TokenRefreshFailedMsg
+type TokenRefreshMsg = tokenRefresh.Msg
 ```
 
 <a id="TokenState"></a>
@@ -1357,12 +1364,7 @@ type TokenRefreshMsg = TokenRefreshedMsg | TokenRefreshFailedMsg
 ### `TokenState`
 
 ```ts
-interface TokenState {
-  /** Whether a 401 has marked the held token unusable ahead of its `expiresAt`. */
-  readonly stale: boolean;
-  /** The held credential, or `null` if none is available (boot / failed refresh). */
-  readonly token: Token | null;
-}
+type TokenState = tokenRefresh.State
 ```
 
 <a id="ttlCache"></a>
