@@ -72,4 +72,4 @@ export {
   runCmdDef,
 } from "../internal/resilience/resilient-call";
 export * from "../internal/resilience/retry-to-success";
-export * from "../internal/resilience/token-refresh";
+export { tokenRefresh } from "../internal/resilience/token-refresh";

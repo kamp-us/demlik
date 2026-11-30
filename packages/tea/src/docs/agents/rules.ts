@@ -133,4 +133,12 @@ export const rules: readonly Rule[] = [
     instead:
       "a Map of values and timestamps in State; keep ttlCache.init() in the Model, set each value with its ttlMs, get it at the current time and sweep with evictExpired",
   },
+  {
+    when: "A request carries a bearer token that expires, and a 401 must get a fresh one",
+    use: "tokenRefresh, tokenRefresh.cmd",
+    from: "@demlik/tea/resilience",
+    page: "docs/reference/resilience.md",
+    instead:
+      "a hand-kept expiry time and refresh flag in State; keep tokenRefresh.init() in the Model, ask needsRefresh before each call and fold on401 and refreshed",
+  },
 ] satisfies readonly Rule[];
