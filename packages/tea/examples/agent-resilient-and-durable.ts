@@ -41,13 +41,13 @@ import {
   type AgentState,
   type AgentTurn,
   createAgent,
-  type DeadlinesSub,
   type Schema,
   type ToolCall,
 } from "@demlik/tea/agent";
 import { recorder, replayTrace } from "@demlik/tea/persistence";
 import {
   createResilientCall,
+  deadline,
   type ResilientState,
   type ResilientTimerMsg,
 } from "@demlik/tea/resilience";
@@ -315,7 +315,7 @@ type ResearchMachine = Machine<
   ResearchState,
   AgentMsg,
   ResearchCmd,
-  DeadlinesSub,
+  deadline.Subs,
   object
 >;
 
@@ -556,7 +556,7 @@ function buildBuggyMachine(): ResearchMachine {
       model: {} as ResearchState,
       msg: {} as AgentMsg,
       cmd: {} as ResearchCmd,
-      sub: {} as DeadlinesSub,
+      sub: {} as deadline.Subs,
     },
     init: good.init,
     update: buggyUpdate,
