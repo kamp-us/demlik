@@ -24,6 +24,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Read 
 | An effect needs typed success and error results | `Cmd.define`. Replaces hand-written outcome Msgs; declare input and ok schemas and err tags | `@demlik/tea` | [Read](docs/how-to/run-on-the-promise-engine.md) |
 | The saved State shape changed and old saves must still load | `schemaMigrate`. Replaces repeated boundary parsing; give Store.migrate a schemaMigrate(schema, upcast) | `@demlik/tea` | [Read](docs/reference/tea.md#schemaMigrate) |
 | The same request or job can arrive twice (a retry, a redelivery after a crash); do its work once per id | `createIntake`, `seen`, `remember`. Replaces a hand-kept Set of processed ids in State; keep an IdempotencyStore in the Model and check seen before the work | `@demlik/tea/idempotency` | [Read](docs/reference/idempotency.md) |
+| A failing backend should stop getting calls for a cooldown, then be probed before it is trusted again | `circuitBreaker.canPass`, `circuitBreaker.onFailure`. Replaces a hand-counted failure streak and cooldown timestamp in State; keep circuitBreaker.init() in the Model, ask canPass before each call and fold onSuccess or onFailure after it | `@demlik/tea/resilience` | [Read](docs/reference/resilience.md) |
 
 ## Docs index
 

@@ -109,4 +109,12 @@ export const rules: readonly Rule[] = [
     instead:
       "a hand-kept Set of processed ids in State; keep an IdempotencyStore in the Model and check seen before the work",
   },
+  {
+    when: "A failing backend should stop getting calls for a cooldown, then be probed before it is trusted again",
+    use: "circuitBreaker.canPass, circuitBreaker.onFailure",
+    from: "@demlik/tea/resilience",
+    page: "docs/reference/resilience.md",
+    instead:
+      "a hand-counted failure streak and cooldown timestamp in State; keep circuitBreaker.init() in the Model, ask canPass before each call and fold onSuccess or onFailure after it",
+  },
 ] satisfies readonly Rule[];

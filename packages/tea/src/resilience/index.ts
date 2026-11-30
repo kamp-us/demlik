@@ -39,7 +39,7 @@
 
 export * from "../internal/resilience/authed-call";
 export * from "../internal/resilience/cache";
-export * from "../internal/resilience/circuit-breaker";
+export { circuitBreaker } from "../internal/resilience/circuit-breaker";
 export * from "../internal/resilience/deadline";
 export * from "../internal/resilience/rate-limit";
 // `resilient-call`, enumerated rather than starred, so its `DeadlineConfig`
@@ -48,7 +48,6 @@ export type {
   CacheConfig,
   CallBudget,
   CallPhase,
-  CircuitConfig,
   DeadlineConfig as ResilientCallDeadlineConfig,
   DeadlineExceededError,
   DeadlineNameOf,

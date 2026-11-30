@@ -164,6 +164,7 @@ import {
   type TtlCache,
 } from "../cache";
 import {
+  type CircuitConfig,
   type CircuitState,
   canPass,
   initCircuit,
@@ -182,19 +183,10 @@ import { initBucket, type TokenBucket, tryConsume } from "../rate-limit";
 // Config — the knob. Every brick optional; omit a brick → omit its gate.
 // ===========================================================================
 
-/** Circuit-breaker knob — only the two numbers a consumer ever tunes. */
-export interface CircuitConfig {
-  /** Consecutive failures that trip the breaker open. */
-  readonly threshold: number;
-  /** How long the breaker stays open before admitting a probe, in ms. */
-  readonly cooldownMs: number;
-  /**
-   * Probes admitted in `half_open` before fast-failing the rest of the round.
-   * Defaults to 1 (a single probe decides recovery) — matches the circuit-
-   * breaker module's `defaultCircuitPolicy`.
-   */
-  readonly halfOpenMaxProbes?: number;
-}
+// The brick knobs are `circuitBreaker.Config`, `rateLimit.Config` and
+// `ttlCache.Config`, each declared with its brick. The compositions that take
+// one still import its short name from here.
+export type { CircuitConfig };
 
 /** Token-bucket rate-limit knob. */
 export interface RateLimitConfig {

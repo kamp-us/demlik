@@ -26,16 +26,11 @@ import {
 } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
 import {
-  type CircuitState,
   get as cacheGet,
   set as cacheSet,
-  canPass,
-  defaultCircuitPolicy,
+  circuitBreaker,
   initBucket,
   initCache,
-  initCircuit,
-  onFailure,
-  onSuccess,
   type TokenBucket,
   type TtlCache,
   tryConsume,
@@ -67,7 +62,7 @@ interface State {
   retryAtMs: number;
   retryInMs: number;
   // Each behavior module's state is just a field. update() folds their pure ops.
-  circuit: CircuitState;
+  circuit: circuitBreaker.State;
   bucket: TokenBucket;
   retry: RetryState;
   cache: TtlCache<string>;
@@ -108,7 +103,11 @@ function attempt(
   }
 
   // 2) Circuit-breaker gate. canPass returns [nextCircuit, allowed] — pure.
-  const [circuit, circuitOk] = canPass(state.circuit, defaultCircuitPolicy, at);
+  const [circuit, circuitOk] = circuitBreaker.canPass(
+    state.circuit,
+    circuitBreaker.defaultPolicy,
+    at,
+  );
   if (!circuitOk) {
     return [{ ...state, circuit, phase: "circuit_open", url }, []];
   }
@@ -173,7 +172,7 @@ export const resilientFetch = defineMachine({
             error: null,
             retryAtMs: 0,
             retryInMs: 0,
-            circuit: initCircuit(),
+            circuit: circuitBreaker.init(),
             bucket: initBucket(10, 5, 0), // 10 tokens, refill 5/sec
             retry: initRetry(),
             cache: initCache<string>(),
@@ -187,7 +186,10 @@ export const resilientFetch = defineMachine({
     fetch_ok: (s, m) => [
       {
         ...s,
-        circuit: onSuccess(s.circuit, defaultCircuitPolicy), // success closes the breaker
+        circuit: circuitBreaker.onSuccess(
+          s.circuit,
+          circuitBreaker.defaultPolicy,
+        ), // success closes the breaker
         cache: cacheSet(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
         retry: initRetry(), // reset the retry counter
         phase: "succeeded",
@@ -198,7 +200,11 @@ export const resilientFetch = defineMachine({
     ],
 
     fetch_err: (s, m) => {
-      const circuit = onFailure(s.circuit, defaultCircuitPolicy, m.at); // may trip the breaker
+      const circuit = circuitBreaker.onFailure(
+        s.circuit,
+        circuitBreaker.defaultPolicy,
+        m.at,
+      ); // may trip the breaker
       const retry = recordFailure(s.retry, m.error);
       if (!shouldRetry(retry, defaultRetryPolicy)) {
         return [{ ...s, circuit, retry, phase: "failed", error: m.error }, []];
