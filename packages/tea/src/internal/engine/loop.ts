@@ -85,7 +85,7 @@ import type { AnswerDecision } from "../persistence/durable-log/operations";
 import { refusalMessage } from "../persistence/durable-log/refusals";
 import { type InstalledStateRead, installedState } from "./installed-state";
 import { restore } from "./restore";
-import { handlerFailed, storeSession } from "./store-session";
+import { handlerFailed, keptAnswer, storeSession } from "./store-session";
 import type { SubAdmission } from "./sub-gate";
 
 // === The extension points ===
@@ -97,13 +97,42 @@ export type Transition<S, C> = readonly [S, readonly C[]];
 export type Step<S, M, C> = (state: S, msg: M) => Transition<S, C> | null;
 
 /**
+ * The dispatch a Cmd handler is handed (#1060). In a logged delivery it puts
+ * the Msg on the log as this delivery's answer and returns the admission,
+ * which settles once the log keeps it; `part`, a whole number of 1 or more,
+ * is the answer's own id, so a rerun sends the same answer under the same id.
+ * It returns nothing when the Msg is refused, and outside a logged delivery,
+ * where `part` means nothing.
+ */
+export type HandlerDispatch<M> = (
+  msg: M,
+  part?: number,
+) => Promise<void> | undefined;
+
+/** A caller-chosen answer part: a whole number of 1 or more. */
+export function isAnswerPart(part: unknown): part is number {
+  return typeof part === "number" && Number.isSafeInteger(part) && part >= 1;
+}
+
+/** Why a part was refused, in the words both engines report it with. */
+export function answerPartMessage(part: unknown): string {
+  return `@demlik/tea: an answer's part must be a whole number of 1 or more, not ${String(part)}`;
+}
+
+// A caller-chosen part has its own id space, so it never meets the loop's
+// single answer (0) or its auto-numbered ones (1, 2, … in send order).
+function answerPartId(delivery: DeliveryId, part: number): string {
+  return messageId("answer", delivery, "part", part);
+}
+
+/**
  * One Cmd's handler call; resolves to the Msg to dispatch, a list of them in
  * order, or nothing. `dispatch` is what the handler is handed for Msgs it fires
  * itself, so an extension can check them on the way out.
  */
 export type InterpretStep<C, M> = (
   cmd: C,
-  dispatch: (msg: M) => void,
+  dispatch: HandlerDispatch<M>,
   failed?: () => void,
 ) => Promise<unknown>;
 
@@ -167,7 +196,7 @@ export type ExtensionFactory<S, M, C> = (
 export type LoopHandler<M> = (
   cmd: never,
   ctx: unknown,
-  dispatch: (msg: M) => void,
+  dispatch: HandlerDispatch<M>,
 ) => unknown;
 
 /**
@@ -989,7 +1018,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // The innermost interpret step: call the Cmd's handler, if one is wired. A
   // missing handler returns nothing, which is invariant 6's forward progress
   // for a miswired consumer.
-  function callHandler(cmd: C, dispatch: (msg: M) => void): Promise<unknown> {
+  function callHandler(cmd: C, dispatch: HandlerDispatch<M>): Promise<unknown> {
     const { _tag: type } = cmd as { _tag: string };
     const handler = config.handlerFor(type);
     if (handler === undefined) {
@@ -1002,8 +1031,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         type,
       ).then((returned) => returnedHandler(returned));
     const own = invocation;
+    const logged = session;
     const ctx = Object.assign({}, handlerCtx, {
       [deliveryId]: own.id,
+      [keptAnswer]: async (part: number) =>
+        (await logged.admitted(answerPartId(own.id, part)))?.msg,
       [handlerFailed]: () => {
         own.failed = true;
       },
@@ -1044,7 +1076,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       let call: Promise<unknown>;
       let returned: unknown;
       try {
-        call = interpret(cmd, dispatchUnawaited);
+        call = interpret(cmd, (msg) => {
+          dispatchUnawaited(msg);
+          return undefined;
+        });
         returned = await (released === undefined
           ? call
           : Promise.race([call, released]));
@@ -1075,26 +1110,41 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         detached: [],
         admissions: [],
       };
-      const send = (msg: M, single = false): void => {
+      // A caller-chosen `part` names the answer's id; without one the id
+      // follows send order, and a returned single Msg is answer 0.
+      const send = (
+        msg: M,
+        single = false,
+        part?: number,
+      ): Promise<void> | undefined => {
         if (own.closed) {
           report(new Error("Callback after delivery completion"), "follow-up");
-          return;
+          return undefined;
         }
         if (gate !== "open") {
           own.failed = true;
           report(new DispatchDiscardedError(msg._tag), "discard");
-          return;
+          return undefined;
         }
-        const inputId = messageId("answer", id, single ? 0 : ++own.ordinal);
+        if (part !== undefined && !isAnswerPart(part)) {
+          own.failed = true;
+          report(new Error(answerPartMessage(part)), "follow-up");
+          return undefined;
+        }
+        const inputId =
+          part === undefined
+            ? messageId("answer", id, single ? 0 : ++own.ordinal)
+            : answerPartId(id, part);
         const turn = admitLogged(msg, "loop", inputId);
         own.admissions.push(turn.admitted);
         turn.folded.catch(reportUndelivered);
+        return turn.admitted;
       };
       invocation = own;
       try {
         const returned = await interpret(
           effect,
-          (msg) => send(msg),
+          (msg, part) => send(msg, false, part),
           () => {
             own.failed = true;
           },

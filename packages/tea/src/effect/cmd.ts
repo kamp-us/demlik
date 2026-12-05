@@ -4,6 +4,7 @@
  * def it returns is the same `CmdDef` a hand-wrapped call builds.
  */
 
+import type { Effect } from "effect";
 import { Schema } from "effect";
 import {
   type CmdDef,
@@ -11,6 +12,7 @@ import {
   Cmd as CoreCmd,
   type TaggedError,
 } from "../pure/core";
+import { answersOf } from "./answers";
 
 const { define: defineCoreCmd, ...coreHelpers } = CoreCmd;
 
@@ -58,8 +60,8 @@ export type Cmd<T extends string = string, Ok = unknown, E = unknown> = CoreCmd<
 
 /**
  * The helpers for building Cmds on the Effect engine. `Cmd.none`, `Cmd.batch`,
- * `Cmd.when` and `Cmd.whenDefined` are the core's; `Cmd.make` is this
- * entry's own.
+ * `Cmd.when` and `Cmd.whenDefined` are the core's; `Cmd.make` and
+ * `Cmd.answers` are this entry's own.
  */
 export const Cmd = {
   ...coreHelpers,
@@ -91,4 +93,39 @@ export const Cmd = {
    * goes to `Cmd.define` from `@demlik/tea`.
    */
   make,
+  /**
+   * A cell's in-cell answers, read off the `ctx` the cell is handed (#1060).
+   * In a logged run (a store that keeps a log) a cell saves each step's
+   * answer before it goes on, and a rerun of the same delivery after a stop
+   * reads back what was kept and skips that step's work:
+   *
+   *   work: (cmd, ctx) => Effect.gen(function* () {
+   *     const answers = Cmd.answers<Msg>(ctx);
+   *     if (answers === undefined) return yield* Effect.die("needs a log");
+   *     for (const part of [1, 2, 3]) {
+   *       if ((yield* answers.kept(part)) !== undefined) continue;
+   *       const value = yield* step(part);
+   *       yield* answers.save({ _tag: "stepped", part, value }, part);
+   *     }
+   *   })
+   *
+   * `save(msg, part)` puts `msg` on the log as this delivery's answer `part`
+   * and succeeds once the log keeps it; the part is the answer's id, so the
+   * same answer sent in any order on a rerun keeps one id. A part the log
+   * already holds writes nothing. `kept(part)` is the answer the log keeps
+   * under `part`, or `undefined`. A part that is not a whole number of 1 or
+   * more, and a refused or failed admission, fail the cell as a defect.
+   *
+   * It is `undefined` outside a logged run, where there is no log to save to.
+   * The Promise engine's handler saves the same way through its third
+   * argument, `dispatch(msg, part)`.
+   */
+  answers: <M extends { readonly _tag: string }>(
+    ctx: unknown,
+  ):
+    | {
+        readonly save: (msg: M, part: number) => Effect.Effect<void>;
+        readonly kept: (part: number) => Effect.Effect<M | undefined>;
+      }
+    | undefined => answersOf<M>(ctx),
 } as const;

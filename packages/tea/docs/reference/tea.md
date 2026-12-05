@@ -1733,11 +1733,11 @@ type InterpretArg<M extends { _tag: string }, C extends Cmd, Ctx> = [C] extends 
 type InterpretCell<M extends { _tag: string }, C extends Cmd, Ctx> = unknown extends ErrorsOf<C> ? (
   cmd: C,
   ctx: HandlerCtx<Ctx>,
-  dispatch?: (msg: M) => void,
+  dispatch?: (msg: M, part?: number) => Promise<void> | void,
 ) => Promise<M | readonly M[] | void> : (
   cmd: C,
   ctx: HandlerCtx<Ctx> & OutcomeHelpers<OkOfCmd<C>, DeclaredErrorsOf<C>>,
-  dispatch?: (msg: M) => void,
+  dispatch?: (msg: M, part?: number) => Promise<void> | void,
 ) => Promise<Outcome<OkOfCmd<C>, DeclaredErrorsOf<C>> | Owed | void>
 ```
 

@@ -68,6 +68,7 @@ import type {
   Supervision,
   TelemetrySink,
 } from "../runtime-types";
+import { withAnswers } from "./answers";
 import { spawnedScope } from "./children";
 import { CellFailure, saveFailures, unwrapped } from "./failures";
 import { type EffectBootingRun, effectHandle } from "./handle";
@@ -469,7 +470,10 @@ function start<
   function handlerFor(type: string): LoopHandler<M> | undefined {
     const cell = interpret[type];
     if (cell === undefined) return undefined;
-    return (cmd, ctx) => settle(cell, cmd, ctx);
+    // A logged delivery's cell reaches the loop's dispatch through
+    // `Cmd.answers(ctx)` (#1060); elsewhere the ctx passes unchanged.
+    return (cmd, ctx, dispatch) =>
+      settle(cell, cmd, withAnswers(ctx, dispatch));
   }
 
   // The Cause the run's own Scope closes with when a Sub fails: the Stream's own
