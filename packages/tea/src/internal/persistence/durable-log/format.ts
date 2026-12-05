@@ -37,6 +37,12 @@ export type DurableView<S, M, C> = {
   answer(id: DeliveryId, inputId: string): Promise<AnswerDecision<C>>;
   /** The message the log keeps under this input id, inside the repeat window. */
   admitted(inputId: string): Promise<LogMessage<M> | null>;
+  /**
+   * Whether the message under this input id is on the log and not yet applied or
+   * receipted. An `appendMessage` answering `appended: false` says only that the
+   * log already holds the id; this tells a won retry (still pending) from a repeat.
+   */
+  pending(inputId: string): Promise<boolean>;
 };
 
 /** Internal capability of a store that keeps a projection. */
@@ -80,6 +86,10 @@ export function durableViewOf<S, M, C>(
       ),
     admitted: (inputId) =>
       read(({ admitted }) => structuredClone(admitted(inputId))),
+    pending: (inputId) =>
+      read(({ projection }) =>
+        projection.pending.some(({ record }) => record.id === inputId),
+      ),
   };
 }
 

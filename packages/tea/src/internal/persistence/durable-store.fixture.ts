@@ -361,6 +361,7 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
       owes: (id) => current().store[durableView].owes(id),
       answer: (id, inputId) => current().store[durableView].answer(id, inputId),
       admitted: (inputId) => current().store[durableView].admitted(inputId),
+      pending: (inputId) => current().store[durableView].pending(inputId),
     },
     logged: true,
     async load() {
