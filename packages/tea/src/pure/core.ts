@@ -2082,7 +2082,7 @@ export type HandlerCtx<Ctx> = (0 extends 1 & Ctx
 // narrows THIS injected `dispatch` to the Cmd's declared result-Msg set, so a
 // wrong terminal Msg fails to compile (rung 2).
 //
-// Additive: the third arg is OPTIONAL (`dispatch?: (msg: M) => void`), so a
+// Additive: the third arg is OPTIONAL (`dispatch?: (msg: M, part?: number) => …`), so a
 // handler declaring only `(cmd, ctx)` stays assignable, and a unit test that
 // invokes a handler directly with two args still typechecks. The kernel ALWAYS
 // passes the dispatch (see `callHandler` in `../internal/engine/loop.ts`); the
@@ -2120,19 +2120,28 @@ export type Interpret<M extends { _tag: string }, C extends Cmd, Ctx> = {
  * `Cmd.define`d Cmd, the form returning a Msg, a list of Msgs or nothing for a
  * hand-written one. A Cmd is `Cmd.define`d exactly when its `E` phantom is
  * declared (not `unknown`). A returned list is dispatched in order.
+ *
+ * `dispatch` (#1060): in a logged run it puts `msg` on the log as this
+ * delivery's answer and returns a Promise that settles once the log keeps it,
+ * so a handler can `await dispatch(msg, part)`. `part`, a whole number of 1 or
+ * more, is the answer's own id: a rerun sends the same answer under the same
+ * id, and a part the log already holds writes nothing. A refused Msg returns
+ * nothing. Outside a logged run it dispatches and returns nothing, and `part`
+ * means nothing. A handler that ignores the return value runs as before; the
+ * `void` in its return type keeps a hand-written `(msg) => void` assignable.
  */
 export type InterpretCell<M extends { _tag: string }, C extends Cmd, Ctx> =
   unknown extends ErrorsOf<C>
     ? (
         cmd: C,
         ctx: HandlerCtx<Ctx>,
-        dispatch?: (msg: M) => void,
+        dispatch?: (msg: M, part?: number) => Promise<void> | void,
         // biome-ignore lint/suspicious/noConfusingVoidType: an interpret handler returns follow-up Msgs or nothing; `void` permits no-return bodies that `M | undefined` would reject
       ) => Promise<M | readonly M[] | void>
     : (
         cmd: C,
         ctx: HandlerCtx<Ctx> & OutcomeHelpers<OkOfCmd<C>, DeclaredErrorsOf<C>>,
-        dispatch?: (msg: M) => void,
+        dispatch?: (msg: M, part?: number) => Promise<void> | void,
         // biome-ignore lint/suspicious/noConfusingVoidType: as above — a no-return body is legal
       ) => Promise<Outcome<OkOfCmd<C>, DeclaredErrorsOf<C>> | Owed | void>;
 

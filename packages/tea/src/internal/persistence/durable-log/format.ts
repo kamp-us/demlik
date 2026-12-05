@@ -35,6 +35,8 @@ export type DurableView<S, M, C> = {
   recover(): Promise<Recovery<S, M, C>>;
   owes(id: DeliveryId): Promise<boolean>;
   answer(id: DeliveryId, inputId: string): Promise<AnswerDecision<C>>;
+  /** The message the log keeps under this input id, inside the repeat window. */
+  admitted(inputId: string): Promise<LogMessage<M> | null>;
 };
 
 /** Internal capability of a store that keeps a projection. */
@@ -49,7 +51,7 @@ export type ViewAt<S, M, C> = {
 };
 
 /**
- * The three reads over one instant of the source. `read` runs `use` synchronously while the
+ * The four reads over one instant of the source. `read` runs `use` synchronously while the
  * source cannot change; clone the values here before user code can hold or mutate them.
  */
 export function durableViewOf<S, M, C>(
@@ -76,6 +78,8 @@ export function durableViewOf<S, M, C>(
           decideAnswer(projection.owed, id, admitted(inputId), projection.high),
         ),
       ),
+    admitted: (inputId) =>
+      read(({ admitted }) => structuredClone(admitted(inputId))),
   };
 }
 

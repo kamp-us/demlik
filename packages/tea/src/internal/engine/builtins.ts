@@ -181,15 +181,15 @@ export function cmdDefinitions<S, M extends { _tag: string }, C>(
       interpret: (next) => async (cmd, dispatch, failed) => {
         const type = (cmd as { _tag: string })._tag;
         const checked = defined.has(type)
-          ? (msg: M) => {
+          ? (msg: M, part?: number) => {
               try {
                 check(cmd as { _tag: string }, msg);
               } catch (err) {
                 failed?.();
                 loop.reportHandlerFailure(err, "interpret");
-                return;
+                return undefined;
               }
-              dispatch(msg);
+              return dispatch(msg, part);
             }
           : dispatch;
         try {

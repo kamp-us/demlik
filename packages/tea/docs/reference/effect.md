@@ -83,6 +83,39 @@ type Cmd<T extends string = string, Ok = unknown, E = unknown> = CoreCmd<T, Ok, 
 
 const Cmd: {
   /**
+   * A cell's in-cell answers, read off the `ctx` the cell is handed (#1060).
+   * In a logged run (a store that keeps a log) a cell saves each step's
+   * answer before it goes on, and a rerun of the same delivery after a stop
+   * reads back what was kept and skips that step's work:
+   *
+   *   work: (cmd, ctx) => Effect.gen(function* () {
+   *     const answers = Cmd.answers<Msg>(ctx);
+   *     if (answers === undefined) return yield* Effect.die("needs a log");
+   *     for (const part of [1, 2, 3]) {
+   *       if ((yield* answers.kept(part)) !== undefined) continue;
+   *       const value = yield* step(part);
+   *       yield* answers.save({ _tag: "stepped", part, value }, part);
+   *     }
+   *   })
+   *
+   * `save(msg, part)` puts `msg` on the log as this delivery's answer `part`
+   * and succeeds once the log keeps it; the part is the answer's id, so the
+   * same answer sent in any order on a rerun keeps one id. A part the log
+   * already holds writes nothing. `kept(part)` is the answer the log keeps
+   * under `part`, or `undefined`. A part that is not a whole number of 1 or
+   * more, and a refused or failed admission, fail the cell as a defect.
+   *
+   * It is `undefined` outside a logged run, where there is no log to save to.
+   * The Promise engine's handler saves the same way through its third
+   * argument, `dispatch(msg, part)`.
+   */
+  readonly answers: <M extends { readonly _tag: string }>(
+    ctx: unknown,
+  ) => {
+    readonly kept: (part: number) => Effect<M | undefined>;
+    readonly save: (msg: M, part: number) => Effect<void>;
+  } | undefined;
+  /**
    * Flat concat of cmd arrays. Use when a cell composes effects from
    * multiple conditional sources:
    *
