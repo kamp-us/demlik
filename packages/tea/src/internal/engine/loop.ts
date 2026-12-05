@@ -1318,7 +1318,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     // Reserve the turn synchronously; append acknowledgement never waits for a fold.
     const folded = enqueueStep(msg, origin, async () => {
       const ack = await appended;
-      if (ack.appended) await stepLogged(ack.entry.record);
+      // `appended: false` is either a repeat the log already applied, or a won retry:
+      // the first write landed, its answer was lost, and the message is still pending.
+      if (ack.appended || (await session.pending(inputId)))
+        await stepLogged(ack.entry.record);
     });
     const turn = { admitted, folded };
     turns.set(inputId, turn);
