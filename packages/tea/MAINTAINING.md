@@ -51,11 +51,10 @@ export is not done until it has a row here. The list itself is pinned by
 | `./package.json` | stable | metadata passthrough, not an API subpath |
 | `./retry-backoff` | battery | call-hardening |
 | `./idempotency` | battery | do-it-once: dedupe by key, cache the result, replay it to duplicates |
-| `./flow` | battery | multi-step control flow: fan-out, saga, workflow, poller, reconciler, batch window, monitored run, await-terminal |
+| `./flow` | battery | multi-step control flow: fan-out, batch window, monitored run, await-terminal |
 | `./resilience` | battery | call-hardening: deadlines, retries, breakers, rate limits, TTL cache, token refresh, as plain functions and `Cmd.define`d Cmds (ADR 0022) |
 | `./timing` | battery | call-rate: debounce, throttle, throttled input |
 | `./persistence` | battery | record a run, replay a trace, checkpoint a long-running machine; also `rowStore`, a fenced Store over one SQL row (experimental) |
-| `./paginate` | battery | the cursor walk, and the resumable end-to-end traversal over it |
 | `./work-queue` | battery | queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `./jev` | battery | TypeSafe Jev (System One): the wire contract, the one `ask` Cmd over it, and the batching composition — and it breaks when that third-party wire contract does |
 | `./agent` | experimental | agent layer; the brain migration graduates it |

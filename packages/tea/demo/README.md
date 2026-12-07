@@ -1,7 +1,7 @@
 # demo/ — `@demlik/tea` terminal demos
 
-Two recorded terminal casts of `@demlik/tea`'s runnable, deterministic demos:
-**raft consensus** and **saga rollback**. Every byte on screen is real output
+A recorded terminal cast of `@demlik/tea`'s runnable, deterministic **raft
+consensus** demo. Every byte on screen is real output
 captured from the actual demo — see [How these are recorded](#how-these-are-recorded).
 
 Each cast ships three ways to consume it:
@@ -30,25 +30,6 @@ bash packages/tea/demo/record-raft.sh           # rebuild gif + cast
 The underlying demo is `pnpm demo:raft` in `packages/raft-showcase` (with
 `pnpm demo:raft:viz` there for the full 35-step ASCII timeline) — the raft
 showcase is a private workspace package consuming `@demlik/tea`.
-
-## 2. Saga rollback you can replay  ·  `saga`
-
-![saga demo](./saga.gif)
-
-The canonical Saga `order → charge → reserve → ship`, each committed step
-declaring the compensation that undoes it, driven down **two scripted paths**.
-The **happy path** commits all four and settles `completed`. The **forced
-failure** path commits `order → charge → reserve`, then `ship` fails — and the
-engine pivots into compensation, running the committed steps' undos in **strict
-reverse order** (release inventory → refund → cancel order) before settling
-`failed_compensated`. The dramatic beat is the ship failure and the reverse unwind.
-
-```sh
-asciinema play packages/tea/demo/saga.cast      # ~45s · live
-bash packages/tea/demo/record-saga.sh           # rebuild gif + cast
-```
-
-The underlying demo is `pnpm demo:saga`.
 
 ---
 
@@ -85,7 +66,7 @@ The shared cast machinery (timing, palette, `write_cast`) lives in `castkit.py`.
 
 The generator controls every pause to the millisecond, so the result is calm and
 readable — but it **never invents output**: the phase headlines, node rows,
-terms, commit indices, committed logs, and saga trace lines are all captured live
+terms, commit indices, and committed logs are all captured live
 by `record-<name>.sh` from the actual demo (into `CAP/narrate.txt`, read via the
 `CAP` env var). Change the engine, re-run the `record` script, and the cast
 updates with the new real output.

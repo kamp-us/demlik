@@ -54,10 +54,6 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
       "internal/flow/batch-window",
       "internal/flow/fan-out",
       "internal/flow/monitored-run",
-      "internal/flow/poller",
-      "internal/flow/reconciler",
-      "internal/flow/saga",
-      "internal/flow/workflow",
     ],
   ],
   ["resilience", ["internal/resilience/retry-to-success"]],
@@ -77,10 +73,6 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
       "internal/persistence/snapshot",
       "internal/persistence/trace-replay",
     ],
-  ],
-  [
-    "paginate",
-    ["internal/paginate/paginator", "internal/paginate/paginated-walk"],
   ],
   [
     "jev",

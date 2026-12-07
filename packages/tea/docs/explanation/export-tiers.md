@@ -29,11 +29,10 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 | Subpath | What is behind it |
 |---|---|
 | `@demlik/tea/idempotency` | dedupe by key, cache the result, replay it to every duplicate arrival |
-| `@demlik/tea/flow` | fan-out, saga, workflow, poller, reconciler, batch window, monitored run, await-terminal |
+| `@demlik/tea/flow` | fan-out, batch window, monitored run, await-terminal |
 | `@demlik/tea/resilience` | deadlines, retries, circuit breakers, rate limits, TTL cache, token refresh — plain functions you call from `update` |
 | `@demlik/tea/timing` | debounce, throttle, throttled input |
 | `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
-| `@demlik/tea/paginate` | the cursor walk, and the resumable end-to-end traversal over it |
 | `@demlik/tea/work-queue` | the queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `@demlik/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
 | `@demlik/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |

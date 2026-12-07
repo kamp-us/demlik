@@ -7,7 +7,7 @@
 // discriminant strings on `{ _tag: ... }` Msgs and Cmds. Before this module
 // those literals were retyped inline across ~8 modules — `resilient_ok` alone
 // appeared as a hand-written `"resilient_ok"` in resilient-call, a wrapper,
-// llm-call, agent, do/host, paginated-walk, reconciler. Adding a variant or
+// llm-call, agent, do/host. Adding a variant or
 // renaming one was shotgun surgery with no compiler to catch a missed site.
 //
 // `MsgType` is that vocabulary, declared ONCE `as const`. Each entry is BOTH:

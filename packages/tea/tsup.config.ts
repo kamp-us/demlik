@@ -26,7 +26,6 @@ export default defineConfig({
     "resilience/index": "src/resilience/index.ts",
     "timing/index": "src/timing/index.ts",
     "persistence/index": "src/persistence/index.ts",
-    "paginate/index": "src/paginate/index.ts",
     "work-queue/index": "src/work-queue/index.ts",
     "jev/index": "src/jev/index.ts",
     "machine-viz/index": "src/machine-viz/index.ts",

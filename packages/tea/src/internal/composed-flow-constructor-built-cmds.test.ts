@@ -1,15 +1,14 @@
 /**
  * Every Cmd the composed-flow families emit is constructor-built (#47, ADR
- * 0014). `timing`, `paginate`, `idempotency` and `work-queue` moved under
- * `src/internal/` and were retyped in one PR; the scanner and its reasoning
- * live in `./constructor-built-scan`, this file is the families' expectation.
+ * 0014). `timing`, `idempotency` and `work-queue` live under `src/internal/`;
+ * the scanner and its reasoning live in `./constructor-built-scan`, this file
+ * is the families' expectation.
  *
- * Only `idempotent-intake` mints Cmds of its own. `paginated-walk` emits the
- * page-fetch Cmd it inherits from `resilience/resilient-call` (declared and
- * proven there), `throttled-input` emits whatever the consumer's `emit` builds,
- * and `debounce`, `throttle`, `paginator`, `idempotency` and `work-queue` emit
- * none — so the defined set below is intake's two, and the two literal checks
- * still cover every file in the four folders.
+ * Only `idempotent-intake` mints Cmds of its own. `throttled-input` emits
+ * whatever the consumer's `emit` builds, and `debounce`, `throttle`,
+ * `idempotency` and `work-queue` emit none — so the defined set below is
+ * intake's two, and the two literal checks still cover every file in the three
+ * folders.
  */
 
 import { fileURLToPath } from "node:url";
@@ -17,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { scan, sourceFiles } from "./constructor-built-scan";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const FAMILIES = ["timing", "paginate", "idempotency", "work-queue"] as const;
+const FAMILIES = ["timing", "idempotency", "work-queue"] as const;
 
 const files = FAMILIES.flatMap((family) =>
   sourceFiles(`${here}${family}/`).map(

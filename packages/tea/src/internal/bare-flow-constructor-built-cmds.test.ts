@@ -1,18 +1,14 @@
 /**
  * Every Cmd the bare-flow knobs emit is constructor-built (#48, ADR 0014).
- * `fan-out`, `monitored-run`, `poller`, `reconciler`, `saga`, `workflow`,
- * `await-terminal` and `batch-window` moved under `src/internal/flow/` and were
- * retyped in one PR; the scanner and its reasoning live in
+ * `fan-out`, `monitored-run`, `await-terminal` and `batch-window` live under
+ * `src/internal/flow/`; the scanner and its reasoning live in
  * `./constructor-built-scan`, this file is the folder's expectation.
  *
- * Only `workflow` mints Cmds of its own. `monitored-run` emits the snapshot
- * Cmds it inherits from `persistence/snapshot` (declared and proven there, #49),
- * `reconciler` emits the page-fetch Cmd it inherits from
- * `resilience/resilient-call` (declared and proven there) plus whatever the
- * consumer's `apply` builds, and `fan-out`, `poller`, `saga`, `await-terminal`
- * and `batch-window` emit only what the consumer's own hook builds — so the
- * defined set below is workflow's two, and the two literal checks still cover
- * every file in the folder.
+ * None of them mints a Cmd of its own. `monitored-run` emits the snapshot Cmds
+ * it inherits from `persistence/snapshot` (declared and proven there, #49), and
+ * the rest emit only what the consumer's own hook builds — so the defined set
+ * below is empty, and the two literal checks still cover every file in the
+ * folder.
  */
 
 import { fileURLToPath } from "node:url";
@@ -23,10 +19,6 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const KNOBS = [
   "fan-out",
   "monitored-run",
-  "poller",
-  "reconciler",
-  "saga",
-  "workflow",
   "await-terminal",
   "batch-window",
 ] as const;
@@ -43,9 +35,7 @@ describe("bare-flow knobs — every emitted Cmd is constructor-built", () => {
   });
 
   it("declares each Cmd the knobs emit through Cmd.define", () => {
-    expect([...result.defined].sort()).toEqual(
-      ["workflow_activity", "workflow_compensation"].sort(),
-    );
+    expect([...result.defined]).toEqual([]);
   });
 
   it('carries no hand-written Cmd<"…"> type', () => {
@@ -62,17 +52,18 @@ describe("bare-flow knobs — every emitted Cmd is constructor-built", () => {
       [
         "drifted.ts",
         [
-          'return { _tag: "workflow_activity", index, id, activity };',
-          '/* prose quoting { _tag: "workflow_compensation" } is not a hit */',
-          'interface Old extends Cmd<"workflow_compensation"> {}',
+          'return { _tag: "flush_batch", batch };',
+          '/* prose quoting { _tag: "flush_batch" } is not a hit */',
+          'interface Old extends Cmd<"flush_batch"> {}',
+          'const flush = Cmd.define("flush_batch", { input: batchSchema });',
         ].join("\n"),
       ],
     ]);
     expect(drifted.literals).toEqual([
-      { file: "drifted.ts", line: 1, name: "workflow_activity" },
+      { file: "drifted.ts", line: 1, name: "flush_batch" },
     ]);
     expect(drifted.handTypes).toEqual([
-      { file: "drifted.ts", line: 3, name: "workflow_compensation" },
+      { file: "drifted.ts", line: 3, name: "flush_batch" },
     ]);
   });
 });

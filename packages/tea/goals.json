@@ -324,30 +324,6 @@
     "status": "old"
   },
   {
-    "actor": "Flow author",
-    "goal": "Poll a source until it is done or gives up",
-    "owner": "poller",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Scan pages and reconcile what a source holds against what we hold",
-    "owner": "reconciler",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run steps with compensation when one fails",
-    "owner": "saga",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run a durable multi-step workflow with activities and compensations",
-    "owner": "workflow",
-    "status": "old"
-  },
-  {
     "actor": "Host author",
     "goal": "Run a machine until a State is terminal, or fail with a timeout",
     "owner": "runToTerminal",
@@ -357,12 +333,6 @@
     "actor": "Handler author",
     "goal": "Dedupe by key, cache the result and replay it to duplicates",
     "owner": "idempotency",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Walk a paginated API to its end, as an iterator or as a resumable walk inside a machine",
-    "owner": "paginate",
     "status": "old"
   },
   {

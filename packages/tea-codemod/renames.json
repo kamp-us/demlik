@@ -192,7 +192,6 @@
     {"from": {"subpath": "./idempotency", "name": "initStore"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "init"}, "goal": 60},
     {"from": {"subpath": "./idempotency", "name": "recall"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "recall"}, "goal": 60},
     {"from": {"subpath": "./idempotency", "name": "remember"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "remember"}, "goal": 60},
-    {"from": {"subpath": "./paginate", "name": "iteratePages"}, "kind": "renamed-export", "to": {"subpath": "./paginate", "export": "paginate"}, "goal": 61},
     {"from": {"subpath": "./persistence", "name": "eventSourcedStore"}, "kind": "member", "to": {"subpath": ".", "export": "Store", "member": "eventSourced"}, "goal": 13},
     {"from": {"subpath": "./persistence", "name": "parseJSONL"}, "kind": "member", "to": {"subpath": "./persistence", "export": "recorder", "member": "parse"}, "goal": 63},
     {"from": {"subpath": "./persistence", "name": "recorder"}, "kind": "same-name", "to": {"subpath": "./persistence", "export": "recorder"}, "goal": 63},

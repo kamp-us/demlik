@@ -68,17 +68,12 @@
     "src/machine-viz/index.test.ts",
     "src/internal/flow/monitored-run/monitored-run.test.ts",
     "src/onerror-fanout.test.ts",
-    "src/internal/paginate/paginated-walk/paginated-walk.test.ts",
-    "src/internal/paginate/paginator/paginator.test.ts",
-    "src/internal/flow/poller/poller.test.ts",
     "src/pure/import-graph.test.ts",
     "src/react/react.test.tsx",
-    "src/internal/flow/reconciler/reconciler.test.ts",
     "src/internal/persistence/recorder/index.test.ts",
     "src/internal/resilience/resilient-call/resilient-call.test.ts",
     "src/run-discard.test.ts",
     "src/run-errors.test.ts",
-    "src/internal/flow/saga/saga.test.ts",
     "src/internal/persistence/snapshot/snapshot.test.ts",
     "src/subs/from-broadcast-channel.test.ts",
     "src/subs/from-event-source.test.ts",
@@ -90,8 +85,6 @@
     "src/try-apply-cell.test.ts",
     "src/update-form-tag.test.ts",
     "src/internal/resilience/with-telemetry/with-telemetry.test.ts",
-    "src/internal/flow/workflow/compensation.test.ts",
-    "src/internal/flow/workflow/workflow.test.ts",
     "src/wrap-detached.test.ts"
   ]
 }
