@@ -17,7 +17,6 @@
     "src/resilience/index.ts",
     "src/timing/index.ts",
     "src/persistence/index.ts",
-    "src/paginate/index.ts",
     "src/work-queue/index.ts",
     "src/jev/index.ts",
     "src/testing/index.ts",
