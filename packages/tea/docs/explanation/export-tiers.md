@@ -29,7 +29,6 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 | Subpath | What is behind it |
 |---|---|
 | `@demlik/tea/idempotency` | dedupe by key, cache the result, replay it to every duplicate arrival |
-| `@demlik/tea/flow` | fan-out, batch window, monitored run, await-terminal |
 | `@demlik/tea/resilience` | deadlines, retries, circuit breakers, rate limits, TTL cache, token refresh — plain functions you call from `update` |
 | `@demlik/tea/timing` | debounce, throttle, throttled input |
 | `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |

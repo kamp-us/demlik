@@ -187,8 +187,6 @@
     {"from": {"subpath": "./timing", "name": "createThrottledInput"}, "kind": "renamed-export", "to": {"subpath": "./timing", "export": "throttledInput"}, "goal": 51},
     {"from": {"subpath": "./timing", "name": "debounce"}, "kind": "same-name", "to": {"subpath": "./timing", "export": "debounce"}, "goal": 49},
     {"from": {"subpath": "./flow", "name": "debounce"}, "kind": "same-name", "to": {"subpath": "./timing", "export": "debounce"}, "goal": 49},
-    {"from": {"subpath": "./flow", "name": "runToTerminal"}, "kind": "same-name", "to": {"subpath": "./flow", "export": "runToTerminal"}, "goal": 59},
-    {"from": {"subpath": "./flow", "name": "TerminalTimeoutError"}, "kind": "error-member", "to": {"subpath": "./flow", "export": "runToTerminal", "member": "TimeoutError"}, "goal": 59},
     {"from": {"subpath": "./idempotency", "name": "initStore"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "init"}, "goal": 60},
     {"from": {"subpath": "./idempotency", "name": "recall"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "recall"}, "goal": 60},
     {"from": {"subpath": "./idempotency", "name": "remember"}, "kind": "member", "to": {"subpath": "./idempotency", "export": "idempotency", "member": "remember"}, "goal": 60},

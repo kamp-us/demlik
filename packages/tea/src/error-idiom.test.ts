@@ -11,7 +11,6 @@ import {
   QuiescenceTimeoutError,
   UndeclaredFailureError,
 } from "./index";
-import { TerminalTimeoutError } from "./internal/flow/await-terminal";
 import type { UnauthorizedError } from "./internal/resilience/authed-call";
 import type { deadline } from "./internal/resilience/deadline";
 import { RetryExhaustedError } from "./internal/resilience/retry-to-success";
@@ -28,7 +27,7 @@ import { PropertyFailure } from "./pbt";
 //       into Model. `class extends Error` + `readonly _tag` literal, so a
 //       consumer can branch by `instanceof` OR by tag.
 //       → PortNameCollisionError, CmdNameCollisionError,
-//         QuiescenceTimeoutError, NoCellError, TerminalTimeoutError,
+//         QuiescenceTimeoutError, NoCellError,
 //         RetryExhaustedError.
 //
 //   (2) SETTLED-VALUE errors — folded INTO a machine's Model (`call.error`,
@@ -71,12 +70,6 @@ const thrownCases: readonly ThrownCase[] = [
     make: () => new NoCellError("unknown_msg", "SomeState", ["known_msg"]),
     ctor: NoCellError,
     tag: "NoCellError",
-  },
-  {
-    name: "TerminalTimeoutError",
-    make: () => new TerminalTimeoutError(100),
-    ctor: TerminalTimeoutError,
-    tag: "TerminalTimeoutError",
   },
   {
     name: "HostOverlapError",
@@ -196,12 +189,12 @@ describe("error idiom conformance (#283)", () => {
   });
 
   it("a class error loses instanceof after a JSON round-trip — why Model-resident value errors stay plain sentinels", () => {
-    const live = new TerminalTimeoutError(1);
-    expect(live).toBeInstanceOf(TerminalTimeoutError);
+    const live = new QuiescenceTimeoutError(1);
+    expect(live).toBeInstanceOf(QuiescenceTimeoutError);
 
     // Persist-and-reload strips the prototype: `instanceof` is worthless for a
     // value that lives in Model, which is exactly why (2) never uses a class.
     const reloaded: unknown = JSON.parse(JSON.stringify(live));
-    expect(reloaded).not.toBeInstanceOf(TerminalTimeoutError);
+    expect(reloaded).not.toBeInstanceOf(QuiescenceTimeoutError);
   });
 });

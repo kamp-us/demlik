@@ -40,7 +40,6 @@ defined in the [glossary](../glossary.md).
 
 ## Batteries
 
-- [`@demlik/tea/flow`](./flow.md) — battery
 - [`@demlik/tea/idempotency`](./idempotency.md) — battery
 - [`@demlik/tea/persistence`](./persistence.md) — battery
 - [`@demlik/tea/work-queue`](./work-queue.md) — battery

@@ -22,7 +22,6 @@ export default defineConfig({
     "pbt/index": "src/pbt/index.ts",
     "retry-backoff/index": "src/retry-backoff/index.ts",
     "idempotency/index": "src/idempotency/index.ts",
-    "flow/index": "src/flow/index.ts",
     "resilience/index": "src/resilience/index.ts",
     "timing/index": "src/timing/index.ts",
     "persistence/index": "src/persistence/index.ts",

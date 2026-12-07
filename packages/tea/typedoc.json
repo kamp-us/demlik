@@ -13,7 +13,6 @@
     "src/agent/index.ts",
     "src/retry-backoff/index.ts",
     "src/idempotency/index.ts",
-    "src/flow/index.ts",
     "src/resilience/index.ts",
     "src/timing/index.ts",
     "src/persistence/index.ts",

@@ -161,7 +161,6 @@ Where the State lives decides how the machine runs:
 | A React component | `useMachine` | [Drive a machine from React](./drive-from-react.md) |
 | A Durable Object | `doStore` | [Deploy an agent to a Durable Object](./deploy-an-agent-to-a-durable-object.md) |
 | A log you can append to | `eventSourcedStore` | [Make a machine durable](./make-durable.md) |
-| A wait in a CLI or script | `runToTerminal` from `@demlik/tea/flow` | [`flow`](../reference/flow.md) |
 
 For a row, keep the columns you have and translate them at the edge: `parse`
 reads a row into the State, or refuses one it cannot read, and `encode` writes

@@ -306,30 +306,6 @@
     "status": "old"
   },
   {
-    "actor": "Flow author",
-    "goal": "Collect items into windows and flush each window once",
-    "owner": "batchWindow",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run one activity over many items with bounded concurrency",
-    "owner": "fanOut",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run one job to a result under a monitor with timers and a queue",
-    "owner": "monitoredRun",
-    "status": "old"
-  },
-  {
-    "actor": "Host author",
-    "goal": "Run a machine until a State is terminal, or fail with a timeout",
-    "owner": "runToTerminal",
-    "status": "old"
-  },
-  {
     "actor": "Handler author",
     "goal": "Dedupe by key, cache the result and replay it to duplicates",
     "owner": "idempotency",

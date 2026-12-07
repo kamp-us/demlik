@@ -13,7 +13,7 @@ Every published subpath carries exactly one **tier stamp**:
 - **`stable`** — the kernel: the core loop, the pure/testing surface, and the host
   adapters. The package's one-sentence identity ("durable event-sourced TEA for
   TypeScript") lives here. Strongest promise, slowest movement.
-- **`battery`** — a published named pattern built over the kernel (resilience, flow,
+- **`battery`** — a published named pattern built over the kernel (resilience,
   observability/persistence ops). Batteries are the differentiator and stay published,
   but they are allowed to move faster than the kernel — see the semver policy below.
 - **`experimental`** — published with no stability promise. Highest strategic weight
@@ -51,7 +51,6 @@ export is not done until it has a row here. The list itself is pinned by
 | `./package.json` | stable | metadata passthrough, not an API subpath |
 | `./retry-backoff` | battery | call-hardening |
 | `./idempotency` | battery | do-it-once: dedupe by key, cache the result, replay it to duplicates |
-| `./flow` | battery | multi-step control flow: fan-out, batch window, monitored run, await-terminal |
 | `./resilience` | battery | call-hardening: deadlines, retries, breakers, rate limits, TTL cache, token refresh, as plain functions and `Cmd.define`d Cmds (ADR 0022) |
 | `./timing` | battery | call-rate: debounce, throttle, throttled input |
 | `./persistence` | battery | record a run, replay a trace, checkpoint a long-running machine; also `rowStore`, a fenced Store over one SQL row (experimental) |

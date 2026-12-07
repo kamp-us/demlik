@@ -91,10 +91,6 @@
       "types": "./dist/idempotency/index.d.ts",
       "import": "./dist/idempotency/index.js"
     },
-    "./flow": {
-      "types": "./dist/flow/index.d.ts",
-      "import": "./dist/flow/index.js"
-    },
     "./resilience": {
       "types": "./dist/resilience/index.d.ts",
       "import": "./dist/resilience/index.js"

@@ -4,10 +4,8 @@
  * caller a `Promise<R>` that resolves on the first success or REJECTS with a
  * checkable {@link RetryExhaustedError} the moment the retry bound is hit.
  *
- * This is the retry-side parallel to `./await-terminal`. `runToTerminal` gives a
- * caller with a one-shot decision *machine* a fire-and-await `Promise<State>`
- * without wiring `observe`; this gives a caller with a one-shot fallible *port*
- * a fire-and-await `Promise<R>` without either hand-folding the
+ * It gives a caller with a one-shot fallible *port* a fire-and-await
+ * `Promise<R>` without either hand-folding the
  * `./retry-backoff` primitives (`recordFailure` / `shouldRetry` / `nextDelayMs`)
  * into their own reducer each time, or standing up the full `./resilient-call`
  * verb contract (`init` + `attempt`/`succeed`/`fail`/`onTimer` + `subs` +
@@ -35,9 +33,7 @@
  *
  * Exhaustion is NEVER a silent swallow: at the bound the returned promise
  * rejects with {@link RetryExhaustedError} (carrying the attempt count and the
- * final failure), the retry-side dialect of `await-terminal`'s
- * `TerminalTimeoutError` — a distinct `instanceof`- and `_tag`-checkable
- * rejection.
+ * final failure) — a distinct `instanceof`- and `_tag`-checkable rejection.
  *
  * NOT a substrate primitive: it depends on nothing from `../index`, only on the
  * leaf `retry-backoff` utility. Internal to the package

@@ -47,15 +47,6 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
       "internal/idempotency/idempotent-intake",
     ],
   ],
-  [
-    "flow",
-    [
-      "internal/flow/await-terminal",
-      "internal/flow/batch-window",
-      "internal/flow/fan-out",
-      "internal/flow/monitored-run",
-    ],
-  ],
   ["resilience", ["internal/resilience/retry-to-success"]],
   [
     "timing",

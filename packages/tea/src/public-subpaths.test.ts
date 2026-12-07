@@ -82,7 +82,6 @@ const PUBLIC_SUBPATHS = [
   "./agent",
   "./retry-backoff",
   "./idempotency",
-  "./flow",
   "./resilience",
   "./timing",
   "./persistence",

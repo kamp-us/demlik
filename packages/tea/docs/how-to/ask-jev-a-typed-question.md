@@ -486,7 +486,7 @@ is unchanged, so a machine with a single knob needs none of this.
 
 One `ask` per item is the wrong shape past a handful. `createClassifyBatch`,
 from the same subpath, wires
-[`@demlik/tea/flow`](../reference/flow.md)'s batch window and fan-out plus a TTL
+a batch window and fan-out plus a TTL
 cache around `ask`: you call `add(item, at)` and it coalesces, bounds
 concurrency, and never re-asks about a key it has cached. It writes no chunker,
 limiter, cache or retry of its own — its knob is in

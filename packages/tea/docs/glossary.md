@@ -20,7 +20,7 @@ Reference: [`defineAgent`](./reference/agent.md#defineAgent). Why:
 A published named pattern built over the core: a piece of state and the plain
 functions that work on it, such as a retry ladder or a debounce. `battery` is
 also an export tier, the one whose subpaths (`@demlik/tea/resilience`,
-`@demlik/tea/flow` and the rest) may break in a minor. This is the current
+`@demlik/tea/timing` and the rest) may break in a minor. This is the current
 sense. The older "battery layer", the `mount*` and `with*` wrappers that wired
 a battery into a machine for you, was removed, and a battery is now wired by
 calling its functions from `update`.

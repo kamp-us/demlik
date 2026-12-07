@@ -52,7 +52,6 @@
     "src/agent/compaction.test.ts",
     "src/apply-cell-tracer.test.ts",
     "src/internal/resilience/authed-call/authed-call.test.ts",
-    "src/internal/flow/await-terminal/await-terminal.test.ts",
     "src/internal/flow/batch-window/batch-window.test.ts",
     "src/internal/resilience/deadline/index.test.ts",
     "src/do/agent-host.test.ts",
