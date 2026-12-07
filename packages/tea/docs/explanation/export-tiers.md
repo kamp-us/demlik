@@ -28,7 +28,7 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 
 | Subpath | What is behind it |
 |---|---|
-| `@demlik/tea/resilience` | deadlines, retries, circuit breakers, rate limits, TTL cache, token refresh — plain functions you call from `update` |
+| `@demlik/tea/resilience` | `deadline`: deadlines kept in State, armed through the `timer` Sub |
 | `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
 | `@demlik/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
 | `@demlik/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |

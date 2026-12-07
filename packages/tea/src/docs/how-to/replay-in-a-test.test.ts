@@ -18,9 +18,7 @@ import { run } from "@demlik/tea/promise";
 import { describe, expect, it } from "vitest";
 import { downloader, type Msg, type State } from "../../../examples/downloader";
 import { fakeDoStorage } from "../../__fixtures__/do-storage";
-import { resilientFetch } from "../../../examples/resilient-fetch";
-
-const ctx = { http: () => Promise.resolve("ok") };
+import { fetchUser, profile } from "../../../examples/profile-lookup";
 
 // #region replay
 import { replay } from "@demlik/tea";
@@ -48,9 +46,9 @@ expectFinalState(
 );
 
 expectCmdEmitted(
-  resilientFetch,
-  { msgs: [{ _tag: "fetch", url: "/x", at: 1000 }], ctx },
-  { _tag: "do_fetch", url: "/x" },
+  profile,
+  { msgs: [{ _tag: "look_up", id: "u1" }], ctx: undefined },
+  fetchUser({ id: "u1" }),
 );
 // #endregion assertions
 

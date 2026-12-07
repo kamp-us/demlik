@@ -57,11 +57,10 @@ import { defineMachine } from "@demlik/tea";
 import {
   createJevAsk,
   type JevCmd,
-  type JevOk,
   type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
 } from "@demlik/tea/jev";
-import type { resilientCall } from "@demlik/tea/resilience";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -69,11 +68,8 @@ export type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 export interface ExpenseState {
-  /** The knob's own slice — resilient-call's, so a rehydrate is free. */
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  /** The knob's own slice, plain data, so a rehydrate is free. */
+  readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -288,14 +284,8 @@ export const reviewAsk = createJevAsk({
 });
 
 export interface LedgerState {
-  readonly category: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
-  readonly review: resilientCall.State<
-    JevRequest<ReviewQuestions>,
-    JevOk<ReviewQuestions>
-  >;
+  readonly category: JevSlice<Questions>;
+  readonly review: JevSlice<ReviewQuestions>;
 }
 
 /** A named knob's timer Msg is `<name>_deadline`. */

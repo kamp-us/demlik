@@ -35,7 +35,6 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  * relative to `src/`, so it names the file a reader opens.
  */
 const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["resilience", ["internal/resilience/retry-to-success"]],
   [
     "persistence",
     [

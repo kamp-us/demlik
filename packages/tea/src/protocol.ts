@@ -78,10 +78,6 @@ export const MsgType = {
   CompactOk: "compact_ok",
   /** Compaction round-trip failed (exhausted retry) — surfaced as data, not a stall. */
   CompactErr: "compact_err",
-
-  // --- authed-call: the 401 trigger ----------------------------------------
-  /** The 401 the consumer dispatches when a guarded call comes back unauthorized. */
-  Unauthorized: "unauthorized",
 } as const;
 
 /** The union of every discriminant string in the protocol. */

@@ -226,8 +226,7 @@ resets the slice with `initRetry()`. To fire the scheduled retry automatically,
 declare the engine's built-in `timer` in `subs`, on only while you wait: store
 the delay beside `retryAtMs` and hand it over as
 `{ _tag: "timer", deps: (s) => s.phase === "waiting_retry" ? { ms, msg } : null }`.
-`run` needs no runner for it. The `resilient-fetch` example has the whole
-wiring.
+`run` needs no runner for it.
 
 ## 6. Retry a `defineAgent`'s brain call
 
@@ -268,33 +267,3 @@ The lid takes the count-bounded `RetryPolicy` the brain call has always taken,
 so step 5's outage bound is not available here: pick `maxAttempts` and `capMs`
 so the ladder's worst case still fits inside whatever patience the caller above
 the agent has.
-
-## 7. Stop retrying a failure that cannot succeed
-
-Some failures are not worth another attempt: a rejected credential, a request
-the server calls malformed. `retryToSuccess` (from `@demlik/tea/resilience`) and
-the step loop's `runStepLoop` (from `@demlik/tea/do`) take an optional
-`retryable: (error) => boolean`, which defaults to `() => true`. When it returns
-`false` for a failure, the retrying ends at once with no backoff sleep:
-`retryToSuccess` rejects with that error itself, not a `RetryExhaustedError`, and
-`runStepLoop` returns `gave_up` carrying it. `runStepLoop`'s `retry` also takes
-the duration bound of step 5, `maxElapsedMs`, measured on its `now()` from the
-first failed POST of a streak.
-
-Some ports report failure as a returned value rather than a throw: a status
-object with `ok: false`, a result union's error arm. `retryToSuccess` also takes
-`accept: (value) => boolean`, beside `retryable`, which defaults to `() => true`.
-A value it refuses is a failure on the same ladder as a retryable throw: it uses
-budget, backs off, and when the budget runs out it is the `RetryExhaustedError`'s
-`lastError`. `retryable` never sees it. An `accept` that throws rejects at once
-with its own throw.
-
-```ts
-import { retryToSuccess } from "@demlik/tea/resilience";
-
-declare function sendReport(): Promise<{ readonly ok: boolean; readonly status: number }>;
-
-const sent = await retryToSuccess(sendReport, defaultRetryPolicy, {
-  accept: (reply) => reply.ok,
-});
-```

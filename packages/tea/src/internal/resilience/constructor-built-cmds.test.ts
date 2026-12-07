@@ -15,7 +15,7 @@ describe("resilience family — every emitted Cmd is constructor-built", () => {
   const result = scan(files);
 
   it("declares each Cmd the family emits through Cmd.define", () => {
-    expect([...result.defined].sort()).toEqual(["refresh_token"]);
+    expect([...result.defined]).toEqual([]);
   });
 
   it("declares resilient-call's run Cmd as a NAME FAMILY, not one literal", () => {
@@ -40,14 +40,15 @@ describe("resilience family — every emitted Cmd is constructor-built", () => {
       [
         "drifted.ts",
         [
-          'const mint = { _tag: "refresh_token" };',
-          '/* a comment quoting { _tag: "refresh_token" } is not a hit */',
+          'const mint = { _tag: "mint_token" };',
+          '/* a comment quoting { _tag: "mint_token" } is not a hit */',
           "const run = { _tag: MsgType.ResilientRun, key, input };",
+          'const mintToken = Cmd.define("mint_token", { input: schema });',
         ].join("\n"),
       ],
     ]);
     expect(drifted.literals).toEqual([
-      { file: "drifted.ts", line: 1, name: "refresh_token" },
+      { file: "drifted.ts", line: 1, name: "mint_token" },
       { file: "drifted.ts", line: 3, name: MsgType.ResilientRun },
     ]);
   });

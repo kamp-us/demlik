@@ -178,16 +178,6 @@ export function remaining(
  * the caller injects. One name carries every verb, and the types ride on it
  * ({@link rateLimit.TokenBucket}, {@link rateLimit.SlidingWindow},
  * {@link rateLimit.Config}).
- *
- * @example
- * ```ts
- * import { rateLimit } from "@demlik/tea/resilience";
- *
- * let bucket = rateLimit.initBucket(10, 5, 0);
- * const [next, allowed] = rateLimit.tryConsume(bucket, Date.now());
- * bucket = next;
- * const left = rateLimit.remaining(rateLimit.initWindow(1_000, 3), 500);
- * ```
  */
 export const rateLimit = {
   /** Create a full token bucket of `capacity`, refilled at `refillPerSec`. */

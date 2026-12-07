@@ -247,42 +247,6 @@
   },
   {
     "actor": "Handler author",
-    "goal": "Harden one call with a deadline, retries, a breaker and a rate limit together",
-    "owner": "resilientCall",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Stop calling a failing dependency until it recovers",
-    "owner": "circuitBreaker",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Hold calls to a rate with a token bucket or a sliding window",
-    "owner": "rateLimit",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Cache a result with a time to live and evict what expired",
-    "owner": "ttlCache",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Keep an access token fresh and share one refresh among callers",
-    "owner": "tokenRefresh",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Call an API with a token and refresh it once on a 401",
-    "owner": "authedCall",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
     "goal": "Fail a call that outlives its deadline",
     "owner": "deadline",
     "status": "old"

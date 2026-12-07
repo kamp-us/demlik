@@ -53,9 +53,9 @@ expectFinalState(
 );
 
 expectCmdEmitted(
-  resilientFetch,
-  { msgs: [{ _tag: "fetch", url: "/x", at: 1000 }], ctx },
-  { _tag: "do_fetch", url: "/x" },
+  profile,
+  { msgs: [{ _tag: "look_up", id: "u1" }], ctx: undefined },
+  fetchUser({ id: "u1" }),
 );
 ```
 

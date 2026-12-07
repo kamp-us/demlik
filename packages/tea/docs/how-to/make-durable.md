@@ -259,9 +259,6 @@ unfenced rather than pretending. Leave fencing off and single-writer is a
 precondition you keep yourself; see
 [What durability actually promises](../explanation/durability-model.md).
 
-For the full agent version (snapshot mid-pipeline, drop the runtime, resume and
-finish across stages), see the `agent-resilient-and-durable` example.
-
 ## 5. End each call and return the next alarm
 
 Use the [executable per-call recipe](https://github.com/kamp-us/demlik/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)

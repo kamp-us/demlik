@@ -23,7 +23,7 @@ discoverable here with a one-line gloss from their source barrel.
 | [`./persistence`](./persistence.md) | battery | the durability batteries: record a run to a trace, replay that trace back, checkpoint a long-running machine to a host store between evictions, and keep a machine's State in a store this subpath ships: `eventSourcedStore`, a durable log over a journal, and `rowStore`, one SQL row fenced by its revision. |
 | [`./promise`](./promise.md) | stable | the Promise engine: `run` boots a machine and drives its serial dispatch loop on Promises, `driveToDone` runs one to its terminal state, and `tell` puts a Msg on a run's line without waiting for it. |
 | [`./react`](./react.md) | stable | React host adapter for `@demlik/tea`. |
-| [`./resilience`](./resilience.md) | battery | the call-hardening batteries: deadlines, retries, circuit breakers, rate limits, TTL caches and credential refresh, as plain functions and `Cmd.define`d Cmds you call from your own `update` (ADR 0022). |
+| [`./resilience`](./resilience.md) | battery | `deadline`: absolute wall-clock deadlines kept in State, and `nextTimer`, which arms the soonest of a list through the engine's built-in `timer` Sub. |
 | [`./retry-backoff`](./retry-backoff.md) | battery | exponential backoff with jitter + cap, and the retry-attempt state every fallible `interpret` handler folds over. |
 | [`./testing`](./testing.md) | stable | test-side ergonomics over @demlik/tea's pure substrate. |
 | [`./testing/effect`](./testing-effect.md) | stable | `drive` for the Effect engine: a machine run against its real Effect `interpret` handlers and its Subs, round by round, until it goes quiet, yielding `{ state, trace }`. |

@@ -8,9 +8,9 @@
  * that bundles cache → circuit-breaker → rate-limit → exponential-backoff retry
  * (with a deadline-driven retry timer) around one fallible piece of work.
  *
- * This is `examples/resilient-fetch.ts`'s hand-wired `attempt()` generalized:
+ * Compared with a hand-wired single retrying call:
  *
- *   - It is **keyed**. The example tracked one URL at a time; this tracks N
+ *   - It is **keyed**. A hand-wired call tracks one URL at a time; this tracks N
  *     concurrent logical calls, each under a string `key`. The cache, the
  *     waiting-retry bookkeeping, and the retry timers are all per-key, while the
  *     circuit breaker and token bucket are shared (one downstream target, one
@@ -111,7 +111,6 @@
  *   subs: [{ _tag: "timer", deps: (s) => rc.timer(s.resilience) }],
  *
  * `timer` is the engine's built-in Sub, so `run` needs no `subscribe` for it.
- * `docs/how-to/hand-wire-a-resilient-call.md` walks the whole machine.
  *
  * ## Naming a knob, when a machine holds more than one
  *
@@ -967,13 +966,6 @@ export function liftResilience<
  * `cmd` and `DEFAULT_NAME` ride on it as members, and so do the knob's own types
  * (`resilientCall.Config`, `.State`, `.Phase`, `.Budget`, `.TimerMsg`, …), so the
  * whole concept is one import.
- *
- * @example
- * ```ts
- * import { resilientCall } from "@demlik/tea/resilience";
- *
- * resilientCall<string, string>({ cache: { ttlMs: 1_000 } }).init();
- * ```
  */
 export const resilientCall = Object.assign(createResilientCall, {
   /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */

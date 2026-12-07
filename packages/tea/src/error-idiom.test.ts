@@ -11,9 +11,7 @@ import {
   QuiescenceTimeoutError,
   UndeclaredFailureError,
 } from "./index";
-import type { UnauthorizedError } from "./internal/resilience/authed-call";
 import type { deadline } from "./internal/resilience/deadline";
-import { RetryExhaustedError } from "./internal/resilience/retry-to-success";
 import { PropertyFailure } from "./pbt";
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -27,8 +25,7 @@ import { PropertyFailure } from "./pbt";
 //       into Model. `class extends Error` + `readonly _tag` literal, so a
 //       consumer can branch by `instanceof` OR by tag.
 //       → PortNameCollisionError, CmdNameCollisionError,
-//         QuiescenceTimeoutError, NoCellError,
-//         RetryExhaustedError.
+//         QuiescenceTimeoutError, NoCellError.
 //
 //   (2) SETTLED-VALUE errors — folded INTO a machine's Model (`call.error`,
 //       `settleFailed`) and persisted into a `Store<S>` that reloads via plain
@@ -37,7 +34,7 @@ import { PropertyFailure } from "./pbt";
 //       exactly where these live) and a bare Error round-trips to `{}`. The
 //       value MUST stay round-trip-equal under JSON — the Model durability
 //       invariant. So it is `_tag`-switchable only, by construction.
-//       → deadline.ExceededError, UnauthorizedError.
+//       → deadline.ExceededError.
 //
 // This file is the single conformance guard: every public error is asserted
 // against its kind's idiom so the two kinds cannot silently drift back apart.
@@ -76,12 +73,6 @@ const thrownCases: readonly ThrownCase[] = [
     make: () => new HostOverlapError("reset", "teardown"),
     ctor: HostOverlapError,
     tag: "HostOverlapError",
-  },
-  {
-    name: "RetryExhaustedError",
-    make: () => new RetryExhaustedError(3, new Error("final attempt")),
-    ctor: RetryExhaustedError,
-    tag: "RetryExhaustedError",
   },
   {
     name: "DriveFailedError",
@@ -151,11 +142,6 @@ const settledCases: readonly SettledCase[] = [
       atMs: 1,
     } satisfies deadline.ExceededError,
     tag: "deadline_exceeded",
-  },
-  {
-    name: "UnauthorizedError",
-    value: { _tag: "unauthorized", key: "k" } satisfies UnauthorizedError,
-    tag: "unauthorized",
   },
 ];
 

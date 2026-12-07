@@ -46,8 +46,7 @@ being exhaustive says so at compile time.
 
 ## 2. Build the knob and wire it into your reducer
 
-`createJevAsk` returns a knob over
-[`@demlik/tea/resilience`](../reference/resilience.md)'s resilient-call. It is
+`createJevAsk` returns a knob of
 plain functions: `init`, `attempt`, `succeed`, `fail`, `onTimer` and `timer` are
 that knob's verbs, and `run` is its one Cmd. You call them from your own
 `update`. Nothing mounts or wraps your machine.
@@ -72,11 +71,10 @@ import { defineMachine } from "@demlik/tea";
 import {
   createJevAsk,
   type JevCmd,
-  type JevOk,
   type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
 } from "@demlik/tea/jev";
-import type { resilientCall } from "@demlik/tea/resilience";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -84,11 +82,8 @@ export type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 export interface ExpenseState {
-  /** The knob's own slice — resilient-call's, so a rehydrate is free. */
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  /** The knob's own slice, plain data, so a rehydrate is free. */
+  readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -376,14 +371,8 @@ export const reviewAsk = createJevAsk({
 });
 
 export interface LedgerState {
-  readonly category: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
-  readonly review: resilientCall.State<
-    JevRequest<ReviewQuestions>,
-    JevOk<ReviewQuestions>
-  >;
+  readonly category: JevSlice<Questions>;
+  readonly review: JevSlice<ReviewQuestions>;
 }
 
 /** A named knob's timer Msg is `<name>_deadline`. */

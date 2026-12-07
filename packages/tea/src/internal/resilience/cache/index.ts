@@ -205,16 +205,6 @@ export const cacheEvictionSubscribe: SubscribeHandler<
  * nothing else for the concept (ADR 0047), so one import carries the whole
  * brick. The cache's types ride on it as `ttlCache.State`, `ttlCache.Entry`,
  * `ttlCache.Config`, `ttlCache.EvictionSub` and `ttlCache.EvictionDeps`.
- *
- * @example
- * ```ts
- * import { ttlCache } from "@demlik/tea/resilience";
- *
- * let cache = ttlCache.init<string>();
- * const at = Date.now();
- * cache = ttlCache.set(cache, "k", "v", at, 60_000);
- * export const hit = ttlCache.get(cache, "k", at);
- * ```
  */
 export const ttlCache = {
   /** Create an empty cache. */

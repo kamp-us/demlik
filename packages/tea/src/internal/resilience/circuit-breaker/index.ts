@@ -216,22 +216,6 @@ export function canPass(
  * and nothing else for the concept (ADR 0047), so one import carries the whole
  * brick. The breaker's types ride on it as `circuitBreaker.State`,
  * `circuitBreaker.Policy` and `circuitBreaker.Config`.
- *
- * @example
- * ```ts
- * import { circuitBreaker } from "@demlik/tea/resilience";
- *
- * let circuit = circuitBreaker.init();
- * const at = Date.now();
- * const [next, allowed] = circuitBreaker.canPass(
- *   circuit,
- *   circuitBreaker.defaultPolicy,
- *   at,
- * );
- * circuit = allowed
- *   ? circuitBreaker.onSuccess(next, circuitBreaker.defaultPolicy)
- *   : circuitBreaker.onFailure(next, circuitBreaker.defaultPolicy, at);
- * ```
  */
 export const circuitBreaker = {
   /** The starting state: closed with zero recorded failures. */

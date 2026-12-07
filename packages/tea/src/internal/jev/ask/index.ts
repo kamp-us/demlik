@@ -262,6 +262,15 @@ export interface JevAskConfig<
 }
 
 /**
+ * The slice a jev ask owns in your Model, kept under `resilience`. Name it in
+ * your State as `readonly resilience: JevSlice<Questions>`.
+ */
+export type JevSlice<Q extends JevQuestionMap> = resilientCall.State<
+  JevRequest<Q>,
+  JevOk<Q>
+>;
+
+/**
  * The settled answer carried on `resilient_run_ok`.
  *
  * `source` is not decoration: a fallback answer and a model answer are both

@@ -271,8 +271,7 @@ run(machine, {
 });
 ```
 
-[Hand-wire a resilient call](./hand-wire-a-resilient-call.md) walks the whole
-machine, `onSettle` included. The settle Msgs are the engine-minted
+The settle Msgs are the engine-minted
 `resilient_run_ok` / `resilient_run_err`, so a knob named `jev` settles on
 `jev_run_ok`, not `jev_ok`.
 

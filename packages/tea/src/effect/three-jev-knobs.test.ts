@@ -21,11 +21,10 @@ import {
   createJevAsk,
   type JevHttpReply,
   type JevOk,
-  type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
   jevQuestions,
 } from "../jev";
-import type { resilientCall } from "../resilience";
 import { run } from "./index";
 
 const judgeQuestions = jevQuestions({
@@ -77,18 +76,9 @@ const size = createJevAsk(
 );
 
 interface State {
-  readonly judge: resilientCall.State<
-    JevRequest<JudgeQuestions>,
-    JevOk<JudgeQuestions>
-  >;
-  readonly sort: resilientCall.State<
-    JevRequest<SortQuestions>,
-    JevOk<SortQuestions>
-  >;
-  readonly size: resilientCall.State<
-    JevRequest<SizeQuestions>,
-    JevOk<SizeQuestions>
-  >;
+  readonly judge: JevSlice<JudgeQuestions>;
+  readonly sort: JevSlice<SortQuestions>;
+  readonly size: JevSlice<SizeQuestions>;
 }
 
 type Msg =

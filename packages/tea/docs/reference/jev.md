@@ -8,7 +8,7 @@ Tier: `battery`
 import { … } from "@demlik/tea/jev";
 ```
 
-## Exports (61)
+## Exports (62)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -64,6 +64,7 @@ import { … } from "@demlik/tea/jev";
 | [`JevScoreAnswer`](#JevScoreAnswer) | Interface | battery | The probability-weighted value across the levels — it can land BETWEEN levels, which is why `score` is a `number` and not an index. |
 | [`JevScoreCriteria`](#JevScoreCriteria) | Type | battery | A score question's rubric: an ORDERED list of level descriptions, at least two of them. |
 | [`JevScoreQuestion`](#JevScoreQuestion) | Interface | battery | Rate the state along an ordered rubric. |
+| [`JevSlice`](#JevSlice) | Type | battery | The slice a jev ask owns in your Model, kept under `resilience`. |
 | [`JevState`](#JevState) | Type | battery | The content to evaluate: text, or structured data. |
 | [`JevSucceedMsg`](#JevSucceedMsg) | Type | battery | The success settle Msg — resilient-call's, with `value` narrowed to JevOk. |
 | [`JevText`](#JevText) | Type | battery | What every `instructions` and every criterion description accepts. |
@@ -848,6 +849,14 @@ interface JevScoreQuestion {
   readonly instructions: JevText;
   readonly type: "score";
 }
+```
+
+<a id="JevSlice"></a>
+
+### `JevSlice`
+
+```ts
+type JevSlice<Q extends JevQuestionMap> = resilientCall.State<JevRequest<Q>, JevOk<Q>>
 ```
 
 <a id="JevState"></a>
