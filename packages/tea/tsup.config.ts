@@ -24,7 +24,6 @@ export default defineConfig({
     "idempotency/index": "src/idempotency/index.ts",
     "resilience/index": "src/resilience/index.ts",
     "persistence/index": "src/persistence/index.ts",
-    "work-queue/index": "src/work-queue/index.ts",
     "jev/index": "src/jev/index.ts",
     "machine-viz/index": "src/machine-viz/index.ts",
     "agent/index": "src/agent/index.ts",

@@ -31,7 +31,6 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 | `@demlik/tea/idempotency` | dedupe by key, cache the result, replay it to every duplicate arrival |
 | `@demlik/tea/resilience` | deadlines, retries, circuit breakers, rate limits, TTL cache, token refresh — plain functions you call from `update` |
 | `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
-| `@demlik/tea/work-queue` | the queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `@demlik/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
 | `@demlik/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |
 

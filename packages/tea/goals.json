@@ -294,12 +294,6 @@
     "status": "old"
   },
   {
-    "actor": "Host author",
-    "goal": "Run a work queue over a Store: enqueue, claim, finish and reset what a crash left running",
-    "owner": "workQueue",
-    "status": "old"
-  },
-  {
     "actor": "Operator",
     "goal": "Record a run, replay a trace against a machine, write it back into a Store and attach it to a crash report",
     "owner": "recorder",

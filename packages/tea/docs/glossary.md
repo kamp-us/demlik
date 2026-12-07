@@ -175,7 +175,7 @@ Reference: [`defineMachine`](./reference/tea.md#defineMachine). Why:
 
 A verb, value, type or error that hangs on a [concept](#concept)'s export. You
 import the one export and write the member after it: `machine.apply(state, msg)`
-is a verb, `Store.ConflictError` is an error, and `workQueue.Item<J>` is a type.
+is a verb and `Store.ConflictError` is an error.
 A verb or value is a member when a consumer imports it, a guide names it, or the
 concept cannot be used without it. A type rides on the export when a member's
 signature names it. Everything else is internal: the code stays and the name
@@ -288,7 +288,7 @@ Reference: [`Reducer`](./reference/tea.md#Reducer) and
 ## verb
 
 A [member](#member) that acts: a function on a [concept](#concept)'s export,
-such as `machine.apply` or `workQueue(store).enqueue`. A battery's verbs take
+such as `machine.apply`. A battery's verbs take
 the battery's slice and return the next slice with the Cmds it wants run;
 `liftSlice` from `@demlik/tea` takes a verb's result.
 Reference: [`liftSlice`](./reference/tea.md#liftSlice). Why:

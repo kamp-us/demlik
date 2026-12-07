@@ -155,21 +155,6 @@ async function updateFenced<J, R>(
  *
  * A queue the store holds but cannot read throws `StoreRefusedError`, and no
  * op saves over it.
- *
- * @example
- * ```ts
- * import { memoryStore } from "@demlik/tea/mem";
- * import { workQueue } from "@demlik/tea/work-queue";
- *
- * interface Job {
- *   readonly name: string;
- * }
- *
- * const q = workQueue<Job>(memoryStore<workQueue.Item<Job>[]>());
- * await q.enqueue({ name: "resize" });
- * const item = await q.claimNext();
- * if (item !== null) await q.markDone(item.id);
- * ```
  */
 export function workQueue<J>(
   store: Store<workQueue.Item<J>[]>,

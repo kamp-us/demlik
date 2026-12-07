@@ -31,10 +31,10 @@ import {
   type Store,
   StoreRefusedError,
 } from "../index";
+import { workQueue } from "../internal/work-queue";
 import { memoryStore } from "../mem";
 import { fileStore } from "../node";
 import { run as runPromise } from "../promise";
-import { workQueue } from "../work-queue";
 import { run as runEffect, StoreFailed } from "./index";
 
 /** What each case reads off a booted run. */

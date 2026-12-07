@@ -41,7 +41,6 @@ defined in the [glossary](../glossary.md).
 
 - [`@demlik/tea/idempotency`](./idempotency.md) — battery
 - [`@demlik/tea/persistence`](./persistence.md) — battery
-- [`@demlik/tea/work-queue`](./work-queue.md) — battery
 - [`@demlik/tea/jev`](./jev.md) — battery
 
 ## Testing

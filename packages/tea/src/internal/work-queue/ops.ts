@@ -11,7 +11,7 @@
  * (journeyId, projectId, ...) is lifted into the caller's `I` parameter.
  *
  * Not public. The `workQueue(store)` adapter in `./index.ts` binds these ops
- * to a `Store` for in-process use (`@demlik/tea/work-queue`). L2 compositions
+ * to a `Store` for in-process use. L2 compositions
  * that own their own Model slice (`monitored-run`, `idempotent-intake`, …)
  * instead reach these ops directly from `internal/work-queue/ops`, so a status
  * flip is delegated here rather than re-rolled per call site.

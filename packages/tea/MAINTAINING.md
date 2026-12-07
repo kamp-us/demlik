@@ -53,7 +53,6 @@ export is not done until it has a row here. The list itself is pinned by
 | `./idempotency` | battery | do-it-once: dedupe by key, cache the result, replay it to duplicates |
 | `./resilience` | battery | call-hardening: deadlines, retries, breakers, rate limits, TTL cache, token refresh, as plain functions and `Cmd.define`d Cmds (ADR 0022) |
 | `./persistence` | battery | record a run, replay a trace, checkpoint a long-running machine; also `rowStore`, a fenced Store over one SQL row (experimental) |
-| `./work-queue` | battery | queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `./jev` | battery | TypeSafe Jev (System One): the wire contract, the one `ask` Cmd over it, and the batching composition — and it breaks when that third-party wire contract does |
 | `./agent` | experimental | agent layer; the brain migration graduates it |
 | `./otel` | experimental | an agent run as OpenTelemetry spans (GenAI conventions + Langfuse's observation attributes); `@opentelemetry/api` is an optional peer, and only this entry may import it. Graduates with `./agent`, whose events it reads |

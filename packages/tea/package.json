@@ -99,10 +99,6 @@
       "types": "./dist/persistence/index.d.ts",
       "import": "./dist/persistence/index.js"
     },
-    "./work-queue": {
-      "types": "./dist/work-queue/index.d.ts",
-      "import": "./dist/work-queue/index.js"
-    },
     "./jev": {
       "types": "./dist/jev/index.d.ts",
       "import": "./dist/jev/index.js"

@@ -15,7 +15,6 @@
     "src/idempotency/index.ts",
     "src/resilience/index.ts",
     "src/persistence/index.ts",
-    "src/work-queue/index.ts",
     "src/jev/index.ts",
     "src/testing/index.ts",
     "src/testing/promise/index.ts",

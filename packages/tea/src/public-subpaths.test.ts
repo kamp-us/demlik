@@ -84,7 +84,6 @@ const PUBLIC_SUBPATHS = [
   "./idempotency",
   "./resilience",
   "./persistence",
-  "./work-queue",
   "./jev",
   "./devtools",
   "./machine-viz",
