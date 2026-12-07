@@ -2,7 +2,7 @@
 "@demlik/tea": minor
 ---
 
-**Removed:** `saga`, `poller`, `reconciler` and `workflow` from `@demlik/tea/flow`, and the
+**Breaking:** removed `saga`, `poller`, `reconciler` and `workflow` from `@demlik/tea/flow`, and the
 whole `@demlik/tea/paginate` subpath (`createPaginator`, the paginated walk, `iteratePages`).
 
 None had a caller, and the audit found that `saga`, `reconciler` and the paginated walk advance on
