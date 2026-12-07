@@ -50,7 +50,6 @@ export is not done until it has a row here. The list itself is pinned by
 | `./machine-viz` | stable | |
 | `./package.json` | stable | metadata passthrough, not an API subpath |
 | `./retry-backoff` | battery | call-hardening |
-| `./idempotency` | battery | do-it-once: dedupe by key, cache the result, replay it to duplicates |
 | `./resilience` | battery | call-hardening: deadlines, retries, breakers, rate limits, TTL cache, token refresh, as plain functions and `Cmd.define`d Cmds (ADR 0022) |
 | `./persistence` | battery | record a run, replay a trace, checkpoint a long-running machine; also `rowStore`, a fenced Store over one SQL row (experimental) |
 | `./jev` | battery | TypeSafe Jev (System One): the wire contract, the one `ask` Cmd over it, and the batching composition — and it breaks when that third-party wire contract does |

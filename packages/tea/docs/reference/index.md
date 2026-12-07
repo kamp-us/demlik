@@ -39,7 +39,6 @@ defined in the [glossary](../glossary.md).
 
 ## Batteries
 
-- [`@demlik/tea/idempotency`](./idempotency.md) — battery
 - [`@demlik/tea/persistence`](./persistence.md) — battery
 - [`@demlik/tea/jev`](./jev.md) — battery
 

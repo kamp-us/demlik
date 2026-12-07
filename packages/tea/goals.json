@@ -288,12 +288,6 @@
     "status": "old"
   },
   {
-    "actor": "Handler author",
-    "goal": "Dedupe by key, cache the result and replay it to duplicates",
-    "owner": "idempotency",
-    "status": "old"
-  },
-  {
     "actor": "Operator",
     "goal": "Record a run, replay a trace against a machine, write it back into a Store and attach it to a crash report",
     "owner": "recorder",

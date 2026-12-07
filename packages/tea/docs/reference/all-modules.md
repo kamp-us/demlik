@@ -1,6 +1,6 @@
 # @demlik/tea — all modules
 
-The complete export catalog — all 23 public subpaths. Curated
+The complete export catalog — all 22 public subpaths. Curated
 modules link to their dedicated reference page; the rest are plumbing,
 discoverable here with a one-line gloss from their source barrel.
 
@@ -13,7 +13,6 @@ discoverable here with a one-line gloss from their source barrel.
 | [`./do`](./do.md) | stable | Durable Object adapter for `@demlik/tea`. |
 | [`./effect`](./effect.md) | stable | the Effect engine: `run` boots a machine with Effect handlers and sub runners, the caller's Layers and interruption on stop, and yields an Effect handle: the Promise engine's member names, with Effects that fail with `Stopped`, `StoreFailed` or a cell's declared failure where the Promise engine returns Promises. |
 | [`./extension`](./extension.md) | stable | Chrome service-worker host adapter for @demlik/tea. |
-| [`./idempotency`](./idempotency.md) | battery | do-it-once: dedupe by key, cache the result, and replay that result to every duplicate arrival. |
 | [`./jev`](./jev.md) | battery | ask TypeSafe **Jev** (System One) a map of typed questions and get a typed answer back under each name: the wire contract, the one Cmd that issues the call, and the batching composition over it. |
 | [`./machine-viz`](./machine-viz.md) | stable | turn a `Machine` into a Mermaid diagram string. |
 | [`./mem`](./mem.md) | stable | in-memory `Store<S>` adapter for `@demlik/tea`. |

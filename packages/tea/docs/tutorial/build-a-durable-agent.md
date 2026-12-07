@@ -453,9 +453,8 @@ key it and skip a call you have already applied. The stable key is the call's
 it — its arguments are `args`, `ctx` and `{ ok, fail }` — so read it as
 `cmd.callId` in a `.with` wrapper around the tool:
 [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md) shows the
-wrapper. tea applies no dedupe to a tool call for you.
-[`@demlik/tea/idempotency`](../reference/idempotency.md) ships the dedupe-by-key
-state and its ops, and where you keep that state and check it is yours to wire.
+wrapper. tea applies no dedupe to a tool call for you: keep the keys you have
+applied, in State or in your database, and check the key before the call.
 
 That is the whole durability story for an agent, and it is the same one the
 [first lesson](./build-your-first-machine.md) showed for a download: the Model is

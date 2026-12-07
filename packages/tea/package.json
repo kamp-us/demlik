@@ -87,10 +87,6 @@
       "types": "./dist/retry-backoff/index.d.ts",
       "import": "./dist/retry-backoff/index.js"
     },
-    "./idempotency": {
-      "types": "./dist/idempotency/index.d.ts",
-      "import": "./dist/idempotency/index.js"
-    },
     "./resilience": {
       "types": "./dist/resilience/index.d.ts",
       "import": "./dist/resilience/index.js"

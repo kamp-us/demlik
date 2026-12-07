@@ -144,10 +144,9 @@ the downstream system can deduplicate.
 An agent tool's `callId` survives the restart. A `tool()` handler receives
 `args`, `ctx`, and `{ ok, fail }`; the id is available as `cmd.callId` in an
 interpret wrapper. See [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md).
-TEA does not apply external-effect deduplication automatically.
-[`idempotency`](../reference/idempotency.md) and
-[`idempotentEffect`](../reference/do.md#idempotentEffect) provide helpers;
-the host supplies the stable key and wires them into its handlers.
+TEA does not apply external-effect deduplication automatically. The host
+supplies the stable key, keeps the keys it has applied, and checks one before
+it applies a call.
 
 Saving state also does not make an arbitrary reducer idempotent. Custom
 machines must recognize already-settled work if duplicate results can arrive.
