@@ -2,7 +2,7 @@
 "@demlik/tea": minor
 ---
 
-**Removed:** the `@demlik/tea/flow` subpath, and with it `runToTerminal` and `TerminalTimeoutError`.
+**Breaking:** removed the `@demlik/tea/flow` subpath, and with it `runToTerminal` and `TerminalTimeoutError`.
 
 `fan-out`, `batch-window` and `monitored-run` are no longer published. They stay inside the
 package only because the agent and jev are built on them. The audit found that `batch-window`
