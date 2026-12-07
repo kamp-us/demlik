@@ -28,7 +28,6 @@ The repo runs The Elm Architecture as substrate — not as inspiration. The
 | `@demlik/tea/extension` | Chrome extension cross-context bridge. `bridgeRuntime`, `bridgeClient`, `bridgeTabClient`, `useBackgroundRuntime`. | Has no Elm analogue — ports + custom transport. |
 | `@demlik/tea/do` | Cloudflare Durable Object adapter. `doStore`, `doSubscribe` with alarm + websocket Sub variants. | No analogue — server-side persistent runtime. |
 | `@demlik/tea/mem` | In-memory `Store<S>` (test/volatile). | No analogue — Elm doesn't expose Store. |
-| `@demlik/tea/devtools` | Presentational inspector (state + msg log). | The (now archived) `elm-debugger`. |
 
 Everything in Elm's TEA chapter is either already a primitive in `@demlik/tea`,
 a host adapter in one of the satellite packages, or a deliberate non-goal
@@ -1000,19 +999,11 @@ await queue.markDone(next.id, ...);
 The pure ops in `src/internal/work-queue/ops.ts` are testable in
 isolation; the adapter binds them to a Store.
 
-### 3.6 Inspector: `@demlik/tea/devtools`
+### 3.6 Inspector
 
-Three pieces, all presentational, all decoupled from the runtime:
-
-- `<StateInspector state flashKey?>` — JSON state viewer.
-- `useMsgHistory(dispatch, max?)` — records every Msg through a wrapped
-  dispatch.
-- `<MsgLog history>` — list view.
-
-The deliberate constraint: the package does NOT take a Runtime. State and
-history are props. You wire it: from `useMachine`, from an
-externally-built runtime, from a test harness. Same shape as Elm's
-debugger but optional, swappable, and not in the critical path.
+tea ships no inspector UI (ADR 0048). `observe` (4.2) hands a host every
+(msg, state) pair; a debugger view is host code on top of it, optional and
+not in the critical path.
 
 ---
 
@@ -1032,7 +1023,7 @@ work is the canonical use case.
 ### 4.2 `observe(msg, state)` — every-transition trace
 
 ```ts
-const off = runtime.observe((msg, state) => devtools.append({ msg, state }));
+const off = runtime.observe((msg, state) => log.push({ msg, state }));
 ```
 
 Elm's debugger is bolted on. Ours is a first-class runtime surface. Same
@@ -1041,8 +1032,8 @@ fires (including the boot transition where `msg` is `null`), every fire
 is throw-isolated.
 
 Distinct from `subscribe(listener)` because the contracts differ. React
-consumers want "something changed, re-read state"; devtools consumers
-want "here is the exact (msg, state) pair, append it."
+consumers want "something changed, re-read state"; inspector code
+wants "here is the exact (msg, state) pair, append it."
 
 ### 4.3 `Cmd.define` — Railway at the Cmd boundary
 
@@ -1128,7 +1119,7 @@ Deliberate non-goals and known gaps. The list is short.
 | `Browser.document` `<title>` control | DOM-imperative outside the machine | **Gap.** Title sync is fine as-is; if it ever becomes a TEA-managed concern it's a Port. |
 | `Html.Lazy` referential-transparency cache | `React.memo` + `useMemo` | **Equivalent.** Different mechanism, same property. |
 | Effect managers (custom Cmd / Sub backends, à la `elm/random`'s internals) | Direct handler registry in `interpret` / `subscribe` | **By design.** Effect managers were removed from public Elm for a reason — they're too easy to misuse. Our registry is the simpler version. |
-| Time-travel debugger | `@demlik/tea/devtools` + `observe` | **Equivalent.** Replay-from-history is a few lines of host code on top. |
+| Time-travel debugger | `observe` + `replayTrace` | **Equivalent.** Replay-from-history is a few lines of host code on top. |
 
 ---
 

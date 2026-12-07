@@ -285,27 +285,6 @@ A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenc
     typedocName: "pbt",
     group: "Testing",
   },
-  {
-    subpath: "./devtools",
-    importPath: "@demlik/tea/devtools",
-    file: "devtools.md",
-    typedocName: "devtools",
-    group: "Testing",
-  },
-  {
-    subpath: "./machine-viz",
-    importPath: "@demlik/tea/machine-viz",
-    file: "machine-viz.md",
-    typedocName: "machine-viz",
-    group: "Testing",
-  },
-  {
-    subpath: "./parity",
-    importPath: "@demlik/tea/parity",
-    file: "parity.md",
-    typedocName: "parity",
-    group: "Testing",
-  },
 ];
 
 const GROUP_ORDER: readonly Group[] = [

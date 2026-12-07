@@ -203,8 +203,8 @@ export function replayStoredTrace<
 
 /**
  * Order-insensitive structural deep-equality — the comparator the
- * record/replay lane owns, exposed so consumers (e.g. `@demlik/tea/parity`'s
- * `parityEqual`) reuse it rather than adding a third deep-compare. It is one
+ * record/replay lane owns, exposed so callers reuse it rather than adding a
+ * third deep-compare. It is one
  * of two structural walkers in the package, divergent on purpose:
  * this `deepEqual` returns a boolean verdict (order-insensitive, for
  * replay/parity equality), and `devtools`'s `diffState` returns a change list

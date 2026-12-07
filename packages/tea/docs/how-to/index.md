@@ -95,9 +95,6 @@ guides use are each defined in the [glossary](../glossary.md).
   Effect Schema with `arbSchemaGuidedSequence` from `@demlik/tea/testing/effect`,
   and read the smallest list that breaks it when a machine charges the wrong
   amount.
-- [Gate a refactor on a parity check](./gate-a-refactor-on-parity.md) — record a run
-  with `@demlik/tea/parity`'s `recordRun`, re-fold it through the new machine with
-  `goldenReplay`, and take a normalized GO/NO-GO verdict from `parityEqual`.
 
 ## Build an agent
 

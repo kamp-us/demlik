@@ -44,10 +44,6 @@ export is not done until it has a row here. The list itself is pinned by
 | `./node` | stable | |
 | `./mem` | stable | |
 | `./extension` | stable | chrome host adapter: bridge, Subs, React hooks, `fakeChrome` |
-| `./parity` | stable | grandfathered by production usage (audit-core) |
-| `./devtools` | stable | dev-tooling edge of the kernel |
-| `./devtools/styles.css` | stable | asset of `./devtools` |
-| `./machine-viz` | stable | |
 | `./package.json` | stable | metadata passthrough, not an API subpath |
 | `./retry-backoff` | battery | call-hardening |
 | `./resilience` | battery | `deadline`: deadlines kept in State, armed through the `timer` Sub |

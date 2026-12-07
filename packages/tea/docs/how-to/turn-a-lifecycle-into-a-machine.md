@@ -261,8 +261,8 @@ The table only owns the rule once nothing else writes the field:
 ## 7. Prove the new machine behaves like the old code
 
 - When the old code is a machine already (a reducer, a hand-written state
-  object), record a production run and replay it through the new one: [Gate a
-  refactor on a parity check](./gate-a-refactor-on-parity.md).
+  object), record a production run with `recorder` and replay it through the new one
+  with `replayTrace`: [Replay a recorded run in a test](./replay-in-a-test.md).
 - Drive each path with fake handlers and assert the final State and the Cmds:
   [Test a machine with `drive`](./test-a-machine-with-drive.md).
 - State the rule the old code broke as a law ("a cancelled job never ends

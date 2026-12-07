@@ -62,11 +62,9 @@ expectCmdEmitted(
 ## 3. Replay a trace captured from a live run
 
 For a run whose messages you did not write by hand, record them off a live runtime
-with `@demlik/tea/parity`'s `recordRun` and re-fold the captured trace with its
-`goldenReplay`. It folds from the captured post-init State without calling
-init again or executing any commands. `replayTrace` from
-`@demlik/tea/persistence` uses the same captured-State fold and reports the
-first differing field. A trace recorded with `captureSteps: true` also names
+with `recorder` from `@demlik/tea/persistence` and re-fold the captured trace
+with `replayTrace`. It folds from the captured post-init State without calling
+init again or executing any commands, and reports the first differing field. A trace recorded with `captureSteps: true` also names
 the Msg it starts at (`divergence.at`), and a Msg the machine no longer has a
 cell for comes back as `refusal` rather than a throw. Such a trace also keeps
 the Cmds each Msg started, so a change that leaves every State alone but starts
@@ -74,9 +72,7 @@ different effects diverges too, at a path such as `cmds[0].total`. A trace witho
 record the boot rather than trying to reconstruct it with fresh init. A recording read back from storage has plain data for its states and Msgs, not the
 machine's types: `replayStoredTrace` takes it as a `Trace<unknown, { readonly _tag: string }>`
 and returns `unknown` states. It trusts the recording to be the machine's own, which
-`replayTrace` checks at compile time and `replayStoredTrace` cannot. A `runStepLoop` drive records the same way: its `attach` option hands you the drive's runtime for `recorder`, and `stepLoopMachine` from `@demlik/tea/do` is the machine to replay it against. That is how a stuck run becomes a diff at one field instead of a re-run;
-[Gate a refactor on a parity check](./gate-a-refactor-on-parity.md) walks the full
-record-then-replay loop.
+`replayTrace` checks at compile time and `replayStoredTrace` cannot. A `runStepLoop` drive records the same way: its `attach` option hands you the drive's runtime for `recorder`, and `stepLoopMachine` from `@demlik/tea/do` is the machine to replay it against. That is how a stuck run becomes a diff at one field instead of a re-run.
 
 ## 4. Keep only the last N transitions of a long run
 

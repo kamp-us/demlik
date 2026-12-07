@@ -35,16 +35,11 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKSPACE_ROOT = resolve(PKG_ROOT, "../..");
 
 /**
- * The public subpaths, exactly. Twenty-six module subpaths plus the two non-module
- * entries — `./package.json` (metadata passthrough) and
- * `./devtools/styles.css` (the asset stays with its subpath).
+ * The public subpaths, exactly: the module subpaths plus `./package.json`
+ * (metadata passthrough).
  *
  * `./promise` and `./effect` are the two engines beside the neutral core at
  * `.` (#274 R2.1).
- *
- * `./devtools`, `./machine-viz` and `./parity` are here rather than folded
- * because each has a live external callsite (ADR 0016 as amended by #83): a
- * part someone imports keeps its own subpath.
  *
  * `./testing/promise` and `./testing/effect` are `drive`'s two forms, one per
  * engine, beside the engine-neutral `./testing` (#321, ruled R13.1 in #325):
@@ -84,11 +79,7 @@ const PUBLIC_SUBPATHS = [
   "./resilience",
   "./persistence",
   "./jev",
-  "./devtools",
-  "./machine-viz",
-  "./parity",
   "./otel",
-  "./devtools/styles.css",
   "./package.json",
 ] as const;
 

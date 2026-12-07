@@ -1,4 +1,3 @@
-import { copyFileSync, mkdirSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 // One package, every host adapter. Each module is its own entry so subpath
@@ -16,7 +15,6 @@ export default defineConfig({
     "do/index": "src/do/index.ts",
     "mem/index": "src/mem/index.ts",
     "react/index": "src/react/index.ts",
-    "devtools/index": "src/devtools/index.ts",
     "extension/index": "src/extension/index.ts",
     "node/index": "src/node/index.ts",
     "pbt/index": "src/pbt/index.ts",
@@ -24,9 +22,7 @@ export default defineConfig({
     "resilience/index": "src/resilience/index.ts",
     "persistence/index": "src/persistence/index.ts",
     "jev/index": "src/jev/index.ts",
-    "machine-viz/index": "src/machine-viz/index.ts",
     "agent/index": "src/agent/index.ts",
-    "parity/index": "src/parity/index.ts",
     "otel/index": "src/otel/index.ts",
   },
   format: ["esm"],
@@ -39,9 +35,4 @@ export default defineConfig({
   target: "es2022",
   // Host runtime + node builtins are provided by the host, never bundled.
   external: [/^cloudflare:/, /^node:/],
-  onSuccess: async () => {
-    // devtools ships a standalone stylesheet consumers import directly.
-    mkdirSync("dist/devtools", { recursive: true });
-    copyFileSync("src/devtools/styles.css", "dist/devtools/styles.css");
-  },
 });

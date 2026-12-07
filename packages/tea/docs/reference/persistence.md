@@ -39,7 +39,7 @@ A fenced driver returned by `open()` exposes `fenced: true` and `appendFenced`; 
 | [`breadcrumbsFromTrace`](#breadcrumbsFromTrace) | Function | battery | Project a Trace's recorded msgs into Sentry-shaped breadcrumbs — a human-readable timeline of "what happened before the crash". |
 | [`BreadcrumbsOptions`](#BreadcrumbsOptions) | Interface | battery | Options for breadcrumbsFromTrace. |
 | [`createSnapshot`](#createSnapshot) | Function | battery | Create a snapshot knob from a `SnapshotConfig`. |
-| [`deepEqual`](#deepEqual) | Function | battery | Order-insensitive structural deep-equality — the comparator the record/replay lane owns, exposed so consumers (e.g. |
+| [`deepEqual`](#deepEqual) | Function | battery | Order-insensitive structural deep-equality — the comparator the record/replay lane owns, exposed so callers reuse it rather than adding a third deep-compare. |
 | [`EncodedRecord`](#EncodedRecord) | Type | experimental | Opaque well-formed Unicode text preserved exactly by a driver. |
 | [`eventSourcedStore`](#eventSourcedStore) | Function | experimental | Plain journal-backed stores require one active writer per stream throughout the loaded activation; concurrent plain writers can corrupt history. |
 | [`FencedJournal`](#FencedJournal) | Type | experimental | A journal with an explicit expected-head append capability. |
