@@ -8,9 +8,7 @@
  * The user's job: keep one bearer token fresh across 100 calls over ten
  * seconds, with `tokenRefresh` alone. The token lives one second and the knob
  * refreshes 200 ms ahead of its expiry; midway the server revokes it, and the
- * 401 forces one more refresh than the clock alone would. The codemod's side of
- * the same job (three files on the old names) is
- * `packages/tea-codemod/test/token-refresh.test.ts`.
+ * 401 forces one more refresh than the clock alone would.
  */
 
 import { describe, expect, it } from "vitest";

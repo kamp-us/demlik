@@ -8,7 +8,6 @@ The demlik monorepo. Each package publishes to npm on its own version.
 | [`@demlik/code-graph`](./packages/code-graph) | Scan TypeScript for refactor targets, call graphs, and architecture violations. |
 | [`@demlik/structure-sweep`](./packages/structure-sweep) | Asks Jev which feature and role every source file belongs to, against a vocabulary the repository supplies, judges code-graph collapse pairs, and moves files into feature folders with their imports rewritten. |
 | [`@demlik/backlog-sweep`](./packages/backlog-sweep) | Gathers evidence for every open GitHub issue and asks Jev whether each is still needed, writing one proposal per issue for a human to act on. |
-| [`@demlik/tea-codemod`](./packages/tea-codemod) | Rewrites a codebase's old `@demlik/tea` imports and calls to the one-export shape of ADR 0047, and lists anything it cannot rewrite safely. Private for now. |
 
 ## Working here
 
