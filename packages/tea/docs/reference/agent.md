@@ -598,7 +598,20 @@ function agentEvents<
   R,
   T extends AnyToolDef = never,
 >(
-  opts?: { readonly tools?: ToolRouter<T> },
+  opts?: {
+    /**
+     * The agent's own `payloadOf`, which `BrainStarted.payload` is rebuilt with.
+     * An in-flight brain call keeps no payload on the state (the agent attaches
+     * it to the run Cmd it emits), so the projector builds it again from the
+     * post-transition state. Omit → `BrainStarted.payload` is `null`.
+     */
+    readonly payloadOf?: (
+      stage: Stage | undefined,
+      conversation: Conversation<R>,
+      instructions: string | null,
+    ) => unknown;
+    readonly tools?: ToolRouter<T>;
+  },
 ): (
   msg: AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
   state: AgentState<Stage, P, O, R>,

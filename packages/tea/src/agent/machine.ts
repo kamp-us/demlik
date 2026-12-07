@@ -27,6 +27,7 @@ import type {
   AgentCompactRunCmd,
   CompactInterpret,
 } from "./compaction";
+import { currentStage, freshConversation } from "./internal";
 import { endedStatus } from "./status-table";
 import type {
   AnyToolDef,
@@ -36,6 +37,7 @@ import type {
   WiredToolMsg,
 } from "./tool";
 import type {
+  AgentConfigCore,
   AgentEndedStatus,
   AgentLifecycleNote,
   AgentState,
@@ -44,6 +46,11 @@ import type {
   ToolFailure,
   TurnUsage,
 } from "./types";
+
+/** An agent's `payloadOf` ({@link AgentConfigCore.payloadOf}): its brain-call request, built from the state. */
+type PayloadOf<Stage, R> = NonNullable<
+  AgentConfigCore<Stage, never, Record<never, AgentTurn>, R>["payloadOf"]
+>;
 
 // ===========================================================================
 // Cmds + Msgs the agent speaks. Generic over the composed wrappers' shapes.
@@ -610,6 +617,13 @@ export function agentEvents<
   T extends AnyToolDef = never,
 >(opts?: {
   readonly tools?: ToolRouter<T>;
+  /**
+   * The agent's own `payloadOf`, which `BrainStarted.payload` is rebuilt with.
+   * An in-flight brain call keeps no payload on the state (the agent attaches
+   * it to the run Cmd it emits), so the projector builds it again from the
+   * post-transition state. Omit → `BrainStarted.payload` is `null`.
+   */
+  readonly payloadOf?: PayloadOf<Stage, R>;
 }): (
   msg: AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
   state: AgentState<Stage, P, O, R>,
@@ -664,7 +678,12 @@ export function agentEvents<
     if (outbox.length === 0 || projected.has(outbox)) return events;
     projected.add(outbox);
     for (const note of outbox) {
-      const event = projectNote<Stage, P, O, R>(note, runId, state);
+      const event = projectNote<Stage, P, O, R>(
+        note,
+        runId,
+        state,
+        opts?.payloadOf,
+      );
       if (event !== null) events.push(event);
     }
     return events;
@@ -695,6 +714,7 @@ function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
   note: AgentLifecycleNote,
   runId: string,
   state: AgentState<Stage, P, O, R>,
+  payloadOf: PayloadOf<Stage, R> | undefined,
 ): AgentEvent<R> | null {
   switch (note.kind) {
     case "nudge_recorded":
@@ -707,7 +727,7 @@ function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
         turn: note.turn,
         purpose: note.purpose,
         model: note.model,
-        payload: inFlightPayload(state, note.purpose),
+        payload: inFlightPayload(state, note.purpose, payloadOf),
       };
     case "tool_started":
       return {
@@ -736,23 +756,35 @@ function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
   }
 }
 
-// The request `payload` of the brain call in flight under `key` (#354). A
-// `brain_started` note carries no copy of it, because the call is already on
-// `state.resilience`: every verb that notes one ends its transition on the
-// `llm.attempt` that put it there, so the post-transition state the projector
-// reads holds it `running` (or `waiting_retry`, which keeps the same input).
-// The `null` arm is unreachable while that holds, and stays silent rather than
-// inventing a request if it ever stops holding.
+// The request `payload` of the brain call in flight under `key` (#354). Neither
+// a `brain_started` note nor the resilient slice keeps a copy of it: the slice
+// keeps the in-flight input with `payload: null`, and the payload is a pure
+// function of what the post-transition state already holds (its stage,
+// conversation and instructions), so the projector rebuilds it with the agent's
+// own `payloadOf`, as the agent does for the Cmd it emits. Every verb that
+// notes one ends its transition on the `llm.attempt` that put the call
+// `running` (or `waiting_retry`). The `null` arm is unreachable while that
+// holds, and stays silent rather than inventing a request if it ever stops
+// holding.
 function inFlightPayload<
   Stage,
   P extends string,
   O extends Record<P, unknown>,
   R,
->(state: AgentState<Stage, P, O, R>, key: string): unknown {
+>(
+  state: AgentState<Stage, P, O, R>,
+  key: string,
+  payloadOf: PayloadOf<Stage, R> | undefined,
+): unknown {
   const call = state.resilience.calls[key];
-  return call?.phase === "running" || call?.phase === "waiting_retry"
-    ? call.input.payload
-    : null;
+  if (call?.phase !== "running" && call?.phase !== "waiting_retry") return null;
+  return payloadOf === undefined
+    ? null
+    : payloadOf(
+        currentStage(state),
+        state.conversation ?? freshConversation<R>(),
+        state.instructions ?? null,
+      );
 }
 
 // The agent's own Msg union, projected exhaustively. A Msg the router did not

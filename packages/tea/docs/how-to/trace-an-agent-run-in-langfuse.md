@@ -74,6 +74,12 @@ router, so pass the same router: `agentEvents({ tools })`. Without it, a tool
 that succeeds never reports `ToolSettled`, and its span stays open until the run
 ends, with no result on it.
 
+The agent keeps no copy of a brain call's request on its Model: it builds the
+request from the state when the call goes out. Pass the `payloadOf` your agent
+was configured with, `agentEvents({ tools, payloadOf })`, so `BrainStarted`
+carries the request and the generation span shows its input. Without it,
+`BrainStarted.payload` is `null`.
+
 ## 3. Or trace a `defineAgent` run
 
 `defineAgent` keeps its runtime to itself and hands its events to `onEvent`

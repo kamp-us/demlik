@@ -105,6 +105,7 @@ async function traced(
   opts: Omit<TraceAgentOptions, "tracer"> = {},
 ) {
   const { exporter, tracer } = exporterAndTracer();
+  const payloadOf = () => ({ prompt: `look at ${SCREENSHOT}` });
   const agent = createAgent<string, Purpose, Outputs, string, ToolCmd>({
     stages: ["only"],
     model: scripted(turns),
@@ -112,7 +113,7 @@ async function traced(
     turnOf: () => "act",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     modelId: "claude-test",
-    payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
+    payloadOf,
     rng: () => 0,
   });
   const { machine, interpret, subscribe } = agent.toMachine<object>({
@@ -128,7 +129,7 @@ async function traced(
       return clock;
     },
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string, Purpose, Outputs, string>(),
+    events: agentEvents<string, Purpose, Outputs, string>({ payloadOf }),
   }).ready;
   const stop = traceAgent(runtime, { tracer, ...opts });
   await runtime.dispatch({ _tag: "agent_start", runId: "run-1", at: START });

@@ -489,11 +489,16 @@ export function createAgent<
     at: number,
   ): readonly [State, readonly AgentCmd<P, TC>[]] {
     const call = brainCall(s);
-    const [resilience, cmds] = llm.attempt(s.resilience, call, at);
-    // The note names the call and does not copy it: `llm.attempt` just keyed
-    // `call` on `resilience` by its purpose, and every verb that reaches here
-    // ends its transition on this call, so the projector reads the request off
-    // that slice — and a checkpoint holds the prompt once (#354).
+    // The resilient slice keeps the call without its payload: the payload is
+    // the conversation, which the state already holds, so a saved Model holds
+    // the prompt once. The emitted run Cmd carries it ({@link withPayload}).
+    const [resilience, cmds] = llm.attempt(
+      s.resilience,
+      { ...call, payload: null },
+      at,
+    );
+    // The note names the call and does not copy it: the projector rebuilds the
+    // request from the post-transition state (#354).
     const started = noted(s, {
       kind: "brain_started",
       turn: s.conversation?.turnCount ?? 0,
@@ -501,7 +506,39 @@ export function createAgent<
       model: call.model,
       at,
     });
-    return [{ ...started, resilience }, cmds];
+    return [{ ...started, resilience }, withPayload(cmds, () => call.payload)];
+  }
+
+  /**
+   * Attach a call's payload to the run Cmds a resilient slice emitted for it.
+   * The slice keeps each in-flight input with `payload: null`; the payload is
+   * rebuilt from the state only when a Cmd goes out. While a model or
+   * compaction call is in flight no Msg changes the stage, the conversation or
+   * the instructions, so a retry or boot re-fire rebuilds the payload the
+   * first attempt sent. PURE.
+   */
+  function withPayload<
+    C extends { readonly input: { readonly payload: unknown } },
+  >(cmds: readonly C[], payloadOf: () => unknown): readonly C[] {
+    if (cmds.length === 0) return cmds;
+    const payload = payloadOf();
+    return cmds.map((cmd) => ({ ...cmd, input: { ...cmd.input, payload } }));
+  }
+
+  /**
+   * {@link withPayload} for the compaction call in flight on `s`. It reads the
+   * conversation without `requireAwaiting`'s ended-run check: the `$compact`
+   * retry timer still fires after the run ended, and the Cmd it re-issues must
+   * carry the request like every other send. PURE.
+   */
+  function withCompactPayload(
+    s: State,
+    cmds: readonly AgentCompactRunCmd[],
+  ): readonly AgentCompactRunCmd[] {
+    const conv = s.conversation;
+    if (conv === null || conv.awaiting.kind !== "compacting") return cmds;
+    const { folding } = conv.awaiting;
+    return withPayload(cmds, () => compactionCall(conv, folding).payload);
   }
 
   /**
@@ -1027,12 +1064,12 @@ export function createAgent<
     const [compaction, cmds] = compact.attempt(
       s.compaction,
       COMPACTION_PURPOSE,
-      input,
+      { ...input, payload: null },
       at,
     );
     return [
       { ...s, run: runSlice, conversation: compactConv, compaction },
-      cmds,
+      withPayload(cmds, () => input.payload),
     ];
   }
 
@@ -1288,7 +1325,7 @@ export function createAgent<
     // every brain purpose, so the suffix routes the fire to the right slice.
     if (msg.id.endsWith(`:${COMPACTION_PURPOSE}`)) {
       const [compaction, cmds] = compact.onTimer(s.compaction, msg);
-      return [{ ...s, compaction }, cmds];
+      return [{ ...s, compaction }, withCompactPayload(s, cmds)];
     }
     // A `$tool:`-keyed id is one of the per-tool ladders (#117): either a retry
     // timer, whose fire IS the next attempt, or a timeout, whose fire ends the
@@ -1297,7 +1334,10 @@ export function createAgent<
     // other failure, so the model reads `timeout` as an ordinary tool error.
     if (isToolTimerId(msg.id)) return toolTimer(s, msg);
     const [resilience, cmds] = llm.onTimer(s.resilience, msg);
-    return [{ ...s, resilience }, cmds];
+    return [
+      { ...s, resilience },
+      withPayload(cmds, () => brainCall(s).payload),
+    ];
   }
 
   /**
@@ -1383,10 +1423,13 @@ export function createAgent<
       const [compaction, cmds] = compact.attempt(
         resumed.compaction,
         COMPACTION_PURPOSE,
-        input,
+        { ...input, payload: null },
         at,
       );
-      return [{ ...resumed, compaction }, cmds];
+      return [
+        { ...resumed, compaction },
+        withPayload(cmds, () => input.payload),
+      ];
     }
 
     // awaiting tools → re-fire every running tool's effect Cmd, through the

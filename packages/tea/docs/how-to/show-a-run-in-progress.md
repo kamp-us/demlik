@@ -40,7 +40,7 @@ Six events arrive in the order the kernel produces them, each carrying the run's
 A retry is not a new start: `BrainStarted` fires once per turn and `ToolStarted`
 once per call, however many attempts the retry ladder spends.
 
-They are the same `AgentEvent`s a hand-wired `run(machine, { events: agentEvents() })`
+They are the same `AgentEvent`s a hand-wired `run(machine, { events: agentEvents({ payloadOf }) })`
 projects to `runtime.on(...)`; `onEvent` forwards that stream rather than minting
 a second vocabulary. The type is `DefinedAgentEvent<typeof yourTools>`, so a
 `switch` on `event._tag` narrows to exactly the fields above.

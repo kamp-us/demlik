@@ -922,6 +922,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
           ? undefined
           : agentEvents<string, LidPurpose, LidOutputs, ToolResult<T>, T>({
               tools,
+              payloadOf: promptOf,
             }),
     } as unknown as RunOptionsOf<T, D>);
     if (onEvent !== undefined) forwardEvents(handle, onEvent);

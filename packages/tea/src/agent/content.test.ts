@@ -256,13 +256,19 @@ describe("a tool's content parts reach the model as parts (#330)", () => {
     expect(parked.lifecycle.map((note) => note.kind)).toContain(
       "brain_started",
     );
-    // …and the request it issued, screenshot included, is on the brain slice.
-    expect(JSON.stringify(parked.resilience)).toContain(JPEG);
+    // …and the request it issued is not copied onto the brain slice: the slice
+    // keeps the call with no payload, and the run Cmd carries the request.
+    expect(parked.resilience.calls.act).toMatchObject({
+      phase: "running",
+      input: { payload: null },
+    });
+    expect(JSON.stringify(parked.resilience)).not.toContain(JPEG);
 
     const copies = (model: unknown) =>
       JSON.stringify(model).split(JPEG).length - 1;
     expect(copies(parked)).toBeGreaterThan(0);
     expect(copies(parked)).toBe(copies({ ...parked, lifecycle: [] }));
+    expect(copies(parked)).toBe(copies(parked.conversation));
   });
 });
 
