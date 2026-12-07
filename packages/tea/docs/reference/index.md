@@ -36,7 +36,6 @@ defined in the [glossary](../glossary.md).
 
 - [`@demlik/tea/retry-backoff`](./retry-backoff.md) — battery
 - [`@demlik/tea/resilience`](./resilience.md) — battery
-- [`@demlik/tea/timing`](./timing.md) — battery
 
 ## Batteries
 

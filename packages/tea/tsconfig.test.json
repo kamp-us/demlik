@@ -79,7 +79,6 @@
     "src/subs/from-reconnecting-web-socket.test.ts",
     "src/subs/from-web-socket.test.ts",
     "src/supervision.test.ts",
-    "src/internal/timing/throttled-input/throttled-input.test.ts",
     "src/internal/resilience/token-refresh/token-refresh.test.ts",
     "src/try-apply-cell.test.ts",
     "src/update-form-tag.test.ts",

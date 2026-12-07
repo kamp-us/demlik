@@ -221,13 +221,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     group: "Resilience",
   },
   {
-    subpath: "./timing",
-    importPath: "@demlik/tea/timing",
-    file: "timing.md",
-    typedocName: "timing",
-    group: "Resilience",
-  },
-  {
     subpath: "./idempotency",
     importPath: "@demlik/tea/idempotency",
     file: "idempotency.md",

@@ -49,14 +49,6 @@ const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
   ],
   ["resilience", ["internal/resilience/retry-to-success"]],
   [
-    "timing",
-    [
-      "internal/timing/debounce",
-      "internal/timing/throttle",
-      "internal/timing/throttled-input",
-    ],
-  ],
-  [
     "persistence",
     [
       "internal/persistence/recorder",

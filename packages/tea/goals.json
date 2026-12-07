@@ -288,24 +288,6 @@
     "status": "old"
   },
   {
-    "actor": "UI author",
-    "goal": "Coalesce a burst of calls into one",
-    "owner": "debounce",
-    "status": "old"
-  },
-  {
-    "actor": "UI author",
-    "goal": "Let at most one call through per interval",
-    "owner": "throttle",
-    "status": "old"
-  },
-  {
-    "actor": "UI author",
-    "goal": "Throttle a typing input and settle it on idle",
-    "owner": "throttledInput",
-    "status": "old"
-  },
-  {
     "actor": "Handler author",
     "goal": "Dedupe by key, cache the result and replay it to duplicates",
     "owner": "idempotency",

@@ -18,12 +18,6 @@
  *     purely so the consumer's flush Cmd and queue agree on the item shape; any
  *     actual status flip belongs in the consumer and is delegated to
  *     `../work-queue/ops` there, not here.
- *   - `../debounce` — VALUE/TYPE re-export only, NOT wired into `update`. A
- *     bursty source (keystrokes, scroll, websocket frames) can be `debounce`d at
- *     the host BEFORE it ever becomes an `add` Msg, so the batch window only sees
- *     settled items. `debounce` is a sink transformer OUTSIDE `update`;
- *     batch-window is the durable, replayable half inside it. Re-exported for
- *     one-import ergonomics — this module does not call it.
  *
  * Why this is a knob and not hand-wired logic: the managed state (the buffer +
  * the window-open instant) lives in the Model, so it survives DO eviction /
@@ -59,12 +53,6 @@
  */
 
 import type { Cmd, Subscribe, TimerDeps } from "../../../index";
-
-// `../debounce` re-export (value + type) for one-import ergonomics — see file
-// header. This module does NOT call debounce; a consumer that wants to debounce
-// a bursty source BEFORE it becomes an `add` Msg reaches it from the same import
-// as the batch window.
-export { type Debounced, debounce } from "../../timing/debounce";
 
 import {
   type deadline,

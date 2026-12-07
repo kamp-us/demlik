@@ -95,10 +95,6 @@
       "types": "./dist/resilience/index.d.ts",
       "import": "./dist/resilience/index.js"
     },
-    "./timing": {
-      "types": "./dist/timing/index.d.ts",
-      "import": "./dist/timing/index.js"
-    },
     "./persistence": {
       "types": "./dist/persistence/index.d.ts",
       "import": "./dist/persistence/index.js"
