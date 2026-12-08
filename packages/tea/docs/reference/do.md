@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea/do";
 ```
 
-## Exports (140)
+## Exports (144)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -35,6 +35,9 @@ import { … } from "@demlik/tea/do";
 | [`BroadcastOptions`](#BroadcastOptions) | Interface | stable | Optional settings for broadcastFrame. |
 | [`BroadcastReport`](#BroadcastReport) | Interface | stable | What a broadcastFrame fan-out did, surfaced rather than swallowed: `sent` is the number of sockets the frame reached; `skipped` is the number passed over (not OPEN, errored on `send`, or the `except` socket). |
 | [`constantTimeEqual`](#constantTimeEqual) | Function | stable | Constant-time string equality. |
+| [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells. |
+| [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | stable | Options for `convertDoLog`: the new store's options, and where the old log lives. |
+| [`ConvertDoLogStorage`](#ConvertDoLogStorage) | Type | stable | The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. |
 | [`createAgentHost`](#createAgentHost) | Function | stable | Build an AgentHost from the consumer's domain mappings. |
 | [`deferredGateway`](#deferredGateway) | Function | stable | Build a deferred-tool gateway. |
 | [`DeferredGateway`](#DeferredGateway) | Interface | stable | The deferred-tool gateway. |
@@ -48,6 +51,7 @@ import { … } from "@demlik/tea/do";
 | [`doJournal`](#doJournal) | Function | experimental | A fenced `Journal` over a SQLite-backed Durable Object's own storage, for `eventSourcedStore`: pass the object's `ctx.storage`. |
 | [`DoJournalOptions`](#DoJournalOptions) | Type | stable | Options for `doJournal`: how many bytes of one record go in one row. |
 | [`DoJournalStorage`](#DoJournalStorage) | Type | stable | The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. |
+| [`DoLogConversion`](#DoLogConversion) | Type | stable | What `convertDoLog` did: there was no old log (`none`), every step of it is now in the new log and the old cells are gone (`converted`), or a step could not be read and the old log is left as it is (`refused`). |
 | [`doStore`](#doStore) | Function | stable | `Store<S>` over `DurableObjectStorage`. |
 | [`DoStoreOptions`](#DoStoreOptions) | Interface | stable | Options for doStore. |
 | [`driveProjections`](#driveProjections) | Function | stable | Wire a ProjectionRegistry to a runtime's transition stream. |
@@ -526,6 +530,57 @@ interface BroadcastReport {
 function constantTimeEqual(a: string, b: string): boolean
 ```
 
+<a id="convertDoLog"></a>
+
+### `convertDoLog`
+
+```ts
+function convertDoLog<
+  S,
+  M extends { _tag: string },
+  C extends Cmd,
+  U extends Sub,
+  Ctx,
+>(
+  storage: ConvertDoLogStorage,
+  machine: Machine<S, M, C, U, Ctx>,
+  options: ConvertDoLogOptions<S, M, C, Ctx>,
+): Promise<DoLogConversion>
+```
+
+<a id="ConvertDoLogOptions"></a>
+
+### `ConvertDoLogOptions`
+
+```ts
+interface ConvertDoLogOptions<S, M, C, Ctx> extends EventSourcedOptions<S, M, C> {
+  /** The `ctx` the machine's `init` takes. Read only for a log of bare Msgs, whose States are folded again. */
+  readonly ctx: Ctx;
+  /** The old log's cell keys, when `doEventSourcedStore` was given `keys`. */
+  readonly oldKeys?: {
+    readonly eventPrefix?: string;
+    readonly meta?: string;
+    /**
+     * Prefix of the parts a cell over the value bound is stored in; the cell's
+     * key follows it. It and `eventPrefix` must not prefix each other, or a
+     * part would list as an event; a store or reader built with two that do
+     * throws. A host that deletes the log's keys by prefix deletes this prefix
+     * too, or the parts stay behind.
+     */
+    readonly parts?: string;
+    readonly snapshot?: string;
+  } & { readonly restoreAttempt?: string };
+}
+```
+
+<a id="ConvertDoLogStorage"></a>
+
+### `ConvertDoLogStorage`
+
+```ts
+type ConvertDoLogStorage = DurableObjectStorage & DoJournalStorage
+```
+
 <a id="createAgentHost"></a>
 
 ### `createAgentHost`
@@ -702,6 +757,25 @@ type DoJournalOptions = {
 
 ```ts
 type DoJournalStorage = Pick<DurableObjectStorage, "sql" | "transactionSync">
+```
+
+<a id="DoLogConversion"></a>
+
+### `DoLogConversion`
+
+```ts
+type DoLogConversion =
+  | { readonly _tag: "none" }
+  | {
+    readonly _tag: "converted";
+    readonly steps: number;
+  }
+  | {
+    readonly _tag: "refused";
+    readonly reason: string;
+    /** The old cell that could not be read, when one is to blame. */
+    readonly seq: number | null;
+  }
 ```
 
 <a id="doStore"></a>

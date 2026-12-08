@@ -39,6 +39,13 @@
 import type { DeletableStore, FencedStore, Migrated } from "../index";
 import { StoreConflictError } from "../index";
 
+// Moves a run the old store kept into the doJournal log, once, inside the object.
+export {
+  type ConvertDoLogOptions,
+  type ConvertDoLogStorage,
+  convertDoLog,
+  type DoLogConversion,
+} from "./convert-do-log";
 // The Durable Object journal for `eventSourcedStore` from `@demlik/tea/persistence`:
 // a run's log in the object's own SQLite storage, one row per record.
 export {

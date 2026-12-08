@@ -10,6 +10,9 @@ Choose the storage seam your database already supports:
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
   On a Durable Object you write none: `doJournal(ctx.storage)` from
   `@demlik/tea/do` keeps the log in the object's own SQLite storage.
+  An object that ran on `doEventSourcedStore` calls `convertDoLog` first, with
+  the options it opens the new store with: it moves the old run into the new
+  log once, carries on after a stop, and answers `none` on every later call.
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
   [6](#6-hand-long-work-to-an-external-owner) show the logged path across calls.
 - **It only keeps the latest State:** give `run` a persistent `Store`. This
