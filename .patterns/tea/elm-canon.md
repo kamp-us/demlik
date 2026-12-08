@@ -964,9 +964,14 @@ isolation; the adapter binds them to a Store.
 
 ### 3.6 Inspector
 
-tea ships no inspector UI (ADR 0048). `observe` (4.2) hands a host every
-(msg, state) pair; a debugger view is host code on top of it, optional and
-not in the critical path.
+The inspector lives beside tea, in `@demlik/tea-devtools`, built only on tea's
+public exports, the way `elm make --debug` sits beside Elm's core.
+`useMsgHistory` records through `observe` (4.2), which hands a host every
+(msg, state) pair. `toMermaid` draws a machine by running its pure cells on
+sample states, which works only because cells are pure. `diffState` lists every
+cell two States differ at, on the path grammar `replayTrace` uses. A tool tea's
+public API cannot build is a missing seam in tea, not a reason to move the tool
+back in.
 
 ---
 

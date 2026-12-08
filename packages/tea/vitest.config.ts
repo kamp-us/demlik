@@ -10,18 +10,17 @@ type ExportEntry = string | { readonly import?: string };
 /**
  * The published export map, re-pointed at `src/`.
  *
- * `@demlik/tea/x` → `src/x/index.ts` is TRUE for most subpaths and FALSE for
- * the rest — `extension/react`, `extension/test-utils` are flat modules
- * (`src/extension/react.tsx`), and `devtools/styles.css` is not a module at
- * all. Guessing the shape resolves the flat ones to a directory that does not
- * exist and the stylesheet to a `.ts` file, so the first test to import one
- * dies with a module-not-found for a reason nothing in the test explains.
+ * `@demlik/tea/x` → `src/x/index.ts` holds for every subpath today, but a flat
+ * module (`src/x.tsx`) or a stylesheet would break the guess: it resolves the
+ * one to a directory that does not exist and the other to a `.ts` file, so the
+ * first test to import one dies with a module-not-found for a reason nothing in
+ * the test explains.
  *
  * So the map is not guessed: it is READ. `package.json`'s `exports` already
  * states, per subpath, exactly which file the specifier means; the only
  * transform is `dist/` → `src/` and `.js` → the source extension that actually
- * exists (`.ts`, or `.tsx` for `extension/react`); a non-JS target — the CSS —
- * is taken verbatim. That makes the alias table a derivation of the export map
+ * exists (`.ts` or `.tsx`); a non-JS target, such as a stylesheet, is taken
+ * verbatim. That makes the alias table a derivation of the export map
  * rather than a second, drifting copy of it — a new subpath is aliased the
  * moment it is exported, in whichever shape it was exported.
  */
@@ -46,8 +45,8 @@ const target = (entry: ExportEntry): string | undefined => {
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Longest subpath first: `/^@demlik\/tea\/extension$/` must not shadow
-// `@demlik/tea/extension/react`. Exact-match anchors make that moot, but the
+// Longest subpath first: `/^@demlik\/tea\/testing$/` must not shadow
+// `@demlik/tea/testing/promise`. Exact-match anchors make that moot, but the
 // ordering is kept so an added prefix pattern cannot quietly reorder into a
 // shadow.
 const subpathAliases = Object.entries(pkg.exports)
@@ -62,7 +61,7 @@ const subpathAliases = Object.entries(pkg.exports)
 
 // Pure-module test runner. Behavior modules (retry-backoff, the internal
 // resilience / timing / paginate / idempotency / work-queue families, recorder,
-// trace-replay, machine-viz) are host-agnostic and test in plain node — no
+// trace-replay) are host-agnostic and test in plain node — no
 // happy-dom, no Workers pool. Test files are excluded from the
 // published tarball (package.json `files: ["dist", "docs"]`) and from `tsc`/`tsup`.
 export default defineConfig({
