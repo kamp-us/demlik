@@ -24,7 +24,13 @@ import {
   type SubscribeServices,
   settleCellExit,
 } from "../../effect/run";
-import type { Cmd, Machine, Sub } from "../../pure/core";
+import {
+  type Cmd,
+  desiredSubs,
+  type Machine,
+  type Sub,
+  type SubEntry,
+} from "../../pure/core";
 import {
   annotateTrace,
   DEFAULT_MAX_ROUNDS,
@@ -34,7 +40,6 @@ import {
   type DriveResult,
   DriveRoundsExceededError,
   type DriveSubs,
-  desiredSubs,
   driveContractOf,
   driveLoop,
   driveTraceOf,
@@ -225,7 +230,7 @@ interface StartedSub {
  * rounds.
  */
 function effectSubs<S, M>(
-  machine: { readonly subs?: ReadonlyArray<unknown> },
+  machine: { readonly subs?: ReadonlyArray<SubEntry<S>> },
   subscribe: Readonly<Record<string, AnyRunner | undefined>>,
   fork: ForkEffect,
   signal: AbortSignal,

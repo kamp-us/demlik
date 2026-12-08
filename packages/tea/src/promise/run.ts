@@ -32,7 +32,7 @@ import type {
   RunHandlers,
   Sub,
 } from "../pure/core";
-import { applyCell, type Cmd, subEntriesOf } from "../pure/core";
+import { applyCell, type Cmd } from "../pure/core";
 import type {
   BootingRuntime,
   CtxArg,
@@ -273,7 +273,7 @@ export function run<
   const handle = startLoop<S, M, C, Ctx>({
     init: machine.init,
     reduce: (state, msg) => applyCell<S, M, C>(machine, state, msg),
-    subs: subEntriesOf<S>(machine),
+    subs: machine.subs ?? [],
     runnerFor,
     gate: subGateOf(opts),
     handlerFor: (type) => interpretMap[type],

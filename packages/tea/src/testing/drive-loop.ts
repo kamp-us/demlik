@@ -32,11 +32,9 @@ import {
   type Cmd,
   type CmdContract,
   cmdContractOver,
-  desiredSub,
   followUps,
   type Machine,
   type Sub,
-  subEntriesOf,
 } from "../pure/core";
 import type { CtxArg } from "../runtime-types";
 import { bindMachine } from "./bind-machine";
@@ -346,17 +344,4 @@ export async function driveLoop<
   }
 
   return { state, trace };
-}
-
-/** The Subs `machine` wants at `state`, keyed by the id the engines derive. */
-export function desiredSubs<S>(
-  machine: { readonly subs?: ReadonlyArray<unknown> },
-  state: S,
-): ReadonlyMap<string, Sub> {
-  const desired = new Map<string, Sub>();
-  for (const entry of subEntriesOf<S>(machine)) {
-    const sub = desiredSub(entry, state);
-    if (sub !== null) desired.set(sub.id, sub);
-  }
-  return desired;
 }

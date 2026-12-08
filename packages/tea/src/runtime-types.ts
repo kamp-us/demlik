@@ -35,13 +35,12 @@ import {
   type CellTable,
   type Cmd,
   checkedStep,
-  desiredSub,
+  desiredSubs,
   detectUpdateForm,
   foldUpdates,
   lookupCell,
   NoCellError,
   Outcome,
-  subEntriesOf,
 } from "./pure/core";
 
 // The nominal brand minted ONLY through the validated construction path
@@ -1728,16 +1727,13 @@ export function replay<
   const cmds: C[] = [...initCmds, ...foldedCmds];
 
   // The desired set at the final state, through the one derivation the
-  // engines reconcile with (`desiredSub`) — never a runner.
-  const byId = new Map<string, U | BuiltinSub<M>>();
-  for (const entry of subEntriesOf<S>(machine)) {
-    const sub = desiredSub(entry, state);
-    if (sub !== null && !byId.has(sub.id)) {
-      byId.set(sub.id, sub as U | BuiltinSub<M>);
-    }
-  }
+  // engines reconcile with — never a runner.
+  const subs = [...desiredSubs<S>(machine, state).values()] as (
+    | U
+    | BuiltinSub<M>
+  )[];
 
-  return { state, cmds, subs: [...byId.values()] };
+  return { state, cmds, subs };
 }
 
 // === wrapDetached: the typed Cmd→Msg edge for a detached interpret handler ===

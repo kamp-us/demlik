@@ -54,13 +54,7 @@ import type {
   Sub,
   TimerSub,
 } from "../pure/core";
-import {
-  applyCell,
-  Outcome,
-  type Owed,
-  owed,
-  subEntriesOf,
-} from "../pure/core";
+import { applyCell, Outcome, type Owed, owed } from "../pure/core";
 import type {
   CtxArg,
   Runtime,
@@ -512,7 +506,7 @@ function start<
   const handle = startLoop<S, M, C, Ctx>({
     init: machine.init,
     reduce: (state, msg) => applyCell<S, M, C>(machine, state, msg),
-    subs: subEntriesOf<S>(machine),
+    subs: machine.subs ?? [],
     runnerFor,
     gate: subGateOf(opts),
     handlerFor,

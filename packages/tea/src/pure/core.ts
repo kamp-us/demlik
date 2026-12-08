@@ -1876,18 +1876,28 @@ export type SubEntry<S> = {
   readonly deps: (state: S) => unknown;
 };
 
-/** The entries of `machine.subs`, read structurally. */
-export function subEntriesOf<S>(machine: {
-  readonly subs?: ReadonlyArray<unknown>;
-}): readonly SubEntry<S>[] {
-  return (machine.subs ?? []) as readonly SubEntry<S>[];
-}
-
 /** The Sub `entry` wants at `state`, or `null` when it is off there. */
 export function desiredSub<S>(entry: SubEntry<S>, state: S): Sub | null {
   const deps = entry.deps(state);
   if (depsInactive(deps)) return null;
   return { id: subIdOf(entry._tag, deps), _tag: entry._tag, deps };
+}
+
+/**
+ * Every Sub `machine` wants at `state`, keyed by id. Two entries that derive
+ * one id are one Sub. Throws what `deps` throws; the engine's reconcile calls
+ * `desiredSub` per entry instead, to keep a Sub running when its read fails.
+ */
+export function desiredSubs<S>(
+  machine: { readonly subs?: ReadonlyArray<SubEntry<S>> },
+  state: S,
+): ReadonlyMap<string, Sub> {
+  const desired = new Map<string, Sub>();
+  for (const entry of machine.subs ?? []) {
+    const sub = desiredSub(entry, state);
+    if (sub !== null && !desired.has(sub.id)) desired.set(sub.id, sub);
+  }
+  return desired;
 }
 
 // === Identity<S, M>: declare the instance's identity once; the kernel drops
