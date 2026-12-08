@@ -39,6 +39,13 @@
 import type { DeletableStore, FencedStore, Migrated } from "../index";
 import { StoreConflictError } from "../index";
 
+// The Durable Object journal for `eventSourcedStore` from `@demlik/tea/persistence`:
+// a run's log in the object's own SQLite storage, one row per record.
+export {
+  type DoJournalOptions,
+  type DoJournalStorage,
+  doJournal,
+} from "./do-journal";
 // Durable pending-effects ledger (ADR 0003 primitive #1 — durable effects).
 // A pure fold over `effect_owed` / `effect_confirmed` events (NOT a side
 // table): owed adds, confirmed removes, and the surviving entries re-emit on

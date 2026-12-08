@@ -44,12 +44,13 @@ import type {
 } from "../internal/journal";
 import { readLimitRefusal } from "../internal/journal";
 
-/** The two members of `DurableObjectStorage` this driver uses. */
+/** The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. */
 export type DoJournalStorage = Pick<
   DurableObjectStorage,
   "sql" | "transactionSync"
 >;
 
+/** Options for `doJournal`: how many bytes of one record go in one row. */
 export type DoJournalOptions = {
   /**
    * The most bytes of one record stored in one row. Default 2,000,000: under the 2,200,000
@@ -213,6 +214,18 @@ function readEntries(
   }
 }
 
+/**
+ * A fenced `Journal` over a SQLite-backed Durable Object's own storage, for
+ * `eventSourcedStore`: pass the object's `ctx.storage`. Every record of a run
+ * is one row of one table, `tea_journal`; a record over `partBytes` is stored
+ * as several rows of one transaction and read back as one record.
+ *
+ * `appendFenced` compares the head and writes in one `transactionSync`, so two
+ * handles over one storage cannot both append at the same head.
+ *
+ * The factory remains experimental on the stable `./do` subpath.
+ * @experimental
+ */
 export function doJournal(
   storage: DoJournalStorage,
   options: DoJournalOptions = {},

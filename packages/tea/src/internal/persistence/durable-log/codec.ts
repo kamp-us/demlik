@@ -154,7 +154,12 @@ function record<S, M, C>(
       if (at._tag !== "ok") return at;
       const decoded = work();
       if (decoded._tag !== "ok") return decoded;
-      return ok({ _tag: "birth", at: at.value, ...decoded.value });
+      return ok({
+        _tag: "birth",
+        at: at.value,
+        ...decoded.value,
+        ...(r.provenance === undefined ? {} : { provenance: r.provenance }),
+      });
     },
     message: () => message(r, options.message, answerTo.value),
     applied: (): Result<LogRecord<S, M, C>> => {

@@ -419,7 +419,12 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
         const record = readModel.rows.get(1)?.record;
         const committed: Birth<S, M, C> | null =
           record?._tag === "birth" ? record : null;
-        return { _tag: "birth", step, committed };
+        return {
+          _tag: "birth",
+          step,
+          committed,
+          provenance: options.provenance,
+        };
       },
       applied: async (step) => ({
         _tag: "applied",

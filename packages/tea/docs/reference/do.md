@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea/do";
 ```
 
-## Exports (137)
+## Exports (140)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -45,6 +45,9 @@ import { … } from "@demlik/tea/do";
 | [`DeliveryId`](#DeliveryId) | Type | stable | Positive safe-integer delivery identity, increasing monotonically with optional gaps. |
 | [`doEventLogReader`](#doEventLogReader) | Function | stable | Read a durable agent's event log without waking it. |
 | [`doEventSourcedStore`](#doEventSourcedStore) | Function | stable | Build an event-sourced `Store<S>` over `DurableObjectStorage`. |
+| [`doJournal`](#doJournal) | Function | experimental | A fenced `Journal` over a SQLite-backed Durable Object's own storage, for `eventSourcedStore`: pass the object's `ctx.storage`. |
+| [`DoJournalOptions`](#DoJournalOptions) | Type | stable | Options for `doJournal`: how many bytes of one record go in one row. |
+| [`DoJournalStorage`](#DoJournalStorage) | Type | stable | The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. |
 | [`doStore`](#doStore) | Function | stable | `Store<S>` over `DurableObjectStorage`. |
 | [`DoStoreOptions`](#DoStoreOptions) | Interface | stable | Options for doStore. |
 | [`driveProjections`](#driveProjections) | Function | stable | Wire a ProjectionRegistry to a runtime's transition stream. |
@@ -665,6 +668,40 @@ function doEventSourcedStore<
   ctx: Ctx,
   opts?: EventSourcedOptions<S, M>,
 ): EventSourcedStore<S, M>
+```
+
+<a id="doJournal"></a>
+
+### `doJournal`
+
+```ts
+function doJournal(
+  storage: DoJournalStorage,
+  options?: DoJournalOptions,
+): FencedJournal
+```
+
+<a id="DoJournalOptions"></a>
+
+### `DoJournalOptions`
+
+```ts
+type DoJournalOptions = {
+  /**
+   * The most bytes of one record stored in one row. Default 2,000,000: under the 2,200,000
+   * workerd refuses and well under the 8 MB the limits page states. A test sets it small to
+   * split every record.
+   */
+  readonly partBytes?: number;
+}
+```
+
+<a id="DoJournalStorage"></a>
+
+### `DoJournalStorage`
+
+```ts
+type DoJournalStorage = Pick<DurableObjectStorage, "sql" | "transactionSync">
 ```
 
 <a id="doStore"></a>

@@ -8,6 +8,8 @@ Choose the storage seam your database already supports:
   `run` a crash-safe log; owed work survives and is re-delivered on recovery.
   A plain journal requires one active writer per stream. For competing writers,
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
+  On a Durable Object you write none: `doJournal(ctx.storage)` from
+  `@demlik/tea/do` keeps the log in the object's own SQLite storage.
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
   [6](#6-hand-long-work-to-an-external-owner) show the logged path across calls.
 - **It only keeps the latest State:** give `run` a persistent `Store`. This

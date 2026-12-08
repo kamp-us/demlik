@@ -70,6 +70,8 @@ export type Operation<S, M, C> =
       readonly _tag: "birth";
       readonly step: Extract<LogStep<S, M, C>, { _tag: "birth" }>;
       readonly committed: Birth<S, M, C> | null;
+      /** The store's `provenance`, written onto the birth record. */
+      readonly provenance: unknown;
     }
   | {
       readonly _tag: "applied";
@@ -286,6 +288,9 @@ function cases<S, M, C>(): Table<S, M, C> {
               state: op.step.state,
               owed: owe(p, op.step.cmds),
               timers: op.step.timers,
+              ...(op.provenance === undefined
+                ? {}
+                : { provenance: op.provenance }),
             }),
           ],
         ];

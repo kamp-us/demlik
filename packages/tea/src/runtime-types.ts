@@ -836,6 +836,8 @@ export type LogRecord<S, M, C> =
       readonly state: S;
       readonly owed: readonly EffectOwed<C>[];
       readonly timers: readonly LoggedTimer<M>[];
+      /** What this run is, from {@link EventSourcedOptions.provenance}. Absent when none was given. */
+      readonly provenance?: unknown;
     }
   | LogMessage<M>
   | {
@@ -929,6 +931,13 @@ export interface EventSourcedOptions<S, M, C> {
   readonly message: Schema<M>;
   readonly command: Schema<C>;
   readonly key?: string;
+  /**
+   * What this run is, such as which run, which code revision and which inputs
+   * started it, as plain JSON. Written once, into the birth record, in the same
+   * write as the first State, and read back on that record from `readLog`. A
+   * store opened on a log that already has a birth writes nothing.
+   */
+  readonly provenance?: unknown;
   /**
    * Checkpoint every N applied messages (default 100). Bounds the applied tail held
    * during a run and replayed on wake, and the minimum retained caller-id repeat window.
