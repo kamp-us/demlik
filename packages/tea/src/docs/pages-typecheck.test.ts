@@ -80,7 +80,7 @@ const PAGES: readonly Page[] = [
       "## 3. Persist across mounts with a `store`",
       // `profile` is the Effect how-to's machine, and `effect` is an optional
       // peer. `src/effect/use-machine-how-to.test.tsx` compiles and renders it.
-      "## 8. Run the hook on the Effect engine",
+      "## 7. Run the hook on the Effect engine",
     ],
   },
   {

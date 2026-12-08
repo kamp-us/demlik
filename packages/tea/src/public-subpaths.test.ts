@@ -69,7 +69,6 @@ const PUBLIC_SUBPATHS = [
   "./node",
   "./mem",
   "./react",
-  "./extension",
   "./testing",
   "./testing/promise",
   "./testing/effect",

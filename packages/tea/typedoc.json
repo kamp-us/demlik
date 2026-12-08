@@ -9,7 +9,6 @@
     "src/do/index.ts",
     "src/node/index.ts",
     "src/mem/index.ts",
-    "src/extension/index.ts",
     "src/agent/index.ts",
     "src/retry-backoff/index.ts",
     "src/resilience/index.ts",

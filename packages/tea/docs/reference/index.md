@@ -25,7 +25,6 @@ defined in the [glossary](../glossary.md).
 - [`@demlik/tea/do`](./do.md) — stable
 - [`@demlik/tea/node`](./node.md) — stable
 - [`@demlik/tea/mem`](./mem.md) — stable
-- [`@demlik/tea/extension`](./extension.md) — stable
 
 ## Machines
 

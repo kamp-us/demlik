@@ -126,18 +126,6 @@
     "status": "old"
   },
   {
-    "actor": "Extension author",
-    "goal": "Run a machine in a Chrome extension's background and reach it from a popup, side panel or content script",
-    "owner": "extension",
-    "status": "old"
-  },
-  {
-    "actor": "Extension UI author",
-    "goal": "Read a background machine's State and dispatch to it from a React surface",
-    "owner": "useExtension",
-    "status": "old"
-  },
-  {
     "actor": "Node host author",
     "goal": "Persist a run to a file, run Node Subs and write to a Node socket",
     "owner": "node",

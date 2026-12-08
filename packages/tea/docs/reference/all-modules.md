@@ -1,6 +1,6 @@
 # @demlik/tea — all modules
 
-The complete export catalog — all 18 public subpaths. Curated
+The complete export catalog — all 17 public subpaths. Curated
 modules link to their dedicated reference page; the rest are plumbing,
 discoverable here with a one-line gloss from their source barrel.
 
@@ -10,7 +10,6 @@ discoverable here with a one-line gloss from their source barrel.
 | [`./agent`](./agent.md) | experimental | THE headline Level-3 machine: a durable, crash-recoverable AI agent that runs an ordered stage pipeline, and inside the agentic stage drives the classic loop `llm → tools → fold → llm` until the model stops asking for tools. |
 | [`./do`](./do.md) | stable | Durable Object adapter for `@demlik/tea`. |
 | [`./effect`](./effect.md) | stable | the Effect engine: `run` boots a machine with Effect handlers and sub runners, the caller's Layers and interruption on stop, and yields an Effect handle: the Promise engine's member names, with Effects that fail with `Stopped`, `StoreFailed` or a cell's declared failure where the Promise engine returns Promises. |
-| [`./extension`](./extension.md) | stable | Chrome service-worker host adapter for @demlik/tea. |
 | [`./jev`](./jev.md) | battery | ask TypeSafe **Jev** (System One) a map of typed questions and get a typed answer back under each name: the wire contract, the one Cmd that issues the call, and the batching composition over it. |
 | [`./mem`](./mem.md) | stable | in-memory `Store<S>` adapter for `@demlik/tea`. |
 | [`./node`](./node.md) | stable | Node host adapter for `@demlik/tea`. |

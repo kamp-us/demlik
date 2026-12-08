@@ -15,7 +15,6 @@ export default defineConfig({
     "do/index": "src/do/index.ts",
     "mem/index": "src/mem/index.ts",
     "react/index": "src/react/index.ts",
-    "extension/index": "src/extension/index.ts",
     "node/index": "src/node/index.ts",
     "pbt/index": "src/pbt/index.ts",
     "retry-backoff/index": "src/retry-backoff/index.ts",

@@ -147,13 +147,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     group: "Adapters",
   },
   {
-    subpath: "./extension",
-    importPath: "@demlik/tea/extension",
-    file: "extension.md",
-    typedocName: "extension",
-    group: "Adapters",
-  },
-  {
     subpath: "./agent",
     importPath: "@demlik/tea/agent",
     file: "agent.md",

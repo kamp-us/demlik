@@ -295,4 +295,4 @@ your Scope, does nothing more.
 `useMachine` from `@demlik/tea/react` runs this engine too. Hand it
 `runIn(runtime)` from `@demlik/tea/effect`, with your `ManagedRuntime`, as its `run`,
 and the `interpret` cells above go beside it unchanged. See
-[step 8 of Drive a machine from React](./drive-from-react.md#8-run-the-hook-on-the-effect-engine).
+[step 7 of Drive a machine from React](./drive-from-react.md#7-run-the-hook-on-the-effect-engine).

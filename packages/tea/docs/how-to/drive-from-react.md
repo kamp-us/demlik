@@ -336,19 +336,7 @@ The returned `send` still accepts the whole run's Msg and stays stable when the
 selector changes. `sendToTile` binds that sender to the tile's id in the caller,
 like Elm's `Html.map`.
 
-## 7. Send across an extension bridge
-
-`useBackgroundRuntime` from `@demlik/tea/extension` returns `{ state, dispatch }`.
-Its `dispatch(msg)` also returns `undefined` immediately. Supply `onError` beside
-`channel` and `parseState` to hear transport rejections under `phase: "follow-up"`.
-The background run's own `onError` hears its step failures. The bridge's low-level
-`bridgeClient.dispatch` still returns a Promise for hosts that need to wait.
-
-`createBackgroundRuntimeContext` keeps the same Provider and consumer names:
-`useDispatch()` returns the same returnless sender, and `useRuntime()` returns
-`{ state, dispatch }`. Set `opts.onError` on the Provider for transport failures.
-
-## 8. Run the hook on the Effect engine
+## 7. Run the hook on the Effect engine
 
 `useMachine` takes the engine's `run`, so the Effect engine drives the same hook.
 `runIn(runtime)` from `@demlik/tea/effect` turns your `ManagedRuntime` into that

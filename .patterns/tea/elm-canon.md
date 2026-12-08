@@ -25,7 +25,6 @@ The repo runs The Elm Architecture as substrate — not as inspiration. The
 |---|---|---|
 | `@demlik/tea` | Pure substrate. `Machine`, `Runtime`, `Cmd` and `Cmd.define`, `Sub`, `Port`, `Store`, `run`. | The unwritten "core" of Elm's runtime system. |
 | `@demlik/tea/react` | React host. `useMachine`, `useRuntime` on `useSyncExternalStore`. | `Browser.element` / `Browser.document`. |
-| `@demlik/tea/extension` | Chrome extension cross-context bridge. `bridgeRuntime`, `bridgeClient`, `bridgeTabClient`, `useBackgroundRuntime`. | Has no Elm analogue — ports + custom transport. |
 | `@demlik/tea/do` | Cloudflare Durable Object adapter. `doStore`, `doSubscribe` with alarm + websocket Sub variants. | No analogue — server-side persistent runtime. |
 | `@demlik/tea/mem` | In-memory `Store<S>` (test/volatile). | No analogue — Elm doesn't expose Store. |
 
@@ -542,9 +541,7 @@ main = Browser.application
 We do not have a direct `Browser.application` analogue — the apps/web Next
 app owns URL state through the Next router and Relay route params, and TEA
 machines own *fragments* (a sidepanel page, an audit run, a widget) rather
-than the whole app. The `onUrlChange` style is what
-`packages/tea-extension/src/bridge.ts:bridgeRuntime` does for cross-context
-sync: every transition is broadcast, every surface observes.
+than the whole app.
 
 #### Structure — "Do Not Plan Ahead"
 
@@ -898,46 +895,12 @@ returns `undefined` immediately. The run reports its own step failures once.
 `DispatchDiscardedError` under `phase: "discard"`; `useRuntime` takes an optional
 `{ onError }` for sends to a stopped run and hand-built dispatch failures.
 
-### 3.2 Chrome extension (`@demlik/tea/extension`)
+### 3.2 Chrome extension
 
-Chrome extensions are three independent JS contexts: background service
-worker, content script (per tab), and surface pages (popup, sidepanel,
-options). They share nothing. Elm has nothing for this.
-
-The bridge:
-
-```
-  background (host)                      sidepanel (surface)
-  ┌──────────────────┐                   ┌────────────────────┐
-  │ bridgeRuntime    │ chrome.runtime.*  │ useBackgroundRuntime│
-  │ ├ observe→broadcast ──────────────▶  │ ├ hydrate (initial) │
-  │ └ onMessage (hydrate, dispatch) ◀── │ └ dispatch (msgs)   │
-  └──────────────────┘                   └────────────────────┘
-```
-
-Wire shape (one channel string, three message types):
-
-```
-{ _tag: channel,                msg, state }   // background → surfaces (broadcast)
-{ _tag: `${channel}:hydrate`  }                 // surface → background (request)
-{ _tag: `${channel}:dispatch`, msg }            // surface → background (input)
-```
-
-Three constructors:
-
-- `bridgeRuntime(runtime, { channel })` — wraps a runtime in the
-  background; returns a cleanup. Every transition broadcasts; every
-  surface message dispatches.
-- `bridgeClient<S, M>({ channel })` — surface-side; speaks
-  `chrome.runtime.sendMessage`.
-- `bridgeTabClient<S, M>({ tabId, channel })` — service-worker-side
-  client of a *content-script*-hosted runtime; speaks
-  `chrome.tabs.sendMessage(tabId, ...)` and filters incoming broadcasts
-  by `sender.tab?.id`.
-
-This is closer to Elm's `port module` than to anything else in Elm — the
-boundary is well-typed, errors are fire-and-forget, the wire shape is
-declared once.
+tea ships no Chrome extension adapter (ADR 0048): the one it had never had a
+user. An extension that runs a machine writes its `Store` over `chrome.storage`
+against the `Store` interface and relays State to its surfaces through
+`observe`, shaped by what that extension needs.
 
 ### 3.3 Durable Objects (`@demlik/tea/do`)
 

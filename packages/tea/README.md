@@ -93,11 +93,6 @@ lifecycle (one run per mount under Strict Mode, Subs paused on an `<Activity>`
 hide, the run stopped on unmount) is the same.
 `useRuntime(run, (model) => model.views[id])` reads one part and re-renders on runtime updates only when that selected value changes (`Object.is`).
 
-`useBackgroundRuntime` from `@demlik/tea/extension` keeps `{ state, dispatch }`,
-with a void-returning `dispatch`. Its optional `onError` hears transport failures
-under `phase: "follow-up"`; background step failures go to the background run.
-The context Provider and `useDispatch` follow the same contract.
-
 Read the state for the outcome. Code that previously awaited a hook's `dispatch`
 should remove the await; host code that needs to wait should own the run and use
 its engine's `dispatch`, `idle`, or `done`.

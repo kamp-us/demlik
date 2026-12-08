@@ -43,7 +43,6 @@ export is not done until it has a row here. The list itself is pinned by
 | `./react` | stable | `useMachine` takes either engine's `run`, and its declaration names no Effect type: the Effect engine's is `runIn(runtime)` on `./effect`, which carries its handler family in the type of `run` (#852) |
 | `./node` | stable | |
 | `./mem` | stable | |
-| `./extension` | stable | chrome host adapter: bridge, Subs, React hooks, `fakeChrome` |
 | `./package.json` | stable | metadata passthrough, not an API subpath |
 | `./retry-backoff` | battery | call-hardening |
 | `./resilience` | battery | `deadline`: deadlines kept in State, armed through the `timer` Sub |
@@ -102,7 +101,6 @@ subpath, so the split is documented here rather than flattened.
 |---|---|---|---|---|
 | `./node` | `fileStore` | JSON file on disk | `fileStore<S>(path, parse)` | mechanism |
 | `./mem` | `memoryStore` | in-process cell | `memoryStore<S>(initial?, parse?)` | mechanism |
-| `./extension` | `chromeStorageStore` | `chrome.storage` area | `chromeStorageStore<S>(key, area?)` | mechanism |
 | `./do` | `doStore` | `DurableObjectStorage` | `doStore<S>(storage, parse, key?)` | host |
 
 **Fencing is an opt-in per factory, not a fifth factory** ([ADR
@@ -186,7 +184,7 @@ The package is at 0.x. Semver's 0.x escape hatch is not the policy — the tier 
 - **`stable`** — breaking changes are deliberate and rare. At 0.x a break in a stable
   subpath lands in a **minor** with an explicit breaking-change callout in the
   changelog; from 1.0 on it forces a **major**. This is the promise the kernel
-  consumers (the `./do`/`./react`/`./extension` seam) are buying.
+  consumers (the `./do`/`./react` seam) are buying.
 - **`battery`** — **may break in a minor**, before and after 1.0, provided the break is
   flagged in the changelog for that minor. A battery break never forces a major on
   kernel users who never imported it — that is the point of the tier split.

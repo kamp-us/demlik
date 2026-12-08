@@ -1,7 +1,7 @@
 {
   "name": "@demlik/tea",
   "version": "0.40.1",
-  "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Chrome extension, Node, in-memory, devtools, and property-testing modules as subpaths.",
+  "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Node, in-memory and property-testing modules as subpaths.",
   "keywords": [
     "tea",
     "elm-architecture",
@@ -56,10 +56,6 @@
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"
-    },
-    "./extension": {
-      "types": "./dist/extension/index.d.ts",
-      "import": "./dist/extension/index.js"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
@@ -165,7 +161,6 @@
     "@langfuse/otel": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
-    "@types/chrome": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
