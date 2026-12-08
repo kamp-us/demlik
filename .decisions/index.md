@@ -39,7 +39,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0035](./0035-effect-machines-infer-from-schemas.md) | Effect machines infer from schemas and command constructors and expose model and message schemas | Accepted | 2026-11-07 |
 | [0036](./0036-one-build-per-event.md) | A pull request builds once, its tests follow the packages its change reaches, and one verdict job is the check main requires | Accepted | 2026-11-13 |
 | [0037](./0037-tea-discriminants-are-keyed-tag.md) | Every discriminant tea owns is keyed `_tag`, never `type` | Accepted | 2026-11-15 |
-| [0038](./0038-engine-owned-durable-log.md) | The engine owns logged admission, atomic steps and birth/wake recovery; this slice ships a memory log | Amended-in-part by [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | 2026-11-16 |
+| [0038](./0038-engine-owned-durable-log.md) | The engine owns logged admission, atomic steps and birth/wake recovery; this slice ships a memory log | Amended-in-part by [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md), [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | 2026-11-16 |
 | [0039](./0039-a-request-is-run-with-an-opt-in-restored-boot.md) | A request-scoped activation is `run` with an opt-in restored boot, never a second engine entry | Accepted | 2026-11-19 |
 | [0040](./0040-running-agents-resume-on-wake.md) | A cold wake resumes a running agent, including one lost during compaction | Amended-in-part by [0044](./0044-agent-ended-status-table.md) | 2026-11-19 |
 | [0041](./0041-store-save-receives-the-applied-message.md) | A store's save receives the applied message, as an optional argument | Accepted | 2026-11-20 |
@@ -47,9 +47,10 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0043](./0043-an-agent-keeps-its-domain-state-in-the-model-through-a-pure-fold-hook.md) | An agent keeps its domain state in the Model through a pure fold hook | Accepted | 2026-11-23 |
 | [0044](./0044-agent-ended-status-table.md) | A run has ended when its status says so: one table, read by every surface | Accepted | 2026-11-28 |
 | [0045](./0045-a-pure-fold-drops-what-the-engine-drops.md) | A pure fold drops the Msg the engine would drop, in the cell selection, as the State it arrived in | Accepted | 2026-11-28 |
-| [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | A log store wakes from its latest checkpoint and holds only the records after it; the log is the one fenced stream and a checkpoint rides in its transition's frame | Accepted | 2026-11-29 |
+| [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | A log store wakes from its latest checkpoint and holds only the records after it; the log is the one fenced stream and a checkpoint rides in its transition's frame | Amended-in-part by [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | 2026-11-29 |
 | [0047](./0047-one-concept-one-export.md) | One concept, one export: a concept's verbs are its members and its types ride on it | Superseded by [0048](./0048-tea-is-cut-not-reshaped.md) | 2026-11-29 |
 | [0048](./0048-tea-is-cut-not-reshaped.md) | tea is cut, not reshaped: published patterns are deleted and no codemod moves consumers | Accepted | 2026-12-06 |
+| [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only where messages cannot rebuild it | Accepted | 2026-12-08 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR
