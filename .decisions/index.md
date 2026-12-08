@@ -34,7 +34,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0030](./0030-a-sub-failure-closes-the-runs-own-scope.md) | A Sub failure closes the run's own Scope, and `done()` reports it | Accepted | 2026-10-31 |
 | [0031](./0031-a-fenced-run-must-pass-on-error.md) | A fenced run must pass an `onError`, held by its type, never a quieter default sink | Accepted | 2026-10-31 |
 | [0032](./0032-effect-property-tests-draw-answers-from-cmd-schemas.md) | Effect property tests draw answers from each Cmd's schema, and the laws are plain functions | Accepted | 2026-11-01 |
-| [0033](./0033-a-reducer-throw-stops-the-run-like-a-sub-failure.md) | A reducer throw under `stop` stops the run, the way a Sub failure does | Accepted | 2026-11-01 |
+| [0033](./0033-a-reducer-throw-stops-the-run-like-a-sub-failure.md) | A reducer throw under `stop` stops the run, the way a Sub failure does | Amended-in-part by [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | 2026-11-01 |
 | [0034](./0034-use-machine-takes-either-engines-run.md) | `useMachine` takes either engine's `run`, and the Effect engine's is `runIn(runtime)`, never a second hook | Accepted | 2026-11-04 |
 | [0035](./0035-effect-machines-infer-from-schemas.md) | Effect machines infer from schemas and command constructors and expose model and message schemas | Accepted | 2026-11-07 |
 | [0036](./0036-one-build-per-event.md) | A pull request builds once, its tests follow the packages its change reaches, and one verdict job is the check main requires | Accepted | 2026-11-13 |
@@ -50,7 +50,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | A log store wakes from its latest checkpoint and holds only the records after it; the log is the one fenced stream and a checkpoint rides in its transition's frame | Amended-in-part by [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | 2026-11-29 |
 | [0047](./0047-one-concept-one-export.md) | One concept, one export: a concept's verbs are its members and its types ride on it | Superseded by [0048](./0048-tea-is-cut-not-reshaped.md) | 2026-11-29 |
 | [0048](./0048-tea-is-cut-not-reshaped.md) | tea is cut, not reshaped: published patterns are deleted and no codemod moves consumers | Accepted | 2026-12-06 |
-| [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only where messages cannot rebuild it | Accepted | 2026-12-08 |
+| [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only at birth and at checkpoints | Accepted | 2026-12-08 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR

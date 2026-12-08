@@ -1,20 +1,22 @@
 ---
 id: 0049
-title: A log store keeps messages, and the State only where messages cannot rebuild it
+title: A log store keeps messages, and the State only at birth and at checkpoints
 status: accepted
 date: 2026-12-08
 tags: [tea, persistence, recovery]
 ---
 
-# 0049 — A log store keeps messages, and the State only where messages cannot rebuild it
+# 0049 — A log store keeps messages, and the State only at birth and at checkpoints
 
 **What this decides:** A log store writes each applied message and the work it owes, not the State
-after it. The State is written at birth, at each checkpoint and after a supervised restart. A wake
-reads the latest State the log holds and runs the messages after it through `update`. This
-amends [0038](./0038-engine-owned-durable-log.md) and
-[0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md), and
-returns the log to the shape [0003](./0003-do-targets-event-sourced-virtual-actors.md) set:
-"append-only Msg log + snapshot, rebuild by fold".
+after it. The State is written at birth and at each checkpoint. A wake reads the latest State the
+log holds and runs the messages after it through `update`. The `restart` supervision, the one
+thing whose State messages could not rebuild, is removed. This amends
+[0038](./0038-engine-owned-durable-log.md),
+[0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) and
+[0033](./0033-a-reducer-throw-stops-the-run-like-a-sub-failure.md), and returns the log to the
+shape [0003](./0003-do-targets-event-sourced-virtual-actors.md) set: "append-only Msg log +
+snapshot, rebuild by fold".
 
 ## Context
 
@@ -51,12 +53,12 @@ event-sourced system 0003 names as prior art.
 
 ## Decision
 
-**The log is the messages. A State is stored only where the messages cannot rebuild it.**
+**The log is the messages. A State is stored only at birth and at checkpoints.**
 
 1. An applied record keeps its source message's id, the deliveries it owes and its timers. It
    does not keep the State.
-2. A State is stored in exactly three places: the birth record, a checkpoint, and the record of a
-   step a `restart` supervision replaced. These are the log's State points.
+2. A State is stored in exactly two places: the birth record and a checkpoint. These are the log's
+   State points.
 3. A wake reads the latest State point and runs every message applied after it through `update`,
    in log order, with no Cmd handler and no Sub. The Cmds that replay computes are dropped: the
    work still owed is the log's owed deliveries, as 0038 says.
@@ -65,6 +67,11 @@ event-sourced system 0003 names as prior art.
    decoded messages.
 5. The checkpoint cadence stays `snapshotEvery` applied messages. The tail a live store holds is
    messages and receipts, not States.
+6. The `restart` supervision is removed. It replaced the State with one a host supplied after
+   `update` threw, which no message can rebuild, and in Elm `update` does not throw and nothing
+   outside it sets the State. A reducer throw stops the run or escalates, as 0033 says.
+7. A log store does not hold the current State, so its `load()` refuses. The runtime that folds
+   the log holds it.
 
 **Binding constraints.**
 
@@ -74,8 +81,9 @@ event-sourced system 0003 names as prior art.
   random number) gets a different State than the live run had. Elm guarantees purity by language;
   TypeScript does not, so in development a live step runs `update` twice on the same input and
   reports a difference.
-- A log written before this decision still reads: an applied record that carries a State is a
-  State point.
+- A log written before this decision still reads, with no special case: the reader ignores the
+  State an old applied record carries, because every old checkpoint already stores the State, and
+  the old log wakes from its latest checkpoint like a new one.
 - A shape change is read through the schemas as before
   ([`migrate-a-saved-state.md` §5](../packages/tea/docs/how-to/migrate-a-saved-state.md)): messages
   through the message schema, State points through the State schema.
@@ -92,6 +100,7 @@ event-sourced system 0003 names as prior art.
 - **`logUpdates` needs the machine** to compute the State after each step. Its signature changes.
 - **A log written in this format does not read on a build from before it**: an applied record
   without a State is refused there. Downgrading after a write is not supported.
+- **A program that used `restart`** moves to `escalate` and decides in its host what to do next.
 - **`convertDoLog` waits for this format** so a Durable Object's old run moves once.
 - These are acceptance criteria, tested with the audit and steady runs above:
   - an applied step that writes no State point stores its message and its owed work, and no
