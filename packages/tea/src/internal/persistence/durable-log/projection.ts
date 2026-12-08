@@ -27,8 +27,11 @@ export type SourceCommit<S, M, C> = Extract<
 export type Projection<S, M, C> = {
   readonly version: number;
   readonly birth: boolean;
+  /** The State at the latest State point: the birth or a checkpoint. */
   readonly state: S | null;
   readonly storedState: unknown;
+  /** The messages applied after that State point, in log order: a wake runs them through `update`. */
+  readonly replay: readonly LogMessage<M>[];
   readonly pending: readonly Admission<M>[];
   readonly owed: readonly OwedEffect<C>[];
   readonly high: DeliveryId;
@@ -45,6 +48,7 @@ export function emptyProjection<S, M, C>(): Projection<S, M, C> {
     birth: false,
     state: null,
     storedState: null,
+    replay: [],
     pending: [],
     owed: [],
     high: 0,
@@ -241,24 +245,32 @@ export function fold<S, M, C>(
   boundary: FoldBoundary<S>,
 ): readonly [Projection<S, M, C>, readonly never[]] | LogRefusal {
   type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-  type Draft = Omit<Mutable<Projection<S, M, C>>, "pending" | "owed"> & {
+  type Draft = Omit<
+    Mutable<Projection<S, M, C>>,
+    "pending" | "owed" | "replay"
+  > & {
     pending: Admission<M>[];
+    replay: LogMessage<M>[];
     cursor: number;
     owed: Map<DeliveryId, C>;
   };
   const draft: Draft = {
     ...p,
     pending: [...p.pending],
+    replay: [...p.replay],
     cursor: 0,
     owed: new Map(p.owed.map(({ id, effect }) => [id, effect])),
   };
 
-  const consume = (record: SourceCommit<S, M, C>): undefined | LogRefusal => {
+  const consume = (
+    record: SourceCommit<S, M, C>,
+  ): Admission<M> | LogRefusal => {
     const source = draft.pending[draft.cursor];
     if (source?.record.id !== record.sourceId)
       return { _tag: "invalid_source_receipt" };
     draft.through = source.seq;
     draft.cursor += 1;
+    return source;
   };
   const ledger = (event: EffectLedgerEvent<C>): void => {
     const before = draft.owed.has(event.id)
@@ -278,17 +290,25 @@ export function fold<S, M, C>(
     if (!draft.owed.has(event.id)) return { _tag: "invalid_delivery_receipt" };
     ledger(event);
   };
+  const statePoint = (state: S, storedState: unknown): void => {
+    draft.state = state;
+    draft.storedState = storedState;
+    draft.replay = [];
+  };
   const install = (
     record: Extract<LogRecord<S, M, C>, { _tag: "birth" | "applied" }>,
     storedState: unknown,
+    source: Admission<M> | null,
   ): undefined | LogRefusal => {
     for (const event of record.owed) {
       if (event.id <= draft.high) return { _tag: "invalid_delivery_ordering" };
       draft.high = event.id;
       ledger(event);
     }
-    draft.state = record.state;
-    draft.storedState = storedState;
+    // A birth is a State point; a step is rebuilt by replaying its message (ADR 0049).
+    if (record._tag === "birth") statePoint(record.state, storedState);
+    else if (source === null) return { _tag: "invalid_source_receipt" };
+    else draft.replay.push(source.record);
     draft.timers = record.timers;
   };
   type Tag = LogRecord<S, M, C>["_tag"];
@@ -310,7 +330,7 @@ export function fold<S, M, C>(
       fold: (input) => {
         if (draft.birth) return { _tag: "duplicate_birth_record" };
         draft.birth = true;
-        return install(input.row.record, input.storedState);
+        return install(input.row.record, input.storedState, null);
       },
     },
     message: {
@@ -329,14 +349,17 @@ export function fold<S, M, C>(
       first: false,
       fold: (input) => {
         draft.applied += 1;
-        const refusal = consume(input.row.record);
-        if (refusal) return refusal;
-        return install(input.row.record, input.storedState);
+        const source = consume(input.row.record);
+        if ("_tag" in source) return source;
+        return install(input.row.record, input.storedState, source);
       },
     },
     receipt: {
       first: false,
-      fold: (input) => consume(input.row.record),
+      fold: (input) => {
+        const source = consume(input.row.record);
+        if ("_tag" in source) return source;
+      },
     },
     confirmed: {
       first: false,
@@ -358,6 +381,8 @@ export function fold<S, M, C>(
       if (checkpoint._tag !== "ok") return checkpoint;
       if (checkpoint.value !== null) {
         Object.assign(draft, checkpoint.value);
+        // A checkpoint stores the State after its own frame's step: a State point.
+        statePoint(checkpoint.value.snapshot.state, input.snapshot.rawState);
       }
     }
   }

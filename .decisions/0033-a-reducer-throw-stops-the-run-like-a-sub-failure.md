@@ -1,7 +1,7 @@
 ---
 id: 0033
 title: A reducer throw under stop stops the run, the way a Sub failure does
-status: accepted
+status: amended-in-part by [0049](0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)
 date: 2026-11-01
 tags: [tea, supervision, effect, scope, errors]
 ---

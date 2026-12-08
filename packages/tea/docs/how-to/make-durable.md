@@ -290,14 +290,26 @@ State, not the log's `timers` field.
 A Promise handler that has not finished can keep running after `stop()` returns;
 tea drops its late result ([ADR 0025](https://github.com/kamp-us/demlik/blob/main/.decisions/0025-stop-gives-up-on-handlers.md)).
 
-A log store keeps a wake short. The transition that crosses `snapshotEvery` applied
-messages (default 100) carries a checkpoint in its own frame, in the same append: the
-work still owed and the admissions not yet applied, beside the State that frame already
-holds. Every frame says where the newest checkpoint is, so a wake reads the newest
-record, then the checkpoint and the records after it, and while a run goes on the store
-holds only those records plus pending admissions. `readLog()` reads the whole journal
-on every call, O(history). A log whose frames name no usable checkpoint, such as one
-written before this, is read whole; its next checkpoint bounds every wake after it.
+A log store keeps each message and the work it owes, not the State after it
+([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)),
+so a step writes about its message's size however large the State grows. The State is
+stored at birth and at checkpoints. The transition that crosses `snapshotEvery` applied
+messages (default 100) carries a checkpoint in its own frame, in the same append: its
+State, the work still owed and the admissions not yet applied. Every frame says where
+the newest checkpoint is, so a wake reads the newest record, then the checkpoint and the
+records after it, and runs the messages applied since the checkpoint through `update`,
+with no Cmd and no Sub. While a run goes on, the store holds only those records plus
+pending admissions. `readLog()` reads the whole journal on every call, O(history). A
+log whose frames name no usable checkpoint is read whole; its next checkpoint bounds
+every wake after it.
+
+Because a wake runs `update` again, `update` must be pure: the same State and Msg give
+the same State. In development each live step runs `update` twice and refuses a step
+whose two States differ. A wake runs the code deployed now, so keep a Msg's case in
+`update` while a running run still has that Msg after its newest checkpoint; a wake
+that meets a Msg `update` no longer handles is refused. A log store does not hold the
+current State: `load()` refuses, and `logUpdates(machine, await store.readLog())` folds
+the whole log into the State after each step.
 
 ## 6. Hand long work to an external owner
 

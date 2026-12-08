@@ -14,8 +14,9 @@ import { fileJournal } from "../../node";
 import { eventSourcedStore } from "../../persistence";
 import { run } from "../../promise";
 import type { FencedJournal, Journal } from "../journal";
-import { messageId } from "./durable-log/format";
-import { projectLog } from "./durable-log/projection";
+import { durableView, messageId } from "./durable-log/format";
+import { type Projection, projectLog } from "./durable-log/projection";
+import { stateOf as replayed } from "./state-of.fixture";
 import { createLogStore } from "./log-store";
 
 const logKey = JSON.stringify(["default", "log"]);
@@ -35,6 +36,13 @@ const machine = () =>
     init: (loaded) => [loaded ?? { a: 0, b: 0 }, []],
     update: { tick: (s, m) => [{ ...s, [m.by]: s[m.by] + 1 }, []] },
   });
+const stateOf = (
+  p: Projection<
+    { a: number; b: number },
+    { _tag: "tick"; by: "a" | "b" },
+    never
+  >,
+) => replayed(machine(), p);
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -94,7 +102,7 @@ for (const kind of ["memory", "file"] as const)
                 },
               };
               const B = createLogStore(wrapB, options);
-              await B.store.load();
+              await B.store[durableView].recover();
               const learned = B.inspect().projection.version;
               const current = await headNow();
 
@@ -117,7 +125,6 @@ for (const kind of ["memory", "file"] as const)
               const seen = B.inspect().projection;
               for (const f of [
                 "version",
-                "state",
                 "pending",
                 "owed",
                 "high",
@@ -127,6 +134,7 @@ for (const kind of ["memory", "file"] as const)
                 expect(seen[f], `B.${f} vs fold of first ${learned}`).toEqual(
                   folded[f],
                 );
+              if (learned > 0) expect(stateOf(seen)).toEqual(stateOf(folded));
 
               // B is accepted iff it learned the current head.
               const bAccepted = await B.store
@@ -152,11 +160,10 @@ for (const kind of ["memory", "file"] as const)
               );
               if ("_tag" in wholeNow) throw new Error("log must fold");
               const wake = createLogStore(cold(), options);
-              await wake.store.load();
+              await wake.store[durableView].recover();
               const w = wake.inspect().projection;
               for (const f of [
                 "version",
-                "state",
                 "pending",
                 "owed",
                 "high",
@@ -164,6 +171,7 @@ for (const kind of ["memory", "file"] as const)
                 "through",
               ] as const)
                 expect(w[f], `wake.${f}`).toEqual(wholeNow[f]);
+              expect(stateOf(w)).toEqual(stateOf(wholeNow));
               await live.stop();
             });
     },

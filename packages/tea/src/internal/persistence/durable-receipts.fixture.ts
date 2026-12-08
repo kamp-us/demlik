@@ -98,7 +98,8 @@ export function receiptContract(
       sourceId: JSON.stringify(["caller", kind]),
       disposition: kind === "ignore" ? "ignored" : "rejected",
     });
-    expect(result.state).toEqual(stable);
+    // A receipt stores no State, so it answers with none (ADR 0049).
+    expect(result.state).toBeUndefined();
     expect(result.owed).toEqual([]);
     const wake = await driver(
       program,
@@ -152,6 +153,8 @@ export function receiptContract(
     const applied = frames.find(
       ({ record }) => record.sourceId === lastAppliedMessage.record.id,
     );
+    // The checkpoint rides the last applied step's frame and stores its State.
+    expect(applied.snapshot?.through).toBe(lastAppliedMessage.seq);
     const stored = storedLog(disk);
     const checkpoint = [
       ...stored.frames,
@@ -160,13 +163,16 @@ export function receiptContract(
       .map((bytes) => JSON.parse(bytes))
       .filter((raw) => raw.snapshot !== null)
       .at(-1)?.snapshot;
-    expect(checkpoint.state).toEqual(applied.record.state);
+    // Live continues from the State a wake decodes there.
+    expect(options.state.parse(checkpoint.state)).toEqual(stable);
     const wake = await driver(
       program,
       durableStore(copyStorage(disk), options),
     );
     expect(wake.getState()).toEqual(stable);
-    expect(wake.getState()).toEqual({ n: kind === "manual" ? 11 : 9 });
+    // The schema adds 1 at each decode, which happens at birth and at checkpoints
+    // only (ADR 0049): 1 at birth, +1 per step, +1 at the last checkpoint.
+    expect(wake.getState()).toEqual({ n: 7 });
     await wake.stop();
     await live.stop();
   });

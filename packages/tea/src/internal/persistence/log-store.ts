@@ -66,6 +66,10 @@ import {
 
 type Recovery = "anchored" | "full";
 
+/** A log store holds messages, not the current State (ADR 0049). */
+const notHeld =
+  "A log store holds the messages, not the current State: run the machine over it and read the runtime's State, or fold it with logUpdates(machine, log)";
+
 export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   journal: Journal,
   options: EventSourcedOptions<S, M, C> & { readonly fenced?: boolean },
@@ -322,7 +326,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     try {
       install(requireValue(decodeAnchor(raw, options)), entry.seq - 1);
       accept(entries);
-      if (readModel.rows.get(entry.seq)?.record._tag === "applied") {
+      // The anchor starts with no State; the checkpoint's own State must decode.
+      if (
+        readModel.rows.get(entry.seq)?.record._tag === "applied" &&
+        projection.snapshot !== null
+      ) {
         checkpointAt = entry.seq;
         return true;
       }
@@ -475,10 +483,27 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     const [, writes] = requireVerb(
       decide(projection, op, { snapshotEvery: every }),
     );
-    const prepareResponse = (row: Row | null) =>
-      structuredClone(
+    const prepareResponse = (row: Row | null) => {
+      const reply = structuredClone(
         requireVerb(response<S, M, C, K>(before, op, row, writes)),
       );
+      // A step whose frame holds the latest checkpoint answers with the State a wake
+      // decodes there, so live continues from it (ADR 0049); a repeat answers alike.
+      // Only an applied step's frame carries a checkpoint, whatever the repeat asks.
+      const source =
+        "sourceId" in input && typeof input.sourceId === "string"
+          ? readModel.places.get(input.sourceId)
+          : undefined;
+      if (
+        source !== undefined &&
+        projection.snapshot !== null &&
+        projection.snapshot.through === source.admission
+      )
+        Object.assign(reply as object, {
+          state: structuredClone(projection.snapshot.state),
+        });
+      return reply;
+    };
     let writeStarted = false;
     try {
       let newest = checkpointAt;
@@ -495,7 +520,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
             seq,
             write.checkpoint === null || stamped === undefined
               ? null
-              : { through: write.checkpoint.through, anchor: stamped },
+              : {
+                  through: write.checkpoint.through,
+                  anchor: stamped,
+                  state: write.checkpoint.state,
+                },
             newest === 0 ? null : newest,
             options,
           ),
@@ -561,11 +590,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const store: LoggedStore<S, M, C> & ViewCapable<S, M, C> = {
     [durableView]: view,
     logged: true,
-    load() {
-      return serial(async () => {
-        await read();
-        return structuredClone(projection.state);
-      });
+    async load() {
+      throw new Error(notHeld);
     },
     async save() {
       throw new Error("Logged State can only change through commitStep");
@@ -600,14 +626,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       options.fenced === true
         ? Object.assign(store, {
             fenced: true as const,
-            loadFenced() {
-              return serial(async () => {
-                await read();
-                return {
-                  raw: structuredClone(projection.state),
-                  version: projection.version,
-                };
-              });
+            async loadFenced() {
+              throw new Error(notHeld);
             },
             async saveFenced() {
               throw new Error(

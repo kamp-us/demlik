@@ -16,6 +16,7 @@ import {
   type InterpretCell,
   type LoggedStore,
   logLedger,
+  logUpdates,
   type NoCtx,
   Outcome,
   type OwedEffect,
@@ -749,7 +750,9 @@ export function answerHostTests(
             expect(wake.getState().answers).toEqual(["ok:1:5"]);
             const cold = answerStore(journal);
             expect(await cold.readLog()).toEqual(after);
-            expect(await cold.load()).toEqual(wake.getState());
+            expect(logUpdates(answerMachine(), after as never).at(-1)?.state).toEqual(
+              wake.getState(),
+            );
             await wake.stop();
             let calls = 0;
             const next = await boot(answerStore(journal), async () => {

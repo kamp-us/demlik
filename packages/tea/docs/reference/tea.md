@@ -131,7 +131,7 @@ import { … } from "@demlik/tea";
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
-| [`logUpdates`](#logUpdates) | Function | stable | Query applied sources in commit order with inclusive, gap-free query positions. |
+| [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it. |
 | [`Machine`](#Machine) | Type | stable | A machine as plain data: `init`, `update`, and optionally `subs`, `cmds` and `identity`. |
 | [`MachineShape`](#MachineShape) | Type | stable | What `describeMachine` returns: the Msg types a machine handles and, for a transitions machine, its states and the Msg types each one accepts. |
 | [`MachineTypes`](#MachineTypes) | Type | stable | The `types` option: the slots of a machine's shape that no value in the object can imply, declared once as phantom values (`{} as Model`). |
@@ -205,8 +205,8 @@ import { … } from "@demlik/tea";
 | [`Subscribe`](#Subscribe) | Type | stable | The Sub runner table an engine is handed: one runner per Sub type. |
 | [`SubscribeArg`](#SubscribeArg) | Type | stable | The `subscribe` option of an engine's `run`: one runner per Sub type the machine declares, except the built-ins (`timer`) the engine already ships. |
 | [`SubscribeHandler`](#SubscribeHandler) | Type | stable | A Sub runner: given the Sub, the `ctx` and a `dispatch`, it opens the resource and returns a `Dispose`. |
-| [`Supervision`](#Supervision) | Type | stable | Declared supervision policy for a reducer (`update`) throw, at `run(machine, { supervision })`. |
-| [`SupervisionStrategy`](#SupervisionStrategy) | Type | stable | The three declared reducer-throw supervision strategies. |
+| [`Supervision`](#Supervision) | Type | stable | Declared supervision policy for a reducer (`update`) throw, at `run(machine, { supervision })`, as a bare string or the object form. |
+| [`SupervisionStrategy`](#SupervisionStrategy) | Type | stable | The two declared reducer-throw supervision strategies. |
 | [`survivingEffects`](#survivingEffects) | Function | stable | RE-EMIT ON ACTIVATION. |
 | [`SyncReturn`](#SyncReturn) | Type | stable | What an update cell returns: the `[nextState, cmds]` tuple, typed so that a Promise cannot stand in for it. |
 | [`Tagged`](#Tagged) | Type | stable | The shape every settled failure has (ADR 0011): a plain `_tag` record. |
@@ -1834,8 +1834,13 @@ interface LogAppend<M> {
 ```ts
 interface LogCommit<S, C> {
   readonly owed: readonly OwedEffect<C>[];
-  /** The current decoded State, unchanged by a receipt. */
-  readonly state: S;
+  /**
+   * The decoded State, present only where this commit stored one: a birth, or an
+   * applied step that carried a checkpoint. A wake starts from it, so the run
+   * continues from it too. Absent otherwise: the store keeps messages, not the
+   * State after each (ADR 0049).
+   */
+  readonly state?: S;
   readonly version: number;
 }
 ```
@@ -1964,7 +1969,6 @@ type LogRecord<S, M, C> =
     readonly _tag: "applied";
     readonly owed: readonly EffectOwed<C>[];
     readonly sourceId: string;
-    readonly state: S;
     readonly timers: readonly LoggedTimer<M>[];
   }
   | {
@@ -1996,6 +2000,7 @@ type LogStep<S, M, C> =
     readonly _tag: "applied";
     readonly cmds: readonly C[];
     readonly sourceId: string;
+    /** The State after the step. The store writes it only when the step carries a checkpoint. */
     readonly state: S;
     readonly timers: readonly LoggedTimer<M>[];
   }
@@ -2007,7 +2012,8 @@ type LogStep<S, M, C> =
 ### `logUpdates`
 
 ```ts
-function logUpdates<S, M, C>(
+function logUpdates<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
   log: LogRead<S, M, C>,
   range?: {
     readonly fromSeq?: number;
@@ -3071,7 +3077,7 @@ type SubscribeHandler<S extends Sub, M, Ctx> = (sub: S, ctx: Ctx, dispatch: (msg
 ### `Supervision`
 
 ```ts
-type Supervision<S, M extends { _tag: string }> =
+type Supervision =
   | "stop"
   | "escalate"
   | {
@@ -3086,17 +3092,6 @@ type Supervision<S, M extends { _tag: string }> =
     readonly strategy: "stop";
   }
   | { readonly strategy: "escalate" }
-  | {
-    /**
-     * Host-provided rehydration to last-known-good state. Invoked when the
-     * reducer throws; its return value becomes the new state and the transition
-     * continues from there. Receives the pre-throw `state`, the `msg` that
-     * triggered the throw, and the thrown `error` so the host can route by
-     * cause.
-     */
-    readonly rehydrate: (state: S, msg: M, error: unknown) => S;
-    readonly strategy: "restart";
-  }
 ```
 
 <a id="SupervisionStrategy"></a>
@@ -3104,7 +3099,7 @@ type Supervision<S, M extends { _tag: string }> =
 ### `SupervisionStrategy`
 
 ```ts
-type SupervisionStrategy = "escalate" | "restart" | "stop"
+type SupervisionStrategy = "escalate" | "stop"
 ```
 
 <a id="survivingEffects"></a>

@@ -82,7 +82,7 @@ export type PromiseRunOptions<
      * `onError` (`phase: "reduce"`); the strategy decides what the runtime does
      * next. Defaults to `"stop"`. See `Supervision`.
      */
-    supervision?: Supervision<S, M>;
+    supervision?: Supervision;
     /**
      * The run-terminality predicate — makes the run's outcome first-class. Fed to
      * `Runtime.result()` and `Runtime.done()`. PURE. Omit → never terminal.

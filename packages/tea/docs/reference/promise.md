@@ -183,7 +183,7 @@ type PromiseRunOptions<
    * `onError` (`phase: "reduce"`); the strategy decides what the runtime does
    * next. Defaults to `"stop"`. See `Supervision`.
    */
-  supervision?: Supervision<S, M>;
+  supervision?: Supervision;
   /**
    * A sink handed `{ seq, msgType, at }` for every applied transition —
    * the observe-only telemetry `withTelemetry` used to add by wrapping the
