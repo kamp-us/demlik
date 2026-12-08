@@ -69,13 +69,7 @@ type Answer =
   | { readonly kind: "failed"; readonly error: unknown };
 
 type Options = {
-  readonly supervision?:
-    | "stop"
-    | "escalate"
-    | {
-        readonly strategy: "restart";
-        readonly rehydrate: (state: Model) => Model;
-      };
+  readonly supervision?: "stop" | "escalate";
   /** What the armed Sub does. `failing` by default. */
   readonly sub?:
     | { readonly kind: "failing"; readonly error: unknown }
@@ -488,14 +482,8 @@ describe.each(
 });
 
 describe.each(engines)("%s engine: what tears nothing down", (_, start) => {
-  const restart = {
-    strategy: "restart",
-    rehydrate: (state: Model) => state,
-  } as const;
-
   it.each([
     ["escalate", "escalate"],
-    ["restart", restart],
   ] as const)("a reducer throw under %s leaves the Sub running and saves nothing more", async (_name, supervision) => {
     const { seen, store, sub } = watched();
     const rt = await start({ sub, store, supervision });

@@ -205,8 +205,8 @@ import { … } from "@demlik/tea";
 | [`Subscribe`](#Subscribe) | Type | stable | The Sub runner table an engine is handed: one runner per Sub type. |
 | [`SubscribeArg`](#SubscribeArg) | Type | stable | The `subscribe` option of an engine's `run`: one runner per Sub type the machine declares, except the built-ins (`timer`) the engine already ships. |
 | [`SubscribeHandler`](#SubscribeHandler) | Type | stable | A Sub runner: given the Sub, the `ctx` and a `dispatch`, it opens the resource and returns a `Dispose`. |
-| [`Supervision`](#Supervision) | Type | stable | Declared supervision policy for a reducer (`update`) throw, at `run(machine, { supervision })`. |
-| [`SupervisionStrategy`](#SupervisionStrategy) | Type | stable | The three declared reducer-throw supervision strategies. |
+| [`Supervision`](#Supervision) | Type | stable | Declared supervision policy for a reducer (`update`) throw, at `run(machine, { supervision })`, as a bare string or the object form. |
+| [`SupervisionStrategy`](#SupervisionStrategy) | Type | stable | The two declared reducer-throw supervision strategies. |
 | [`survivingEffects`](#survivingEffects) | Function | stable | RE-EMIT ON ACTIVATION. |
 | [`SyncReturn`](#SyncReturn) | Type | stable | What an update cell returns: the `[nextState, cmds]` tuple, typed so that a Promise cannot stand in for it. |
 | [`Tagged`](#Tagged) | Type | stable | The shape every settled failure has (ADR 0011): a plain `_tag` record. |
@@ -3071,7 +3071,7 @@ type SubscribeHandler<S extends Sub, M, Ctx> = (sub: S, ctx: Ctx, dispatch: (msg
 ### `Supervision`
 
 ```ts
-type Supervision<S, M extends { _tag: string }> =
+type Supervision =
   | "stop"
   | "escalate"
   | {
@@ -3086,17 +3086,6 @@ type Supervision<S, M extends { _tag: string }> =
     readonly strategy: "stop";
   }
   | { readonly strategy: "escalate" }
-  | {
-    /**
-     * Host-provided rehydration to last-known-good state. Invoked when the
-     * reducer throws; its return value becomes the new state and the transition
-     * continues from there. Receives the pre-throw `state`, the `msg` that
-     * triggered the throw, and the thrown `error` so the host can route by
-     * cause.
-     */
-    readonly rehydrate: (state: S, msg: M, error: unknown) => S;
-    readonly strategy: "restart";
-  }
 ```
 
 <a id="SupervisionStrategy"></a>
@@ -3104,7 +3093,7 @@ type Supervision<S, M extends { _tag: string }> =
 ### `SupervisionStrategy`
 
 ```ts
-type SupervisionStrategy = "escalate" | "restart" | "stop"
+type SupervisionStrategy = "escalate" | "stop"
 ```
 
 <a id="survivingEffects"></a>

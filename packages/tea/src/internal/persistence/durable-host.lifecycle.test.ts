@@ -118,62 +118,6 @@ test("T4: one birth and ten wakes initialize once, finish birth work once, and r
   expect(initialized.mock.calls[0]?.[0]).toBeNull();
 });
 
-test.each([
-  "full",
-  "before",
-  "after",
-] as const)("T5: recover committed restart State from %s checkpoint history without rerunning reducers", async (checkpoint) => {
-  const disk = createStorage();
-  const store = durableStore(disk, {
-    state: z.object({ n: z.number() }),
-    message: z.object({ _tag: z.enum(["inc", "boom"]) }),
-    command: z.never(),
-    snapshotEvery: 100,
-  });
-  let throws = 0;
-  const program = defineMachine({
-    types: { model: {} as { n: number }, msg: {} as { _tag: "inc" | "boom" } },
-    init: () => [{ n: 0 }, []],
-    update: {
-      inc: (s) => [{ n: s.n + 1 }, []],
-      boom: () => {
-        throws += 1;
-        throw new Error("restart");
-      },
-    },
-  });
-  const live = await run(program, {
-    store,
-    onError: quiet,
-    supervision: { strategy: "restart", rehydrate: () => ({ n: 40 }) },
-  }).ready;
-  await live.dispatch({ _tag: "inc" });
-  if (checkpoint === "before") expect(await store.checkpoint()).toBe(true);
-  await live.dispatch({ _tag: "boom" });
-  if (checkpoint === "after") expect(await store.checkpoint()).toBe(true);
-  await live.dispatch({ _tag: "inc" });
-  await live.stop();
-  const saved = await store.readLog();
-  if (checkpoint !== "full") expect(saved.snapshot).not.toBeNull();
-  const init = vi.fn(() => {
-    throw new Error("wake called init");
-  });
-  const wake = await run(
-    { ...program, init },
-    {
-      store: durableStore(copyStorage(disk), {
-        state: z.object({ n: z.number() }),
-        message: z.object({ _tag: z.enum(["inc", "boom"]) }),
-        command: z.never(),
-      }),
-    },
-  ).ready;
-  expect(wake.getState()).toEqual({ n: 41 });
-  expect(throws).toBe(1);
-  expect(init).not.toHaveBeenCalled();
-  await wake.stop();
-});
-
 test("T6: reducer refusal and handler failure leave the run usable; a failed log write alone poisons later work", async () => {
   const disk = createStorage();
   const inner = durableStore(disk, options);
