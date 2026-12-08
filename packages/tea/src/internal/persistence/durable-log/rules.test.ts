@@ -13,7 +13,8 @@ import {
   storedLog,
   withoutView,
 } from "../durable-store.fixture";
-import { op, optionsFor } from "../durable-wake.fixture";
+import { op, optionsFor, program } from "../durable-wake.fixture";
+import { stateOf } from "../state-of.fixture";
 import { checkpointState } from "./codec";
 import { durableView, viewOf } from "./format";
 import * as operations from "./operations";
@@ -66,6 +67,7 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
             type Msg = Parameters<typeof live.store.appendMessage>[0]["msg"];
             let last: LogMessage<Msg> | undefined;
             let n = 0;
+            let count = 0;
             await live.store.commitStep({
               _tag: "birth",
               at: 0,
@@ -80,19 +82,40 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
               expect(current.readModel).toEqual(cold.readModel);
               // The bounded store and the whole log, folded by the same rules, agree on all
               // that recovery needs. The checkpoint's own fields (`snapshot`, `baseline`) and the
-              // stored form of State are what a fold of the log alone cannot know.
+              // stored form of State are what a fold of the log alone cannot know, and so is
+              // where its State point is: the store starts from its checkpoint, the whole log
+              // from birth (ADR 0049). Both stand for one State when the State schema gives
+              // back what it stored; a decoder that changes it changes it at each checkpoint.
               const whole = projection.projectLog(await live.store.readLog());
               if ("_tag" in whole) throw new Error("the whole log must fold");
               const recovered = ({
                 snapshot: _s,
                 baseline: _b,
                 storedState: _t,
+                state: _state,
+                replay: _replay,
                 ...rest
               }: typeof whole) => rest;
               expect(recovered(current.projection)).toEqual(recovered(whole));
               const own = live.store[durableView];
               const folded = viewOf(withoutView(live.store));
-              expect(await own.recover()).toEqual(await folded.recover());
+              const [ownWake, foldedWake] = [
+                await own.recover(),
+                await folded.recover(),
+              ];
+              if (!ownWake.birth || !foldedWake.birth)
+                throw new Error("the log has a birth");
+              const { state: _o, replay: _or, ...ownRest } = ownWake;
+              const { state: _f, replay: _fr, ...foldedRest } = foldedWake;
+              expect(ownRest).toEqual(foldedRest);
+              if (decoder === "identity") {
+                expect(stateOf(program, current.projection)).toEqual(
+                  stateOf(program, whole),
+                );
+                expect(stateOf(program, ownWake)).toEqual(
+                  stateOf(program, foldedWake),
+                );
+              }
               const retained = new Set(
                 current.readModel.records.flatMap(({ record }) =>
                   record._tag === "message" ? [record.id] : [],
@@ -137,7 +160,7 @@ describe("durable-log recovery properties", { timeout: 30_000 }, () => {
               last = { _tag: "message", id: String(++n), at: n, msg };
               const appended = await live.store.appendMessage(last);
               if (action.op === "set") {
-                const count = (live.inspect().projection.state?.count ?? 0) + 1;
+                count += 1;
                 const value =
                   appended.entry.record.msg._tag === "set"
                     ? appended.entry.record.msg.value
@@ -357,10 +380,7 @@ const options = {
   snapshotEvery: 1,
 };
 async function projectionAfter(n: number) {
-  const live = durableLog(createStorage(), {
-    ...options,
-    snapshotEvery: Number.MAX_SAFE_INTEGER,
-  });
+  const live = durableLog(createStorage(), { ...options, snapshotEvery: 8 });
   await live.store.commitStep({
     _tag: "birth",
     at: 0,
@@ -388,7 +408,8 @@ async function projectionAfter(n: number) {
   return live.inspect().projection;
 }
 
-test("the projection is bounded by unfinished work", async () => {
+// A wake replays the messages since the last checkpoint (ADR 0049), so the cadence bounds them.
+test("the projection is bounded by unfinished work and the messages since the last checkpoint", async () => {
   const small = JSON.stringify(await projectionAfter(16)).length;
   const large = JSON.stringify(await projectionAfter(16_000)).length;
   expect(large).toBeLessThan(small + 64);
@@ -489,7 +510,7 @@ test("stored original commitments win across requested dispositions at the curre
       cmds: [],
       timers: [],
     }),
-  ).toEqual({ version: applied.version, state: { n: 2 }, owed: [] });
+  ).toEqual({ version: applied.version, owed: [] });
   expect(
     await store.commitStep({
       _tag: "receipt",

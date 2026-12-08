@@ -24,13 +24,14 @@ import {
 } from "../../__fixtures__/do-journal-mutants";
 import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
 import { fakeDoStorage } from "../../__fixtures__/do-storage";
-import { doJournal, rowsOf } from "../../do/do-journal";
+import { doJournal } from "../../do/do-journal";
 import { doEventSourcedStore } from "../../do/event-sourced-store";
 import { Cmd, defineMachine } from "../../index";
 import { run } from "../../promise";
 import type { Journal } from "../journal";
 import { projectLog } from "./durable-log/projection";
 import { createLogStore } from "./log-store";
+import { stateOf as replayed } from "./state-of.fixture";
 
 /** The checkpoint cadence both stacks use, and the DO store's default. */
 const EVERY = 100;
@@ -234,9 +235,13 @@ async function wakeThrice(
     expect(reader.tally.reads).toBe(3);
     expect(reader.tally.entries).toBeLessThanOrEqual(2 + 3 * EVERY + 10);
     const seen = cold.inspect().projection;
+    // The store starts from its checkpoint and the whole log from birth; replayed, they agree.
+    const fold = machine(shape, limit, pad) as never;
+    expect(replayed(fold, seen), `wake ${wake} state`).toEqual(
+      replayed(fold, full),
+    );
     for (const field of [
       "version",
-      "state",
       "pending",
       "owed",
       "high",
@@ -305,15 +310,13 @@ describe("a 1 MiB State", { timeout: 300_000 }, () => {
     const limit = 120;
     const pad = 1_048_556;
     const m = await measure("pairs", limit, pad, doJournal);
-    // The applied record of one transition is a 1 MiB State: 1,059,458 bytes or more, in one row.
-    // Only the checkpoint frame, which holds the State twice, is over the part bound and takes two.
-    const largest = Math.max(
-      ...m.writer.tally.bytes.filter((b) => b <= 2_000_000),
-    );
+    // The birth and the checkpoint frame each hold the 1 MiB State once, in one row; an applied
+    // record holds none (ADR 0049), so no record is over the part bound.
+    const largest = Math.max(...m.writer.tally.bytes);
     expect(largest).toBeGreaterThanOrEqual(1_048_556);
-    const parted = m.writer.tally.bytes.filter((b) => rowsOf(b) > 1);
-    expect(parted.length).toBe(1);
-    expect(m.rows).toBe(m.writer.tally.records + parted.length);
+    expect(largest).toBeLessThan(2_000_000);
+    expect(m.writer.tally.bytes.filter((b) => b >= 1_048_556)).toHaveLength(2);
+    expect(m.rows).toBe(m.writer.tally.records);
     console.info(
       JSON.stringify({
         stateBytes: pad,

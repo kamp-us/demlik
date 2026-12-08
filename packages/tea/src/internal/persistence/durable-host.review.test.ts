@@ -122,7 +122,7 @@ test("crash harness rejects a driver dropping a committed completion step", asyn
           ? { _tag: "receipt", sourceId: step.sourceId, disposition: "ignored" }
           : step;
         const result = await store.commitStep(accepted);
-        durable = result.state;
+        if (!dropped && accepted._tag === "applied") durable = accepted.state;
         return result;
       },
     };

@@ -92,9 +92,12 @@ write no row. A log written by the earlier observer-fed store reads unchanged.
 This is replay of an applied-message log. A store with a durable log
 (`logged: true`,
 [ADR 0038](https://github.com/kamp-us/demlik/blob/main/.decisions/0038-engine-owned-durable-log.md))
-works the other way: it admits a message before the reducer runs, keeps committed
-State and the deliveries still owed, and on a wake never runs a committed reducer
-again. Give a run one or the other, not both.
+works the other way: it admits a message before the reducer runs, keeps the
+message and the deliveries it owes, and stores the State only at birth and at
+checkpoints. A wake starts from the newest checkpoint and runs the messages after
+it through the reducer again, with no effects
+([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+Give a run one or the other, not both.
 
 [`replay` and `replayTrace`](../how-to/replay-in-a-test.md) also fold messages
 without effects. They support tests and debugging; normal snapshot restore does

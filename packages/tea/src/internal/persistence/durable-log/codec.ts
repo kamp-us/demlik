@@ -139,14 +139,19 @@ function record<S, M, C>(
   const r = parsed.value;
   const answerTo = protocols[protocol](r);
   if (answerTo._tag !== "ok") return answerTo;
-  const work = () => {
-    const state = value(options.state, r.state);
-    if (state._tag !== "ok") return state;
+  const deliveries = () => {
     const owed = array(r.owed, (raw) => owedEvent(raw, options.command));
     if (owed._tag !== "ok") return owed;
     const timers = array(r.timers, (raw) => timer(raw, options.message));
     if (timers._tag !== "ok") return timers;
-    return ok({ state: state.value, owed: owed.value, timers: timers.value });
+    return ok({ owed: owed.value, timers: timers.value });
+  };
+  const work = () => {
+    const state = value(options.state, r.state);
+    if (state._tag !== "ok") return state;
+    const rest = deliveries();
+    if (rest._tag !== "ok") return rest;
+    return ok({ state: state.value, ...rest.value });
   };
   const parsers = {
     birth: (): Result<LogRecord<S, M, C>> => {
@@ -165,7 +170,9 @@ function record<S, M, C>(
     applied: (): Result<LogRecord<S, M, C>> => {
       const sourceId = identity(r.sourceId);
       if (sourceId._tag !== "ok") return sourceId;
-      const decoded = work();
+      // A step written before ADR 0049 carries its State; the log's checkpoints
+      // already hold every State a wake starts from, so it is not read.
+      const decoded = deliveries();
       if (decoded._tag !== "ok") return decoded;
       return ok({
         _tag: "applied",
@@ -276,6 +283,8 @@ export function decodeFrame<S, M, C>(
 export type FrameCheckpoint = {
   readonly through: number;
   readonly anchor: StoredAnchor;
+  /** The State after the frame's step: a checkpoint is a State point (ADR 0049). */
+  readonly state: unknown;
 };
 
 export function encodeFrame<S, M, C>(
@@ -303,7 +312,7 @@ export function encodeFrame<S, M, C>(
   if (stored._tag !== "ok") return stored;
   if (checkpoint !== null || checkpointAt !== null) {
     if (checkpoint !== null) {
-      raw.snapshot = { through: checkpoint.through, state: stored.value.state };
+      raw.snapshot = { through: checkpoint.through, state: checkpoint.state };
       raw.anchor = checkpoint.anchor;
     }
     if (checkpointAt !== null) raw.checkpointAt = checkpointAt;
@@ -311,7 +320,17 @@ export function encodeFrame<S, M, C>(
   }
   const decoded = record(stored.value, options, protocol);
   if (decoded._tag !== "ok") return decoded;
-  const snapshot = checkpointMetadata(raw.snapshot);
+  // Read the checkpoint back from the bytes, so its State is the stored form a wake reads.
+  const snapshot = checkpointMetadata(
+    checkpoint === null
+      ? raw.snapshot
+      : (JSON.parse(bytes) as { snapshot: unknown }).snapshot,
+  );
+  // Refuse a checkpoint whose State a wake could not decode, before it is written.
+  if (snapshot._tag === "ok" && snapshot.value !== null) {
+    const state = value(options.state, snapshot.value.rawState);
+    if (state._tag !== "ok") return state;
+  }
   return ok({
     bytes,
     row: { seq, record: decoded.value },

@@ -31,6 +31,7 @@ import { run } from "../../promise";
 import type { Journal } from "../journal";
 import { projectLog } from "./durable-log/projection";
 import { createLogStore } from "./log-store";
+import { stateOf } from "./state-of.fixture";
 
 const EVERY = 100; // the default `snapshotEvery`
 /** 10,000 transitions, then enough more that the wake has a tail after its checkpoint, not an empty one. */
@@ -93,7 +94,6 @@ const options = {
 };
 
 /** `tick` owes a `work` Cmd answered at once, and every 50th also a `job` that stays owed until answered. */
-const counter = { reduces: 0 };
 const machine = () =>
   defineMachine({
     types: { model: {} as State, msg: {} as { readonly _tag: "tick" } },
@@ -104,22 +104,15 @@ const machine = () =>
     ],
     update: {
       tick: (s) => {
-        counter.reduces += 1;
         const count = s.count + 1;
         return [
           { ...s, count },
           count % 50 === 0 ? [work({}), job({ key: `j${count}` })] : [work({})],
         ];
       },
-      work_ok: (s) => {
-        counter.reduces += 1;
-        return [{ ...s, done: s.done + 1 }, []];
-      },
+      work_ok: (s) => [{ ...s, done: s.done + 1 }, []],
       work_err: (s) => [s, []],
-      job_ok: (s) => {
-        counter.reduces += 1;
-        return [{ ...s, done: s.done + 1 }, []];
-      },
+      job_ok: (s) => [{ ...s, done: s.done + 1 }, []],
       job_err: (s) => [s, []],
     },
   });
@@ -224,8 +217,9 @@ describe.each(["memory", "file", "do"] as const)(
       const { live, handed: parked } = await boot(made.store);
       let held = 0;
       const answered: Handed[] = [];
-      counter.reduces = 0;
-      while (counter.reduces < TRANSITIONS) {
+      // Every applied step adds one to `count` (a tick) or to `done` (an answer).
+      const steps = () => live.getState().count + live.getState().done;
+      while (steps() < TRANSITIONS) {
         await live.dispatch({ _tag: "tick" });
         held = Math.max(held, made.held().records);
         // Answer a job once three newer ones are owed, so owed work always crosses checkpoints.
@@ -280,10 +274,11 @@ describe.each(["memory", "file", "do"] as const)(
         expect(cold.held().records).toBeLessThanOrEqual(TAIL);
         // What it recovered is what a fold of the whole log says.
         const seen = cold.inspect().projection;
+        const fold = machine() as never;
+        expect(stateOf(fold, seen)).toEqual(stateOf(fold, full));
         for (const field of [
           "version",
           "birth",
-          "state",
           "pending",
           "owed",
           "high",

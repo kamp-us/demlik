@@ -3,12 +3,12 @@
  * whose State grows as it works, an audit that keeps every page it visits. The run must stay under
  * the 128 MB a Durable Object gets, and a step late in the run must cost what an early one did.
  *
- * ADR 0049: the log keeps each message and the work it owes, and the State only at birth, at a
- * checkpoint and after a supervised restart. The cases that fail today are marked `it.fails`; the
- * change that makes the store keep messages flips them.
+ * ADR 0049: the log keeps each message and the work it owes, and the State only at birth and at
+ * checkpoints. Before it, every step stored the whole State: the audit stored 923 MB and peaked
+ * at 381 MB of memory.
  *
  * Bytes are the storage fake's own counts. Memory is the heap after a forced collection, read
- * against a bound far from both the measured today (381 MB) and the expected (about 30 MB).
+ * against a bound far from both the measured before (381 MB) and now.
  */
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
@@ -147,17 +147,17 @@ describe(
       m = await drive(empty, visit);
     }, RUN_MS);
 
-    it.fails("writes, for a step without a checkpoint, its message and its owed work, whatever the State's size", async () => {
+    it("writes, for a step without a checkpoint, its message and its owed work, whatever the State's size", async () => {
       // A message is about 20 KB; its record and the applied record around it add little.
       expect(Math.max(...ordinary(m.perStep))).toBeLessThan(25_000);
     });
 
-    it.fails("stores about its messages plus its checkpoints", async () => {
+    it("stores about its messages plus its checkpoints", async () => {
       const checkpoints = (STEPS / EVERY) * m.stateBytes;
       expect(m.total).toBeLessThan(1.5 * (m.messageBytes + checkpoints));
     });
 
-    it.fails("stays under a Durable Object's 128 MB at its highest", async () => {
+    it("stays under a Durable Object's 128 MB at its highest", async () => {
       expect(m.peak).toBeLessThan(OBJECT_MEMORY);
     });
 
@@ -177,7 +177,7 @@ describe(
       m = await drive(large, note);
     }, RUN_MS);
 
-    it.fails("writes a step's message, not the 2 MB", async () => {
+    it("writes a step's message, not the 2 MB", async () => {
       expect(Math.max(...ordinary(m.perStep))).toBeLessThan(1_000);
     });
   },

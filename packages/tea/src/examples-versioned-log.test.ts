@@ -59,7 +59,7 @@ describe("examples/versioned-log.ts", () => {
     await rt.dispatch({ _tag: "add", amount: 10 });
     await rt.stop();
 
-    const updates = logUpdates(await openTally(journal).readLog());
+    const updates = logUpdates(tally, await openTally(journal).readLog());
     expect(updates.map((u) => u.event)).toEqual(
       [1, 2, 3, 4, 5, 10].map((amount) => ({ _tag: "add", amount })),
     );

@@ -828,7 +828,7 @@ export type LogRecord<S, M, C> =
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
-      readonly state: S;
+      /* No State: a wake runs the step's message through `update` again (ADR 0049). */
       readonly owed: readonly EffectOwed<C>[];
       readonly timers: readonly LoggedTimer<M>[];
     }
@@ -869,6 +869,7 @@ export type LogStep<S, M, C> =
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
+      /** The State after the step. The store writes it only when the step carries a checkpoint. */
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
@@ -877,8 +878,13 @@ export type LogStep<S, M, C> =
 /** The decoded State and deliveries returned by a committed transition. */
 export interface LogCommit<S, C> {
   readonly version: number;
-  /** The current decoded State, unchanged by a receipt. */
-  readonly state: S;
+  /**
+   * The decoded State, present only where this commit stored one: a birth, or an
+   * applied step that carried a checkpoint. A wake starts from it, so the run
+   * continues from it too. Absent otherwise: the store keeps messages, not the
+   * State after each (ADR 0049).
+   */
+  readonly state?: S;
   readonly owed: readonly OwedEffect<C>[];
 }
 /** The result of acknowledging an owed delivery. */
