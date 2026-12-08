@@ -262,26 +262,22 @@ export type OnError = (error: unknown, context: RuntimeErrorContext) => void;
 //                 Effect engine its Scope closes (ADR 0033).
 //   - `escalate`— surface + propagate: the dispatch promise rejects so the
 //                 failure bubbles to a parent supervisor. The runtime stays live.
-//   - `restart` — re-init from a host-provided last-known-good state and keep
-//                 folding. The core owns no snapshot logic — the host supplies
-//                 `rehydrate()`, the core installs its result and continues.
+//
+// There is no strategy that replaces the State: in Elm `update` does not throw,
+// and a State no message produced is one a log cannot replay (ADR 0049).
 //
 // A Msg the current State has no cell for is NOT a reducer throw — no cell
 // ran — so its `NoCellError` bypasses every strategy: that dispatch rejects,
 // nothing is reported under `"reduce"`, and the run stays live (#310).
 
-/** The three declared reducer-throw supervision strategies. */
-export type SupervisionStrategy = "stop" | "escalate" | "restart";
+/** The two declared reducer-throw supervision strategies. */
+export type SupervisionStrategy = "stop" | "escalate";
 
 /**
  * Declared supervision policy for a reducer (`update`) throw, at
- * `run(machine, { supervision })`. The bare-string shorthands (`"stop"` /
- * `"escalate"`) are accepted for the two strategies that need no host data;
- * `restart` MUST be the object form because it carries the `rehydrate` callback,
- * which MUST return a valid `S` synchronously (the reducer is synchronous, so
- * recovery is too — no suspension across the single-writer slot).
+ * `run(machine, { supervision })`, as a bare string or the object form.
  */
-export type Supervision<S, M extends { _tag: string }> =
+export type Supervision =
   | "stop"
   | "escalate"
   | {
@@ -295,18 +291,7 @@ export type Supervision<S, M extends { _tag: string }> =
        */
       readonly strategy: "stop";
     }
-  | { readonly strategy: "escalate" }
-  | {
-      readonly strategy: "restart";
-      /**
-       * Host-provided rehydration to last-known-good state. Invoked when the
-       * reducer throws; its return value becomes the new state and the transition
-       * continues from there. Receives the pre-throw `state`, the `msg` that
-       * triggered the throw, and the thrown `error` so the host can route by
-       * cause.
-       */
-      readonly rehydrate: (state: S, msg: M, error: unknown) => S;
-    };
+  | { readonly strategy: "escalate" };
 
 /**
  * What `done()` rejects with once a Sub's failure the Sub did not map to a Msg
@@ -842,7 +827,7 @@ export type LogRecord<S, M, C> =
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
-      readonly state: S;
+      /* No State: a wake runs the step's message through `update` again (ADR 0049). */
       readonly owed: readonly EffectOwed<C>[];
       readonly timers: readonly LoggedTimer<M>[];
     }
@@ -883,6 +868,7 @@ export type LogStep<S, M, C> =
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
+      /** The State after the step. The store writes it only when the step carries a checkpoint. */
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
@@ -891,8 +877,13 @@ export type LogStep<S, M, C> =
 /** The decoded State and deliveries returned by a committed transition. */
 export interface LogCommit<S, C> {
   readonly version: number;
-  /** The current decoded State, unchanged by a receipt. */
-  readonly state: S;
+  /**
+   * The decoded State, present only where this commit stored one: a birth, or an
+   * applied step that carried a checkpoint. A wake starts from it, so the run
+   * continues from it too. Absent otherwise: the store keeps messages, not the
+   * State after each (ADR 0049).
+   */
+  readonly state?: S;
   readonly owed: readonly OwedEffect<C>[];
 }
 /** The result of acknowledging an owed delivery. */

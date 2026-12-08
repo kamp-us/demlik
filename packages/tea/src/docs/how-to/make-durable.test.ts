@@ -21,6 +21,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { downloader, type Msg, type State } from "../../../examples/downloader";
 import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
 import { fakeDoStorage } from "../../__fixtures__/do-storage";
+
 import { fileJournal } from "../../node";
 
 /** The file step 4 fences: this run's own, never the page's default. */
@@ -107,7 +108,7 @@ try {
 // #region per-call
 // A host that ends its activation after each call retains the journal's storage.
 import { z } from "zod";
-import { defineMachine } from "../../index";
+import { defineMachine, logUpdates } from "../../index";
 import type { Journal } from "../../persistence";
 import { deadline } from "../../resilience";
 
@@ -380,12 +381,15 @@ describe("docs/how-to/make-durable.md — it runs", () => {
     assert.equal(await call(fileJournal(path), [], 12_345), null);
     const journal = fileJournal(path);
     try {
-      const saved = await eventSourcedStore(journal, {
+      const log = await eventSourcedStore(journal, {
         state: alarmState,
         message: alarmMessage,
         command: z.never(),
-      }).load();
-      assert.deepEqual(saved, { due: null, fired: [12_345] });
+      }).readLog();
+      assert.deepEqual(logUpdates(reminder, log).at(-1)?.state, {
+        due: null,
+        fired: [12_345],
+      });
     } finally {
       await journal.close();
     }

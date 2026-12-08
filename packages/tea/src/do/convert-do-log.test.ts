@@ -141,7 +141,7 @@ describe("convertDoLog — a recording across a restart", () => {
     await convertDoLog(storage, counter, options);
 
     const log = await openNew(storage).readLog();
-    const updates = logUpdates(log);
+    const updates = logUpdates(counter, log);
     expect(updates.map((u) => u.event)).toEqual(msgs);
     expect(updates.map((u) => u.state)).toEqual(statesAlong(msgs));
     expect(log.records[0]?.record).toMatchObject({
@@ -183,11 +183,60 @@ describe("convertDoLog — a recording across a restart", () => {
       steps: 49,
     });
     expect(
-      logUpdates(await openNew(storage).readLog()).map((u) => u.event),
+      logUpdates(counter, await openNew(storage).readLog()).map((u) => u.event),
     ).toEqual(msgs);
     const { state, handled } = await bootNew(storage);
     expect(state).toEqual(foldMsgs(counter, fresh, msgs));
     expect(handled).not.toHaveBeenCalled();
+  });
+
+  it("goes on from the old store's State when today's update gives another, and stores it only at the steps that differ", async () => {
+    // Since the recording was written, `reset` sets the count to 1, not 0.
+    const changed = defineMachine({
+      types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
+      init: counter.init,
+      update: {
+        counting: {
+          ...update.counting,
+          reset: (s) => [{ ...s, count: 1 }, []],
+        },
+      } satisfies Transitions<Model, Msg, Cmd>,
+    });
+    const { storage, sql } = objectWith(
+      golden.liveRecording as [string, string][],
+    );
+    expect(await convertDoLog(storage, changed, options)).toEqual({
+      _tag: "converted",
+      steps: 49,
+    });
+
+    // Each reset step's frame stores the recorded State; every other step is its Msg.
+    const rows = sql.db
+      .prepare("SELECT record FROM tea_journal ORDER BY seq, part")
+      .all() as { record: Uint8Array | string }[];
+    const frames = rows.map(({ record }) =>
+      JSON.parse(
+        typeof record === "string" ? record : new TextDecoder().decode(record),
+      ),
+    );
+    const stored = frames.filter(
+      (f) => f.record?._tag === "applied" && f.snapshot,
+    );
+    const resets = msgs.filter((m) => m._tag === "reset").length;
+    expect(resets).toBeGreaterThan(2);
+    expect(stored).toHaveLength(resets);
+
+    // A run on today's code boots where the old store stopped, not where today's update would.
+    const rt = await run(changed, {
+      store: openNew(storage),
+      onError: (error) => {
+        throw error;
+      },
+      interpret: { notify: async () => {}, hello: async () => {} },
+    }).ready;
+    expect(rt.getState()).toEqual(foldMsgs(counter, fresh, msgs));
+    expect(rt.getState()).not.toEqual(foldMsgs(changed, fresh, msgs));
+    await rt.stop();
   });
 
   it("refuses a log with an oversized marker and leaves it as it is", async () => {
@@ -217,7 +266,7 @@ describe("convertDoLog — a log of bare Msgs", () => {
       steps: 25,
     });
     expect(
-      logUpdates(await openNew(storage).readLog()).map((u) => u.state),
+      logUpdates(counter, await openNew(storage).readLog()).map((u) => u.state),
     ).toEqual(statesAlong(msgs));
     const { state, handled } = await bootNew(storage);
     expect(state).toEqual(foldMsgs(counter, fresh, msgs));

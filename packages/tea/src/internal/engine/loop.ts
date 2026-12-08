@@ -53,6 +53,7 @@
 
 import type { DeliveryId, Dispose, Sub, SubEntry } from "../../pure/core";
 import {
+  __DEV__,
   deliveryId,
   desiredSub,
   detachWork,
@@ -77,12 +78,14 @@ import {
   QuiescenceTimeoutError,
   RuntimeDiscardedError,
   RuntimeDiscardNotice,
+  StoreRefusedError,
 } from "../../runtime-types";
 import { integer } from "../persistence/durable-log/codec";
 import type { OwedEffect } from "../persistence/durable-log/durable-effects";
 import { messageId } from "../persistence/durable-log/format";
 import type { AnswerDecision } from "../persistence/durable-log/operations";
 import { refusalMessage } from "../persistence/durable-log/refusals";
+import { deepEqual } from "../persistence/trace-replay";
 import { type InstalledStateRead, installedState } from "./installed-state";
 import { restore } from "./restore";
 import { handlerFailed, keptAnswer, storeSession } from "./store-session";
@@ -1202,6 +1205,15 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     refused = false;
     try {
       transition = update(state, source.msg);
+      // A wake runs this message through update again (ADR 0049): catch an update
+      // that would answer differently there, in development, before it is logged.
+      if (__DEV__ && transition !== null) {
+        const again = config.reduce(state, source.msg);
+        if (again === null || !deepEqual(again[0], transition[0]))
+          throw new Error(
+            `update is not pure: "${source.msg._tag}" gave two different States from one State and Msg. A wake replays it and would get another State`,
+          );
+      }
     } catch (error) {
       await session.write((store) =>
         store.commitStep({
@@ -1243,10 +1255,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const ext of extensions) ext.saveFailed?.(next, error);
       throw error;
     }
-    state = committed.state;
+    // Where the store wrote a State, continue from the State a wake would decode.
+    state = committed.state === undefined ? next : committed.state;
     if (!recovering)
       await publishLogged(
-        committed.state,
+        state,
         source.msg,
         committed.owed.map(({ effect }) => effect),
         committed.owed,
@@ -1405,6 +1418,32 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     store === undefined ? config.init(null, config.ctx) : null;
   if (storeless !== null) state = storeless[0];
 
+  /**
+   * Run the messages applied after the log's latest State point through the
+   * machine's own fold (ADR 0049). No Cmd runs and no Sub starts: what is owed
+   * is on the log. A message the deployed code no longer folds refuses the wake.
+   */
+  function replayed(from: S, messages: readonly LogMessage<M>[]): S {
+    let at = from;
+    for (const message of messages) {
+      let next: Transition<S, C> | null;
+      try {
+        next = config.reduce(at, message.msg);
+      } catch (cause) {
+        throw new StoreRefusedError(
+          `the log could not be replayed: "${message.msg._tag}" threw (${String(cause)})`,
+          { cause },
+        );
+      }
+      if (next === null)
+        throw new StoreRefusedError(
+          `the log could not be replayed: "${message.msg._tag}" was applied, and update now ignores it`,
+        );
+      at = next[0];
+    }
+    return at;
+  }
+
   async function boot(): Promise<void> {
     // Boundary parse (invariant 8): `store.load()` returns `unknown`;
     // `store.migrate(raw)` is the required parse — `S` on a recognized shape,
@@ -1422,16 +1461,18 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
             timers: [],
           }),
         );
+        // The birth's State as a wake decodes it.
+        state = result.state === undefined ? initial : result.state;
         admitReady();
         await publishLogged(
-          result.state,
+          state,
           undefined,
           result.owed.map(({ effect }) => effect),
           result.owed,
         );
         return;
       }
-      state = recovered.state;
+      state = replayed(recovered.state, recovered.replay);
       // Pending sources can owe new work; hand it out only after all sources are consumed.
       const surviving = [...recovered.owed];
       for (const source of recovered.pending)

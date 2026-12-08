@@ -387,7 +387,7 @@ type EffectRunOptions<
   /** Projects each applied transition to the public events `on` serves. */
   readonly events?: (msg: M, state: S) => readonly E[];
   /** The policy for a reducer throw. Defaults to `"stop"`. */
-  readonly supervision?: Supervision<S, M>;
+  readonly supervision?: Supervision;
   /** A fire-and-forget sink for every applied transition. */
   readonly telemetry?: TelemetrySink;
   /** The terminal predicate `result()` and `done()` read. */

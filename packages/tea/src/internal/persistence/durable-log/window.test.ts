@@ -180,11 +180,8 @@ describe("commit retries share the admission window", () => {
     const version = (await store.readLog()).version;
     for (const target of [store, cold]) {
       expect((await target.appendMessage(admit("m5"))).appended).toBe(false);
-      expect(await target.commitStep(retry)).toEqual({
-        version,
-        state: { n: kind === "applied" ? 5 : 6 },
-        owed: [],
-      });
+      // m5's frame holds no checkpoint, so the stored commitment carries no State (ADR 0049).
+      expect(await target.commitStep(retry)).toEqual({ version, owed: [] });
     }
     // The manual request rides on m7; m9 is the next checkpoint, and m5 is behind both.
     for (let i = 7; i <= 9; i++) {

@@ -1,5 +1,5 @@
 /** The neutral log identities and engine queries. */
-import type { DeliveryId } from "../../../pure/core";
+import { applyCell, type CellTable, type DeliveryId } from "../../../pure/core";
 import type {
   LoggedStore,
   LogMessage,
@@ -15,19 +15,25 @@ import { pendingEffectsLedger } from "./durable-effects";
 import { type AnswerDecision, decideAnswer } from "./operations";
 import { type Projection, projectLog } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
-import { join, type Scanned } from "./updates";
 
 export const logStream = (key?: string): string =>
   JSON.stringify([key ?? "default", "log"]);
 
-/** The State, unfinished admissions and deliveries needed for one boot. */
+/**
+ * What one boot needs: the State at the latest State point, the messages applied
+ * after it (the engine runs them through `update`, ADR 0049), unfinished
+ * admissions and deliveries.
+ */
 export type Recovery<S, M, C> =
   | { readonly birth: false }
   | {
       readonly birth: true;
       readonly state: S;
+      readonly replay: readonly LogMessage<M>[];
       readonly pending: readonly LogMessage<M>[];
       readonly owed: readonly OwedEffect<C>[];
+      /** How many steps the whole log has applied. */
+      readonly applied: number;
     };
 
 /** Engine reads of a logged store; `readLog` remains the public full copy of history. */
@@ -69,10 +75,11 @@ export function durableViewOf<S, M, C>(
         if (!p.birth) return { birth: false };
         const held = structuredClone({
           state: p.state as S,
+          replay: p.replay,
           pending: p.pending.map(({ record }) => record),
           owed: p.owed,
         });
-        return { birth: true, ...held };
+        return { birth: true, ...held, applied: p.applied };
       }),
     owes: (id) =>
       read(({ projection }) =>
@@ -158,21 +165,42 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
 }
 
 /**
- * Query applied sources in commit order with inclusive, gap-free query positions.
- * This offline query numbers transitions from 1, rather than keeping journal positions.
+ * Every applied message in commit order, with the State after it. The log keeps
+ * messages, so the States come from running them through the machine's `update`
+ * from the latest State before each (ADR 0049). Positions are gap-free and
+ * start at 1, rather than keeping journal positions.
  */
-export function logUpdates<S, M, C>(
+export function logUpdates<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
   log: LogRead<S, M, C>,
   range?: { readonly fromSeq?: number; readonly toSeq?: number },
 ): readonly { readonly seq: number; readonly event: M; readonly state: S }[] {
-  const transitions = join(
-    log.records.map(
-      ({ seq, record }): Scanned<S, M, C> => ({ _tag: "record", seq, record }),
-    ),
-    Number.POSITIVE_INFINITY,
-  ).flatMap((joined) =>
-    joined._tag === "row" && joined.row._tag === "update" ? [joined.row] : [],
-  );
+  const admitted = new Map<string, M>();
+  const transitions: { readonly event: M; readonly state: S }[] = [];
+  let state: { readonly value: S } | null = null;
+  const readers: Cases<LogRecord<S, M, C>, void> = {
+    birth: (record) => {
+      state = { value: record.state };
+    },
+    message: (record) => {
+      admitted.set(record.id, record.msg);
+    },
+    applied: (record) => {
+      const event = admitted.get(record.sourceId);
+      if (event === undefined)
+        throw new Error(`A step's message is missing: ${record.sourceId}`);
+      admitted.delete(record.sourceId);
+      if (state === null)
+        throw new Error("The log has no State to replay its steps from");
+      state = { value: applyCell(machine, state.value, event)[0] };
+      transitions.push({ event, state: state.value });
+    },
+    receipt: (record) => {
+      admitted.delete(record.sourceId);
+    },
+    confirmed: () => {},
+  };
+  for (const { record } of log.records) visit(record, readers);
   return transitions
     .map(({ event, state }, i) => ({ seq: i + 1, event, state }))
     .filter(

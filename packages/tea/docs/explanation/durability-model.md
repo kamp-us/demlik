@@ -73,9 +73,12 @@ A completed agent likewise stays completed.
 A store with a durable log (`logged: true`,
 [ADR 0038](https://github.com/kamp-us/demlik/blob/main/.decisions/0038-engine-owned-durable-log.md)),
 such as `eventSourcedStore`, works differently from a snapshot store. It logs
-each message before the reducer runs, then the State after it and the
-deliveries it still owes. A wake reads the latest checkpoint and the records
-after it, and never runs a committed reducer again. A delivery logged as owed
+each message before the reducer runs, then the deliveries it owes, and stores
+the State only at birth and at checkpoints
+([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+A wake reads the latest checkpoint and the records after it, and runs the
+messages applied since the checkpoint through the reducer again, with no
+effects. A delivery logged as owed
 and not yet confirmed is handed to its handler again. Hand `run` the store and
 nothing else: do not feed the log from `runtime.observe`, and do not append a
 message by hand before you dispatch it.

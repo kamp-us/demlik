@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
 import { createAgentHost, doJournal } from "../do";
-import type { Schema } from "../index";
+import { logUpdates, type Schema } from "../index";
 import { eventSourcedStore } from "../persistence";
 import { run } from "../promise";
 import {
@@ -133,10 +133,10 @@ async function recordedRun(reference: boolean, leakCapture?: number) {
     expect(modelInputs).toHaveLength(26);
     const rows = sql.db.prepare("SELECT record FROM tea_journal").all();
     const serialized = {
-      // Every State the log holds, read back through the store.
+      // Every State the log stands for: its messages run through update (ADR 0049).
       state: JSON.stringify(
-        (await store.readLog()).records.map(({ record }) =>
-          "state" in record ? record.state : null,
+        logUpdates(wired.machine, (await store.readLog()) as never).map(
+          ({ state }) => state,
         ),
       ),
       journal: rows

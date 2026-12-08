@@ -27,8 +27,9 @@ import { fileJournal } from "../../node";
 import { eventSourcedStore } from "../../persistence";
 import { run } from "../../promise";
 import type { FencedJournal, Journal } from "../journal";
-import { messageId } from "./durable-log/format";
+import { durableView, messageId } from "./durable-log/format";
 import { projectLog } from "./durable-log/projection";
+import { stateOf } from "./state-of.fixture";
 import { createLogStore } from "./log-store";
 
 const EVERY = 2;
@@ -175,11 +176,13 @@ async function settled(journal: Journal) {
   );
   if ("_tag" in whole) throw new Error("the whole log must fold");
   const wake = createLogStore(journal, options);
-  await wake.store.load();
+  await wake.store[durableView].recover();
   const seen = wake.inspect().projection;
+  expect(stateOf(machine(), seen), "wake State").toEqual(
+    stateOf(machine(), whole),
+  );
   for (const field of [
     "version",
-    "state",
     "pending",
     "owed",
     "high",
@@ -187,7 +190,7 @@ async function settled(journal: Journal) {
     "through",
   ] as const)
     expect(seen[field], `wake ${field}`).toEqual(whole[field]);
-  return whole;
+  return { ...whole, state: stateOf(machine(), whole) };
 }
 
 /** Every cadence frame carries its checkpoint, and no other frame does. */

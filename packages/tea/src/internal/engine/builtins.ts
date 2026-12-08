@@ -35,8 +35,7 @@ type AnyExtension<S, M, C> = ExtensionFactory<S, M, C>;
 /**
  * Supervision: a throw from the fold (the reducer, or any update middleware
  * inside this one) is reported under `"reduce"` for every strategy, then
- * `restart` commits the host's rehydrated State with no Cmds, `escalate`
- * rethrows with the runtime still live, and `stop` (the default) halts the run
+ * `escalate` rethrows with the runtime still live, and `stop` (the default) halts the run
  * and rethrows, so THIS dispatch rejects too and `done()` answers with the throw
  * (see {@link terminality}). The halt starts the same stop a Sub failure starts:
  * the Msgs already in line fold, then the Subs close, the final save runs and,
@@ -45,12 +44,11 @@ type AnyExtension<S, M, C> = ExtensionFactory<S, M, C>;
  * A Msg the current State has no cell for is not a reducer throw — no machine
  * code ran, the caller dispatched something this State does not accept (#310).
  * Its `NoCellError` rejects only that dispatch and keeps the run alive under
- * every strategy: it is not reported under `"reduce"`, `restart` does not
- * rehydrate, and `stop` does not halt. The refusal stays loud; it just is not
+ * every strategy: it is not reported under `"reduce"`, and `stop` does not halt. The refusal stays loud; it just is not
  * the program's failure.
  */
 export function supervision<S, M extends { _tag: string }, C>(
-  declared: Supervision<S, M> | undefined,
+  declared: Supervision | undefined,
   machine: CellTable<S, M>,
 ): AnyExtension<S, M, C> {
   const policy =
@@ -70,9 +68,6 @@ export function supervision<S, M extends { _tag: string }, C>(
         }
         loop.report(reduceError, "reduce");
         switch (policy.strategy) {
-          case "restart":
-            // A throw inside `rehydrate` is NOT caught — it reaches the caller.
-            return [policy.rehydrate(state, msg, reduceError), []];
           case "escalate":
             throw reduceError;
           default:
@@ -530,7 +525,7 @@ export interface BuiltinOptions<
 > {
   readonly clock?: () => number;
   readonly events?: (msg: M, state: S) => readonly E[];
-  readonly supervision?: Supervision<S, M>;
+  readonly supervision?: Supervision;
   readonly terminal?: (state: S) => boolean;
   readonly telemetry?: TelemetrySink;
 }

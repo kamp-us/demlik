@@ -9,11 +9,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { defineMachine } from "../../index";
 import { memoryJournal } from "../../mem";
 import type { Journal } from "../journal";
-import { messageId } from "./durable-log/format";
+import { durableView, messageId } from "./durable-log/format";
 import { projectLog } from "./durable-log/projection";
 import { createLogStore } from "./log-store";
+import { stateOf } from "./state-of.fixture";
 
 const options = {
   state: z.object({ n: z.number() }),
@@ -21,6 +23,25 @@ const options = {
   command: z.object({ _tag: z.literal("work"), n: z.number() }),
   snapshotEvery: 2,
 };
+/** The steps `written` commits by hand: each `go` sets `n`. */
+const machine = defineMachine({
+  types: {
+    model: {} as { n: number },
+    msg: {} as { _tag: "go"; n: number },
+  },
+  init: () => [{ n: 0 }, []],
+  update: { go: (_s, m) => [{ n: m.n }, []] },
+});
+/** Wake a store over `journal` the way the engine does, and return the State it stands for. */
+async function woken(
+  store: ReturnType<
+    typeof createLogStore<{ n: number }, { _tag: "go"; n: number }, Cmd>
+  >,
+) {
+  await store.store[durableView].recover();
+  return stateOf(machine, store.inspect().projection);
+}
+type Cmd = { _tag: "work"; n: number };
 const logKey = JSON.stringify(["default", "log"]);
 const checkpointKey = JSON.stringify(["default", "checkpoint"]);
 
@@ -96,11 +117,11 @@ async function wakes(journal: Journal) {
   );
   if ("_tag" in whole) throw new Error("the whole log must fold");
   const wake = createLogStore(journal, options);
-  await wake.store.load();
+  expect(await woken(wake)).toEqual({ n: 9 });
   const seen = wake.inspect().projection;
+  expect(stateOf(machine, whole)).toEqual({ n: 9 });
   for (const field of [
     "version",
-    "state",
     "pending",
     "owed",
     "high",
@@ -108,7 +129,6 @@ async function wakes(journal: Journal) {
     "through",
   ] as const)
     expect(seen[field], field).toEqual(whole[field]);
-  expect(seen.state).toEqual({ n: 9 });
   return wake;
 }
 
@@ -117,7 +137,7 @@ describe("a wake reads from the checkpoint the newest frame names", () => {
     const records = await written();
     const { journal, read } = await over(records);
     const wake = createLogStore(journal, options);
-    expect(await wake.store.load()).toEqual({ n: 9 });
+    expect(await woken(wake)).toEqual({ n: 9 });
     // The newest record (19), then the checkpoint (17) and the two after it: four of 19.
     expect(records).toHaveLength(19);
     expect(read().entries).toBe(4);
@@ -230,9 +250,7 @@ describe("a pointer or an anchor that cannot be trusted costs a longer read, nev
     const records = [...(await written())];
     records[16] = (records[16] as string).slice(0, 40);
     const { journal } = await over(records);
-    await expect(
-      createLogStore(journal, options).store.load(),
-    ).rejects.toThrow();
+    await expect(woken(createLogStore(journal, options))).rejects.toThrow();
   });
 
   it("anything in the sibling checkpoint stream is ignored by a wake that starts at a checkpoint", async () => {
@@ -240,7 +258,7 @@ describe("a pointer or an anchor that cannot be trusted costs a longer read, nev
     for (const junk of ["{", "null", JSON.stringify({ protocol: 9 })]) {
       const { journal } = await over(records, junk);
       const wake = createLogStore(journal, options);
-      expect(await wake.store.load()).toEqual({ n: 9 });
+      expect(await woken(wake)).toEqual({ n: 9 });
     }
   });
 });

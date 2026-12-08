@@ -159,6 +159,10 @@ async function exercise(
   createStorage: StorageFactory = defaultStorage,
 ) {
   const original = row.make();
+  // A step's State is update's own value until a checkpoint stores it (ADR 0049):
+  // nothing encodes it, so nothing refuses it at the step.
+  const ownValue = role === "State" && phase === "step";
+  const refused = row.refused === true && !ownValue;
   const seen: unknown[] = [];
   const disk = createStorage();
   let crash: DurableStorage | undefined;
@@ -206,19 +210,20 @@ async function exercise(
         role === "Msg" ? { _tag: "input", value: original } : { _tag: "set" },
       );
   } catch (error) {
-    if (!row.refused) throw error;
+    if (!refused) throw error;
     expect(writes).toBe(writesBefore);
     expect(disk).toStrictEqual(before);
     await live?.stop();
     return;
   }
-  if (row.refused) throw new Error("Codec/schema refusal was accepted");
+  if (refused) throw new Error("Codec/schema refusal was accepted");
   if (role === "State") {
     crash = copyStorage(disk);
     await live.dispatch({ _tag: "inspect" });
   }
   await live.stop();
   if (!crash) throw new Error("Missing persisted observation boundary");
+  const wakeAt = seen.length;
   const wake = await driver(
     program,
     durableStore(copyStorage(crash), options),
@@ -226,14 +231,19 @@ async function exercise(
   );
   if (role === "State") await wake.dispatch({ _tag: "inspect" });
   await wake.stop();
+  // update runs twice per live step in development, and again on wake to replay.
+  expect(wakeAt).toBeGreaterThan(0);
+  expect(seen.length).toBeGreaterThan(wakeAt);
+  if (ownValue) {
+    for (const value of seen) expect(value).toBe(original);
+    return;
+  }
   const decoded = JSON.parse(
     JSON.stringify(initial ? initial() : { value: row.make() }),
   ).value;
   const expected = row.decode ? row.decode(decoded) : decoded;
-  expect(seen).toHaveLength(2);
-  expect(isDeepStrictEqual(seen[0], expected)).toBe(true);
-  expect(isDeepStrictEqual(seen[1], expected)).toBe(true);
-  expect(isDeepStrictEqual(seen[0], seen[1])).toBe(true);
+  for (const value of seen)
+    expect(isDeepStrictEqual(value, expected)).toBe(true);
 }
 
 /** Run the same stored-byte value policy through both engine adapters. */
@@ -289,9 +299,8 @@ export function codecContract(
     );
     await wake.stop();
     const expected = JSON.parse(JSON.stringify(original));
-    expect(seen).toHaveLength(2);
-    expect(isDeepStrictEqual(seen[0], expected)).toBe(true);
-    expect(isDeepStrictEqual(seen[1], expected)).toBe(true);
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    for (const msg of seen) expect(isDeepStrictEqual(msg, expected)).toBe(true);
   });
   test(`${engine}: State accessor is 1 live and after wake instead of 2 live and 1 on wake`, async () => {
     await exercise(

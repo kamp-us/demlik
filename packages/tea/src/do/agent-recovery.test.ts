@@ -810,7 +810,7 @@ describe(
         { storage: { setAlarm: (at) => void alarms.push(at) } },
         engine,
       );
-      return { host, handle, reads, teardown, events };
+      return { host, handle, reads, teardown, events, wired };
     }
 
     it.each(
@@ -878,7 +878,10 @@ describe(
         await reachedTurnThree.reached;
 
         // What a wake reads back: the last State the log holds.
-        const recovered = logUpdates(await open(id).readLog()).at(-1)?.state;
+        const recovered = logUpdates(
+          old.wired.machine,
+          (await open(id).readLog()) as never,
+        ).at(-1)?.state;
         expect(status(recovered as S).kind).toBe("running");
         expect((recovered as S).conversation?.toolRecords).toHaveLength(2);
         expect(JSON.stringify(recovered).length).toBeGreaterThan(100_000);
