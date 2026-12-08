@@ -54,7 +54,8 @@ guides use are each defined in the [glossary](../glossary.md).
   and start a run with no store so nothing saves over them.
 - [Change a saved state's shape without losing old saves](./migrate-a-saved-state.md) —
   keep a `version` in the Model and walk an old save up one step at a time
-  inside `migrate`, refusing a version no step reads.
+  inside `migrate`, refusing a version no step reads. For a logged run, upgrade
+  each old record inside the store's schemas, so nothing stored is rewritten.
 - [Skip saving short-lived states](./skip-saving-transient-states.md) — wrap
   your `Store` so `save` does nothing while a reply streams, on either engine,
   with no tea option behind it.

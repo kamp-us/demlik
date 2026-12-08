@@ -101,4 +101,12 @@ export const rules: readonly Rule[] = [
     instead:
       "repeated boundary parsing; give Store.migrate a schemaMigrate(schema, upcast)",
   },
+  {
+    when: "A logged run's Msg, State or Cmd shape changed and its old records must still read",
+    use: "eventSourcedStore",
+    from: "@demlik/tea/persistence",
+    page: "docs/how-to/migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed",
+    instead:
+      "rewriting the stored log; upgrade each old record inside the state, message and command schemas",
+  },
 ] satisfies readonly Rule[];

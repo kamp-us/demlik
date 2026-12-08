@@ -23,6 +23,7 @@ IMPORTANT: Prefer retrieval-led reasoning over pre-training-led reasoning. Read 
 | The host must wake the machine at its next deadline after the call ends | `deadline.subs`, `deadline.exceeded`. Replaces an in-process timer after stop; share the State deadline selector and set the platform alarm in the host | `@demlik/tea/resilience` | [Read](docs/how-to/make-durable.md#5-end-each-call-and-return-the-next-alarm) |
 | An effect needs typed success and error results | `Cmd.define`. Replaces hand-written outcome Msgs; declare input and ok schemas and err tags | `@demlik/tea` | [Read](docs/how-to/run-on-the-promise-engine.md) |
 | The saved State shape changed and old saves must still load | `schemaMigrate`. Replaces repeated boundary parsing; give Store.migrate a schemaMigrate(schema, upcast) | `@demlik/tea` | [Read](docs/reference/tea.md#schemaMigrate) |
+| A logged run's Msg, State or Cmd shape changed and its old records must still read | `eventSourcedStore`. Replaces rewriting the stored log; upgrade each old record inside the state, message and command schemas | `@demlik/tea/persistence` | [Read](docs/how-to/migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed) |
 
 ## Docs index
 
