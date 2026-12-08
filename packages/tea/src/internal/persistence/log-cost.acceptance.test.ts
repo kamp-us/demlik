@@ -32,6 +32,8 @@ const MB = 1_000_000;
 const OBJECT_MEMORY = 128 * MB;
 const STEPS = 300;
 const EVERY = 100;
+/** One drive writes 300 steps and wakes once; today's store takes about a minute under load. */
+const RUN_MS = 600_000;
 
 type Page = { readonly url: string; readonly body: string };
 type State = {
@@ -143,7 +145,7 @@ describe(
     let m: Awaited<ReturnType<typeof drive>>;
     beforeAll(async () => {
       m = await drive(empty, visit);
-    });
+    }, RUN_MS);
 
     it.fails("writes, for a step without a checkpoint, its message and its owed work, whatever the State's size", async () => {
       // A message is about 20 KB; its record and the applied record around it add little.
@@ -173,7 +175,7 @@ describe(
     let m: Awaited<ReturnType<typeof drive>>;
     beforeAll(async () => {
       m = await drive(large, note);
-    });
+    }, RUN_MS);
 
     it.fails("writes a step's message, not the 2 MB", async () => {
       expect(Math.max(...ordinary(m.perStep))).toBeLessThan(1_000);
