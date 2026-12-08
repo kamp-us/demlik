@@ -39,7 +39,7 @@
  * Globals are NOT enabled in vitest.config.ts — describe/it/expect are imported.
  */
 import { describe, expect, it } from "vitest";
-import { fakeDoStorage } from "../__fixtures__/do-storage";
+import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
 import {
   type AgentCompactOkMsg,
   type AgentCompactRunCmd,
@@ -54,15 +54,24 @@ import {
   status,
   type ToolCall,
 } from "../agent/index";
-import type { Cmd, Interpret, Migrated, Store, Wired } from "../index";
+import {
+  type Cmd,
+  type Interpret,
+  type Schema as LogSchema,
+  logUpdates,
+  type Migrated,
+  type Store,
+  type Wired,
+} from "../index";
 import { RuntimeStoppedError } from "../internal/engine/loop";
 import type { deadline } from "../internal/resilience/deadline";
+import { eventSourcedStore } from "../persistence";
 import { run } from "../promise";
 import { DispatchDiscardedError } from "../runtime-types";
 import { createAgentHost } from "./agent-host";
 import { type DeferredGateway, deferredGateway } from "./deferred-gateway";
 import { HostOverlapError } from "./host-lifecycle";
-import { doEventSourcedStore, doStore } from "./index";
+import { doJournal, doStore } from "./index";
 import {
   type DeferredStepOutcome,
   type StepEngine,
@@ -717,9 +726,9 @@ const finished: Outcome = {
   body: { done: true, output: ANSWER.content },
 };
 
-// The first acceptance case: the run's log is the retained event store, not a
-// snapshot. Ten runs keep their history in ONE backing store under their own key
-// prefixes, as ten Durable Object ids sharing a namespace would.
+// The first acceptance case: the run's log is the retained event log, not a
+// snapshot. Ten runs keep their history in ONE SQLite storage under their own stream
+// keys, as ten Durable Object ids sharing a namespace would.
 //
 // What a retried and evicted run owes: each model turn is made once, a request
 // posted twice (or three times at once) is answered from the State its resume
@@ -729,12 +738,23 @@ describe(
   { timeout: 30_000 },
   () => {
     const DOCUMENT = "document ".repeat(8192);
-    const keysOf = (id: string) => ({
-      snapshot: `${id}/snapshot`,
-      meta: `${id}/meta`,
-      eventPrefix: `${id}/event/`,
+    const histories = fakeDoSqlStorage();
+    /** Accepts any value: the agent's State is checked by the run, not here. */
+    const anything = <T>(): LogSchema<T> => ({
+      safeParse: (raw: unknown) => ({ success: true, data: raw as T }),
     });
-    const histories = new Map<string, string>();
+    const open = (id: string, snapshotEvery = 100) =>
+      eventSourcedStore(
+        doJournal(histories.storage as unknown as DurableObjectStorage),
+        {
+          state: anything<S>(),
+          message: anything<{ _tag: string }>(),
+          command: anything<Cmd>(),
+          key: id,
+          snapshotEvery,
+          fenced: true,
+        },
+      );
     const capability = "retained-capability";
 
     const request = (
@@ -754,19 +774,10 @@ describe(
 
     // One activation: a host over the event store, a step host over the host's
     // runtime. `reads` is the status every request read the run in.
-    function over(
-      provider: () => Promise<AgentTurn>,
-      id: string,
-      backing: Map<string, string>,
-    ) {
+    function over(provider: () => Promise<AgentTurn>, id: string) {
       const wired = wirePlain(plainAgent(provider), async () => undefined);
-      const events = doEventSourcedStore(
-        fakeDoStorage(backing).storage,
-        wired.machine,
-        {},
-        { snapshotEvery: 2, keys: keysOf(id) },
-      );
-      const { host, teardown } = hostOver(wired, events.store);
+      const events = open(id, 2);
+      const { host, teardown } = hostOver(wired, events);
       const reads: string[] = [];
       const read = async () => {
         const kind = status((await host.runtime()).getState());
@@ -806,7 +817,6 @@ describe(
       REPEATS,
     )("makes every model turn once, answers every request from a settled State, and reissues only the interrupted call (repeat %i)", async (repeat) => {
       const id = `documents-${repeat}`;
-      const keys = keysOf(id);
       const attempts: number[] = [];
       const duringTurnTwo = gate();
       const releaseTurnTwo = gate();
@@ -828,7 +838,7 @@ describe(
         completed++;
         return turn(n);
       };
-      const old = over(provider, id, histories);
+      const old = over(provider, id);
       let wake: ReturnType<typeof over> | undefined;
       try {
         const runtime = await old.host.runtime();
@@ -867,26 +877,14 @@ describe(
         void old.handle(posted2, 3).catch(noop);
         await reachedTurnThree.reached;
 
-        const tail = Number(
-          JSON.parse(histories.get(keys.meta) ?? "{}").lastSeq,
-        );
-        const snapshot = JSON.parse(histories.get(keys.snapshot) ?? "null");
-        expect(snapshot, "a snapshot exists").not.toBeNull();
-        expect(tail, "events follow the snapshot").toBeGreaterThan(
-          snapshot.seq,
-        );
-        const recovered = await doEventSourcedStore(
-          fakeDoStorage(new Map(histories)).storage,
-          wirePlain(plainAgent(provider), async () => undefined).machine,
-          {},
-          { keys },
-        ).store.load();
+        // What a wake reads back: the last State the log holds.
+        const recovered = logUpdates(await open(id).readLog()).at(-1)?.state;
         expect(status(recovered as S).kind).toBe("running");
         expect((recovered as S).conversation?.toolRecords).toHaveLength(2);
         expect(JSON.stringify(recovered).length).toBeGreaterThan(100_000);
         await old.host.reset();
 
-        wake = over(provider, id, histories);
+        wake = over(provider, id);
         const woken = await wake.host.runtime();
         await reaches(woken, (now) => now.kind !== "running");
         expect(stepOf(await wake.handle(posted2, 4))).toBe("document-3");

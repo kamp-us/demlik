@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea/do";
 ```
 
-## Exports (144)
+## Exports (119)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -36,8 +36,8 @@ import { … } from "@demlik/tea/do";
 | [`BroadcastReport`](#BroadcastReport) | Interface | stable | What a broadcastFrame fan-out did, surfaced rather than swallowed: `sent` is the number of sockets the frame reached; `skipped` is the number passed over (not OPEN, errored on `send`, or the `except` socket). |
 | [`constantTimeEqual`](#constantTimeEqual) | Function | stable | Constant-time string equality. |
 | [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells. |
-| [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | stable | Options for `convertDoLog`: the new store's options, and where the old log lives. |
-| [`ConvertDoLogStorage`](#ConvertDoLogStorage) | Type | stable | The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. |
+| [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | experimental | Options for `convertDoLog`: the new store's options, and where the old log lives. |
+| [`ConvertDoLogStorage`](#ConvertDoLogStorage) | Type | experimental | The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. |
 | [`createAgentHost`](#createAgentHost) | Function | stable | Build an AgentHost from the consumer's domain mappings. |
 | [`deferredGateway`](#deferredGateway) | Function | stable | Build a deferred-tool gateway. |
 | [`DeferredGateway`](#DeferredGateway) | Interface | stable | The deferred-tool gateway. |
@@ -46,12 +46,10 @@ import { … } from "@demlik/tea/do";
 | [`DeferResumeHook`](#DeferResumeHook) | Interface | stable | The DEFER-RESUME hook — the opt-in seam that drives `engine.resume` OUT of the held `/step` request. |
 | [`DeferStepHostConfig`](#DeferStepHostConfig) | Interface | stable | `StepHostConfig` with the defer-resume hook engaged — the presence of `deferResume` is the type-level switch that selects the 3-arm response (see the `stepHost` overloads). |
 | [`DeliveryId`](#DeliveryId) | Type | stable | Positive safe-integer delivery identity, increasing monotonically with optional gaps. |
-| [`doEventLogReader`](#doEventLogReader) | Function | stable | Read a durable agent's event log without waking it. |
-| [`doEventSourcedStore`](#doEventSourcedStore) | Function | stable | Build an event-sourced `Store<S>` over `DurableObjectStorage`. |
 | [`doJournal`](#doJournal) | Function | experimental | A fenced `Journal` over a SQLite-backed Durable Object's own storage, for `eventSourcedStore`: pass the object's `ctx.storage`. |
 | [`DoJournalOptions`](#DoJournalOptions) | Type | stable | Options for `doJournal`: how many bytes of one record go in one row. |
 | [`DoJournalStorage`](#DoJournalStorage) | Type | stable | The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. |
-| [`DoLogConversion`](#DoLogConversion) | Type | stable | What `convertDoLog` did: there was no old log (`none`), every step of it is now in the new log and the old cells are gone (`converted`), or a step could not be read and the old log is left as it is (`refused`). |
+| [`DoLogConversion`](#DoLogConversion) | Type | experimental | What `convertDoLog` did: there was no old log (`none`), every step of it is now in the new log and the old cells are gone (`converted`), or a step could not be read and the old log is left as it is (`refused`). |
 | [`doStore`](#doStore) | Function | stable | `Store<S>` over `DurableObjectStorage`. |
 | [`DoStoreOptions`](#DoStoreOptions) | Interface | stable | Options for doStore. |
 | [`driveProjections`](#driveProjections) | Function | stable | Wire a ProjectionRegistry to a runtime's transition stream. |
@@ -69,21 +67,11 @@ import { … } from "@demlik/tea/do";
 | [`EffectOwed`](#EffectOwed) | Interface | stable | An effect is now OWED: it has been decided but its delivery is not yet confirmed. |
 | [`emptyApplied`](#emptyApplied) | Function | stable | The empty applied set — the fold's starting value (a fresh actor has applied nothing). |
 | [`emptyLedger`](#emptyLedger) | Function | stable | The empty ledger — the fold's starting value (a fresh actor owes nothing). |
-| [`EventLogHead`](#EventLogHead) | Interface | stable | What a log's head cells say: the highest committed append sequence (0 when no event was committed) and whether a snapshot cell is present. |
-| [`EventLogRange`](#EventLogRange) | Interface | stable | Optional inclusive bounds for EventSourcedStore.readEvents. |
-| [`EventLogReader`](#EventLogReader) | Interface | stable | A read-only view over a durable agent's event log, built by doEventLogReader. |
-| [`EventLogReaderOptions`](#EventLogReaderOptions) | Interface | stable | How a log's events are decoded and where its cells live: the part of EventSourcedOptions that doEventLogReader also takes. |
-| [`EventSourcedOptions`](#EventSourcedOptions) | Interface | stable | Options for doEventSourcedStore. |
-| [`EventSourcedStore`](#EventSourcedStore) | Interface | stable | The handle returned by doEventSourcedStore: a `Store<S>` to hand to `run(...)`, plus the snapshot and read surface the cooperating DO drives. |
-| [`EvidenceEncoding`](#EvidenceEncoding) | Type | stable | How a frame's evidence is stored. |
 | [`ExecutedStep`](#ExecutedStep) | Interface | stable | What ExecutedSteps holds for a step that ran. |
 | [`ExecutedSteps`](#ExecutedSteps) | Interface | stable | The hands' memory of the steps they already ran, keyed by `callId`. |
 | [`ExecuteStep`](#ExecuteStep) | Type | stable | Execute one tool call and produce its result (the consumer's hands). |
 | [`foldApplied`](#foldApplied) | Function | stable | THE FOLD. |
 | [`foldLedger`](#foldLedger) | Function | stable | THE FOLD. |
-| [`FrameEvidence`](#FrameEvidence) | Interface | stable | A frame's evidence: the State after it and the Cmds it started. |
-| [`FrameReadOptions`](#FrameReadOptions) | Interface | stable | Options for EventLogReader.readFrames. |
-| [`FrameRefusal`](#FrameRefusal) | Type | stable | Why a recording cell does not decode as a frame: its text is not a frame of this format (`frame`), a delta's basis is missing (`basis`), the evidence does not rebuild, or fails its checksum (`checksum`), or the frame was too large for a storage row and a refusal marker was written in its place (`oversized`). |
 | [`HibernatableCtx`](#HibernatableCtx) | Interface | stable | The slice of `DurableObjectState` the durable carrier needs: the Hibernation API accept + the registry of hibernatable sockets. |
 | [`HostOverlapError`](#HostOverlapError) | Class | stable | Thrown by `createAgentHost` when a call overlaps a lifecycle step that has to finish first: a `reset()` while another `reset()` is still stopping the run, a `reset()` from inside `run()`, or a `runtime()` while a `reset()` is still stopping the run. |
 | [`idempotentEffect`](#idempotentEffect) | Function | stable | Pair a durable `key` with an external effect `fn` — this module's primary surface. |
@@ -91,14 +79,12 @@ import { … } from "@demlik/tea/do";
 | [`IdempotentOutcome`](#IdempotentOutcome) | Type | stable | The outcome of running a keyed effect through the guard. |
 | [`isApplied`](#isApplied) | Function | stable | Has this key's effect already been applied (folded into the set)? |
 | [`isOwed`](#isOwed) | Function | stable | Is this id still owed (unconfirmed) in the ledger? |
-| [`LogFormat`](#LogFormat) | Type | stable | Which format a log's cells are written in. |
 | [`mintRunToken`](#mintRunToken) | Function | stable | Mint a fresh per-run capability token: 32 random bytes, hex-encoded. |
 | [`NextStep`](#NextStep) | Interface | stable | The next tool call to execute — the "continue" arm of a `/step` response. |
 | [`OwedEffect`](#OwedEffect) | Interface | stable | A single surviving entry to re-emit: its id and the effect it owes. |
 | [`pendingEffectsLedger`](#pendingEffectsLedger) | Function | stable | Build a live recorder. |
 | [`PendingEffectsLedger`](#PendingEffectsLedger) | Type | stable | The pending-effects ledger: owed-but-unconfirmed effects keyed by their monotonic delivery id. |
 | [`PendingEffectsRecorder`](#PendingEffectsRecorder) | Interface | stable | A live, monotonic-id-issuing ledger recorder. |
-| [`PersistedEvent`](#PersistedEvent) | Interface | stable | One persisted log entry handed to a EventSourcedStore.readEvents consumer: the monotonic `seq` the event was appended under, paired with the decoded `event`. |
 | [`presenceCount`](#presenceCount) | Function | stable | The live connection count for a presence grain — `ctx.getWebSockets(tag) .length`, repopulated by the runtime after a wake. |
 | [`PresenceCtx`](#PresenceCtx) | Interface | stable | The Hibernation slice of `DurableObjectState` a presence grain needs — the accept that hands the socket to the runtime (surviving eviction) and the getter that repopulates the live set after a wake. |
 | [`PresenceSocket`](#PresenceSocket) | Interface | stable | The minimal "send a string frame" surface broadcastFrame needs. |
@@ -112,16 +98,10 @@ import { … } from "@demlik/tea/do";
 | [`ProjectionRegistry`](#ProjectionRegistry) | Interface | stable | A driver over a set of projections sharing one write-model stream. |
 | [`ProjectionRunner`](#ProjectionRunner) | Interface | stable | A live, running projection instance: the projection's current `View`, its exclusive stored `offset`, and the `present`/`reset` operations the driver (or a rebuild) calls. |
 | [`ProjectionUpdate`](#ProjectionUpdate) | Interface | stable | One unit the projection driver presents to a projection's `apply`. |
-| [`readTrace`](#readTrace) | Function | stable | Read a recording back as the `Trace` it was written from, for `replayTrace`. |
 | [`rebuildProjection`](#rebuildProjection) | Function | stable | Rebuild a projection's view by folding an ordered event stream from the `NoOffset` start. |
-| [`RecordedTrace`](#RecordedTrace) | Type | stable | What readTrace reads back: a whole `Trace`, or why the recording cannot be replayed. |
-| [`RecordingBreak`](#RecordingBreak) | Interface | stable | Where a recording's evidence is broken. |
-| [`RecordingUnavailableError`](#RecordingUnavailableError) | Class | stable | `load()` rejects with this when the log holds an oversized marker (`recording.maxRowBytes`): the frame at `seq` was not kept, so no State can be rebuilt past it. |
 | [`registerHibernatableSocket`](#registerHibernatableSocket) | Function | stable | Register an already-created `server` socket on the DO via the Cloudflare **Hibernation API**: `ctx.acceptWebSocket(server, tags)` hands the socket to the runtime (it survives eviction and re-delivers inbound frames to the DO's `webSocketMessage` lifecycle method), and — when an `attachment` is supplied — persists it via `server.serializeAttachment` so it survives the wake. |
 | [`RegisterOptions`](#RegisterOptions) | Interface | stable | Optional settings for registerHibernatableSocket / acceptPresenceSocket. |
 | [`reissueSurvivingEffects`](#reissueSurvivingEffects) | Function | stable | Re-fire every round-trip a rehydrated actor still owes, on wake. |
-| [`RestoreAttempt`](#RestoreAttempt) | Interface | stable | JSON restore evidence retained until a load succeeds. |
-| [`RestoreInterruptedError`](#RestoreInterruptedError) | Class | stable | A previous restore did not finish and its automatic retry budget is spent. |
 | [`ResumePort`](#ResumePort) | Interface | stable | The typed cold-wake resume port `bootResume` fires through — the agent's `AgentBootPort`, generalized to any DO-hosted machine. |
 | [`runProjection`](#runProjection) | Function | stable | Build a ProjectionRunner for a projection, starting from a stored offset (default 0 = `NoOffset`, a fresh run). |
 | [`runStepLoop`](#runStepLoop) | Function | stable | Drive the pull loop to completion. |
@@ -149,12 +129,7 @@ import { … } from "@demlik/tea/do";
 | [`StepResult`](#StepResult) | Interface | stable | The tool result the hands POST back for the step they just executed. |
 | [`StepTransport`](#StepTransport) | Type | stable | The `/step` transport the hands POST through (injected; faked in tests). |
 | [`StepWorking`](#StepWorking) | Interface | stable | The NOT-READY arm — the run is computing OUT-OF-BAND under a defer-resume host (a production incident: a non-blocking pull carrier must answer a pull with an explicit "computing, poll again" instead of holding the request across a multi-second step). |
-| [`StoredEvent`](#StoredEvent) | Type | stable | One stored event cell as read, decoded or refused. |
-| [`StoredEventRange`](#StoredEventRange) | Interface | stable | An EventLogRange with an optional cap on how many stored cells are read. |
-| [`StoredEventRefusal`](#StoredEventRefusal) | Type | stable | Why a stored event cell did not decode: its value is not text (`not-text`), its key carries no integer sequence (`key`), its text is not JSON (`json`), `parseEvent` returned `null` (`event`), it is a cell stored in parts whose parts do not reassemble (`part`), or it is a recording cell that does not decode as a frame, lacks the frame its delta needs, or fails its checksum (FrameRefusal). |
-| [`StoredFrame`](#StoredFrame) | Type | stable | One stored cell read as a frame of the log. |
 | [`survivingEffects`](#survivingEffects) | Function | stable | RE-EMIT ON ACTIVATION. |
-| [`TraceUnavailableReason`](#TraceUnavailableReason) | Type | stable | Why readTrace has no trace to give: the log or range is empty (`empty`), it is written as bare messages (`messages`), its first frame is not an `init` frame (`anchor`), a second `init` frame opens another boot (`boot`), a seq inside the range has no cell (`gap`), the cells stop before the committed head (`tail`), or a frame is refused, with the refusal `readFrames` gives it, `oversized` among them. |
 | [`WS_READY_STATE_OPEN`](#WS_READY_STATE_OPEN) | Variable | stable | The OPEN `readyState` value (`WebSocket.READY_STATE_OPEN` in the Cloudflare runtime). |
 
 ## Declarations
@@ -695,36 +670,6 @@ interface DeferStepHostConfig<R> extends StepHostConfig {
 type DeliveryId = number
 ```
 
-<a id="doEventLogReader"></a>
-
-### `doEventLogReader`
-
-```ts
-function doEventLogReader<M extends { _tag: string } = { _tag: string }>(
-  storage: DurableObjectStorage,
-  opts?: EventLogReaderOptions<M>,
-): EventLogReader<M>
-```
-
-<a id="doEventSourcedStore"></a>
-
-### `doEventSourcedStore`
-
-```ts
-function doEventSourcedStore<
-  S,
-  M extends { _tag: string },
-  Ctx,
-  C extends Cmd = Cmd,
-  U extends Sub = Sub,
->(
-  storage: DurableObjectStorage,
-  machine: Machine<S, M, C, U, Ctx>,
-  ctx: Ctx,
-  opts?: EventSourcedOptions<S, M>,
-): EventSourcedStore<S, M>
-```
-
 <a id="doJournal"></a>
 
 ### `doJournal`
@@ -1024,317 +969,6 @@ function emptyApplied(): AppliedEffects
 function emptyLedger<E>(): PendingEffectsLedger<E>
 ```
 
-<a id="EventLogHead"></a>
-
-### `EventLogHead`
-
-```ts
-interface EventLogHead {
-  /** The format of the log's first cell, or `null` when it has none. */
-  readonly format: LogFormat | null;
-  readonly lastSeq: number;
-  readonly snapshot: boolean;
-}
-```
-
-<a id="EventLogRange"></a>
-
-### `EventLogRange`
-
-```ts
-interface EventLogRange {
-  /** Lowest `seq` to include (inclusive). Default: the first event. */
-  readonly fromSeq?: number;
-  /** Highest `seq` to include (inclusive). Default: the last event. */
-  readonly toSeq?: number;
-}
-```
-
-<a id="EventLogReader"></a>
-
-### `EventLogReader`
-
-```ts
-interface EventLogReader<M> {
-  /** Highest committed append sequence from the meta cell, or 0 when absent. */
-  readCommittedSeq(): Promise<number>;
-  /**
-   * Decoded events in range, in `seq` order, exactly as the store's
-   * EventSourcedStore.readEvents: events `parseEvent` refuses are
-   * dropped, and text that is not JSON, or a cell whose parts do not
-   * reassemble, throws.
-   */
-  readEvents(range?: EventLogRange): AsyncIterable<PersistedEvent<M>>;
-  /**
-   * Every stored cell in range as a StoredFrame, in `seq` order, with
-   * refusals reported instead of thrown. With `evidence`, each recording
-   * frame's State and Cmds are rebuilt; a delta whose basis is missing or whose
-   * checksum fails is refused. Only the current basis is held, and the frames
-   * before the range that a delta needs are read in one bounded page.
-   */
-  readFrames(
-    range?: StoredEventRange,
-    options?: FrameReadOptions,
-  ): AsyncIterable<StoredFrame<M>>;
-  /**
-   * The log's head, or `null` when neither meta nor snapshot cell exists.
-   * Throws when the first cell is stored in parts that do not reassemble: its
-   * format cannot be told.
-   */
-  readHead(): Promise<EventLogHead | null>;
-  /**
-   * Every stored event cell in range, in `seq` order, with refusals reported
-   * instead of thrown. Read in pages of at most 128 rows.
-   */
-  readStoredEvents(range?: StoredEventRange): AsyncIterable<StoredEvent<M>>;
-}
-```
-
-<a id="EventLogReaderOptions"></a>
-
-### `EventLogReaderOptions`
-
-```ts
-interface EventLogReaderOptions<M> {
-  /** Cell-key overrides (rarely needed; for coexisting actors in one DO). */
-  readonly keys?: {
-    readonly eventPrefix?: string;
-    readonly meta?: string;
-    /**
-     * Prefix of the parts a cell over the value bound is stored in; the cell's
-     * key follows it. It and `eventPrefix` must not prefix each other, or a
-     * part would list as an event; a store or reader built with two that do
-     * throws. A host that deletes the log's keys by prefix deletes this prefix
-     * too, or the parts stay behind.
-     */
-    readonly parts?: string;
-    readonly snapshot?: string;
-  };
-  /**
-   * Boundary parse for a persisted EVENT (one logged `Msg`). Returns the `M` on
-   * a recognized shape; returning `null` DROPS the event from replay (use for a
-   * removed Msg variant). Must NOT throw. Default accepts any object carrying a
-   * string `_tag` as `M`.
-   */
-  readonly parseEvent?: (raw: unknown) => M | null;
-}
-```
-
-<a id="EventSourcedOptions"></a>
-
-### `EventSourcedOptions`
-
-```ts
-interface EventSourcedOptions<S, M> extends EventLogReaderOptions<M> {
-  /** Cell-key overrides (rarely needed; for coexisting actors in one DO). */
-  readonly keys?: {
-    readonly eventPrefix?: string;
-    readonly meta?: string;
-    /**
-     * Prefix of the parts a cell over the value bound is stored in; the cell's
-     * key follows it. It and `eventPrefix` must not prefix each other, or a
-     * part would list as an event; a store or reader built with two that do
-     * throws. A host that deletes the log's keys by prefix deletes this prefix
-     * too, or the parts stay behind.
-     */
-    readonly parts?: string;
-    readonly snapshot?: string;
-  } & {
-    /** Restore-attempt cell. Default: `${meta}/restore-attempt`. */
-    readonly restoreAttempt?: string;
-  };
-  /**
-   * End-of-recovery hook (Akka's `RecoveryCompleted`). Fires EXACTLY ONCE
-   * per activation, after the fold completes, carrying the recovered state —
-   * even when the log was empty (fresh actor). It may fire again on a later
-   * activation, so it MUST be idempotent. Side effects that belong "once after
-   * recovery" go here, never in the reducer (the reducer re-runs on every
-   * replay).
-   */
-  readonly onReady?: (state: S) => void;
-  /**
-   * Hears a recording whose last frames cannot be rebuilt, once per `load()`,
-   * and each frame a save replaced with an oversized marker (`maxRowBytes`).
-   * Evidence is not State: the Msgs and the snapshot rebuild the State exactly,
-   * so restore still succeeds and the next frame is written whole, as a new
-   * basis for the frames after it. This reports which frames are broken; a read
-   * of them with `readFrames` still refuses them. Default: a `console.warn`.
-   * A hook that throws or rejects is warned about and fails neither the restore
-   * nor the save, and the frames after it are still written.
-   */
-  readonly onRecordingBreak?: (broken: RecordingBreak) => void;
-  /**
-   * Boundary parse for the persisted SNAPSHOT cell (the `S` blob). Returns `S`
-   * on a recognized shape, `null` on an unrecognized one, and must NOT throw.
-   * A present snapshot that returns `null` refuses restore; it never falls
-   * back to replaying the full journal. Default accepts any non-null,
-   * non-array object as `S`.
-   */
-  readonly parse?: (raw: unknown) => S | null;
-  /**
-   * Record each boundary's evidence. A log this store starts is written as a
-   * recording: an `init` frame for every boot save, carrying `provenance`, and
-   * a `step` frame for every applied Msg, each with the State after it and the
-   * Cmds the engine started for it. A log already written as bare messages
-   * keeps being written that way; its missing evidence is never invented.
-   * A recording log is written as one whatever this option says, and gets no
-   * `init` frame without it.
-   *
-   * An `init` boundary that carries `skipped` (a windowed trace written with
-   * `writeTrace`) is a moved anchor, not a restored boot. It opens an empty log
-   * at sequence `skipped + 1`, with a snapshot of its State at that sequence so
-   * a restore folds only the steps after it, and each later step keeps the
-   * number the live run gave it. A log written as bare messages takes the same
-   * offset with no frame: its committed sequence and snapshot start at
-   * `skipped`. A `skipped` that is negative or not an integer, or that is given
-   * to a log which already has frames, rejects the save and writes nothing.
-   */
-  readonly recording?: {
-    /**
-     * The most bytes one frame's row may take: the UTF-8 bytes of its key plus
-     * those of its encoded cell. A frame over it is not written. A small
-     * refusal marker is written at the same seq instead, naming the frame and
-     * the bytes measured, the next frame is written whole, and the write goes
-     * on. A put of the frame's cell that storage rejects with `SQLITE_TOOBIG`
-     * takes the same path, since text bytes do not prove the size the storage
-     * serializes; a rejection of any other cell, and any other storage
-     * failure, still rejects the save. Each marker is reported to
-     * `onRecordingBreak` with `reason: "oversized"`.
-     *
-     * A log with a marker is kept to be read, not resumed. The marker keeps
-     * neither its frame's evidence nor its Msg, and no snapshot is written
-     * beside it, so no State is rebuilt past it: the meta cell names the first
-     * marker's seq, and `load()` refuses with RecordingUnavailableError
-     * naming it. The log still takes appends, reads and deletion, `readFrames`
-     * refuses the marker as `oversized`, and `readTrace` reports the recording
-     * unavailable. Markers apply to a log written as a recording only, and a
-     * snapshot has no budget. Must be a positive safe integer.
-     *
-     * This is an opt-in cap on what a recording keeps, not a guard for the
-     * storage: a frame, like any cell, over 1,000,000 bytes of UTF-8 is written
-     * in parts (see doEventSourcedStore) and fits a Durable Object row
-     * whatever its size. Default: no cap; every frame is written whole.
-     */
-    readonly maxRowBytes?: number;
-    /** JSON written into every `init` frame, unread by the store. */
-    readonly provenance: unknown;
-  };
-  /**
-   * Automatic retries after an unfinished restore. Default 1: an initial
-   * attempt and one retry; a second unfinished attempt refuses before reading
-   * the snapshot or journal. Must be a non-negative safe integer. A thrown
-   * load also leaves an unfinished attempt. Only success clears the record.
-   */
-  readonly restoreRetryLimit?: number;
-  /**
-   * Take a snapshot every N appended events (count-based retention, mirrors
-   * Akka `RetentionCriteria.snapshotEvery`). A snapshot bounds how many events
-   * replay on the next activation — it never changes the fold's result, only
-   * its length. Must be >= 1. Default 100.
-   */
-  readonly snapshotEvery?: number;
-}
-```
-
-<a id="EventSourcedStore"></a>
-
-### `EventSourcedStore`
-
-```ts
-interface EventSourcedStore<S, M> {
-  /**
-   * The `Store<S>` to pass as `run(machine, { ctx, store })`, and the only way
-   * the log grows. Its `load()` performs the fold (snapshot + log replay). Its
-   * `save(state, msg)` appends the applied `msg`, advances the meta cell and,
-   * when `snapshotEvery` events have accumulated, writes the snapshot, all in
-   * one storage transaction that settles before the engine starts the
-   * transition's Cmds. A save without a Msg (the boot save, the flush at
-   * `stop()`) appends nothing, except that the boot save of a recording
-   * (`recording`) appends an `init` frame; a recording's frames are not Msgs,
-   * so restore skips them. A write that fails rejects the save and leaves the
-   * stored bytes as they were. `migrate` forwards to `parse`.
-   *
-   * Its `load()` also takes the log for this isolate. A store built earlier on
-   * the same storage can no longer write: a `save` or `snapshotNow()` it called
-   * before the later `load()` is refused with `StoreConflictError` at its write
-   * point, whenever it gets there, so a stopped run's save that lands late never
-   * overwrites what the later run saved. A save with no later `load()` behind it
-   * still lands, whether or not its run was given up on. Every `load()` counts,
-   * this store's own included, so a store a host hands to each run it rebuilds
-   * is covered too.
-   *
-   * Loads on the same storage object and meta key are serialized, including
-   * across handles. Before snapshot or journal reads, load persists a JSON
-   * RestoreAttempt. Success clears it; failure leaves it. Once
-   * `restoreRetryLimit` is spent, load throws RestoreInterruptedError
-   * before expensive reads. The engine preserves it as StoreRefusedError.cause.
-   * A log that holds an oversized marker (`recording.maxRowBytes`) is refused
-   * with RecordingUnavailableError naming the marker's seq, read from
-   * the meta cell before any restore attempt is recorded, so every load of it
-   * gives the same refusal and none spends the `restoreRetryLimit` budget.
-   */
-  readonly store: Store<S>;
-  /**
-   * Highest committed append sequence, or 0 for an empty log. Reads only meta
-   * before load; after load/save it uses the acknowledged sequence in memory.
-   * Consumers can resume readEvents at this sequence + 1 without scanning history.
-   * Assumes this handle is the active writer, like save and snapshotNow.
-   */
-  getCommittedSeq(): Promise<number>;
-  /**
-   * Stream the persisted event log in `seq` order, optionally bounded by an
-   * inclusive EventLogRange. This is the PUBLIC read side of the
-   * event-sourced write model — the surface replay / projection / audit
-   * consumers (CQRS reads, projections) read through, instead
-   * of mirroring the store's private `@@es/evt/` key convention.
-   *
-   * The log is APPEND-ONLY and is never truncated by snapshotting (a snapshot
-   * only bounds the *replay* tail, never the log), so this yields EVERY event
-   * in range — including ones a snapshot already folds. Each entry carries its
-   * `seq`, so a consumer can resume from a known offset (`{ fromSeq }`) or read
-   * a window (`{ fromSeq, toSeq }`). An empty (or fully out-of-range) log yields
-   * nothing. Events whose `parseEvent` returns `null` (a retired Msg variant)
-   * are dropped, identical to the recovery fold; a cell stored in parts that
-   * do not reassemble throws.
-   * Bounds are applied in storage queries, in pages of at most 128 rows.
-   *
-   * Read-only: it never appends, snapshots, or mutates store state, so streaming
-   * the log can never perturb the live actor.
-   */
-  readEvents(range?: EventLogRange): AsyncIterable<PersistedEvent<M>>;
-  /**
-   * Take a snapshot NOW, independent of the count-based `snapshotEvery` trigger
-   * (a time/tick-based retention trigger, #190). The count-based trigger bounds
-   * the replay tail by raw EVENT COUNT; a grain that derives many state
-   * transitions per logged event (e.g. simulation ticks between sparse intents)
-   * needs the tail bounded by ELAPSED TIME instead — so it calls `snapshotNow()`
-   * on its own cadence (every N derived ticks, or on a wall-clock interval) to
-   * checkpoint the current folded state without injecting filler events purely
-   * to advance the counter.
-   *
-   * It checkpoints the State of the highest event the store has durably
-   * written, at that event's sequence, then advances the count-based baseline
-   * (`snapshotEvery` counts afresh from here, so a manual snapshot defers the
-   * next automatic one).
-   *
-   * Returns `true` if a snapshot was written, `false` on a no-op: nothing has
-   * been applied yet (fresh actor), or no new event exists since the last
-   * snapshot (already current). The State and the sequence it pairs move
-   * together, only once an event is durable, so a transition whose save failed
-   * is never checkpointed. Resolves once the snapshot is durably written.
-   */
-  snapshotNow(): Promise<boolean>;
-}
-```
-
-<a id="EvidenceEncoding"></a>
-
-### `EvidenceEncoding`
-
-```ts
-type EvidenceEncoding = StoredEvidence["encoding"]
-```
-
 <a id="ExecutedStep"></a>
 
 ### `ExecutedStep`
@@ -1384,43 +1018,6 @@ function foldApplied(events: Iterable<AppliedEffectsEvent>): AppliedEffects
 function foldLedger<E>(
   events: Iterable<EffectLedgerEvent<E>>,
 ): PendingEffectsLedger<E>
-```
-
-<a id="FrameEvidence"></a>
-
-### `FrameEvidence`
-
-```ts
-interface FrameEvidence {
-  /** `null` when the engine did not report the Cmds. */
-  readonly cmds: readonly unknown[] | null;
-  readonly state: unknown;
-}
-```
-
-<a id="FrameReadOptions"></a>
-
-### `FrameReadOptions`
-
-```ts
-interface FrameReadOptions {
-  /**
-   * Rebuild each recording frame's evidence. `"verify"` rebuilds and checks
-   * it, refusing a frame that does not rebuild, but yields no evidence.
-   * Default `false`.
-   */
-  readonly evidence?: boolean | "verify";
-  /** Read the range from its highest `seq` down. Evidence is not rebuilt. */
-  readonly reverse?: boolean;
-}
-```
-
-<a id="FrameRefusal"></a>
-
-### `FrameRefusal`
-
-```ts
-type FrameRefusal = "basis" | "checksum" | "frame" | "oversized"
 ```
 
 <a id="HibernatableCtx"></a>
@@ -1501,14 +1098,6 @@ function isApplied(applied: AppliedEffects, key: string): boolean
 function isOwed<E>(ledger: PendingEffectsLedger<E>, id: number): boolean
 ```
 
-<a id="LogFormat"></a>
-
-### `LogFormat`
-
-```ts
-type LogFormat = "messages" | "recording"
-```
-
 <a id="mintRunToken"></a>
 
 ### `mintRunToken`
@@ -1572,19 +1161,6 @@ interface PendingEffectsRecorder<E> {
   ledger(): PendingEffectsLedger<E>;
   owe(effect: E): { event: EffectOwed<E>; id: number };
   surviving(): readonly OwedEffect<E>[];
-}
-```
-
-<a id="PersistedEvent"></a>
-
-### `PersistedEvent`
-
-```ts
-interface PersistedEvent<M> {
-  /** The decoded `Msg`, parsed through the store's `parseEvent` boundary. */
-  readonly event: M;
-  /** The append sequence number this event was logged under (1-based, gap-free). */
-  readonly seq: number;
 }
 ```
 
@@ -1785,17 +1361,6 @@ interface ProjectionUpdate<Model, Msg> {
 }
 ```
 
-<a id="readTrace"></a>
-
-### `readTrace`
-
-```ts
-function readTrace<S, M extends { _tag: string }>(
-  reader: Pick<EventLogReader<M>, "readCommittedSeq" | "readFrames">,
-  range?: EventLogRange,
-): Promise<RecordedTrace<S, M>>
-```
-
 <a id="rebuildProjection"></a>
 
 ### `rebuildProjection`
@@ -1808,52 +1373,6 @@ function rebuildProjection<Model, Msg extends { _tag: string }, View>(
     readonly msg: Msg | null;
   }[],
 ): ProjectionRunner<Model, Msg, View>
-```
-
-<a id="RecordedTrace"></a>
-
-### `RecordedTrace`
-
-```ts
-type RecordedTrace<S, M> =
-  | {
-    readonly _tag: "trace";
-    readonly trace: Trace<S, M>;
-  }
-  | {
-    readonly _tag: "unavailable";
-    readonly bytes?: number;
-    readonly reason: TraceUnavailableReason;
-    readonly seq: number | null;
-  }
-```
-
-<a id="RecordingBreak"></a>
-
-### `RecordingBreak`
-
-```ts
-interface RecordingBreak {
-  readonly bytes?: number;
-  readonly fromSeq: number;
-  readonly reason: FrameRefusal;
-  readonly seq?: number;
-  readonly toSeq: number;
-}
-```
-
-<a id="RecordingUnavailableError"></a>
-
-### `RecordingUnavailableError`
-
-```ts
-class RecordingUnavailableError extends Error {
-  constructor(seq: number);
-  readonly _tag: "recording_unavailable";
-  readonly name: "RecordingUnavailableError";
-  readonly reason: "oversized";
-  readonly seq: number;
-}
 ```
 
 <a id="registerHibernatableSocket"></a>
@@ -1897,30 +1416,6 @@ function reissueSurvivingEffects<R>(
   carrier: DurableCommandCarrier<R>,
   reissue: (callId: string) => void,
 ): readonly string[]
-```
-
-<a id="RestoreAttempt"></a>
-
-### `RestoreAttempt`
-
-```ts
-interface RestoreAttempt {
-  readonly attempts: number;
-}
-```
-
-<a id="RestoreInterruptedError"></a>
-
-### `RestoreInterruptedError`
-
-```ts
-class RestoreInterruptedError extends Error {
-  constructor(attempts: number, retryLimit: number);
-  readonly _tag: "restore_interrupted";
-  readonly attempts: number;
-  readonly name: "RestoreInterruptedError";
-  readonly retryLimit: number;
-}
 ```
 
 <a id="ResumePort"></a>
@@ -2506,86 +2001,6 @@ interface StepWorking {
 }
 ```
 
-<a id="StoredEvent"></a>
-
-### `StoredEvent`
-
-```ts
-type StoredEvent<M> =
-  | {
-    readonly _tag: "decoded";
-    readonly event: M;
-    readonly key: string;
-    readonly seq: number;
-    readonly serializedBytes: number;
-  }
-  | {
-    readonly _tag: "refused";
-    readonly bytes?: number;
-    readonly cause?: unknown;
-    readonly key: string;
-    readonly reason: StoredEventRefusal;
-    readonly seq: number | null;
-    readonly serializedBytes: number;
-  }
-```
-
-<a id="StoredEventRange"></a>
-
-### `StoredEventRange`
-
-```ts
-interface StoredEventRange extends EventLogRange {
-  readonly limit?: number;
-}
-```
-
-<a id="StoredEventRefusal"></a>
-
-### `StoredEventRefusal`
-
-```ts
-type StoredEventRefusal = "not-text" | "key" | "json" | "event" | "part" | FrameRefusal
-```
-
-<a id="StoredFrame"></a>
-
-### `StoredFrame`
-
-```ts
-type StoredFrame<M> =
-  | {
-    readonly _tag: "message";
-    readonly event: M;
-    readonly key: string;
-    readonly messageBytes: number;
-    readonly seq: number;
-    readonly serializedBytes: number;
-  }
-  | {
-    readonly _tag: "step";
-    readonly encoding: EvidenceEncoding;
-    readonly event: M;
-    readonly evidence?: FrameEvidence;
-    readonly key: string;
-    readonly messageBytes: number;
-    readonly seq: number;
-    readonly serializedBytes: number;
-  }
-  | {
-    readonly _tag: "init";
-    readonly encoding: EvidenceEncoding;
-    readonly evidence?: FrameEvidence;
-    readonly key: string;
-    readonly provenance: unknown;
-    readonly restored: boolean;
-    readonly seq: number;
-    readonly serializedBytes: number;
-    readonly skipped?: number;
-  }
-  | Extract<StoredEvent<M>, { _tag: "refused" }>
-```
-
 <a id="survivingEffects"></a>
 
 ### `survivingEffects`
@@ -2594,14 +2009,6 @@ type StoredFrame<M> =
 function survivingEffects<E>(
   ledger: PendingEffectsLedger<E>,
 ): readonly OwedEffect<E>[]
-```
-
-<a id="TraceUnavailableReason"></a>
-
-### `TraceUnavailableReason`
-
-```ts
-type TraceUnavailableReason = StoredEventRefusal | "empty" | "messages" | "anchor" | "boot" | "gap" | "tail"
 ```
 
 <a id="WS_READY_STATE_OPEN"></a>

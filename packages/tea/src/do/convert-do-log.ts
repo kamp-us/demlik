@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
- * Move a run kept by `doEventSourcedStore` into the log `eventSourcedStore`
+ * Move a run kept by the removed `doEventSourcedStore` into the log `eventSourcedStore`
  * keeps over `doJournal`, inside the same Durable Object.
  *
  * Every step is written through the new store's own calls, the ones a live run
@@ -31,12 +31,18 @@ import {
   doEventLogReader,
   type EventLogReaderOptions,
   type StoredFrame,
-} from "./event-sourced-store";
+} from "./old-log-reader";
 
-/** The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. */
+/**
+ * The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`.
+ * @experimental
+ */
 export type ConvertDoLogStorage = DurableObjectStorage & DoJournalStorage;
 
-/** Options for `convertDoLog`: the new store's options, and where the old log lives. */
+/**
+ * Options for `convertDoLog`: the new store's options, and where the old log lives.
+ * @experimental
+ */
 export interface ConvertDoLogOptions<S, M, C, Ctx>
   extends EventSourcedOptions<S, M, C> {
   /** The `ctx` the machine's `init` takes. Read only for a log of bare Msgs, whose States are folded again. */
@@ -51,6 +57,7 @@ export interface ConvertDoLogOptions<S, M, C, Ctx>
  * What `convertDoLog` did: there was no old log (`none`), every step of it is
  * now in the new log and the old cells are gone (`converted`), or a step could
  * not be read and the old log is left as it is (`refused`).
+ * @experimental
  */
 export type DoLogConversion =
   | { readonly _tag: "none" }

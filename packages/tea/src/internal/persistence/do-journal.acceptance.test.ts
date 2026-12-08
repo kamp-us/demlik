@@ -6,11 +6,8 @@
  * three times; a wake reads the newest record, the latest checkpoint and the records after it, and
  * what it recovers is what a fold of the whole log says.
  *
- * Money: Cloudflare bills a SQLite-backed Durable
- * Object by rows written ("Rows written ... $1.00 / million rows"), and the DO store writes an event
- * row and a head row per transition. The log writes a row per record, so a transition that owes a Cmd
- * writes 3.00 rows where the DO store writes 2.01: 1.49x. A head row per append would make it 2.98x.
- * Both stacks run the same machine here, each on its own storage fake, and the ratio is read, not recalled.
+ * Money: Cloudflare bills a SQLite-backed Durable Object by rows written ("Rows written ... $1.00 /
+ * million rows"). The log writes one row per record and no other row: no head row, no index row.
  *
  * The counters are the fakes' own: rows the storage changed, and records the journal acknowledged.
  * Nothing measures time or heap, so nothing here flakes.
@@ -23,22 +20,15 @@ import {
   millionBytePart,
 } from "../../__fixtures__/do-journal-mutants";
 import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
-import { fakeDoStorage } from "../../__fixtures__/do-storage";
 import { doJournal, rowsOf } from "../../do/do-journal";
-import { doEventSourcedStore } from "../../do/event-sourced-store";
 import { Cmd, defineMachine } from "../../index";
 import { run } from "../../promise";
 import type { Journal } from "../journal";
 import { projectLog } from "./durable-log/projection";
 import { createLogStore } from "./log-store";
 
-/** The checkpoint cadence both stacks use, and the DO store's default. */
+/** The checkpoint cadence. */
 const EVERY = 100;
-/**
- * Measured on this machine, rounded up: 3.00 rows per transition on the log against 2.01 on the DO
- * store is 1.4925. A head row per append is 2.98.
- */
-const MAX_ROWS_RATIO = 1.5;
 const encoder = new TextEncoder();
 
 const work = Cmd.define("work", {
@@ -155,28 +145,6 @@ function spied(inner: Journal) {
   return { journal, tally };
 }
 
-/** What the DO store writes for the same machine and transitions: the baseline the ratio is read against. */
-async function doStoreRows(
-  shape: "chain" | "pairs",
-  limit: number,
-  pad: number,
-) {
-  const fake = fakeDoStorage<string>();
-  const program = machine(shape, limit, pad);
-  const es = doEventSourcedStore(fake.storage, program, undefined as never, {
-    snapshotEvery: EVERY,
-  });
-  const live = (await run(program, {
-    store: es.store,
-    interpret: interpret as never,
-    onError: () => {},
-  } as never).ready) as unknown as Live;
-  const booted = fake.writes.length;
-  await drive(live, shape, limit);
-  await live.stop();
-  return fake.writes.length - booted;
-}
-
 type Measured = Awaited<ReturnType<typeof measure>>;
 /** Run the machine on a driver over a fresh storage, and count what the storage did and the journal acknowledged. */
 async function measure(
@@ -185,7 +153,6 @@ async function measure(
   pad: number,
   driver: Driver,
 ) {
-  const baseline = await doStoreRows(shape, limit, pad);
   const fake = fakeDoSqlStorage();
   const writer = spied(driver(fake.storage));
   const made = createLogStore(writer.journal, options);
@@ -201,10 +168,8 @@ async function measure(
   return {
     fake,
     writer,
-    baseline,
     finished,
     rows,
-    ratio: rows / baseline,
   };
 }
 
@@ -254,7 +219,7 @@ describe.each([
   "%s: 1,000 transitions on a Durable Object's SQLite storage",
   { timeout: 300_000 },
   (shape, limit, pad) => {
-    it("writes a row per record, costs at most 1.5x the DO store's rows, and wakes from its checkpoint and tail", async () => {
+    it("writes a row per record and wakes from its checkpoint and tail", async () => {
       const m = await measure(shape, limit, pad, doJournal);
       expect(m.finished).toBe(limit);
       // One row per acknowledged record, and no other write: no head row, no index row.
@@ -265,11 +230,8 @@ describe.each([
           shape,
           transitions: limit,
           rows: m.rows,
-          baseline: m.baseline,
-          ratio: m.ratio,
         }),
       );
-      expect(m.ratio).toBeLessThanOrEqual(MAX_ROWS_RATIO);
       await wakeThrice(m, shape, limit, pad);
       m.fake.dispose();
     });
@@ -277,22 +239,18 @@ describe.each([
 );
 
 describe("the money gate has teeth", { timeout: 300_000 }, () => {
-  it("a driver that writes a head row per append costs 2.98x the DO store's rows, and rows are not records", async () => {
+  it("a driver that writes a head row per append writes more rows than records", async () => {
     const m = await measure("chain", 1_000, 1_024, headRow);
-    console.info(
-      JSON.stringify({ mutant: "headRow", rows: m.rows, ratio: m.ratio }),
-    );
+    console.info(JSON.stringify({ mutant: "headRow", rows: m.rows }));
     expect(m.rows).toBeGreaterThan(m.writer.tally.records);
-    expect(m.ratio).toBeGreaterThan(MAX_ROWS_RATIO);
     m.fake.dispose();
   });
-  it("a driver that splits a record at the DO store's 1,000,000 bytes writes a second row for a 1 MiB State", async () => {
+  it("a driver that splits a record at 1,000,000 bytes writes a second row for a 1 MiB State", async () => {
     const m = await measure("pairs", 120, 1_048_556, millionBytePart);
     console.info(
       JSON.stringify({
         mutant: "millionBytePart",
         rows: m.rows,
-        ratio: m.ratio,
       }),
     );
     expect(m.rows).toBeGreaterThan(m.writer.tally.records + 1);
@@ -301,7 +259,7 @@ describe("the money gate has teeth", { timeout: 300_000 }, () => {
 });
 
 describe("a 1 MiB State", { timeout: 300_000 }, () => {
-  it("is one row per record, and costs the DO store's rows at 1.5x at most", async () => {
+  it("is one row per record, the checkpoint aside", async () => {
     const limit = 120;
     const pad = 1_048_556;
     const m = await measure("pairs", limit, pad, doJournal);
@@ -318,11 +276,8 @@ describe("a 1 MiB State", { timeout: 300_000 }, () => {
       JSON.stringify({
         stateBytes: pad,
         rows: m.rows,
-        baseline: m.baseline,
-        ratio: m.ratio,
       }),
     );
-    expect(m.ratio).toBeLessThanOrEqual(MAX_ROWS_RATIO);
     m.fake.dispose();
   });
 });

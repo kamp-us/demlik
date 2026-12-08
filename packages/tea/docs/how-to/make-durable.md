@@ -10,9 +10,8 @@ Choose the storage seam your database already supports:
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
   On a Durable Object you write none: `doJournal(ctx.storage)` from
   `@demlik/tea/do` keeps the log in the object's own SQLite storage.
-  An object that ran on `doEventSourcedStore` calls `convertDoLog` first, with
-  the options it opens the new store with: it moves the old run into the new
-  log once, carries on after a stop, and answers `none` on every later call.
+  An object that ran on the removed `doEventSourcedStore` calls `convertDoLog`
+  first: see [step 7](#7-move-a-durable-object-off-the-old-log).
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
   [6](#6-hand-long-work-to-an-external-owner) show the logged path across calls.
 - **It only keeps the latest State:** give `run` a persistent `Store`. This
@@ -100,9 +99,8 @@ overwritten by a fresh boot. To show a "couldn't restore" view instead, see
 
 The in-memory box demonstrates serialization within one process. Use
 `fileStore` in step 4 or Cloudflare's `doStore` for storage that survives a
-process restart. The optional `doEventSourcedStore` also records each applied
-message from `save`, before that transition's commands run; see
-[snapshot restore versus replay](../explanation/durability-model.md#event-log-replay).
+process restart; see [a logged run](../explanation/durability-model.md#a-logged-run)
+for how a store with a log recovers instead.
 
 `save` also receives a third argument, a
 [`SaveBoundary`](../reference/tea.md#SaveBoundary), that says which boundary the
@@ -343,132 +341,52 @@ and checkpoints stay on protocol 2. Protocol-2 messages keep their previous mean
 an extra field named `answerTo` is ignored. Protocol-3 message frames require a
 positive safe-integer `answerTo`; older readers refuse these frames.
 
-## 7. Bound replay on a Durable Object
+## 7. Move a Durable Object off the old log
 
-For an existing applied-message journal, use
-[`doEventSourcedStore`](../reference/do.md#doEventSourcedStore) with the object's
-storage, machine and context. This store replays reducers; keep effects in
-command handlers. It is a different persistence mode from the engine-owned
-logged store in steps 5–6.
+`doEventSourcedStore` is removed. An object whose run it kept moves that run into
+the log of steps 5–6 with [`convertDoLog`](../reference/do.md#convertDoLog),
+called before `run` with the schemas you open the new store with:
 
-1. Set `snapshotEvery` to the number of applied messages you can afford to
-   replay. Await the runtime's `ready` before dispatching. Restore reads the
-   latest snapshot and only the events after it, in bounded pages, folding one
-   event at a time. A present snapshot that cannot be parsed refuses restore;
-   it never triggers a full-history fallback. With no snapshot yet, recovery
-   starts from pure initialization and replays the available journal.
-2. Catch `StoreRefusedError` from `ready`. Inspect its `cause` for
-   [`RestoreInterruptedError`](../reference/do.md#RestoreInterruptedError),
-   whose `attempts` and `retryLimit` describe an exhausted restore budget.
-   Preserve the refusal and stop this activation. Do not start another runtime
-   with an empty store.
-3. Choose `restoreRetryLimit` for automatic recovery. The default permits an
-   initial attempt and one retry. A failed load and an interrupted activation
-   both leave a small JSON attempt record. A second unfinished attempt refuses
-   future loads before reading the snapshot or journal. Set the option to `0`
-   to refuse on the first activation after an unfinished attempt. Success
-   clears the record and resets the budget. Keep the record across activations;
-   remove it only as part of an explicit recovery after inspecting the failure.
-4. When building a projection from the recovered State, pair that projection
-   with `await handle.getCommittedSeq()`. Save the pair together. Resume its
-   subsequent event reads with `{ fromSeq: savedSequence + 1 }`; no scan is
-   needed to rediscover the sequence. A projection with an older checkpoint
-   must resume from its own saved sequence, rather than skipping to the head.
+```ts
+import type { Schema } from "@demlik/tea";
+import {
+  type ConvertDoLogStorage,
+  convertDoLog,
+  doJournal,
+} from "@demlik/tea/do";
+import { eventSourcedStore } from "@demlik/tea/persistence";
 
-5. To keep evidence of each boundary, pass `recording: { provenance }`. The
-   store then writes a recording: an `init` frame for each boot, carrying your
-   `provenance` (any JSON, unread by the store), and a `step` frame for each
-   applied Msg, each holding the State after it and the Cmds the engine started
-   for it. A log already written as bare messages keeps being written that way,
-   since its missing evidence is never invented. A recording stays a recording
-   without the option, and gets no `init` frame. Restore folds the step frames
-   and skips the init frames, and `snapshotEvery` counts Msgs only. Evidence is
-   stored as a delta against the frame before it, when that delta is shorter
-   than the evidence it rebuilds and whole otherwise, so a restart reads the last
-   frames to continue the chain. Evidence is not State: if those frames cannot be
-   rebuilt, restore still succeeds, because the Msgs and the snapshot rebuild the
-   State, and the next frame is written whole as a new basis. The store tells
-   `onRecordingBreak` (default: a `console.warn`) which frames are broken, as
-   `{ fromSeq, toSeq, reason }`; `readFrames` still refuses them.
-6. To cap how much one frame keeps, give the recording a row budget:
-   `recording: { provenance, maxRowBytes }`. A frame over 1,000,000 bytes is
-   already written in parts, so the budget trades a recording frame for space,
-   not for a write that would fail. A frame whose key and cell
-   measure more UTF-8 bytes than that, or whose put storage rejects with
-   `SQLITE_TOOBIG`, is replaced by a small marker at the same seq. The next
-   frame is written whole and the run goes on; a rejection of any other cell,
-   and any other storage failure, still rejects the save. `onRecordingBreak`
-   hears each marker as `{ reason: "oversized", seq, bytes, fromSeq, toSeq }`,
-   and a hook that throws stops no later frame. A log with a marker is kept to
-   be read, not resumed: the marker keeps neither the frame's evidence nor its
-   Msg, no snapshot is written beside it, and a later `load()` refuses with
-   [`RecordingUnavailableError`](../reference/do.md#RecordingUnavailableError)
-   naming the marker's seq (a run's `ready` rejects with it as the
-   `StoreRefusedError`'s cause). The marker is read before a restore attempt
-   is recorded, so every load gives that same refusal and none spends the
-   `restoreRetryLimit` budget. The log still takes appends, reads and
-   deletion. `maxRowBytes` is an opt-in cap on what a recording keeps, not a
-   guard for the storage: a frame over 1,000,000 bytes is written in parts
-   (item 7 below) whether or not there is a cap. Without it the store writes
-   every frame whole. A snapshot has no budget.
+// On every activation of the object, before `run`.
+async function openDownload(
+  storage: ConvertDoLogStorage,
+  schemas: {
+    state: Schema<State>;
+    message: Schema<Msg>;
+    command: Schema<never>;
+  },
+) {
+  const options = { ...schemas, fenced: true } as const;
+  const moved = await convertDoLog(storage, downloader, {
+    ...options,
+    ctx: undefined,
+  });
+  if (moved._tag === "refused") {
+    throw new Error(`the old log is refused at ${moved.seq}: ${moved.reason}`);
+  }
+  return eventSourcedStore(doJournal(storage), options);
+}
+```
 
-7. Every value the store writes is under 1,000,000 bytes of UTF-8, so a
-   Durable Object row (at most 8 MB) always holds it. A snapshot or an event
-   cell at or over that bound is written as a manifest at its own key
-   (`@@es/cell:1:{"parts":N,"bytes":B}`) and N parts under the `keys.parts`
-   prefix (default `@@es/part/`; the cell's key follows it), in the same
-   transaction as the meta cell. Rewriting a snapshot in fewer parts deletes the
-   parts it no longer uses. Restore, `readEvents`, `readStoredEvents`,
-   `readFrames` and `readTrace` reassemble a cell before they parse it, so
-   nothing above the store sees a manifest. A cell whose parts do not
-   reassemble (a part missing, bytes that do not add up, or a manifest of a
-   version this build does not know) is refused as `part` by `readStoredEvents`
-   and `readFrames`, and makes `readEvents`, `readHead` and a restore throw;
-   it is never read as a shorter value.
-   `keys.eventPrefix` and `keys.parts` must not prefix each other, or a part
-   would list as an event: a store or reader built with two that do throws.
-8. Read the log only through the store or
-   [`doEventLogReader`](../reference/do.md#doEventLogReader). A host that lists
-   the event prefix with `storage.list` sees a manifest, not the event, for a
-   cell in parts. A host that deletes the log's keys by prefix leaves the part
-   rows behind unless it deletes the `keys.parts` rows with them. A log that has
-   a cell in parts does not read on a build of `@demlik/tea` from before parts.
+Call it on every activation: with no old log it reads one cell and answers
+`none`, so no object needs a pause or a global job. Each step goes through the
+new store's own calls and passes its schemas, so a schema that reads an old shape
+(see [Read a logged run whose shape changed](./migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed))
+reads the converted run too. A recording keeps its `provenance` and each step's
+State and Cmds; a log of bare Msgs is folded again with `machine`. The Cmds it
+converts ran under the old store, so they are confirmed and no handler runs them
+again.
 
-A host that reads an agent's log without loading it — its head, committed
-sequence or events in a range — uses
-[`doEventLogReader`](../reference/do.md#doEventLogReader) with the store's options.
-
-A log can be written as a recording: a frame per cell instead of a bare Msg, an
-`init` frame for each boot and a `step` frame for each applied Msg, each holding
-the State after it and the Cmds the engine started for it. `readHead()` says
-which format the first cell is (`format`). `readFrames(range, options)` reads
-every cell as a [`StoredFrame`](../reference/do.md#StoredFrame) (`message`,
-`init`, `step` or `refused`). Pass `{ evidence: true }` to rebuild each frame's
-State and Cmds, `{ evidence: "verify" }` to check that they rebuild without
-returning them, and `{ reverse: true }` to read from the highest `seq` down. A
-range that starts in the middle of a run of deltas reads one bounded page of
-earlier frames to find its basis. A frame that cannot be rebuilt comes back
-`refused` with its reason (`frame`, `basis` or `checksum`), and a delta after it
-is refused `basis`. A marker written in place of an oversized frame is refused
-`oversized`, with the `bytes` measured. A cell stored in parts that do not
-reassemble is refused `part`. `readStoredEvents` and `readEvents` still yield
-Msgs only, whichever format the log has.
-
-[`readTrace(reader, range)`](../reference/do.md#readTrace) reads a recording
-back as the `Trace` it was written from, for `replayTrace`: the range's first
-frame, an `init` frame, is `loaded`, and its `skipped` count comes back as
-`trace.skipped`. It reads the committed head first and answers
-`{ _tag: "trace", trace }` only when every seq from the anchor to the head (or
-the range's end) holds a frame that reads. Otherwise it answers
-`{ _tag: "unavailable", seq, reason }`: a missing cell inside the range is a
-`gap`, cells that stop before the head are a `tail`, and a marker, a frame that
-does not rebuild, a second boot or bare messages are unavailable at their seq.
-It never returns the frames before the first one it cannot read. To read the
-boot after a restart, start the range at that boot's `init` frame.
-
-See [`EventSourcedOptions`](../reference/do.md#EventSourcedOptions) for the
-restore-attempt key override and parsing options, and
-[`EventLogReaderOptions`](../reference/do.md#EventLogReaderOptions) for the
-event parse option. A cell is JSON text, in one
-value under 1,000,000 bytes or, over that, in a manifest and parts (item 7);
-command handlers and host recovery actions stay outside the replay fold.
+A conversion cut off part way leaves the old cells, and the next call carries on
+from the last step written. The old cells are deleted once every step is in the
+new log. A log holding a marker the old store wrote in place of an oversized
+step answers `refused` and is left as it is: that step's Msg is gone.

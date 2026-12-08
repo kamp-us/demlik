@@ -183,7 +183,7 @@ orders requests inside one activation, not two Durable Objects or two processes.
 | Export | Adoptable incrementally? | Why |
 | --- | --- | --- |
 | `durableTimer`, `AlarmStorage` | yes | injected alarm port; adapter above |
-| `doStore`, `doEventSourcedStore` | yes | its own storage key, independent of the SDK |
+| `doStore`, `doJournal` | yes | its own storage key or table, independent of the SDK |
 | `idempotentEffect`, `appliedEffects`, `foldApplied`, `emptyApplied`, `isApplied`, `applyAppliedEvent` | yes | pure folds plus a guard; no runtime, no storage |
 | `pendingEffectsLedger`, `foldLedger`, `survivingEffects`, `emptyLedger`, `applyEffectEvent` | yes | same — pure folds over events you persist |
 | `constantTimeEqual`, `mintRunToken` | yes | standalone helpers |

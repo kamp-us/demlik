@@ -89,7 +89,7 @@ final.domain; // { stage: "closing", open: ["t1", "t2"], missing: 1 }
 ```
 
 The slice is a field of the Model, so whatever saves the Model saves it too:
-`memoryStore`, `fileStore`, `doStore` and `doEventSourcedStore`. A run killed
+`memoryStore`, `fileStore`, `doStore` and `eventSourcedStore`. A run killed
 mid-way resumes from its Store with the slice it had, and ends on the slice an
 uninterrupted run ends on. `replayTrace` rebuilds it from the recorded Msgs,
 and a changed `step` shows up as a divergence whose path starts at

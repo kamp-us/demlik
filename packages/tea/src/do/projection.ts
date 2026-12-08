@@ -44,12 +44,10 @@
  * working for existing callers (it is the volatile, offset-free case: a live
  * SSE stream has no durable read model to resume).
  *
- * Relationship to `./event-sourced-store`: a durable projection resumes over
- * the SAME append-only event log `doEventSourcedStore` (#68) writes. The fold
- * is the projection's `apply`, scoped to the projection's offset — independent
- * of the write model's snapshot/replay. This file does NOT import the store; it
- * is offset-shaped so a consumer can wire either the live `observe` stream or a
- * replay over the log into the same `apply`.
+ * The fold is the projection's `apply`, scoped to the projection's offset —
+ * independent of the write model's store. This file does NOT import a store;
+ * it is offset-shaped so a consumer can wire either the live `observe` stream
+ * or a replay over a log into the same `apply`.
  */
 
 // ─────────────────────────────────────────────────────────────────────────────

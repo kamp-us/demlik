@@ -56,8 +56,7 @@ export {
 // Durable pending-effects ledger (ADR 0003 primitive #1 — durable effects).
 // A pure fold over `effect_owed` / `effect_confirmed` events (NOT a side
 // table): owed adds, confirmed removes, and the surviving entries re-emit on
-// activation, idempotent by monotonic delivery id. Persist the two events into
-// the same log `doEventSourcedStore` appends and the ledger rebuilds for free.
+// activation, idempotent by monotonic delivery id.
 export {
   applyEffectEvent,
   type DeliveryId,
@@ -86,34 +85,6 @@ export {
   type DurableTimerConfig,
   durableTimer,
 } from "./durable-timer";
-// Opt-in event-sourcing persistence mode. `doStore` below stays the DEFAULT
-// (snapshot-only, byte-for-byte unchanged); `doEventSourcedStore` is the
-// explicit alternative that appends each Msg to a log, snapshots periodically,
-// and rebuilds state by folding the log on the latest snapshot at activation.
-// `doEventLogReader` reads that same log read-only, without loading the agent.
-export {
-  doEventLogReader,
-  doEventSourcedStore,
-  type EventLogHead,
-  type EventLogRange,
-  type EventLogReader,
-  type EventLogReaderOptions,
-  type EventSourcedOptions,
-  type EventSourcedStore,
-  type FrameReadOptions,
-  type PersistedEvent,
-  type RecordedTrace,
-  type RecordingBreak,
-  RecordingUnavailableError,
-  type RestoreAttempt,
-  RestoreInterruptedError,
-  readTrace,
-  type StoredEvent,
-  type StoredEventRange,
-  type StoredEventRefusal,
-  type StoredFrame,
-  type TraceUnavailableReason,
-} from "./event-sourced-store";
 // The minimum-viable DO HOST for a `createAgent` runtime — the deferred-tool
 // gateway, auto-boot, WS accept + inbound bridge, runtime→SSE plumbing, the
 // terminal-output capture. Kept in a sibling file so this
@@ -212,12 +183,6 @@ export {
   rebuildProjection,
   runProjection,
 } from "./projection";
-export type {
-  EvidenceEncoding,
-  FrameEvidence,
-  FrameRefusal,
-  LogFormat,
-} from "./recording-frames";
 // The HTTP-PULL control carrier (#92) — a hibernation-correct SIBLING to
 // `acceptCommandSocket`. The hands drive a `/step` loop (execute a tool, POST
 // the result, get the next tool); each POST wakes the DO, settles the result
@@ -263,9 +228,7 @@ export {
 const DEFAULT_STATE_KEY = "@@state";
 
 /**
- * Options for {@link doStore}. Mirrors the optional-bag shape
- * `doEventSourcedStore` already uses for its `parse`/`keys`, so the two DO
- * stores read alike.
+ * Options for {@link doStore}.
  */
 export interface DoStoreOptions<S> {
   /** Storage key the snapshot cell lives at. Defaults to `@@state`. */

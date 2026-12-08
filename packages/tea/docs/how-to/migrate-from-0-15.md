@@ -640,7 +640,8 @@ kind has its own place to rename the key:
   queue. The schema refuses the save until those are renamed too, so rename
   each one where it sits.
 
-- **An event row of `doEventSourcedStore`** is read by `parseEvent`, before
+- **An event row of `doEventSourcedStore`** (removed since; see
+  [`convertDoLog`](../reference/do.md#convertDoLog)) is read by `parseEvent`, before
   `Store.migrate` sees anything. The default `parseEvent` drops a row with no
   string `_tag` and raises no error, so the run resumes from the snapshot and
   whatever rows are left. To keep the rows, pass a `parseEvent` that renames

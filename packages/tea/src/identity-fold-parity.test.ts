@@ -13,8 +13,6 @@
  * surface, so the `run` row is checked against the script too.
  */
 import { describe, expect, it } from "vitest";
-import { fakeDoStorage } from "./__fixtures__/do-storage";
-import { doEventSourcedStore } from "./do";
 import {
   applyCell,
   type Cmd,
@@ -137,7 +135,6 @@ const SCRIPT: readonly Msg[] = [
 /** Where in `SCRIPT` the six late replies sit. */
 const LATE_AT = [2, 5, 9, 13, 16, 20];
 const LATE = LATE_AT.length;
-const APPLIED = SCRIPT.filter((_, at) => !LATE_AT.includes(at));
 
 const EXPECTED_STATE: State = {
   request: 8,
@@ -358,47 +355,6 @@ describe("a recorded trace replays to the run it came from, every time", () => {
       expect(replayed.actual).toEqual(EXPECTED_STATE);
       expect(replayed.cmds.flat()).toEqual(EXPECTED_CMDS);
       expect(replayed.cmds).toHaveLength(SCRIPT.length);
-    }
-  });
-});
-
-describe("the event log holds only applied Msgs, so restoring it is unchanged", () => {
-  it("writes 18 events for 24 Msgs and restores the same State", async () => {
-    const backing = new Map<string, string>();
-    const open = () => {
-      const { storage } = fakeDoStorage(backing);
-      return doEventSourcedStore<State, Msg, undefined, AnyCmd>(
-        storage,
-        searchMachine,
-        undefined,
-        { snapshotEvery: 1_000 },
-      );
-    };
-    const first = open();
-    const rt = await run(searchMachine, {
-      ctx: undefined,
-      interpret: quiet,
-      store: first.store,
-      onError: () => {},
-    }).ready;
-    for (const msg of SCRIPT) await rt.dispatch(msg);
-    await rt.stop();
-
-    const events: Msg[] = [];
-    for await (const row of open().readEvents()) events.push(row.event);
-    expect(events).toHaveLength(SCRIPT.length - LATE);
-    expect(events).toEqual(APPLIED);
-
-    const restored = await run(searchMachine, {
-      ctx: undefined,
-      interpret: quiet,
-      store: open().store,
-      onError: () => {},
-    }).ready;
-    try {
-      expect(restored.getState()).toEqual(EXPECTED_STATE);
-    } finally {
-      await restored.stop();
     }
   });
 });

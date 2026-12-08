@@ -59,9 +59,9 @@
  *     re-POST lands as a duplicate and replays the cached decision.
  *   - `poller` primitives (`retry-backoff`) — the hands-side {@link runStepLoop}
  *     pull loop: absolute deadline + backoff + dedupe-by-callId.
- *   - the #68/#91 durable checkpoint — read by the consumer's `resume` callback
- *     (it dispatches the settle into the runtime, whose `doEventSourcedStore`
- *     rebuilt state from the log on this cold wake).
+ *   - the durable checkpoint — read by the consumer's `resume` callback (it
+ *     dispatches the settle into the runtime, whose store restored the run on
+ *     this cold wake).
  *
  * This file owns NONE of those primitives — it wires them into the `/step`
  * request/response contract and the token lifecycle.

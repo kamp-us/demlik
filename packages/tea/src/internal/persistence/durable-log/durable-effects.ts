@@ -2,8 +2,7 @@
  * @demlik/tea/do — the durable pending-effects ledger (substrate primitive #1).
  *
  * Durable *state* and durable *effects* are different problems. An
- * event-sourced actor rebuilds its STATE by folding the event log
- * (`doEventSourcedStore`, sibling file). But an outbound side effect — a tool
+ * event-sourced actor rebuilds its STATE from its log. But an outbound side effect — a tool
  * round-trip, a message to a sibling grain — is fire-and-forget: if the actor
  * interprets the `Cmd` inside an activation that hibernates mid-flight, the
  * effect is lost, yet nothing in the replayed state records that it is still
@@ -28,8 +27,7 @@
  *
  * `foldLedger(events)` is `events.reduce(applyEffectEvent, empty())` — the same
  * fold shape `replay` / `foldEvents` / the recorder use. Persist these two
- * events into the SAME log `doEventSourcedStore` already appends (they are just
- * Msg variants), and the ledger is rebuilt for free on the next activation:
+ * events into the actor's log (they are just Msg variants), and the ledger is rebuilt for free on the next activation:
  * `foldLedger(log)` after eviction equals `foldLedger(log)` never-evicted, by
  * construction (a pure fold over identical input).
  *
@@ -53,7 +51,7 @@ import type { Cmd, DeliveryId } from "../../../pure/core";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The two events the ledger folds. These are ordinary Msg variants — persist
-// them into the same event log `doEventSourcedStore` appends, and the ledger
+// them into the actor's log, and the ledger
 // rebuilds itself on the next activation with no extra storage.
 // ─────────────────────────────────────────────────────────────────────────────
 

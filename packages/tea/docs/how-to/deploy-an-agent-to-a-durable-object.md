@@ -113,32 +113,44 @@ const runtime = await host.runtime();
 Call it from the request or alarm that wakes the object: `host.runtime()` is the
 point where a restored run starts working again.
 
-To keep the run's messages as a log as well as its State, give the host the store
-`doEventSourcedStore` builds in place of `doStore`:
+To keep the run's messages as a log as well as its State, give the host an
+`eventSourcedStore` over `doJournal(this.ctx.storage)` in place of `doStore`.
+It reads each record through the schemas you give it for the State, the Msgs and
+the Cmds:
 
 ```ts
 const wired = agent.toMachine<object>({ toolInterpret });
-const events = doEventSourcedStore(this.ctx.storage, wired.machine, {}, { snapshotEvery: 50 });
+const store = eventSourcedStore(doJournal(this.ctx.storage), {
+  state: agentState,
+  message: agentMsg,
+  command: agentCmd,
+  snapshotEvery: 50,
+  fenced: true,
+});
 
 const host = createAgentHost({
   run,
   buildMachine: () => wired,
-  store: events.store,
+  store,
+  onError: (error) => console.error(error),
   ctx: {},
   toSseFrame: () => null,
 });
 ```
 
-The store appends each applied message from `save`, before the command it starts
-runs, and takes a snapshot every 50 events, all in one transaction. A run lost
-inside a model call wakes `running` with that call's input already in the log,
-and `host.runtime()` issues the call again. Nothing in your host appends: do not
-write the log from `runtime.observe`, which fires after the commands, and do not
-append a message before you dispatch it, or the run records it twice.
+The store logs each message before the reducer runs, then the State and the
+commands it started, and takes a checkpoint every 50 messages. A run lost inside
+a model call wakes with that call still owed, and `host.runtime()` issues it
+again. Nothing in your host appends: do not write the log from
+`runtime.observe`, and do not append a message before you dispatch it.
 
-The store takes the log when a run loads it. A `reset()` whose `stop()` gave up
-on a save at `disposeTimeoutMs` cannot then write over the run that replaced it:
-the late save is refused with `StoreConflictError`, and the new run's State stays.
+The store is fenced: a run that loads the log takes it. A `reset()` whose
+`stop()` gave up on a save at `disposeTimeoutMs` cannot then write over the run
+that replaced it, so the new run's State stays. A fenced store needs `onError`.
+
+An object that ran on the removed `doEventSourcedStore` calls
+[`convertDoLog`](../reference/do.md#convertDoLog) with the same options before it
+builds the host, and its old run moves into this log once.
 
 ### Stop: the run's signal
 
