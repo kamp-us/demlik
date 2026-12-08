@@ -15,12 +15,14 @@
  */
 import {
   applyCell,
+  type CellTable,
   type Cmd,
-  logLedger,
   type Machine,
   type Sub,
 } from "../index";
+import { viewOf } from "../internal/persistence/durable-log/format";
 import { eventSourcedStore } from "../internal/persistence/log-store";
+import { deepEqual } from "../internal/persistence/trace-replay";
 import type {
   EventSourcedOptions,
   LoggedStore,
@@ -70,8 +72,14 @@ const META = "@@es/meta";
  * cells. Call it before `run`, with the options you open the new store with.
  *
  * - A recording's provenance becomes the new log's `provenance`, its first
- *   State the birth State, and each step its Msg and the State and Cmds after
- *   it. A log of bare Msgs is folded again with `machine`.
+ *   State the birth State, and each step its Msg and the Cmds after it. The new
+ *   log keeps Msgs, not a State per step (ADR 0049): a wake runs them through
+ *   `machine`'s `update`. Where today's `update` does not give the State the
+ *   recording holds for a step, or throws on its Msg, that step's frame stores
+ *   the recorded State as a checkpoint, so a wake starts from it and the run
+ *   goes on from the State the old store had. `logUpdates` folds from birth
+ *   with today's `update`, so it shows what today's code makes of those steps.
+ *   A log of bare Msgs is folded again with `machine`.
  * - Every converted Cmd is confirmed as it is written: it ran under the old
  *   store, so the new one does not hand it to a handler again.
  * - A restored boot's frame writes nothing: the new log records one birth.
@@ -123,12 +131,12 @@ export async function convertDoLog<
   }) as LoggedStore<S, M, C>;
 
   // Where an earlier call stopped: its steps are written, and any Cmd it wrote
-  // and did not confirm yet is confirmed now.
-  const before = await store.readLog();
-  const written = before.records.filter(
-    (r) => r.record._tag === "applied",
-  ).length;
-  for (const owed of logLedger(before).surviving()) {
+  // and did not confirm yet is confirmed now. Read as a wake reads, from the
+  // newest checkpoint, not the whole log.
+  const before = await viewOf(store).recover();
+  const born = before.birth;
+  const written = before.birth ? before.applied : 0;
+  for (const owed of before.birth ? before.owed : []) {
     await store.confirmEffect(owed.id);
   }
 
@@ -144,7 +152,7 @@ export async function convertDoLog<
       const parsed = parse(options.state, frame.evidence?.state);
       if (parsed === undefined) return rejected(frame.seq, "State");
       state = parsed;
-      if (written === 0 && before.records.length === 0) {
+      if (!born) {
         await store.commitStep({
           _tag: "birth",
           at,
@@ -160,6 +168,7 @@ export async function convertDoLog<
     if (msg === undefined) return rejected(frame.seq, "Msg");
     let next: S;
     let cmds: readonly C[];
+    let stored = false;
     if (frame._tag === "step") {
       const parsedState = parse(options.state, frame.evidence?.state);
       if (parsedState === undefined) return rejected(frame.seq, "State");
@@ -171,11 +180,12 @@ export async function convertDoLog<
       }
       next = parsedState;
       cmds = parsedCmds as C[];
+      stored = !replays(machine, state, msg, next);
     } else {
       // A log of bare Msgs kept no State per step: fold it again.
       if (state === undefined) {
         state = machine.init(null, options.ctx)[0];
-        if (written === 0 && before.records.length === 0) {
+        if (!born) {
           await store.commitStep({
             _tag: "birth",
             at,
@@ -193,6 +203,8 @@ export async function convertDoLog<
 
     const id = `converted:${frame.seq}`;
     await store.appendMessage({ _tag: "message", id, at, msg });
+    // The next applied commit carries a checkpoint: its frame stores the recorded State.
+    if (stored) await store.checkpoint();
     const commit = await store.commitStep({
       _tag: "applied",
       sourceId: id,
@@ -205,6 +217,21 @@ export async function convertDoLog<
 
   await deleteOldLog(storage, metaKey, options.oldKeys);
   return { _tag: "converted", steps };
+}
+
+/** Whether a wake that runs `msg` through `update` from `before` gets the recorded `after`. */
+function replays<S, M extends { _tag: string }, C extends Cmd>(
+  machine: CellTable<S, M>,
+  before: S | undefined,
+  msg: M,
+  after: S,
+): boolean {
+  if (before === undefined) return false;
+  try {
+    return deepEqual(applyCell<S, M, C>(machine, before, msg)[0], after);
+  } catch {
+    return false;
+  }
 }
 
 function parse<T>(schema: Schema<T>, raw: unknown): T | undefined {

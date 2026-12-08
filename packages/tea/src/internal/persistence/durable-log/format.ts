@@ -1,9 +1,5 @@
 /** The neutral log identities and engine queries. */
-import {
-  applyCell,
-  type CellTable,
-  type DeliveryId,
-} from "../../../pure/core";
+import { applyCell, type CellTable, type DeliveryId } from "../../../pure/core";
 import type {
   LoggedStore,
   LogMessage,
@@ -36,6 +32,8 @@ export type Recovery<S, M, C> =
       readonly replay: readonly LogMessage<M>[];
       readonly pending: readonly LogMessage<M>[];
       readonly owed: readonly OwedEffect<C>[];
+      /** How many steps the whole log has applied. */
+      readonly applied: number;
     };
 
 /** Engine reads of a logged store; `readLog` remains the public full copy of history. */
@@ -81,7 +79,7 @@ export function durableViewOf<S, M, C>(
           pending: p.pending.map(({ record }) => record),
           owed: p.owed,
         });
-        return { birth: true, ...held };
+        return { birth: true, ...held, applied: p.applied };
       }),
     owes: (id) =>
       read(({ projection }) =>
