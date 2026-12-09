@@ -138,12 +138,6 @@ import {
   type WiredToolMsg,
 } from "./tool";
 import {
-  createToolLadder,
-  isToolTimerId,
-  type ToolResilienceState,
-  type ToolTimerOutcome,
-} from "./tool-resilience";
-import {
   type AgentDomain,
   type AgentDomainEvent,
   type AgentFailure,
@@ -158,7 +152,6 @@ import {
   type ToolCall,
   type ToolFailure,
   type ToolOutcome,
-  type ToolResilience,
 } from "./types";
 
 /**
@@ -255,18 +248,6 @@ export interface AgentConfigCore<
   // ---- fan-out seam (the tools) -------------------------------------------
   /** Map one tool call to the effect Cmd the consumer's interpret performs. */
   readonly toolOf: (call: ToolCall) => TC;
-  /**
-   * The per-tool timeout / retry knob for a call, read once per launch. `null`
-   * (or an omitted seam) → the tool runs bare and its settle path is the plain
-   * fan-out one, byte for byte what it was before the knob existed.
-   *
-   * This is the seam a `toolRouter` fills from the `tool()` specs
-   * (`router.resilienceOf`), which is how `defineAgent` grows the knob without
-   * growing a lid option: the policy is declared where the tool is. A hand-wired
-   * `createAgent` supplies it directly. It must be PURE and config-derived — the
-   * reducer calls it on the launch path.
-   */
-  readonly toolResilienceOf?: (call: ToolCall) => ToolResilience | null;
   /**
    * How many of ONE turn's tool calls a transition LAUNCHES at once. At the
    * default `1` a turn's calls go out one at a time; raise it and up to that
@@ -626,19 +607,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     of: (call) => config.toolOf(call),
   });
 
-  // The PER-TOOL timeout / retry ladders (#117) — one more `resilient-call`
-  // composition, the third. `fan.of` still names the effect, but a tool that
-  // declared a policy does not reach it directly: every launch the fan-out
-  // authorizes is routed through `ladder.launch`, which arms the tool's timeout
-  // and emits the run Cmd, and every settle is offered to the ladder first. A
-  // tool that declared nothing is passed straight through, so the whole feature
-  // is inert for an agent that uses none of it.
-  const ladder = createToolLadder<TC>(
-    config.toolResilienceOf ?? (() => null),
-    config.toolOf,
-    rng,
-  );
-
   type State = AgentStateOf<R, D>;
 
   /** The starting slice — every brick's `init`, no conversation yet. */
@@ -650,7 +618,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       conversation: null,
       usage: NO_USAGE,
       compaction: compactRc.init(),
-      toolResilience: ladder.init(),
       refusedCalls: [],
       lifecycle: [],
       failure: null,
@@ -952,29 +919,20 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // Collapse duplicates by `callId` (keep first occurrence) so every distinct
     // tool launches exactly once and each `callId` settles exactly once.
     const batch = dedupeByCallId(result.toolCalls);
-    const [tools] = fan.scatter(initFanOut<ToolCall, ToolOutcome<R>>(), batch);
+    const [tools, launchCmds] = fan.scatter(
+      initFanOut<ToolCall, ToolOutcome<R>>(),
+      batch,
+    );
     const nextConv: Conversation<R> = {
       ...withTurn,
       awaiting: { kind: "tools", batchTurn: withTurn.turns.length - 1 },
     };
     // An advance of the loop is progress — bump the run watchdog.
     const [runSlice] = run.progress(s.run, at);
-    const [toolResilience, launchCmds, launched] = armLaunch(
-      s,
-      [],
-      tools.running,
-      at,
-    );
     return [
       noted(
-        {
-          ...counted,
-          run: runSlice,
-          tools,
-          toolResilience,
-          conversation: nextConv,
-        },
-        ...toolsStarted(launched, at),
+        { ...counted, run: runSlice, tools, conversation: nextConv },
+        ...toolsStarted(tools.running, at),
       ),
       launchCmds,
     ];
@@ -1014,15 +972,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     result: R,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
-    const call = inFlight(s, callId);
-    // A success ends the ladder for this call: `ladder.ok` drops its entry, and
-    // dropping it is what disarms the timeout Sub — so the value settles and no
-    // timer survives to fire against a call that is already folded.
-    const laddered =
-      call === null
-        ? s
-        : { ...s, toolResilience: ladder.ok(toolSlice(s), call, at) };
-    return settleTool(laddered, callId, { kind: "ok", result }, at);
+    return settleTool(s, callId, { kind: "ok", result }, at);
   }
 
   /**
@@ -1044,69 +994,16 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       typeof reported === "string"
         ? { kind: "error", reason: reported }
         : reported;
-    const call = inFlight(s, callId);
-    if (call === null) return settleTool(s, callId, failure, at);
-    // Offer the failure to the ladder FIRST. A `null` verdict means it armed
-    // another attempt: the fan-out entry stays `running`, nothing is folded, and
-    // the wait is a timer Sub on the Model rather than an `await` inside a
-    // handler — which is what makes the ladder survive a process kill. Anything
-    // else is the failure the call ends on, ladder-authored or the tool's own —
-    // and either way it is the STRUCTURED failure, so the `_tag` #115 keeps
-    // survives the ladder instead of being flattened by passing through it.
-    const [toolResilience, settled] = ladder.err(
-      toolSlice(s),
-      call,
-      failure,
-      at,
-    );
-    const next: State = { ...s, toolResilience };
-    if (settled === null) return [next, []];
-    return settleTool(next, callId, settled, at);
-  }
-
-  /** The in-flight `ToolCall` for `callId`, or `null` if none is running. PURE. */
-  function inFlight(s: State, callId: string): ToolCall | null {
-    return s.tools.running.find((c) => c.callId === callId) ?? null;
+    return settleTool(s, callId, failure, at);
   }
 
   /**
-   * The tool-ladder slice, defaulting to empty. The default is the rehydration
-   * guard: a Model persisted before this slice existed comes back without the
-   * field, and it must read as "no tool has laddered" rather than crash. PURE.
-   */
-  function toolSlice(s: State): ToolResilienceState {
-    return s.toolResilience ?? {};
-  }
-
-  /**
-   * The refused-`callId` list, defaulting to empty — the same rehydration guard
-   * `toolSlice` carries, for the same reason: a Model persisted before the
-   * field existed comes back without it, and it must read as "nothing refused
-   * yet" rather than crash. PURE.
+   * The refused-`callId` list, defaulting to empty: a Model persisted before
+   * the field existed comes back without it, and it must read as "nothing
+   * refused yet" rather than crash. PURE.
    */
   function refusedOf(s: State): readonly string[] {
     return s.refusedCalls ?? [];
-  }
-
-  /**
-   * Arm every launch the fan-out just authorized. The fan-out's own launch Cmds
-   * are DISCARDED in favour of these: a policied tool's effect must be emitted
-   * by its resilient gate (which is what records the attempt and arms the
-   * timeout), and a bare tool's is re-emitted here identically. The two lists
-   * are the same calls either way — `after \ before` is exactly what the
-   * fan-out moved into `running`, returned third so the caller can note each
-   * one as started (#331). PURE.
-   */
-  function armLaunch(
-    s: State,
-    before: readonly ToolCall[],
-    after: readonly ToolCall[],
-    at: number,
-  ): readonly [ToolResilienceState, readonly TC[], readonly ToolCall[]] {
-    const known = new Set(before.map((c) => c.callId));
-    const launched = after.filter((c) => !known.has(c.callId));
-    const [slice, cmds] = ladder.launch(toolSlice(s), launched, at);
-    return [slice, cmds, launched];
   }
 
   /**
@@ -1131,23 +1028,18 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // `step` folds the outcome as it settled; the fan-out results and the
     // tool record keep the projection.
     const kept = keptOutcome(call, outcome, at);
-    const [tools] =
+    // The freed slot backfills from the queue: those launches are the calls
+    // that were not running before.
+    const [tools, launchCmds] =
       kept.kind === "ok"
         ? fan.itemOk(prev.tools, callId, kept)
         : fan.itemErr(prev.tools, callId, kept);
-    // The freed slot backfills from the queue — those launches are armed exactly
-    // like the batch's first ones, so a queued tool gets its timeout too.
-    const [toolResilience, launchCmds, launched] = armLaunch(
-      prev,
-      prev.tools.running,
-      tools.running,
-      at,
-    );
+    const known = new Set(prev.tools.running.map((c) => c.callId));
+    const launched = tools.running.filter((c) => !known.has(c.callId));
     // A failure IS this call's public outcome: `onToolError` reports it now, so
-    // any later success for the same `callId` is a late result of an abandoned
-    // attempt and must be silent on every public channel (#145). Recorded here,
-    // at the one settle body both the ladder's deadline arm and a tool's own
-    // error pass through, so the projector needs no second rule per source.
+    // any later success for the same `callId` must be silent on every public
+    // channel (#145). Recorded here, at the one settle body a failure passes
+    // through, so the projector needs no second rule per source.
     const refusedCalls =
       outcome.kind === "ok" ? refusedOf(prev) : [...refusedOf(prev), callId];
     // The same settle body is where a failure becomes public, so it is also
@@ -1155,7 +1047,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // happened in (#331).
     const s: State = stepDomain(
       noted(
-        { ...prev, toolResilience, refusedCalls },
+        { ...prev, refusedCalls },
         ...(outcome.kind === "ok"
           ? []
           : [{ kind: "tool_failed" as const, call, failure: outcome, at }]),
@@ -1519,53 +1411,8 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       const [compaction, cmds] = compact.onTimer(s.compaction, msg);
       return [{ ...s, compaction }, cmds];
     }
-    // A `$tool:`-keyed id is one of the per-tool ladders (#117): either a retry
-    // timer, whose fire IS the next attempt, or a timeout, whose fire ends the
-    // call. Both come back as data the reducer folds — the run cmds to re-issue
-    // and, for a timeout, the settle order the fan-out then folds like any
-    // other failure, so the model reads `timeout` as an ordinary tool error.
-    if (isToolTimerId(msg.id)) return toolTimer(s, msg);
     const [resilience, cmds] = llm.onTimer(s.resilience, msg);
     return [{ ...s, resilience }, cmds];
-  }
-
-  /**
-   * Fold one tool-ladder timer fire: apply it to the slice, emit whatever next
-   * attempt it authorized, and settle every call it gave up on. A timeout's
-   * settle runs through `settleTool`, so a timed-out call drains its batch and
-   * fires the next brain call exactly as a handler-reported failure would —
-   * there is no second completion path to keep in step. PURE.
-   */
-  function toolTimer(
-    s: State,
-    msg: AgentTimerMsg,
-  ): readonly [State, readonly AgentCmd<TC>[]] {
-    const [toolResilience, outcome] = ladder.onTimer(toolSlice(s), msg);
-    return applyLadder(s, toolResilience, outcome, msg.atMs);
-  }
-
-  /**
-   * Fold one ladder outcome onto the Model: adopt the new slice, keep the
-   * attempts it authorized, and drive every call it gave up on through
-   * `settleTool` so a ladder-ended call drains its batch and fires the next brain
-   * call exactly as a handler-reported failure would. Shared by the timer fire
-   * and the boot path, which produce the same outcome for the same reason — there
-   * is no second completion path to keep in step. PURE.
-   */
-  function applyLadder(
-    s: State,
-    toolResilience: ToolResilienceState,
-    outcome: ToolTimerOutcome<AgentCmd<TC>>,
-    at: number,
-  ): readonly [State, readonly AgentCmd<TC>[]] {
-    let next: State = { ...s, toolResilience };
-    const cmds: AgentCmd<TC>[] = [...outcome.cmds];
-    for (const order of outcome.settle) {
-      const [settled, more] = settleTool(next, order.callId, order.failure, at);
-      next = settled;
-      cmds.push(...more);
-    }
-    return [next, cmds];
   }
 
   // === Verb: boot ==========================================================
@@ -1618,27 +1465,14 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       return [{ ...resumed, compaction }, cmds];
     }
 
-    // awaiting tools → re-fire every running tool's effect Cmd, through the
-    // ladder. It re-arms each policied call's timeout and — the point of the
-    // whole exercise — SKIPS a call the kill caught between two attempts: that
-    // one's next attempt is already owed to the retry timer `subs` re-arms off
-    // the rehydrated slice, so re-firing here would buy an attempt the budget
-    // never granted and reset the count that survived the kill.
-    //
-    // Every call still in flight starts again from THIS process's point of
-    // view, whether the ladder re-fires it now or a retry timer owes it: a
-    // listener attached after the kill saw none of them start (#331).
-    const [toolResilience, outcome] = ladder.boot(
-      toolSlice(resumed),
-      resumed.tools.running,
-      at,
-    );
-    return applyLadder(
-      noted(resumed, ...toolsStarted(resumed.tools.running, at)),
-      toolResilience,
-      outcome,
-      at,
-    );
+    // awaiting tools → re-fire every running tool's effect Cmd. Every call still
+    // in flight starts again from THIS process's point of view: a listener
+    // attached after the kill saw none of them start (#331).
+    const running = resumed.tools.running;
+    return [
+      noted(resumed, ...toolsStarted(running, at)),
+      running.map((c) => config.toolOf(c)),
+    ];
   }
 
   // === Verb: cancel ========================================================
@@ -1672,8 +1506,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
 
   /**
    * The merged deadline list — the brain-call retry timers (`../llm-call`),
-   * the COMPACTION retry timers (the dedicated `$compact` slice, #85), the
-   * PER-TOOL retry + timeout timers (the `$tool:`-keyed ladders, #117), and the
+   * the COMPACTION retry timers (the dedicated `$compact` slice, #85), and the
    * no-progress safety deadline (`./run`). All are `deadline.Sub`s
    * told apart by id (the compaction timers are keyed `resilient:*:$compact`,
    * distinct from every brain timer), armed by ONE `deadline` Sub
@@ -1683,7 +1516,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     return [
       ...llm.deadlines(s.resilience),
       ...compactRc.deadlines(s.compaction),
-      ...ladder.subs(toolSlice(s)),
       ...run.deadlines(s.run),
     ];
   }
@@ -1844,12 +1676,9 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     const foldTool: ToolCell = (s, m) => {
       const settled = tools?.outcomeOf(m);
       if (settled === undefined || settled === null) return [s, []];
-      // Through `toolOk` / `toolErr` rather than straight to `settleTool`: those
-      // two are where the per-tool timeout / retry ladder (#117) sees the
-      // settle, and a router tool declaring `retry` must climb it exactly as a
-      // bare one does. `toolErr` takes the WHOLE failure the router built, so
-      // the `{ _tag, …payload }` beside the reason (#115) rides through the
-      // ladder intact — re-deriving it from a string here is exactly the loss.
+      // `toolErr` takes the WHOLE failure the router built, so the
+      // `{ _tag, …payload }` beside the reason (#115) rides through intact —
+      // re-deriving it from a string here is exactly the loss.
       return settled.outcome.kind === "ok"
         ? toolOk(s, settled.callId, settled.outcome.result as R, m.at)
         : toolErr(s, settled.callId, settled.outcome, m.at);

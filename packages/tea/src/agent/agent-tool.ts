@@ -146,10 +146,6 @@ type ChildStoreOption<CT extends AnyToolDef, Ctx> =
  * from its Store when the tool Cmd re-fires: no settled child turn calls the
  * model again, and no settled child tool runs again. A child that had already
  * ended resolves with the outcome it recorded.
- *
- * It declares no `timeoutMs` and no `retry`. A timeout would settle the parent
- * call while the child keeps running under the same key, and a retry of a child
- * that ended `failed` reaches that same ended run and reads the same failure.
  */
 export function agentTool<
   const Name extends string,
@@ -171,10 +167,9 @@ export function agentTool<
   const childCtx = spec.childCtx as
     | ((ctx: HandlerCtx<Ctx>) => unknown)
     | undefined;
-  // Only the three fields a tool spec shares are handed on. The child's answer
-  // reaches the parent as data, so an agent tool has no `content`, no timeout
-  // and no retry — and a spec object carrying any of them at runtime still
-  // builds a tool without them.
+  // Only the three fields an agent tool takes are handed on. The child's
+  // answer reaches the parent as data, so an agent tool has no `content` — and
+  // a spec object carrying one at runtime still builds a tool without it.
   return definedTool<Name, Args, Ok, AgentToolError | ToolThrown, Ctx>(
     "agentTool",
     name,

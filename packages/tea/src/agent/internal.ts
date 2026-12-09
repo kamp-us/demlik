@@ -104,6 +104,12 @@ type PersistedRun = {
   }[];
 };
 
+/**
+ * The agent slice as a Model persisted before 0.41 may hold it: with the
+ * per-tool timeout / retry ladders that release removed.
+ */
+type PersistedSlice = { readonly toolResilience?: unknown };
+
 /** The input an old Model kept as its running stage, or `null`. PURE. */
 function legacyInput(run: PersistedRun): string | null {
   const stage = run.stepStates?.find((i) => i.status === "running")?.input;
@@ -118,13 +124,17 @@ function legacyInput(run: PersistedRun): string | null {
  * conversation's copy, starts a total that was never kept from zero, and fills
  * in a missing context size as `null` and missing nudges as `[]`. A Model
  * persisted before 0.41 kept the user's input as its running stage; that moves
- * to `state.input` and the stage queue is dropped. Identity on a Model that
+ * to `state.input` and the stage queue is dropped. The same Model carried a
+ * `toolResilience` slice for per-tool timeouts and retries; it is dropped, and
+ * a call that was waiting on one of those retries is simply re-fired by the
+ * next `boot`, like any other call still in flight. Identity on a Model that
  * needs none of it. PURE.
  */
 export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   const persisted: Partial<AgentState<R>> = s;
   const conv = s.conversation as PersistedConversation<R> | null;
   const current =
+    !("toolResilience" in s) &&
     persisted.input !== undefined &&
     persisted.usage !== undefined &&
     (conv === null ||
@@ -143,8 +153,9 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   }
   const { stepStates: _queue, ...run } = s.run as AgentState<R>["run"] &
     PersistedRun;
+  const { toolResilience: _ladders, ...slice } = s as S & PersistedSlice;
   return {
-    ...s,
+    ...(slice as S),
     run,
     input: persisted.input ?? legacyInput(s.run as PersistedRun),
     usage: persisted.usage ?? conv?.usage ?? NO_USAGE,

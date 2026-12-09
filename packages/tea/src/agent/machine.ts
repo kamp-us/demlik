@@ -219,12 +219,10 @@ export type AgentMachineMsg<R> =
  *     call's `usage` beside it (#332), so a progress surface reads the context
  *     size without digging into the turn.
  *   - `ToolStarted` — a tool call was issued: launched with its batch, a
- *     queued call backfilling a freed slot, or re-fired by `boot`. A laddered
- *     retry is not a new start.
+ *     queued call backfilling a freed slot, or re-fired by `boot`.
  *   - `ToolSettled` — a tool call settled OK, with the `callId` and `result`.
- *   - `ToolFailed` — a tool call ended on the failure the model will read: its
- *     own error, a spent retry budget, or its timeout. `failure` is the
- *     `{ kind, reason, _tag? }` the conversation keeps.
+ *   - `ToolFailed` — a tool call ended on the failure the model will read.
+ *     `failure` is the `{ kind, reason, _tag? }` the conversation keeps.
  *   - `RunDone` — the run ended, once. `status` says how: `done` with the
  *     terminal turn, `failed` with the unified failure, or `cancelled`.
  */
@@ -302,9 +300,8 @@ export const AGENT_EVENT_TYPES = [
  *   2. The transition's lifecycle outbox, `state.lifecycle` — what the reducer
  *      noted as it started a brain call or a tool, failed a tool, or ended the
  *      run. These cannot be read off `(msg, state)`: a brain call issued after
- *      a batch drains, a queued tool backfilling a slot, a timeout the ladder
- *      settled and the transition that ended the run all leave a state that
- *      looks like the one before (#331).
+ *      a batch drains, a queued tool backfilling a slot and the transition that
+ *      ended the run all leave a state that looks like the one before (#331).
  *
  * So a turn that asks for tools reads `TurnSettled`, then one `ToolStarted`
  * per launched call; the last tool of a batch reads `ToolSettled` (or
@@ -312,9 +309,8 @@ export const AGENT_EVENT_TYPES = [
  * `TurnSettled`, then `RunDone`.
  *
  * A `ToolSettled` is gated on `state.refusedCalls` (#145): a call whose public
- * outcome was already a failure — the ladder's `timeout` / `retry_exhausted`,
- * or the tool's own error — never emits a success here, however late its
- * abandoned attempt resolves. Both settle arms read the same list, so a
+ * outcome was already a failure never emits a success here, however late a
+ * result for it arrives. Both settle arms read the same list, so a
  * router-wired agent and a fan-out-wired one are silent on the same calls.
  * A cancelled run's Msg-shaped events are closed the same way — a tool that
  * was in flight when the abort landed pushes nothing — while the cancel's own
@@ -360,7 +356,7 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
       (note) => note.kind === "nudge_recorded",
     )?.text;
     if (run.phase !== "cancelled" || nudge !== undefined) {
-      // A call the ladder already settled is silent on EVERY public channel: the
+      // A call that already failed is silent on EVERY public channel: the
       // fan-out drops its late value, and `state.refusedCalls` is what lets this
       // projector drop the matching event (#145). The `??` is the same
       // rehydration guard the reducer's own reader carries.

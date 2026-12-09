@@ -13,7 +13,8 @@
  * would show up here as the quick tool running twice.
  *
  * The harness (bundle the fixture with vite, spawn it against a temp cwd) is the
- * one `./tool-retry-kill.test.ts` established.
+ * one the tutorial's kill-and-resume test established; see
+ * `../docs/tutorial/build-a-durable-agent.test.ts`.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";

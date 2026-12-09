@@ -5,7 +5,7 @@
  * constructors of the same `ToolDef`: `tool()` hands its handler the parsed `args`,
  * and `agentTool()` needs the whole Cmd — `callId` included — because the call's
  * identity is what keys the child run. Both are built here, so the reserved-name
- * refusal, the `thrown` channel and the resilience knob have one definition.
+ * refusal and the `thrown` channel have one definition.
  */
 
 import type { StandardSchemaV1 } from "@standard-schema/spec";
@@ -22,7 +22,6 @@ import { MsgType, type MsgTypeValue } from "../protocol";
 import type { HandlerCtx } from "../pure/core";
 import type { ContentPart } from "./content";
 import type { ToolDef, ToolInput } from "./tool";
-import type { ToolResilience } from "./types";
 
 // ===========================================================================
 // Reserved names — the agent's own Msg vocabulary a tool may not mint over.
@@ -93,8 +92,6 @@ export interface ToolSpec<Args, Ok> {
   readonly description: string;
   readonly input: StandardSchemaV1<unknown, Args>;
   readonly ok: StandardSchemaV1<unknown, Ok>;
-  readonly timeoutMs?: number;
-  readonly retry?: ToolResilience["retry"];
   readonly content?: (result: Ok) => readonly ContentPart[];
 }
 
@@ -154,27 +151,9 @@ export function definedTool<
   return Object.assign(def, {
     description: spec.description,
     args: spec.input,
-    resilience: resilienceOf(spec),
     content: spec.content ?? null,
     interpret,
   });
-}
-
-/**
- * The declared knob as one value, or `null` when neither field was named. The
- * `null` is load-bearing: it is what tells the ladder to leave this tool on the
- * plain fan-out path, so a tool that declares nothing keeps behaving exactly as
- * it did before the knob existed. PURE.
- */
-function resilienceOf(spec: {
-  readonly timeoutMs?: number;
-  readonly retry?: ToolResilience["retry"];
-}): ToolResilience | null {
-  if (spec.timeoutMs === undefined && spec.retry === undefined) return null;
-  return {
-    ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
-    ...(spec.retry !== undefined ? { retry: spec.retry } : {}),
-  };
 }
 
 function isTagged(value: unknown): value is Tagged {

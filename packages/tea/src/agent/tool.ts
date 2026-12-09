@@ -39,13 +39,7 @@ import {
 } from "../pure/core";
 import type { ContentPart } from "./content";
 import { definedTool, type NotReserved, REJECTED_TYPE } from "./tool-cell";
-import type {
-  TaggedFailure,
-  ToolCall,
-  ToolOutcome,
-  ToolResilience,
-  ToolResilienceError,
-} from "./types";
+import type { TaggedFailure, ToolCall, ToolOutcome } from "./types";
 
 export { isReservedToolName, type ReservedToolName } from "./tool-cell";
 
@@ -127,11 +121,6 @@ export type ToolDef<
   readonly description: string;
   readonly args: StandardSchemaV1<unknown, Args>;
   /**
-   * The timeout / retry knob this tool declared, or `null` when it declared
-   * neither. `toolRouter` serves it to the agent as `resilienceOf`.
-   */
-  readonly resilience: ToolResilience | null;
-  /**
    * The parts the model reads for an `ok` result, or `null` when the tool
    * declared no `content` and the model reads the result as data.
    */
@@ -152,7 +141,6 @@ export type ToolDef<
 export type AnyToolDef = AnyCmdDef & {
   readonly description: string;
   readonly args: StandardSchemaV1;
-  readonly resilience: ToolResilience | null;
   readonly content: ((result: never) => readonly ContentPart[]) | null;
   readonly interpret: (cmd: never, ctx: never) => Promise<unknown>;
 };
@@ -198,25 +186,6 @@ export function tool<
     readonly input: StandardSchemaV1<unknown, Args>;
     readonly ok: StandardSchemaV1<unknown, Ok>;
     readonly err: Tags;
-    /**
-     * The budget one call of this tool gets, in ms — the overall cap, measured
-     * from the first attempt and not restarted by a retry. When it elapses the
-     * call settles as a `ToolOutcome` error carrying `_tag: "timeout"` beside
-     * its `reason`, and the loop moves on; the attempt is NOT cancelled (a promise cannot be), so it runs to its
-     * own end and its late settle folds nothing. Omit → no cap.
-     */
-    readonly timeoutMs?: number;
-    /**
-     * The backoff ladder a failed attempt of this tool climbs — the same
-     * `{ baseMs, factor, capMs, jitter, maxAttempts }` shape the brain call's
-     * `retry` takes. The ladder is folded into the Model and its wait is a timer
-     * Sub, so a process killed between two attempts resumes at the attempt it
-     * was on. A spent budget settles as a `ToolOutcome` error carrying
-     * `_tag: "retry_exhausted"` beside its `reason`, with the attempt count and
-     * the last attempt's reason as the `attempts` / `last` fields.
-     * Omit → the first failure is the outcome.
-     */
-    readonly retry?: ToolResilience["retry"];
     /**
      * What the model SEES of an `ok` result, as content parts. A screenshot
      * tool whose result is `{ jpeg }` (base64) declares
@@ -332,18 +301,16 @@ export type ToolResult<T extends AnyToolDef> = OkOf<T>;
 
 /**
  * Every failure a router over `T` can settle with — the union `outcomeOf`'s
- * error arm is typed from. Five sources, and a consumer branching on `_tag`
- * meets all five: each tool's DECLARED tags plus the `thrown` `tool()` appends
- * (`ErrOf<T>`), the kernel's `malformed_result` (a handler returned a value its
- * own `ok` schema rejects), the router's own `unknown_tool` / `malformed_args`
- * rejections, and the ladder's `timeout` / `retry_exhausted` (#117) — which end
- * a call from outside the handler and so are nothing a tool can declare.
+ * error arm is typed from. Three sources, and a consumer branching on `_tag`
+ * meets all of them: each tool's DECLARED tags plus the `thrown` `tool()`
+ * appends (`ErrOf<T>`), the kernel's `malformed_result` (a handler returned a
+ * value its own `ok` schema rejects), and the router's own `unknown_tool` /
+ * `malformed_args` rejections.
  */
 export type ToolError<T extends AnyToolDef> =
   | ErrOf<T>
   | MalformedResult
-  | ToolRejection
-  | ToolResilienceError;
+  | ToolRejection;
 
 /**
  * The error outcome a router over `T` produces: `{ kind: "error", _tag,
@@ -373,13 +340,6 @@ export interface ToolRouter<T extends AnyToolDef> {
   readonly toolOf: (call: ToolCall) => ToolCmd<T>;
   /** One interpret handler per tool plus the `tool_rejected` handler. */
   readonly interpret: Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>;
-  /**
-   * The timeout / retry knob the called tool declared — `AgentConfigCore`'s
-   * `toolResilienceOf` seam, filled from the `tool()` specs. `null` for a tool
-   * that declared neither field and for a call no tool answers (the rejection
-   * path settles in the reducer and never runs an effect to time out). PURE.
-   */
-  readonly resilienceOf: (call: ToolCall) => ToolResilience | null;
   /**
    * The parts the model reads for one settled call: the called tool's
    * `content` over an `ok` result. `null` for a failure, for a tool that
@@ -487,9 +447,6 @@ export function toolRouter<T extends AnyToolDef>(
     return null;
   };
 
-  const resilienceOf = (call: ToolCall): ToolResilience | null =>
-    byName.get(call.name)?.resilience ?? null;
-
   const partsOf = (
     call: ToolCall,
     outcome: ToolOutcome<unknown>,
@@ -503,7 +460,7 @@ export function toolRouter<T extends AnyToolDef>(
     );
   };
 
-  return { defs, toolOf, interpret, outcomeOf, resilienceOf, partsOf };
+  return { defs, toolOf, interpret, outcomeOf, partsOf };
 }
 
 // ===========================================================================
@@ -545,8 +502,8 @@ type AnyCell = (
  * emitted FIRST holds its siblings' settles until it finishes. They still RUN
  * in parallel — the turn costs the slowest call, not the sum — but a first call
  * that never returns leaves the later folds parked behind it, exactly as a
- * serial run would leave them unstarted. `timeoutMs` on the tool is what bounds
- * that, fanned or not.
+ * serial run would leave them unstarted. A tool that can hang bounds itself
+ * inside its own handler, fanned or not.
  *
  * The per-turn LIMIT is not this function's: the agent's fan-out slice already
  * launches at most `toolConcurrency` calls per transition, so the table simply

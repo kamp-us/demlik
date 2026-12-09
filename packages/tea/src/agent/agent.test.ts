@@ -1525,3 +1525,59 @@ describe("createAgent — a Model saved with a stage queue", () => {
     expect("stepStates" in resumed.run).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// A Model saved while tools carried a timeout / retry ladder — its tool calls
+// had a `toolResilience` slice beside the fan-out ledger. It must resume, with
+// the slice dropped, and any call it was still waiting on is re-fired by `boot`
+// like every other call in flight.
+// ---------------------------------------------------------------------------
+
+describe("createAgent — a Model saved with a tool-resilience slice", () => {
+  const withLadder = (s: object) =>
+    JSON.parse(
+      JSON.stringify({
+        ...s,
+        toolResilience: {
+          navigate: {
+            calls: {
+              "$tool:navigate#c2": { phase: "waiting_retry", attempt: 1 },
+            },
+          },
+        },
+      }),
+    ) as ReturnType<ReturnType<typeof makeAgent>["init"]>;
+
+  it("resumes mid-batch, drops the slice, and finishes the batch", () => {
+    const agent = makeAgent();
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1"), tool("c2"), tool("c3")), 10);
+    [s] = agent.toolOk(s, "c1", "ok-1", 20);
+    const saved = withLadder(s);
+    expect("toolResilience" in saved).toBe(true);
+
+    let [resumed] = agent.toolOk(saved, "c2", "ok-2", 30);
+    expect("toolResilience" in resumed).toBe(false);
+    const [next, cmds] = agent.toolOk(resumed, "c3", "ok-3", 40);
+    resumed = next;
+    expect("toolResilience" in resumed).toBe(false);
+    expect(resumed.conversation?.turnCount).toBe(1);
+    expect(cmds.map((c) => c._tag)).toEqual(["resilient_run"]);
+    expect(resumed.conversation?.toolRecords.map((r) => r.call.callId)).toEqual(
+      ["c1", "c2", "c3"],
+    );
+  });
+
+  it("boot re-fires the call that was waiting on a retry", () => {
+    const agent = makeAgent();
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1"), tool("c2")), 10);
+    [s] = agent.toolOk(s, "c1", "ok-1", 20);
+    const saved = withLadder(s);
+
+    const [booted, cmds] = agent.boot(saved, 100);
+
+    expect("toolResilience" in booted).toBe(false);
+    expect(cmds).toEqual([{ _tag: "run_tool", ...tool("c2") }]);
+  });
+});

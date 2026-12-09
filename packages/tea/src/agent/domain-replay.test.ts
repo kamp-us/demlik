@@ -27,7 +27,6 @@ const PRE_CHANGE_KEYS = [
   "refusedCalls",
   "resilience",
   "run",
-  "toolResilience",
   "tools",
   "usage",
 ];

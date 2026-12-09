@@ -210,9 +210,6 @@ reason on its next turn:
 | failed another way | `child_failed` with `failure` set to `elapsed_limit`, `llm`, `deadline` or `stage` | the same shape |
 | stopped on its `stopWhen` | `{ _tag: "child_cancelled", childRunId }` | `child_cancelled {"childRunId":"j1/c1"}` |
 
-`agentTool` accepts no `timeoutMs` and no `retry`. A timeout would settle the
-parent's call while the child kept running under the same key. A retry of a
-child that failed would reach the same finished run and get the same failure.
 To give the child more room, raise its own `maxTurns`.
 
 ## How this maps to Temporal, LangGraph and the OpenAI Agents SDK

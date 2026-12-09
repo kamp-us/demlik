@@ -14,7 +14,6 @@ import { absurd, type Tagged } from "../index";
 import type { FanOutState } from "../internal/flow/fan-out";
 import type { LlmCall, LlmOk, Schema } from "../internal/llm-call";
 import type { resilientCall } from "../internal/resilience/resilient-call";
-import type { AnyRetryPolicy } from "../retry-backoff";
 import type { CompactionOutputs, CompactionPurpose } from "./compaction";
 import { NO_USAGE } from "./internal";
 import type { MonitoredRunState, RunFailure } from "./run";
@@ -291,82 +290,6 @@ export type TaggedFailure<E extends Tagged> = E extends unknown
   : never;
 
 /**
- * The per-tool resilience knob — a timeout, a retry ladder, or both, declared on
- * the `tool()` spec and executed by the agent's reducer through
- * `../internal/resilience/resilient-call`.
- *
- * Both fields are optional and a tool that names neither behaves exactly as it
- * did before this knob existed: no slice entry is minted, no timer is armed, and
- * its settle path is the plain fan-out one. The ladder lives in the Model, so a
- * process killed between two attempts resumes at the attempt it was on rather
- * than restarting the run — the property a `Promise.race` or a `for` loop inside
- * the handler cannot have, because those live inside the effect boundary.
- */
-export interface ToolResilience {
-  /**
-   * The budget one tool CALL gets, in ms, measured from the first attempt and
-   * NOT restarted by a retry — the overall cap `resilient-call`'s deadline brick
-   * enforces. When it elapses the call settles as a `ToolOutcome` error
-   * carrying `_tag: "timeout"` beside its `reason`, and the loop moves on, whatever the
-   * in-flight attempt does next — its late settle arrives for a call nothing is
-   * waiting on and folds nothing, so a slow tool costs the budget and not the
-   * turn.
-   *
-   * What it does NOT do is cancel the handler: a promise cannot be cancelled in
-   * JavaScript, so the attempt runs to its own end, and `run`'s teardown still
-   * drains it. A handler that resolves LATE is bounded by this knob; a handler
-   * that never resolves at all holds the runtime's shutdown regardless. tea
-   * hands a tool handler no `AbortSignal`: if the work has to stop, put a signal
-   * of your own on the `ctx` you pass to `agent.run` and read it from the
-   * handler's second argument.
-   *
-   * Omit → the call has no cap and ends only when its handler settles.
-   */
-  readonly timeoutMs?: number;
-  /**
-   * The backoff ladder a FAILED attempt climbs — the same
-   * `BackoffCurve & RetryBudget` shape `AgentConfigCore.retry` takes for the
-   * brain call. Each failure is recorded in the Model and the next attempt is
-   * armed as a timer Sub, so the wait is durable and the attempt count survives
-   * a reload. When the budget is spent the call settles as a `ToolOutcome` error
-   * carrying `_tag: "retry_exhausted"` beside its `reason`, plus `attempts` and
-   * `last` as fields — see {@link ToolRetryExhausted}.
-   *
-   * Omit → the first failure is the outcome, exactly as before.
-   */
-  readonly retry?: AnyRetryPolicy;
-}
-
-/** The reason-tag a timed-out tool call settles under. */
-export const TOOL_TIMEOUT_TAG = "timeout";
-/** The reason-tag a tool call that spent its retry budget settles under. */
-export const TOOL_RETRY_EXHAUSTED_TAG = "retry_exhausted";
-
-/** A call that spent its `timeoutMs` budget — {@link ToolResilience.timeoutMs}. */
-export interface ToolTimedOut {
-  readonly _tag: typeof TOOL_TIMEOUT_TAG;
-}
-
-/** A call that spent its retry budget — {@link ToolResilience.retry}. */
-export interface ToolRetryExhausted {
-  readonly _tag: typeof TOOL_RETRY_EXHAUSTED_TAG;
-  /** How many attempts the ladder burned, the failed last one included. */
-  readonly attempts: number;
-  /** The last attempt's own `reason`, so the real failure is not buried. */
-  readonly last: string;
-}
-
-/**
- * The two failures the resilience ladder itself authors — `timeout` and
- * `retry_exhausted`. They are in every tool's
- * error union rather than only a policied tool's: the policy is a `tool()` spec
- * field a maintainer can add later, and a union that narrowed with it would turn
- * adding a `timeoutMs` into a silent behaviour change at every `onToolError`
- * that had switched exhaustively without them.
- */
-export type ToolResilienceError = ToolTimedOut | ToolRetryExhausted;
-
-/**
  * A folded tool record kept on the conversation once a tool settles — the
  * call + its outcome, in settle order. The consumer's message loader reads
  * these (plus `turns`) to assemble the next brain call's prompt.
@@ -519,42 +442,18 @@ export interface AgentState<R> {
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
   /**
-   * The per-tool timeout / retry ladders (#117) — one dedicated resilient-call
-   * slice PER TOOL NAME, because the policy is declared per tool and one slice
-   * carries one config. Keyed by tool name; each slice's own keys are
-   * {@link toolCallKey}s, so two concurrent calls to the same tool climb
-   * independent ladders while sharing the tool's declared policy.
+   * The `callId`s whose PUBLIC outcome is already a failure (#145). A late `_ok`
+   * naming a `callId` listed here stays silent on every public channel.
    *
-   * A tool declaring neither `timeoutMs` nor `retry` mints no entry, so this is
-   * `{}` for every agent that uses no per-tool knob — the addition costs an
-   * empty record on the durable Model and nothing else.
-   *
-   * The result arm is `null`: a tool's VALUE settles through the fan-out ledger
-   * and the conversation, exactly as before. This slice tracks only the ladder —
-   * which attempt is out, when the next one is due, and when the budget is spent
-   * — which is what has to survive a reload.
-   */
-  readonly toolResilience: Readonly<
-    Record<string, resilientCall.State<ToolCall, null>>
-  >;
-  /**
-   * The `callId`s whose PUBLIC outcome is already a failure (#145) — a tool the
-   * ladder settled on its deadline or on a spent retry budget, or one whose own
-   * error was folded. A promise cannot be cancelled, so the abandoned attempt
-   * may still resolve; when it does, its late `_ok` names a `callId` listed
-   * here and every public channel stays silent about it.
-   *
-   * The fan-out already drops the late value (its entry is gone, so the fold is
+   * The fan-out already drops a late value (its entry is gone, so the fold is
    * a no-op), but "folds nothing" and "emits nothing" are two different facts:
    * the event projector is Msg-shaped and would otherwise push a `ToolSettled`
-   * for a `callId` `onToolError` already reported as `{ _tag: "timeout" }`. The
-   * projector reads the post-transition state, by which point the ladder has
-   * forgotten the key, so the discriminator is carried HERE rather than derived
-   * from a presence check that erases both readings.
+   * for a `callId` `onToolError` already reported as failed. The projector
+   * reads the post-transition state, so the discriminator is carried HERE
+   * rather than derived from a presence check that erases both readings.
    *
    * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the finish
-   * on purpose — that is exactly when a late settle arrives.
+   * the prior run's bookkeeping. It survives the batch drain and the finish.
    */
   readonly refusedCalls: readonly string[];
   /**
@@ -564,9 +463,8 @@ export interface AgentState<R> {
    *
    * The projector sees `(msg, post-state)` and nothing else, and none of these
    * facts can be read back off that pair: a brain call issued after a batch
-   * drains, a queued tool backfilling a slot, a timeout the ladder settled and
-   * the transition that ended the run all leave a state that looks like the
-   * one before. The reducer knows at the moment it does them, so it writes
+   * drains, a queued tool backfilling a slot and the transition that ended the
+   * run all leave a state that looks like the one before. The reducer knows at the moment it does them, so it writes
    * them down here, the same way `refusedCalls` carries the one fact the
    * projector could not derive.
    *
@@ -610,14 +508,13 @@ export interface AgentState<R> {
  *
  *   - `turn`       — a model turn settled. `turn` carries its `provider` and
  *                    `usage` as the model reported them.
- *   - `tool`       — a tool call settled: its handler's success or failure, or
- *                    the ladder's `timeout` / `retry_exhausted`. A late result
- *                    for a call that already settled folds nothing.
+ *   - `tool`       — a tool call settled: its handler's success or failure. A
+ *                    late result for a call that already settled folds nothing.
  *   - `nudge`      — `continueWhen` answered an empty turn with feedback.
  *   - `compaction` — the oldest `folded` turns were replaced by `summary`.
  *
- * A brain retry, a re-fired `boot`, a failed compaction and a ladder retry
- * fold nothing, so they step nothing. `at` is the transition's clock: `step`
+ * A brain retry, a re-fired `boot` and a failed compaction fold nothing, so
+ * they step nothing. `at` is the transition's clock: `step`
  * reads it instead of a clock of its own, which keeps a replay exact.
  *
  * @typeParam R - the agent's tool result type.
@@ -791,10 +688,8 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  *     a checkpoint holds the prompt once (#354). The projector reads the
  *     request's `payload` from there.
  *   - `tool_started`  — a tool call was issued: launched from a batch, a
- *     queued call backfilling a slot, or re-fired by `boot`. A retry is not a
- *     new start.
- *   - `tool_failed`   — a call ended on a failure the model will read: its own
- *     error, a spent retry budget, or its timeout.
+ *     queued call backfilling a slot, or re-fired by `boot`.
+ *   - `tool_failed`   — a call ended on a failure the model will read.
  *   - `run_ended`     — the run reached `done`, `failed` or `cancelled` on
  *     this transition.
  */

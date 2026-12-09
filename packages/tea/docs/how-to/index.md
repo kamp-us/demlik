@@ -105,7 +105,7 @@ guides use are each defined in the [glossary](../glossary.md).
 
 - [Handle a tool failure](./handle-a-tool-failure.md) — declare an `err` tag, fail
   with it from the handler, and read the `ToolOutcome` the model gets back —
-  including the six failures you never declared.
+  including the four failures you never declared.
 - [Bound a `defineAgent` run](./bound-a-run.md) — stop a run that goes on too
   long by setting `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` one
   step at a time, then all four on one agent, with a token budget on the way.

@@ -37,8 +37,8 @@ Six events arrive in the order the kernel produces them, each carrying the run's
 | `ToolFailed` | a tool call ended on a failure | `callId`, `name`, and the `failure` the model reads |
 | `RunDone` | the run ended, however it ended | `status` — `done` with `output`, `failed` with `failure`, or `cancelled` |
 
-A retry is not a new start: `BrainStarted` fires once per turn and `ToolStarted`
-once per call, however many attempts the retry ladder spends.
+A retry is not a new start: `BrainStarted` fires once per turn, however many
+attempts the retry ladder spends.
 
 They are the same `AgentEvent`s a hand-wired `run(machine, { events: agentEvents() })`
 projects to `runtime.on(...)`; `onEvent` forwards that stream rather than minting

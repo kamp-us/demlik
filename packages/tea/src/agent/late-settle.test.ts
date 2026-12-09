@@ -1,33 +1,26 @@
 /**
- * #145 — a `callId` the ladder already settled is silent on EVERY public
- * channel.
+ * #145 — a `callId` whose public outcome is already a failure is silent on
+ * EVERY public channel.
  *
  * The fan-out has always dropped a late handler result: `forget(slice, key)`
  * removes the bookkeeping at settle time, so the late `_ok` folds nothing. But
  * "folds nothing" and "emits nothing" are two different facts, and the event
- * projector only had the first one. It is Msg-shaped — it pushed `ToolSettled`
- * off the settle Msg alone — so the exact late success the fold ignored still
- * reached `onEvent`, for a `callId` `onToolError` had already reported as
- * `{ _tag: "timeout" }`. A UI on `onEvent` showed a success for a call the
- * model was told had failed.
+ * projector is Msg-shaped — it pushes `ToolSettled` off the settle Msg alone.
  *
  * The discriminator is `state.refusedCalls`, written at the one settle body
  * every failure passes through. It has to be carried rather than derived: the
- * projector reads the POST-transition state, by which point the ladder has
- * forgotten the key, and a presence check cannot tell "settled OK just now"
- * from "settled by the ladder earlier".
+ * projector reads the POST-transition state, and a presence check cannot tell
+ * "settled OK just now" from "failed earlier".
  */
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { memoryStore } from "../mem";
 import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
   type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  defineAgent,
   type Schema,
   type ToolCall,
   tool,
@@ -127,81 +120,5 @@ describe("#145 — the projector refuses a settled call's late success", () => {
       },
     ] satisfies AgentEvent<{ readonly at: string }>[]);
     expect(project(okMsg, { ...base, refusedCalls: ["c1"] })).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The lid half: the `late.ts` shape the report describes, end to end through
-// `defineAgent`. A handler outlives its `timeoutMs`, the ladder settles
-// `timeout`, and the handler then succeeds.
-// ---------------------------------------------------------------------------
-
-const slow = tool(
-  "slow",
-  {
-    description: "resolves long after its budget",
-    input: z.object({}),
-    ok: z.object({ late: z.boolean() }),
-    err: [],
-    timeoutMs: 10,
-  },
-  async (_a, _c, { ok }) => {
-    await new Promise((r) => setTimeout(r, 40));
-    return ok({ late: true });
-  },
-);
-
-const keepalive = tool(
-  "keepalive",
-  {
-    description: "holds the run open past the late settle",
-    input: z.object({}),
-    ok: z.object({ held: z.boolean() }),
-    err: [],
-  },
-  async (_a, _c, { ok }) => {
-    await new Promise((r) => setTimeout(r, 200));
-    return ok({ held: true });
-  },
-);
-
-/** A turn calling `name` once under `callId`. */
-const asks = (name: string, callId: string): AgentTurn => ({
-  content: "working",
-  toolCalls: [{ callId, name, args: {} }],
-});
-
-describe("#145 — onToolError and onEvent never disagree for one callId", () => {
-  it("a handler that succeeds after its timeout emits no ToolSettled", async () => {
-    const turns = [asks("slow", "c1"), asks("keepalive", "c2")];
-    let i = 0;
-    const model = async () =>
-      turns[i++] ?? { content: "done", toolCalls: [] as ToolCall[] };
-
-    const failed: string[] = [];
-    const succeeded: string[] = [];
-    const agent = defineAgent({
-      model,
-      tools: [slow, keepalive],
-      instructions: "i",
-      onToolError: (_f, { callId }) => {
-        failed.push(callId);
-      },
-    });
-    await agent.run("go", {
-      store: memoryStore(),
-      onEvent: (e) => {
-        if (e._tag === "ToolSettled") succeeded.push(e.callId);
-      },
-    });
-
-    // The `keepalive` call is the only success the seam reports: `c1`'s late
-    // `ok` arrives while the run is still live (that is what `keepalive` holds
-    // it open for) and is refused.
-    expect(failed).toEqual(["c1"]);
-    expect(succeeded).toEqual(["c2"]);
-    // The property the report is actually about: no callId carries both a
-    // failure and a success across the two channels.
-    expect(failed.filter((id) => succeeded.includes(id))).toEqual([]);
   });
 });

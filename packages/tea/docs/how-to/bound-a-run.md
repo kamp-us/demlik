@@ -311,5 +311,5 @@ run; the final Model clears its conversation as usual.
   flight, and what the token total counts.
 - [`DefineAgentConfig` reference](../reference/agent.md#DefineAgentConfig): each
   option's exact behaviour, and the rest of the config.
-- [Handle a tool failure](./handle-a-tool-failure.md): the per-tool `timeoutMs`
-  and `retry` knobs, which bound one **call** rather than the run.
+- [Handle a tool failure](./handle-a-tool-failure.md): how a slow or flaky tool
+  bounds one **call** inside its handler, rather than the run.

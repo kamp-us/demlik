@@ -33,38 +33,29 @@ const tick = tool(
     input.fail === true ? fail({ _tag: "refused" }) : ok({ ticked: true }),
 );
 
-const SLOW_TIMEOUT_MS = 10;
-
-const slow = tool(
-  "slow",
+const gone = tool(
+  "gone",
   {
-    description: "Resolves long after its budget",
+    description: "Fails: its upstream is down",
     input: z.object({}),
-    ok: z.object({ late: z.literal(true) }),
-    err: [],
-    timeoutMs: SLOW_TIMEOUT_MS,
+    ok: z.object({ reached: z.literal(true) }),
+    err: ["unavailable"],
   },
-  async (_input, _ctx, { ok }) => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    return ok({ late: true });
-  },
+  async (_input, _ctx, { fail }) => fail({ _tag: "unavailable" }),
 );
 
-const hold = tool(
-  "hold",
+const steady = tool(
+  "steady",
   {
-    description: "Holds the run open past a late settle",
+    description: "Always succeeds",
     input: z.object({}),
     ok: z.object({ held: z.literal(true) }),
     err: [],
   },
-  async (_input, _ctx, { ok }) => {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    return ok({ held: true });
-  },
+  async (_input, _ctx, { ok }) => ok({ held: true }),
 );
 
-const TOOLS = [tick, slow, hold];
+const TOOLS = [tick, gone, steady];
 type Tools = (typeof TOOLS)[number];
 type R = ToolResult<Tools>;
 type Event = AgentDomainEvent<R>;
@@ -187,8 +178,8 @@ const call = (
 
 const SCRIPT: Readonly<Record<number, readonly ToolCall[]>> = {
   1: [call("a", "tick"), call("b", "tick")],
-  2: [call("c", "tick", { fail: true }), call("d", "slow")],
-  3: [call("e", "hold")],
+  2: [call("c", "tick", { fail: true }), call("d", "gone")],
+  3: [call("e", "steady")],
   4: [],
   5: [call("f", "tick"), call("g", "tick")],
   6: [],
@@ -254,7 +245,7 @@ const EXPECTED: readonly Shape[] = [
   { _tag: "tool", callId: "b", kind: "ok" },
   { _tag: "turn", content: "step 2" },
   { _tag: "tool", callId: "c", kind: "error", tag: "refused" },
-  { _tag: "tool", callId: "d", kind: "error", tag: "timeout" },
+  { _tag: "tool", callId: "d", kind: "error", tag: "unavailable" },
   { _tag: "turn", content: "step 3" },
   { _tag: "tool", callId: "e", kind: "ok" },
   { _tag: "turn", content: "step 4" },
@@ -318,7 +309,7 @@ describe("an agent's domain slice", () => {
       stage: "compacted",
       turns: 6,
       toolOk: 5,
-      toolErr: ["c:refused", "d:timeout"],
+      toolErr: ["c:refused", "d:unavailable"],
       seen: ["a", "b", "c", "d", "e", "f", "g"],
       nudges: ["nudged after 4 turns"],
       folded: [4],
@@ -395,8 +386,6 @@ describe("an agent's domain slice", () => {
       if (event._tag === "compaction") {
         expect(issued).toContain(at);
         expect(at).toBeGreaterThan(summarySettledAt);
-      } else if (event._tag === "tool" && event.tag === "timeout") {
-        expect(issued).toContain(at - SLOW_TIMEOUT_MS);
       } else if (event._tag === "nudge") {
         expect(at).toBe(ats[i - 1]);
       } else {
@@ -455,13 +444,13 @@ describe("an agent's domain slice", () => {
     expect(final.domain.toolOk).toBe(1);
   });
 
-  it("folds one tool event per failed or timed-out call and none for the late success", async () => {
+  it("folds exactly one tool event per call, failed or not", async () => {
     const log: Shape[] = [];
     let calls = 0;
     const turns: readonly AgentTurn[] = [
       { content: "fail", toolCalls: [call("c", "tick", { fail: true })] },
-      { content: "slow", toolCalls: [call("d", "slow")] },
-      { content: "hold", toolCalls: [call("e", "hold")] },
+      { content: "gone", toolCalls: [call("d", "gone")] },
+      { content: "steady", toolCalls: [call("e", "steady")] },
     ];
     const final = await defineAgent({
       model: async () => turns[calls++] ?? { content: "done", toolCalls: [] },
@@ -472,7 +461,7 @@ describe("an agent's domain slice", () => {
     expect(final.run.phase).toBe("done");
     expect(log.filter((e) => e._tag === "tool")).toEqual([
       { _tag: "tool", callId: "c", kind: "error", tag: "refused" },
-      { _tag: "tool", callId: "d", kind: "error", tag: "timeout" },
+      { _tag: "tool", callId: "d", kind: "error", tag: "unavailable" },
       { _tag: "tool", callId: "e", kind: "ok" },
     ]);
     expect(final.domain.seen).toEqual(["c", "d", "e"]);

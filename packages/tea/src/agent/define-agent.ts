@@ -308,9 +308,9 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * The run's start time is on the durable Model, so a run killed and resumed
    * continues the ORIGINAL budget — the time it spent dead counts against it.
    *
-   * The same name on a `DurationRetryPolicy` (`retry`, and a tool's own) is the
-   * same idea one altitude down: that one bounds how long ONE call's retry
-   * ladder may keep climbing, this one how long the whole run may take.
+   * The same name on a `DurationRetryPolicy` (`retry`) is the same idea one
+   * altitude down: that one bounds how long ONE call's retry ladder may keep
+   * climbing, this one how long the whole run may take.
    */
   readonly maxElapsedMs?: number;
   /**
@@ -362,11 +362,6 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * each failure is recorded there and the next attempt is armed as a timer
    * Sub, which is what makes the wait durable and the attempt count survive a
    * reload.
-   *
-   * The per-tool knob grows no lid option because a `tool()` is a spec object
-   * that declares its own policy (`ToolResilience.retry`). A
-   * `defineAgent` `model` is a bare function with no spec object, so the lid is
-   * the only declaration site a brain-call policy has.
    *
    * Omit → NO backoff, exactly as before: one throw from `model` ends the run
    * after a single attempt. Nothing is defaulted on your behalf — a silent
@@ -760,33 +755,25 @@ export function defineAgent<T extends AnyToolDef, D = never>(
   // the interpret table the router always built.
   const tools =
     onToolError === undefined ? router : withToolErrorHook(router, onToolError);
-  return definedAgent(config, { router, tools }, []);
-}
-
-/** The wiring every agent in one `defineAgent`'s lineage shares. */
-interface LidWiring<T extends AnyToolDef> {
-  readonly router: ToolRouter<T>;
-  readonly tools: ToolRouter<T>;
+  return definedAgent(config, tools, []);
 }
 
 /**
- * The defined agent for one config's wiring and the overlays stacked on it so
+ * The defined agent for one config's tools and the overlays stacked on it so
  * far. `defineAgent` is this with none; `with` is this with one more, which is
  * why a wrapped agent is a whole agent (`run`, `machine`, `with` again) rather
  * than a second kind of thing, and why the agent it was called on never
  * changes.
  *
- * The wiring is passed IN rather than rebuilt, so a `with` derives an agent that
- * shares the router — and therefore the very interpret cells the overlay does
- * not name.
+ * The tool router is passed IN rather than rebuilt, so a `with` derives an agent
+ * that shares it — and therefore the very interpret cells the overlay does not
+ * name.
  */
 function definedAgent<T extends AnyToolDef, D = never>(
   config: DefineAgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
-  wiring: LidWiring<T>,
+  tools: ToolRouter<T>,
   overlays: readonly InterpretOverlay<T>[],
 ): DefinedAgent<T, D> {
-  const { router, tools } = wiring;
-  const { onToolError } = config;
   const machineWith = (
     input: string,
     onChunk: ((chunk: TurnChunk) => void) | undefined,
@@ -800,14 +787,9 @@ function definedAgent<T extends AnyToolDef, D = never>(
       payloadOf: promptOf,
       loadMessages: messagesOf(tools.partsOf, config.media),
       toolOf: tools.toolOf,
-      // The per-tool timeout / retry knob (#117). The lid grows no option for
-      // it: the policy is declared on the `tool()` that needs it, and the
-      // router is what carries it down to the reducer that runs it.
-      toolResilienceOf: tools.resilienceOf,
-      // The BRAIN-call ladder (#146), which does grow one, because a bare
-      // `model` function has nowhere else to declare it. Forwarded only when
-      // set, so an omitted lid option leaves `AgentConfigCore.retry` unset
-      // and the brain call unbackedoff, byte for byte as before.
+      // The BRAIN-call ladder (#146). Forwarded only when set, so an omitted
+      // lid option leaves `AgentConfigCore.retry` unset and the brain call
+      // unbackedoff, byte for byte as before.
       ...(config.retry !== undefined ? { retry: config.retry } : {}),
       // Forwarded only when set, for the same reason: an omitted knob leaves
       // `AgentConfigCore.toolConcurrency` unset and the fan-out at its serial
@@ -872,9 +854,6 @@ function definedAgent<T extends AnyToolDef, D = never>(
             }),
     } as unknown as RunOptionsOf<T, D>);
     if (onEvent !== undefined) forwardEvents(handle, onEvent);
-    if (onToolError !== undefined) {
-      forwardLadderErrors(handle, router, onToolError);
-    }
     const begin = (booted: DefinedAgentState<T, D>) => {
       const at = clock();
       return isMidRun(booted)
@@ -900,7 +879,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
     machine,
     run: drive,
     with: (overlay) =>
-      definedAgent(config, wiring, [...overlays, overlay.interpret]),
+      definedAgent(config, tools, [...overlays, overlay.interpret]),
   };
 }
 
@@ -1352,66 +1331,6 @@ function forwardEvents<T extends AnyToolDef, D = never>(
 }
 
 /**
- * Deliver a LADDERED call's one failure to `onToolError` (#117 meeting #115).
- *
- * `withToolErrorHook` below wraps interpret, and that is the right seam for a
- * call nothing else owns — but a tool declaring `timeoutMs` or `retry` settles
- * once per ATTEMPT there, and the attempts a ladder absorbs are not failures the
- * run produced: the model is shown none of them, and neither is the host. The
- * call's real ending is minted by the reducer (a timeout has no handler settle
- * at all — the call is over while its attempt is still running), so it is
- * readable only off the fold.
- *
- * So the two seams SPLIT on one question, `resilienceOf(call) !== null`, and
- * every call is announced by exactly one of them. That is what makes
- * once-per-call structural rather than a filter the caller writes: a laddered
- * call is silent at interpret and announced here, a bare call the other way
- * round, and neither can announce the other's.
- *
- * The cost is that a laddered call's failure is read AFTER its fold rather than
- * before it — there is nothing earlier to read. The two other clauses hold
- * unchanged: once per settled call (`fired`), and never re-announced on resume,
- * because the boot/start transition seeds `fired` with every record the `Store`
- * handed back and folds none of its own.
- */
-function forwardLadderErrors<T extends AnyToolDef, D = never>(
-  handle: BootingRuntime<
-    DefinedAgentState<T, D>,
-    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
-    DefinedAgentEvent<T>
-  >,
-  router: ToolRouter<T>,
-  onToolError: NonNullable<DefineAgentConfig<T, D>["onToolError"]>,
-): void {
-  const fired = new Set<string>();
-  handle.observe((msg, state) => {
-    // `agent_start` and `agent_boot` are the run's first transition and fold no
-    // tool record of their own, so every record visible under one is history a
-    // `Store` handed back. Reading the Msg rather than "is this the first call"
-    // is what makes that a stated invariant instead of an assumed one.
-    const seeding =
-      msg._tag === MsgType.AgentStart || msg._tag === MsgType.AgentBoot;
-    for (const record of state.conversation?.toolRecords ?? []) {
-      const { outcome, call } = record;
-      if (outcome.kind !== "error") continue;
-      if (fired.has(call.callId)) continue;
-      fired.add(call.callId);
-      if (seeding) continue;
-      // A call no ladder owns was announced at the interpret boundary already.
-      if (router.resilienceOf(call) === null) continue;
-      void Promise.resolve(
-        onToolError(outcome as ToolFailureOf<T>, {
-          callId: call.callId,
-          name: call.name,
-        }),
-      ).catch((err: unknown) => {
-        console.warn("@demlik/tea: a run's onToolError hook threw", err);
-      });
-    }
-  });
-}
-
-/**
  * The router with the consumer's `onToolError` spliced into every interpret
  * handler — the same router, one seam wider.
  *
@@ -1427,12 +1346,6 @@ function forwardLadderErrors<T extends AnyToolDef, D = never>(
  *
  * `tool_rejected` is wrapped like any other handler, so `unknown_tool` and
  * `malformed_args` reach the hook exactly as a tool's own failure does.
- *
- * A LADDERED call is the one thing this seam stays silent about, because here it
- * is one settle per ATTEMPT and the absorbed ones are not failures the run
- * produced. `forwardLadderErrors` above announces those calls off the fold
- * instead; the two seams split on `resilienceOf` and every call belongs to
- * exactly one.
  */
 function withToolErrorHook<T extends AnyToolDef>(
   router: ToolRouter<T>,
@@ -1453,9 +1366,6 @@ function withToolErrorHook<T extends AnyToolDef>(
       if (typeof msg !== "object" || msg === null) return returned;
       const settled = router.outcomeOf(msg as { readonly _tag: string });
       if (settled === null || settled.outcome.kind === "ok") return returned;
-      // A laddered call is announced off its fold, once, by
-      // `forwardLadderErrors` — never per attempt from here.
-      if (ownedByLadder(router, cmd, settled.callId)) return returned;
       try {
         await onToolError(settled.outcome as ToolFailureOf<T>, {
           callId: settled.callId,
@@ -1471,21 +1381,6 @@ function withToolErrorHook<T extends AnyToolDef>(
     ...router,
     interpret: wrapped as unknown as ToolRouter<T>["interpret"],
   };
-}
-
-/**
- * Whether a ladder owns the call this Cmd is an attempt of — the one question
- * the two `onToolError` seams split on. Read off the same `resilienceOf` the
- * reducer runs the ladder from, so the two can never disagree about who
- * announces a call. A `tool_rejected` names no declared tool, so it is never
- * laddered and always announced at the interpret boundary. PURE.
- */
-function ownedByLadder<T extends AnyToolDef>(
-  router: ToolRouter<T>,
-  cmd: { readonly _tag: string },
-  callId: string,
-): boolean {
-  return router.resilienceOf({ name: cmd._tag, callId, args: {} }) !== null;
 }
 
 /**

@@ -329,23 +329,16 @@ describe("retain.toolResult", () => {
 });
 
 describe("retain through defineAgent", () => {
-  it("a retried tool is projected once, and the next prompt reads only the projection", async () => {
-    let attempts = 0;
+  it("a tool result is projected once, and the next prompt reads only the projection", async () => {
     const look = tool(
       "look",
       {
-        description: "reads the screen, failing the first time",
+        description: "reads the screen",
         input: z.object({}),
         ok: z.object({ screen: z.string().nullable(), note: z.string() }),
-        err: ["busy"],
-        retry: RETRY,
+        err: [],
       },
-      async (_input, _ctx, { ok, fail }) => {
-        attempts += 1;
-        return attempts === 1
-          ? fail({ _tag: "busy" })
-          : ok({ screen: "SCREEN", note: "looked" });
-      },
+      async (_input, _ctx, { ok }) => ok({ screen: "SCREEN", note: "looked" }),
     );
     const seen: (readonly AgentMessage[])[] = [];
     const turns: AgentTurn[] = [
@@ -387,7 +380,6 @@ describe("retain through defineAgent", () => {
     const final = await agent.run("go", { store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
-    expect(attempts).toBe(2);
     expect(rows).toBe(1);
     expect(final.domain).toEqual({ screen: "SCREEN" });
     expect(steps.filter((e) => e._tag === "tool")).toEqual([

@@ -497,8 +497,6 @@ failed call, and its `outcome` is typed from *this agent's* tools. Add it to the
 +      case "malformed_result":
 +      case "unknown_tool":
 +      case "malformed_args":
-+      case "timeout":
-+      case "retry_exhausted":
 +        return console.log(`note: ${name} failed with ${outcome._tag}`);
 +      default: {
 +        const unhandled: never = outcome;
@@ -509,9 +507,9 @@ failed call, and its `outcome` is typed from *this agent's* tools. Add it to the
  });
 ```
 
-Six tags you never declared ride beside your one. They are not optional and they
+Four tags you never declared ride beside your one. They are not optional and they
 are not hypothetical: [Handle a tool
-failure](../how-to/handle-a-tool-failure.md#the-six-failures-you-did-not-declare)
+failure](../how-to/handle-a-tool-failure.md#the-four-failures-you-did-not-declare)
 has the one table that says what mints each. The `default` arm is
 the whole trick — `outcome` is narrowed to what no `case` above claimed, and
 assigning it to `never` compiles only when that is nothing.
