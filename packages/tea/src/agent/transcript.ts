@@ -13,7 +13,7 @@
  * So this is a COLLECTOR over the event stream that already exists, not a knob
  * on the Model. Nothing here is durable, nothing here is written to a `Store`,
  * and a run with a collector attached is byte for byte the run it was without
- * one — the same reason `onChunk` rides a side channel rather than state.
+ * one.
  *
  *   const t = transcript<ToolResult<typeof tools>>();
  *   const final = await agent.run(input, { store, onEvent: t.onEvent });

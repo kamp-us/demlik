@@ -176,7 +176,7 @@ prompt requires a new run. See [ADR 0004](https://github.com/kamp-us/demlik/blob
 At `phase: "done"`, the Model retains the run slice and final `output`.
 `conversation` becomes `null`, so the stored Model is not a full transcript archive.
 
-[`transcript()`](../how-to/show-a-run-in-progress.md#4-keep-the-whole-transcript-with-transcript)
+[`transcript()`](../how-to/show-a-run-in-progress.md#3-keep-the-whole-transcript-with-transcript)
 collects turns from the event stream. A collector attached after a restart
 needs the saved conversation as its seed to include earlier turns.
 

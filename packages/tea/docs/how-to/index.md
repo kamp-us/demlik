@@ -62,8 +62,7 @@ guides use are each defined in the [glossary](../glossary.md).
 - [Show a run's progress while it runs](./show-a-run-in-progress.md) — pass
   `onEvent` to `agent.run` and observe each model call and [tool](../glossary.md#tool) call start and
   settle, and the run's one `RunDone`, as the run produces them, instead of
-  waiting on the one promise that resolves at the end, and `onChunk` for the
-  token deltas below a turn.
+  waiting on the one promise that resolves at the end.
 - [Trace an agent run in Langfuse](./trace-an-agent-run-in-langfuse.md) — hand
   `traceAgent` from `@demlik/tea/otel` a tracer whose provider exports through
   `LangfuseSpanProcessor`, and every run lands as one trace — a run span, a
@@ -77,7 +76,7 @@ guides use are each defined in the [glossary](../glossary.md).
 
 - [Supply the agent's model](./supply-the-agents-model.md) — the contract tea's
   model function, `async (messages) => AgentTurn`, holds you to (`toolCalls`, the `provider`
-  round-trip, the `async` requirement, the streaming arity form), and one
+  round-trip, the `async` requirement), and one
   adapter over the `openai` SDK that reaches every provider behind an
   OpenAI-compatible endpoint such as Cloudflare AI Gateway or OpenRouter.
 

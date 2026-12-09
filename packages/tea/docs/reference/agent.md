@@ -20,7 +20,7 @@ These are the ones to read first:
 | [`ToolOutcome`](#ToolOutcome) | Read what a settled call hands back, whether it succeeded or failed. |
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 
-## Exports (132)
+## Exports (127)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -78,7 +78,6 @@ These are the ones to read first:
 | [`DefinedAgentEvent`](#DefinedAgentEvent) | Type | experimental | One lifecycle event a defined agent's run emits — AgentEvent with the tool results typed against this agent's own tool set. |
 | [`DefinedAgentInterpret`](#DefinedAgentInterpret) | Type | experimental | The interpret table of the machine `defineAgent` wired: one cell per DefinedAgentCmd, keyed by its `_tag` — a tool's own Cmd type, the router's `tool_rejected`, and the agent-owned brain call. |
 | [`DefinedAgentMachine`](#DefinedAgentMachine) | Type | experimental | The wired machine `defineAgent` builds per `input`. |
-| [`DefinedAgentModel`](#DefinedAgentModel) | Type | experimental | The brain a defined agent runs, in either of its two shapes: - `async (messages) => turn` — the plain port, and the common path. |
 | [`DefinedAgentMsg`](#DefinedAgentMsg) | Type | experimental | The Msg union a defined agent's machine folds. |
 | [`DefinedAgentOverlay`](#DefinedAgentOverlay) | Interface | experimental | What `defineAgent(cfg).with(...)` takes — the one documented wrap point over the machine the lid built. |
 | [`DefinedAgentResolvedState`](#DefinedAgentResolvedState) | Type | experimental | The Model `run` RESOLVES with — DefinedAgentState whose `run` slice is narrowed to the ended phases (EndedRun). |
@@ -95,7 +94,6 @@ These are the ones to read first:
 | [`isAgentTurn`](#isAgentTurn) | Function | experimental | Narrow an unknown to an `AgentTurn` — the runtime witness for tea's own structured-output type. |
 | [`isCompactionSummary`](#isCompactionSummary) | Function | experimental | Narrow an unknown to a CompactionSummary — the runtime witness for the compaction call's structured output. |
 | [`isReservedToolName`](#isReservedToolName) | Function | experimental | Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. |
-| [`isStreamingModel`](#isStreamingModel) | Function | experimental | Whether a model port wants the ModelStream — read off its declared arity, which is the mark JavaScript already carries. |
 | [`isTurnUsage`](#isTurnUsage) | Function | experimental | Narrow an unknown to a TurnUsage — the two required counts present, and each optional one either absent or a count too. |
 | [`LlmCall`](#LlmCall) | Interface | experimental | One LLM call request — the resilient-call `input` for this module, carried on the `resilient_run` Cmd as plain data — no closures, so it survives persistence and replay. |
 | [`LlmErr`](#LlmErr) | Interface | experimental | The typed failure variant — every failure path surfaces this, tagged by purpose. |
@@ -107,7 +105,6 @@ These are the ones to read first:
 | [`MediaSource`](#MediaSource) | Type | experimental | Inline content, a URL, or a blob the model adapter resolves before sending. |
 | [`MessageContent`](#MessageContent) | Type | experimental | A message's content: a plain string, or a list of parts. |
 | [`MissingAgentDomainError`](#MissingAgentDomainError) | Class | experimental | Thrown when an agent configured with a `domain` meets a Model that is mid-run and has no domain slice — a save from before the domain was configured. |
-| [`ModelStream`](#ModelStream) | Interface | experimental | The side channel a StreamingModel writes its deltas to — the second argument of the streaming port. |
 | [`Nudge`](#Nudge) | Interface | experimental | Feedback answering the empty model turn at index `turn` in the conversation. |
 | [`omitMedia`](#omitMedia) | Function | experimental | The parts with every image and file replaced by a text placeholder — what a summarizer is handed, since the summary is text and cannot carry the pixels forward. |
 | [`PlainModel`](#PlainModel) | Type | experimental | The plain-function model port — the common path. |
@@ -119,7 +116,6 @@ These are the ones to read first:
 | [`RunFailure`](#RunFailure) | Type | experimental | Why a run terminated as `failed`: the no-progress watchdog fired (`onDeadline`). |
 | [`Schema`](#Schema) | Interface | experimental | The minimal structured-output schema contract: `parse(unknown) => T`, the zod-style call `decode` uses to validate the model's output before it settles `resilient_run_ok`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
-| [`StreamingModel`](#StreamingModel) | Type | experimental | The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`. |
 | [`TaggedFailure`](#TaggedFailure) | Type | experimental | The failure arm typed against a KNOWN tag union — `{ kind, reason }` beside each arm of `E`, distributed, so a `switch` on `_tag` narrows the payload and an unhandled tag is a compile error. |
 | [`TextPart`](#TextPart) | Interface | experimental | A run of text. |
 | [`tool`](#tool) | Function | experimental | Declare one tool the model may call — its name, the schemas for its arguments and result, the failures it may return and the handler that runs it — and get back a `Cmd<T, Ok, E>` definition, whose `Ok` is what `ok` parses and whose `E` is the `err` tag union, that you pass to `toolRouter` or `defineAgent`. |
@@ -154,7 +150,6 @@ These are the ones to read first:
 | [`TranscriptSeed`](#TranscriptSeed) | Interface | experimental | The Model a resumed collector starts from — structural on purpose, so any agent state (`DefinedAgentState<T>`, `AgentState<…>`) satisfies it without this module importing the lid, and a bare `{ conversation }` object works in a test. |
 | [`TranscriptSnapshot`](#TranscriptSnapshot) | Interface | experimental | What a collector holds right now — a plain, immutable read. |
 | [`TranscriptToolResult`](#TranscriptToolResult) | Interface | experimental | One tool call the run settled OK, as the transcript keeps it — the `callId` and the result, which is exactly what the `ToolSettled` event carries. |
-| [`TurnChunk`](#TurnChunk) | Interface | experimental | One partial piece of a turn the model is still producing — a token delta, as the provider emitted it. |
 | [`TurnUsage`](#TurnUsage) | Interface | experimental | The token usage a provider reported for one model call, in the provider's own counts. |
 
 ## Declarations
@@ -1039,8 +1034,12 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
       readonly floor: number;
     };
   };
-  /** The brain — either DefinedAgentModel shape. */
-  readonly model: DefinedAgentModel;
+  /**
+   * The brain: `async (messages) => turn`. The turn it resolves is what the
+   * reducer folds, and it is validated as an `AgentTurn` first, so a malformed
+   * turn is the run's `llm` failure, not a throw.
+   */
+  readonly model: PlainModel<AgentMessage, AgentTurn>;
   /**
    * Observe a tool call that failed, typed against THIS agent's tools: the
    * outcome is `{ kind: "error", _tag, …payload, reason }` over
@@ -1224,14 +1223,6 @@ type DefinedAgentInterpret<T extends AnyToolDef> = Interpret<DefinedAgentMsg<T>,
 type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<DefinedAgentState<T, D>, DefinedAgentMsg<T>, DefinedAgentCmd<T>, deadline.Subs, DefinedAgentCtx<T>>
 ```
 
-<a id="DefinedAgentModel"></a>
-
-### `DefinedAgentModel`
-
-```ts
-type DefinedAgentModel = PlainModel<AgentMessage, AgentTurn> | StreamingModel<AgentMessage, AgentTurn>
-```
-
 <a id="DefinedAgentMsg"></a>
 
 ### `DefinedAgentMsg`
@@ -1266,27 +1257,6 @@ type DefinedAgentResolvedState<T extends AnyToolDef, D = never> = Omit<DefinedAg
 type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<DefinedAgentCtx<T>> & StoreAndOnError<DefinedAgentState<T, D>> & {
   /** The clock that stamps `at`. Omit → `Date.now`. */
   readonly clock?: () => number;
-  /**
-   * Observe the token deltas of the turn being produced right now — the
-   * granularity below `onEvent`'s. Wired only when the configured `model` is
-   * the streaming shape (`async (messages, { onChunk }) => turn`); a plain
-   * model has no deltas to give, so passing this beside one is silent.
-   *
-   * Chunks ride a SIDE CHANNEL, never state. They are not projected off
-   * transitions like an AgentEvent is, because nothing about a chunk is
-   * a transition: it is never journaled, never written to the `Store`, and
-   * never folded into the Model. That is the whole rule this option obeys — a
-   * delta that has not settled is not an outcome, so a run that dies mid-turn
-   * loses its chunks and resumes from the last SETTLED turn, and a resumed run
-   * re-emits nothing it did not itself re-produce.
-   *
-   * The listener is CONTAINED exactly as `onEvent`'s is: a throw is caught and
-   * warned, never allowed to fail the model call it fired from.
-   *
-   * Omit → the streaming model is still invoked in its streaming shape, with a
-   * sink that drops every chunk.
-   */
-  readonly onChunk?: (chunk: TurnChunk) => void;
   /**
    * Observe the run's turn-level lifecycle events — `TurnSettled`,
    * `ToolSettled`, `RunDone` — in the order the kernel settles them. This is
@@ -1443,14 +1413,6 @@ function isCompactionSummary(value: unknown): value is CompactionSummary
 function isReservedToolName(name: string): name is ReservedToolName
 ```
 
-<a id="isStreamingModel"></a>
-
-### `isStreamingModel`
-
-```ts
-function isStreamingModel(model: (...args: never[]) => unknown): boolean
-```
-
 <a id="isTurnUsage"></a>
 
 ### `isTurnUsage`
@@ -1563,17 +1525,6 @@ class MissingAgentDomainError extends Error {
   readonly _tag: "MissingAgentDomainError";
   readonly name: "MissingAgentDomainError";
   readonly runId: string | null;
-}
-```
-
-<a id="ModelStream"></a>
-
-### `ModelStream`
-
-```ts
-interface ModelStream {
-  /** Hand one delta to whoever is watching this run. */
-  readonly onChunk: (chunk: TurnChunk) => void;
 }
 ```
 
@@ -1693,14 +1644,6 @@ interface Schema<T> {
 
 ```ts
 function status<R>(s: AgentState<R>): AgentStatus
-```
-
-<a id="StreamingModel"></a>
-
-### `StreamingModel`
-
-```ts
-type StreamingModel<Msg, T = unknown> = (messages: readonly Msg[], stream: ModelStream) => Promise<T>
 ```
 
 <a id="TaggedFailure"></a>
@@ -2109,17 +2052,6 @@ interface TranscriptSnapshot<R> {
 interface TranscriptToolResult<R> {
   readonly callId: string;
   readonly result: R;
-}
-```
-
-<a id="TurnChunk"></a>
-
-### `TurnChunk`
-
-```ts
-interface TurnChunk {
-  /** The text delta this chunk adds to the turn's `content`. */
-  readonly text: string;
 }
 ```
 

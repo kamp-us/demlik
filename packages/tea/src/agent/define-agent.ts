@@ -61,14 +61,10 @@ import {
   type AgentTurn,
   type Conversation,
   type DomainRequired,
-  isStreamingModel,
-  type ModelStream,
-  type StreamingModel,
   status,
   type ToolCall,
   type ToolOutcome,
   type ToolRecord,
-  type TurnChunk,
 } from "./types";
 
 // ===========================================================================
@@ -227,27 +223,6 @@ type RunOptionsOf<T extends AnyToolDef, D = never> = Parameters<
 >[1];
 
 /**
- * The brain a defined agent runs, in either of its two shapes:
- *
- *   - `async (messages) => turn` — the plain port, and the common path.
- *   - `async (messages, { onChunk }) => turn` — the same call, plus a side
- *     channel it may write token deltas to while the turn is in flight.
- *
- * `defineAgent` takes one field for both and tells them apart by arity
- * (`isStreamingModel`), so there is no config flag saying which you passed and
- * no way for that flag to disagree with the function. Whichever shape you
- * write, the run's Model is the same: the turn it RESOLVES is what the reducer
- * folds, and the deltas end at the `onChunk` run option (see
- * {@link DefinedAgentRunOptions}).
- *
- * Both members are unions of one signature so a model written inline still gets
- * its `messages` parameter typed from the config field.
- */
-export type DefinedAgentModel =
-  | PlainModel<AgentMessage, AgentTurn>
-  | StreamingModel<AgentMessage, AgentTurn>;
-
-/**
  * What `defineAgent` takes: the model, the tools and the instructions, plus the
  * four optional guards that stop a run — `maxTurns`, `deadlineMs`,
  * `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff
@@ -260,8 +235,12 @@ export type DefinedAgentModel =
  * which says how many of a turn's tool calls go out at once.
  */
 export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
-  /** The brain — either {@link DefinedAgentModel} shape. */
-  readonly model: DefinedAgentModel;
+  /**
+   * The brain: `async (messages) => turn`. The turn it resolves is what the
+   * reducer folds, and it is validated as an `AgentTurn` first, so a malformed
+   * turn is the run's `llm` failure, not a throw.
+   */
+  readonly model: PlainModel<AgentMessage, AgentTurn>;
   /** The `tool()`s the model may call. */
   readonly tools: readonly T[];
   /**
@@ -585,27 +564,6 @@ export type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<
      */
     readonly onEvent?: (event: DefinedAgentEvent<T>) => void;
     /**
-     * Observe the token deltas of the turn being produced right now — the
-     * granularity below `onEvent`'s. Wired only when the configured `model` is
-     * the streaming shape (`async (messages, { onChunk }) => turn`); a plain
-     * model has no deltas to give, so passing this beside one is silent.
-     *
-     * Chunks ride a SIDE CHANNEL, never state. They are not projected off
-     * transitions like an {@link AgentEvent} is, because nothing about a chunk is
-     * a transition: it is never journaled, never written to the `Store`, and
-     * never folded into the Model. That is the whole rule this option obeys — a
-     * delta that has not settled is not an outcome, so a run that dies mid-turn
-     * loses its chunks and resumes from the last SETTLED turn, and a resumed run
-     * re-emits nothing it did not itself re-produce.
-     *
-     * The listener is CONTAINED exactly as `onEvent`'s is: a throw is caught and
-     * warned, never allowed to fail the model call it fired from.
-     *
-     * Omit → the streaming model is still invoked in its streaming shape, with a
-     * sink that drops every chunk.
-     */
-    readonly onChunk?: (chunk: TurnChunk) => void;
-    /**
      * Stop the run from outside — the stop button's seam. On abort the run settles
      * on a CANCELLED terminal Model and `run` RESOLVES with it; it does not reject,
      * and no `DriveFailedError` is thrown. Read the outcome with `status(state)`,
@@ -781,13 +739,16 @@ function definedAgent<T extends AnyToolDef, D = never>(
 ): DefinedAgent<T, D> {
   const machineWith = (
     input: string,
-    onChunk: ((chunk: TurnChunk) => void) | undefined,
     clock: () => number,
   ): DefinedAgentWired<T, D> => {
-    const brain = brainOf(config.model, onChunk);
     const fields: LidCoreFields<T, D> = {
       input,
-      model: brain,
+      // `createAgent` also takes a model factory and tells the two apart by the
+      // `async` tag, and a `defineAgent` model is never a factory — so wrapping
+      // it means a function that returns a promise without being declared
+      // `async` still runs.
+      model: async (messages: readonly AgentMessage[]) =>
+        config.model(messages),
       instructions: config.instructions,
       payloadOf: promptOf,
       loadMessages: messagesOf(tools.partsOf, config.media),
@@ -824,16 +785,14 @@ function definedAgent<T extends AnyToolDef, D = never>(
     }).toMachine({ clock }) as unknown as DefinedAgentWired<T, D>;
     return overlaid(agent, overlays);
   };
-  // The public way down carries no chunk sink: `machine(input)` is handed to
-  // the raw kernel by a caller who has no run options to read one from.
   const machine = (input: string): DefinedAgentWired<T, D> =>
-    machineWith(input, undefined, () => Date.now());
+    machineWith(input, () => Date.now());
   const drive: DefinedAgent<T, D>["run"] = (input, ...[opts = noHost<T>()]) => {
-    const { onEvent, onChunk } = opts;
+    const { onEvent } = opts;
     // No listener → no projector, so an omitted `onEvent` leaves the run the
     // kernel wiring it always had.
     const clock = opts.clock ?? Date.now;
-    const wired = machineWith(input, onChunk, clock);
+    const wired = machineWith(input, clock);
     // The `interpret` table is checked where it is built; over the generic `T`
     // TS defers `run`'s conditional `InterpretArg` and cannot relate the two, so
     // the options are read at `run`'s own parameter type.
@@ -923,58 +882,6 @@ function overlaid<T extends AnyToolDef, D = never>(
 // ===========================================================================
 // The named parts `defineAgent` composes.
 // ===========================================================================
-
-/**
- * The `ModelPort` `createAgent` is configured with, for either model shape.
- *
- * Both are wrapped in an `async` one-argument function. `createAgent` also
- * takes a model factory and tells the two apart by the `async` tag, and a
- * `defineAgent` model is never a factory — so wrapping it means a function that
- * returns a promise without being declared `async` still runs. A streaming
- * model's wrapper binds this run's sink, which is what makes the sink per-run
- * while `model` stays per-agent.
- *
- * The wrapper resolves whatever the streaming model resolves and adds nothing:
- * the turn still meets `agentTurnSchema` at the same seam, so the settled turn
- * — and therefore the Model — cannot depend on whether anyone watched.
- */
-function brainOf(
-  model: DefinedAgentModel,
-  onChunk: ((chunk: TurnChunk) => void) | undefined,
-): PlainModel<AgentMessage, AgentTurn> {
-  if (!isStreamingModel(model)) {
-    const plain = model as PlainModel<AgentMessage, AgentTurn>;
-    return async (messages) => plain(messages);
-  }
-  const streaming = model as StreamingModel<AgentMessage, AgentTurn>;
-  const stream: ModelStream = {
-    onChunk: onChunk === undefined ? dropChunk : contained("onChunk", onChunk),
-  };
-  return async (messages) => streaming(messages, stream);
-}
-
-/** The sink a streaming model gets when nobody is watching. PURE. */
-function dropChunk(): void {}
-
-/**
- * A caller's listener, wrapped so its defects stay its own: a throw is warned
- * about and swallowed rather than propagated into the run that fired it.
- *
- * The run's contract must not depend on the listener's. For `onEvent` the
- * runtime's own fanout is throw-isolated but routes to `OnError`, whose default
- * re-throws on a fresh macrotask; for `onChunk` there is no fanout at all — the
- * sink is called straight from the adapter, so an escaping throw would reject
- * the model call and settle a `resilient_run_err` for a defect in a progress bar.
- */
-function contained<E>(what: string, listener: (event: E) => void) {
-  return (event: E): void => {
-    try {
-      listener(event);
-    } catch (err) {
-      console.warn(`@demlik/tea: a run's ${what} listener threw`, err);
-    }
-  };
-}
 
 /**
  * The `createAgent` config `defineAgent` builds, apart from the compaction
@@ -1303,9 +1210,11 @@ function noHost<T extends AnyToolDef>(): DefinedAgentRunOptions<T> {
 /**
  * Forward the runtime's semantic events to the caller's `onEvent`, CONTAINED.
  *
- * `defineAgent` owns the containment (see {@link contained}): a throwing
- * listener is warned about and the run goes on to its terminal Model, so
- * `run`'s contract does not depend on the listener's.
+ * `defineAgent` owns the containment: a throwing listener is warned about and
+ * swallowed rather than propagated, and the run goes on to its terminal Model,
+ * so `run`'s contract does not depend on the listener's. The runtime's own
+ * fanout is throw-isolated but routes to `OnError`, whose default re-throws on a
+ * fresh macrotask.
  *
  * Ordering is the kernel's: one handler per type, all attached before the
  * drive's first dispatch, so events arrive in the order the projector emits
@@ -1320,7 +1229,13 @@ function forwardEvents<T extends AnyToolDef, D = never>(
   >,
   onEvent: (event: DefinedAgentEvent<T>) => void,
 ): void {
-  const deliver = contained("onEvent", onEvent);
+  const deliver = (event: DefinedAgentEvent<T>): void => {
+    try {
+      onEvent(event);
+    } catch (err) {
+      console.warn("@demlik/tea: a run's onEvent listener threw", err);
+    }
+  };
   for (const type of AGENT_EVENT_TYPES) {
     handle.on(type, deliver);
   }

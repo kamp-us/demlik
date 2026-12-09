@@ -8,7 +8,7 @@
  *
  * So every `ts` block on the page lives HERE, as real TypeScript in the test
  * program (`tsconfig.test.json`, gated in CI as `typecheck:test`), and the
- * tests below assert the page shows each `#region` verbatim. Both adapters are
+ * tests below assert the page shows each `#region` verbatim. The adapter is
  * then driven against a stubbed `fetch`, so the chat-completions mapping is
  * proven to run, and a model is checked to run whether or not it is `async`.
  *
@@ -262,64 +262,6 @@ function urlOf(mediaType: string, source: ResolvedMediaSource): string {
 }
 // #endregion model
 
-// #region streaming
-import type { ModelStream } from "@demlik/tea/agent";
-
-/**
- * The same adapter on tea's streaming port, `(messages, { onChunk }) => turn`.
- * Text deltas go to `onChunk` as they arrive; tool-call fragments are joined
- * by their `index`; the promise resolves the settled turn, which is the only
- * thing tea folds into the Model.
- */
-export function openaiCompatibleStreaming(
-  endpoint: Endpoint,
-  tools: readonly AnyToolDef[],
-  readMedia: Parameters<typeof resolveMediaParts>[1],
-) {
-  const client = new OpenAI({
-    baseURL: endpoint.baseURL,
-    apiKey: endpoint.apiKey,
-  });
-  const declared = declaredTools(tools);
-  return async (
-    messages: readonly AgentMessage[],
-    { onChunk }: ModelStream,
-  ): Promise<AgentTurn> => {
-    const stream = await client.chat.completions.create({
-      model: endpoint.model,
-      messages: await toParams(messages, readMedia),
-      tools: declared,
-      stream: true,
-    });
-    let content = "";
-    const calls: { id: string; name: string; json: string }[] = [];
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        content += delta.content;
-        onChunk({ text: delta.content });
-      }
-      for (const part of delta?.tool_calls ?? []) {
-        calls[part.index] ??= { id: "", name: "", json: "" };
-        const call = calls[part.index];
-        if (call === undefined) continue;
-        if (part.id) call.id = part.id;
-        if (part.function?.name) call.name = part.function.name;
-        call.json += part.function?.arguments ?? "";
-      }
-    }
-    return {
-      content,
-      toolCalls: calls.map((c) => ({
-        callId: c.id,
-        name: c.name,
-        args: argsOf(c.json),
-      })),
-    };
-  };
-}
-// #endregion streaming
-
 /** The tutorial's `note` tool, so the wiring block below compiles as shown. */
 const note = tool(
   "note",
@@ -396,29 +338,12 @@ const json = (body: unknown): Response =>
     headers: { "content-type": "application/json" },
   });
 
-const sse = (chunks: readonly unknown[]): Response =>
-  new Response(
-    [
-      ...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`),
-      "data: [DONE]\n\n",
-    ].join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
-
 const completion = (message: Record<string, unknown>) => ({
   id: "c1",
   object: "chat.completion",
   created: 0,
   model: "openai/gpt-5",
   choices: [{ index: 0, finish_reason: "stop", message }],
-});
-
-const chunk = (delta: Record<string, unknown>) => ({
-  id: "c1",
-  object: "chat.completion.chunk",
-  created: 0,
-  model: "openai/gpt-5",
-  choices: [{ index: 0, finish_reason: null, delta }],
 });
 
 afterEach(() => {
@@ -431,7 +356,7 @@ afterAll(() => {
 
 describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
   it("shows every compiled region verbatim, so the recipe cannot rot", async () => {
-    await expectPageMirrors(page, ["model", "streaming", "wire"].map(region), {
+    await expectPageMirrors(page, ["model", "wire"].map(region), {
       only: true,
     });
   });
@@ -738,41 +663,6 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
     expect(sent.startsWith("http")).toBe(false);
     expect(sent).toBe("data:application/pdf;base64,AQID");
     expect(image?.image_url?.url).toBe(png);
-  });
-
-  it("streams text to onChunk and joins tool-call fragments by index", async () => {
-    stubFetch(() =>
-      sse([
-        chunk({ role: "assistant", content: "Sav" }),
-        chunk({ content: "ing." }),
-        chunk({
-          tool_calls: [
-            {
-              index: 0,
-              id: "call_1",
-              type: "function",
-              function: { name: "note", arguments: '{"te' },
-            },
-          ],
-        }),
-        chunk({
-          tool_calls: [{ index: 0, function: { arguments: 'xt":"red"}' } }],
-        }),
-      ]),
-    );
-    const deltas: string[] = [];
-    const turn = await openaiCompatibleStreaming(
-      ENDPOINT,
-      [note],
-      noMedia,
-    )([{ role: "user", content: "go" }], {
-      onChunk: (c) => deltas.push(c.text),
-    });
-    expect(deltas).toEqual(["Sav", "ing."]);
-    expect(turn).toEqual({
-      content: "Saving.",
-      toolCalls: [{ callId: "call_1", name: "note", args: { text: "red" } }],
-    });
   });
 
   it.each([

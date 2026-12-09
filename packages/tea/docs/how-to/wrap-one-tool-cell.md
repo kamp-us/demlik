@@ -120,7 +120,7 @@ throw is for the config that arrived as data.
 - **Watching failures** — `defineAgent`'s `onToolError` is the typed seam for
   that, and it fires once per failed call with the tag and payload. See
   [Handle a tool failure](./handle-a-tool-failure.md).
-- **Watching progress** — `onEvent` and `onChunk` on `run`. See
+- **Watching progress** — `onEvent` on `run`. See
   [Show a run's progress while it runs](./show-a-run-in-progress.md).
 
 Reach for `.with` when the thing you need is none of those and lives strictly
