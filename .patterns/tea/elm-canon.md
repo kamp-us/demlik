@@ -941,28 +941,7 @@ const store = memoryStore<Model>({ count: 0 });
 const runtime = run(machine, { ctx, store });
 ```
 
-### 3.5 Domain library: the work queue (`src/internal/work-queue/`)
-
-The work queue is **internal** — it ships on no subpath of its own; the module
-lives at `src/internal/work-queue/`, and what reaches a consumer of it reaches
-them through the compositions built on it. The design is still worth reading,
-because it is the shape every domain library on top of the substrate takes.
-
-A work queue is a near-universal substrate need, and this one is
-substrate-agnostic by construction: it takes a `Store<QueueItem<I, O>[]>`
-and exposes `enqueue`, `claimNext`, `markDone`, `markFailed`, etc.
-
-```ts
-const queue = createQueue<AuditInput, AuditId>(store);
-await queue.enqueue({ url: "...", journeyId: "..." });
-const next = await queue.claimNext();  // marks status = "running"
-await queue.markDone(next.id, ...);
-```
-
-The pure ops in `src/internal/work-queue/ops.ts` are testable in
-isolation; the adapter binds them to a Store.
-
-### 3.6 Inspector
+### 3.5 Inspector
 
 The inspector is the `@demlik/tea/devtools` subpath (React views on
 `@demlik/tea/devtools/react`). It reads only what tea already publishes, the way

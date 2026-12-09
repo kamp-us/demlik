@@ -59,7 +59,6 @@
     "src/do/presence.test.ts",
     "src/error-idiom.test.ts",
     "src/fold-msgs.test.ts",
-    "src/internal/idempotency/idempotent-intake/idempotent-intake.test.ts",
     "src/onerror-fanout.test.ts",
     "src/pure/import-graph.test.ts",
     "src/react/react.test.tsx",

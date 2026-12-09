@@ -455,9 +455,9 @@ interface DeferResumeHook<R> {
    * SETTLE-AND-ENQUEUE the posted result to resume OUT of the held request:
    * durably record it and schedule the compute (e.g. `ctx.storage.setAlarm` or a
    * queue) so a returning activation runs `engine.resume`. MUST return promptly —
-   * it never awaits the step compute. Called at most once per distinct `callId`
-   * (`stepHost` dedupes re-POSTs through `idempotent-intake` first), so a re-POST
-   * of the same step does not re-enqueue.
+   * it never awaits the step compute. Called for every post whose resume has not
+   * landed yet, one request of the run at a time, so a re-POST of the same step
+   * calls it again: it must be idempotent per `callId`.
    */
   enqueue(runId: string, posted: StepResult<R>): void | Promise<void>;
   /**
@@ -1264,7 +1264,7 @@ interface StepEngine<R, I, O> {
    * keeps for the run (a stop it recorded, say), acts on it (dispatches the run's
    * cancel Msg through its own runtime), and answers. `stepHost` owns only the
    * order and the short-circuit. A throw or a rejection propagates out of
-   * `handle` before the intake is touched, so the same result posted again is
+   * `handle` before the ledger is touched, so the same result posted again is
    * still new. It bounds this pull only: a step already started, or a stop that
    * arrives after the hook returned, is outside it, and a worker that runs queued
    * work later must check again. It runs inside the run's turn, so it must not
@@ -1286,8 +1286,8 @@ interface StepEngine<R, I, O> {
    * `await runtime.dispatch(settleMsg)` — dispatch drains the follow-up chain
    * by default, #50). `stepHost` calls it once per distinct `callId` of a run
    * for as long as this host instance lives, because it runs one request of a
-   * run at a time and dedupes a re-POST through `idempotent-intake` BEFORE
-   * calling this. A resume that throws or rejects does not count: the same
+   * run at a time and dedupes a re-POST through its settled-`callId` ledger
+   * BEFORE calling this. A resume that throws or rejects does not count: the same
    * `callId` posted again calls it again, so it must be safe to run twice. A
    * new host instance (an evicted object waking up) has an empty ledger and
    * settles a re-POST once more, which the durable checkpoint absorbs. On the

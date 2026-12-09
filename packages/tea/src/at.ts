@@ -7,7 +7,7 @@
 // "locate by findIndex, then use the element" pattern has to hand-collapse
 // `idx === -1 ? undefined : arr[idx]` to get an honest `T | undefined` and
 // early-out without a non-null assertion. That collapse (plus a justifying
-// comment) was re-derived at every such site (work-queue/ops). `at`
+// comment) was re-derived at every such site. `at`
 // owns the convention: pass the `findIndex` result straight in, branch on the
 // `undefined` it returns, and keep `idx` around for any subsequent splice.
 // ---------------------------------------------------------------------------
