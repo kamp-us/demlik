@@ -1,7 +1,7 @@
-import { type Cmd, defineMachine, type NoCtx } from "@demlik/tea";
-import { replayTrace } from "@demlik/tea/persistence";
 import { describe, expect, it } from "vitest";
-import { diffState, formatDiff, type StateChange } from "../src/state-diff";
+import { type Cmd, defineMachine, type NoCtx } from "../index";
+import { replayTrace } from "../persistence";
+import { diffState, formatDiff, type StateChange } from "./state-diff";
 
 describe("diffState", () => {
   it("returns [] for deeply-equal states", () => {

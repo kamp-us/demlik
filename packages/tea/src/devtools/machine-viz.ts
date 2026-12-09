@@ -24,7 +24,7 @@
  * — all pure by the invariants (same set `replay` is allowed to touch).
  */
 
-import { type Cmd, formOf, type Machine, type Sub } from "@demlik/tea";
+import { type Cmd, formOf, type Machine, type Sub } from "../index";
 import { safeId, safeLabel } from "./mermaid-id";
 
 // The sanitizers live in a dependency-free module and are re-exported here,

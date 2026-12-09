@@ -16,7 +16,12 @@
 // view (`./state-diff.tsx`) is the only React-touching layer.
 // ---------------------------------------------------------------------------
 
-import { indexPath, keyPath, typeOf, unionKeys } from "./state-walk";
+import {
+  indexPath,
+  keyPath,
+  typeOf,
+  unionKeys,
+} from "../internal/persistence/trace-replay/state-walk";
 
 /**
  * A single differing leaf value between two states.

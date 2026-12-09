@@ -1,12 +1,12 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// MERMAID SANITIZING — the two functions every drawing in this package shares.
+// MERMAID SANITIZING — the two functions every drawing here shares.
 //
 // Mermaid state ids must be identifier-safe, and a transition label must not
 // contain the characters that terminate it. A state name like
 // `human:cp-approval` breaks the diagram on both counts.
 //
 // So it lives here, in a module with NO imports, rather than inside
-// `machine-viz.ts`, which imports `formOf` from `@demlik/tea`: a future drawing
+// `machine-viz.ts`, which imports `formOf` from tea's core: a future drawing
 // must not acquire that dependency merely to sanitize a string.
 // ═══════════════════════════════════════════════════════════════════════════
 

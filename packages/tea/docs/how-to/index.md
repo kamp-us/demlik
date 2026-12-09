@@ -96,6 +96,10 @@ guides use are each defined in the [glossary](../glossary.md).
   Effect Schema with `arbSchemaGuidedSequence` from `@demlik/tea/testing/effect`,
   and read the smallest list that breaks it when a machine charges the wrong
   amount.
+- [Draw a machine, diff two States, and watch a run](./debug-a-machine.md) —
+  draw a machine as a Mermaid diagram with `toMermaid`, list every cell two
+  States differ at with `diffState`, and watch a run's Msgs in React with
+  `@demlik/tea/devtools/react`.
 
 ## Build an agent
 

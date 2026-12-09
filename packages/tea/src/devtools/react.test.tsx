@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { type Cmd, defineMachine, type NoCtx } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { MsgLog, StateInspector, useMsgHistory } from "../src/react/index";
+import { type Cmd, defineMachine, type NoCtx } from "../index";
+import { run } from "../promise";
+import { MsgLog, StateInspector, useMsgHistory } from "./react/index";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -39,7 +40,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   host = document.createElement("div");
-  document.body.append(host);
+  document.body.appendChild(host);
   root = createRoot(host);
 });
 afterEach(() => {

@@ -1,3 +1,4 @@
+import { copyFileSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 // One package, every host adapter. Each module is its own entry so subpath
@@ -22,6 +23,8 @@ export default defineConfig({
     "jev/index": "src/jev/index.ts",
     "agent/index": "src/agent/index.ts",
     "otel/index": "src/otel/index.ts",
+    "devtools/index": "src/devtools/index.ts",
+    "devtools/react/index": "src/devtools/react/index.ts",
   },
   format: ["esm"],
   dts: true,
@@ -33,4 +36,7 @@ export default defineConfig({
   target: "es2022",
   // Host runtime + node builtins are provided by the host, never bundled.
   external: [/^cloudflare:/, /^node:/],
+  // The devtools stylesheet is not a module: copy it beside the bundles.
+  onSuccess: async () =>
+    copyFileSync("src/devtools/styles.css", "dist/devtools/styles.css"),
 });

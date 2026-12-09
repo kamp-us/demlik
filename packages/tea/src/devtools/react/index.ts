@@ -1,7 +1,7 @@
 /**
  * @packageDocumentation
- * @demlik/tea-devtools/react — React views over a tea run. Import
- * `@demlik/tea-devtools/styles.css` once for their look.
+ * @demlik/tea/devtools/react — React views over a tea run. Import
+ * `@demlik/tea/devtools/styles.css` once for their look.
  *
  * - `useMsgHistory(runtime)` records every Msg the run folds, through its
  *   `observe`; `<MsgLog history>` lists them.

@@ -17,7 +17,9 @@
     "src/testing/index.ts",
     "src/testing/effect/index.ts",
     "src/testing/pbt/index.ts",
-    "src/otel/index.ts"
+    "src/otel/index.ts",
+    "src/devtools/index.ts",
+    "src/devtools/react/index.ts"
   ],
   "tsconfig": "tsconfig.json",
   "json": ".typedoc/model.json",

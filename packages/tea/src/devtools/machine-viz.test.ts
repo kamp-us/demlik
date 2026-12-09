@@ -1,6 +1,6 @@
-import { Cmd, defineMachine, type Sub } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
-import { toMermaid } from "../src/machine-viz";
+import { Cmd, defineMachine, type Sub } from "../index";
+import { toMermaid } from "./machine-viz";
 
 // ---------------------------------------------------------------------------
 // Transitions-form fixture: a traffic light. State is a discriminated union

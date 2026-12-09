@@ -51,6 +51,11 @@ const WORKSPACE_ROOT = resolve(PKG_ROOT, "../..");
  * `@opentelemetry/api`, an optional peer (#331): folding it into `./agent`
  * would make every agent consumer install OpenTelemetry.
  *
+ * `./devtools` is the debugging tools: a Mermaid drawing of a machine and a
+ * State diff. Their React views are `./devtools/react`, a subpath of its own so
+ * that drawing a machine never needs React, and `./devtools/styles.css` is their
+ * stylesheet.
+ *
  * The seven grouped `battery` subpaths are the sweep's other direction (#205),
  * and `./jev` is the eighth, opened on the same terms (#219).
  * The sweep closed sixty-odd subpaths because each was a permanent promise bought
@@ -79,6 +84,9 @@ const PUBLIC_SUBPATHS = [
   "./persistence",
   "./jev",
   "./otel",
+  "./devtools",
+  "./devtools/react",
+  "./devtools/styles.css",
   "./package.json",
 ] as const;
 

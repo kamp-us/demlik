@@ -49,6 +49,9 @@ export is not done until it has a row here. The list itself is pinned by
 | `./jev` | battery | TypeSafe Jev (System One): the wire contract, the one `ask` Cmd over it, and the batching composition — and it breaks when that third-party wire contract does |
 | `./agent` | experimental | agent layer; the brain migration graduates it |
 | `./otel` | experimental | an agent run as OpenTelemetry spans (GenAI conventions + Langfuse's observation attributes); `@opentelemetry/api` is an optional peer, and only this entry may import it. Graduates with `./agent`, whose events it reads |
+| `./devtools` | experimental | debugging tools: `toMermaid` draws a machine by running its pure update cells, `diffState` and `formatDiff` list every cell two States differ at, in `replayTrace`'s path grammar |
+| `./devtools/react` | experimental | React views over a run (`useMsgHistory`, `MsgLog`, `StateInspector`, `StateDiff`); its own subpath so `./devtools` never imports React |
+| `./devtools/styles.css` | experimental | the stylesheet the `./devtools/react` views use; not a module |
 
 **A new export added to an existing subpath inherits that subpath's stamp** and earns no row of its
 own — the table is per subpath, and a per-export list here would drift the moment a module is
