@@ -1,9 +1,5 @@
 /** The neutral log identities and engine queries. */
-import {
-  applyCell,
-  type CellTable,
-  type DeliveryId,
-} from "../../../pure/core";
+import { applyCell, type CellTable, type DeliveryId } from "../../../pure/core";
 import type {
   LoggedStore,
   LogMessage,

@@ -136,11 +136,7 @@ describe("supervision: escalate (surface + propagate, runtime stays live)", () =
 
 describe("supervision: a non-throwing reducer is unaffected", () => {
   it("normal transitions behave identically under every strategy", async () => {
-    for (const supervision of [
-      undefined,
-      "stop",
-      "escalate",
-    ] as const) {
+    for (const supervision of [undefined, "stop", "escalate"] as const) {
       const runtime = await run(throwingMachine(), {
         ctx: undefined,
         onError: () => {},

@@ -13,6 +13,7 @@ import {
   type State,
   type Upload,
 } from "../internal/persistence/durable-host.fixture";
+import { viewOf } from "../internal/persistence/durable-log/format";
 import {
   copyStorage,
   createStorage,
@@ -23,7 +24,6 @@ import {
   storedLog,
   storedLogs,
 } from "../internal/persistence/durable-store.fixture";
-import { viewOf } from "../internal/persistence/durable-log/format";
 import { wokenState } from "../internal/persistence/state-of.fixture";
 import { run } from "../promise";
 
