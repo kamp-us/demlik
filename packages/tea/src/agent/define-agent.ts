@@ -22,12 +22,7 @@ import {
   isLoggedStore,
   type StoreAndOnError,
 } from "../runtime-types";
-import {
-  type AgentCompactOkMsg,
-  type AgentCompactRunCmd,
-  COMPACTION_PURPOSE,
-  type CompactionPolicy,
-} from "./compaction";
+import type { CompactionPolicy } from "./compaction";
 import {
   type ContentPart,
   type MediaSource,
@@ -168,16 +163,10 @@ export type DefinedAgentMsg<T extends AnyToolDef> =
 
 /**
  * The Cmd union a defined agent's machine emits — one interpret cell per member.
- *
- * Compaction is fixed ON, which is the SUPERSET of the two machines
- * `defineAgent` builds: with the knob set the `compact_run` cell is the one the
- * lid wires, and without it the reducer provably emits no such Cmd, so the
- * machine carries no cell for it and the union simply has a member nothing
- * reaches. Naming the superset is what lets one type describe both arms — and
- * it is why `with` may wrap `compact_run` on a compacting agent and gets
- * `overlaid`'s "this machine has none of that cell" throw on one without.
+ * The `compact_run` cell is always there; without a `compaction` knob the
+ * reducer never emits its Cmd.
  */
-export type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>, true>;
+export type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>>;
 
 /**
  * The interpret table of the machine `defineAgent` wired: one cell per
@@ -802,10 +791,6 @@ function definedAgent<T extends AnyToolDef, D = never>(
     clock: () => number,
   ): DefinedAgentWired<T, D> => {
     const brain = brainOf(config.model, onChunk);
-    // The half of the core config that does not depend on whether compaction is
-    // configured. Spread into BOTH arms below rather than mutated into one, so
-    // the two `createAgent` calls are provably the same agent apart from the
-    // compaction discriminant.
     const fields: LidCoreFields<T, D> = {
       input,
       model: brain,
@@ -836,36 +821,21 @@ function definedAgent<T extends AnyToolDef, D = never>(
       ...(config.domain !== undefined ? { domain: config.domain } : {}),
     };
     const core = fields as LidCoreConfig<T, D>;
-    // `AgentCompactionConfig` is a DISCRIMINATED union — compaction is either
-    // structurally absent or a whole policy — and the `compact_run` interpret
-    // obligation is derived from which member was passed. So the two arms are
-    // written out rather than folded into one spread: a conditional spread would
-    // widen the config to a bare optional, which is the very type lie the
-    // discriminant exists to refuse.
-    const compaction = config.compaction;
-    const agent: DefinedAgentWired<T, D> =
-      compaction === undefined
-        ? // The one assertion in the pair, and it widens the Cmd union: this
-          // machine's `AgentCmd` fixes compaction OFF, `DefinedAgentMachine`
-          // names the ON superset, and the gap is the `compact_run` Cmd a
-          // policy-less reducer provably never emits. Widening a union nothing
-          // can produce is sound. The table beside it is read at that same
-          // superset type, and it holds no `compact_run` cell — the Cmd it would
-          // serve never fires, and `overlaid` reads the table's own keys, so an
-          // overlay naming that cell still gets the "has none" throw.
-          (createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>(
-            core,
-          ).toMachine<DefinedAgentCtx<T>, T>({
-            tools,
-          }) as unknown as DefinedAgentWired<T, D>)
-        : compactingMachine(
-            core,
-            compaction,
-            brain,
-            tools,
-            config.media,
-            clock,
-          );
+    const agent = createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>({
+      ...core,
+      ...(config.compaction !== undefined
+        ? {
+            compaction: compactionPolicyOf<ToolResult<T>>(
+              config.compaction,
+              tools.partsOf,
+              config.media,
+            ),
+          }
+        : {}),
+    }).toMachine<DefinedAgentCtx<T>, T>({
+      tools,
+      clock,
+    }) as unknown as DefinedAgentWired<T, D>;
     return overlaid(agent, overlays);
   };
   // The public way down carries no chunk sink: `machine(input)` is handed to
@@ -909,10 +879,10 @@ function definedAgent<T extends AnyToolDef, D = never>(
         ? agentBootMsg(at)
         : startMsg(opts.runId ?? crypto.randomUUID(), at);
     };
-    // Written as two calls rather than one with a conditional spread, for the
-    // reason `AgentCompactionConfig`'s two arms are: the cancellation option is a
-    // PAIR, and a conditional spread widens it back to two independent optionals
-    // — the signal-with-no-cancel the union exists to refuse.
+    // Written as two calls rather than one with a conditional spread: the
+    // cancellation option is a PAIR, and a conditional spread widens it back to
+    // two independent optionals — the signal-with-no-cancel the union exists to
+    // refuse.
     if (signal === undefined) {
       return ended(driveToDone(handle, begin, isSettled, { failed: isFailed }));
     }
@@ -1027,9 +997,8 @@ function contained<E>(what: string, listener: (event: E) => void) {
 }
 
 /**
- * The `createAgent` config both of `defineAgent`'s arms share — everything but
- * the compaction discriminant, named so the two arms can be handed one value
- * and provably differ in that field alone.
+ * The `createAgent` config `defineAgent` builds, apart from the compaction
+ * policy it adds when the knob is set.
  */
 type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
   ToolResult<T>,
@@ -1039,42 +1008,6 @@ type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
 >;
 type LidCoreConfig<T extends AnyToolDef, D = never> = LidCoreFields<T, D> &
   DomainRequired<D, ToolResult<T>>;
-
-/**
- * The compacting arm's machine: the same core config plus the policy, wired to
- * the `compact_run` cell the ON discriminant requires.
- *
- * The one assertion lives here, and it is a GENERICS artifact rather than a
- * claim about the wiring. `toMachine`'s obligation subtracts the router's own
- * Cmds through `Exclude<TC, WiredToolCmd<T>>`, and `WiredToolCmd` is a
- * conditional on `T` — unresolvable while `T` is still a type parameter, so TS
- * cannot see that the router's cells already discharge everything but
- * `compact_run`. At a concrete `T` it reduces and the obligation is exactly the
- * cell supplied. `toMachine` spreads the router's table under this one either
- * way, so nothing here overrides a tool cell.
- */
-function compactingMachine<T extends AnyToolDef, D = never>(
-  core: LidCoreConfig<T, D>,
-  knob: DefineAgentCompaction,
-  brain: PlainModel<AgentMessage, AgentTurn>,
-  tools: ToolRouter<T>,
-  media: DefineAgentConfig<T, D>["media"],
-  clock: () => number,
-): DefinedAgentWired<T, D> {
-  const agent = createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>({
-    ...core,
-    compaction: compactionPolicyOf<ToolResult<T>>(knob, tools.partsOf, media),
-  });
-  const wiring = {
-    tools,
-    toolInterpret: {
-      compact_run: summarizeWith(brain, tools.partsOf, media, clock),
-    },
-  } as Parameters<typeof agent.toMachine<DefinedAgentCtx<T>, T>>[0];
-  return agent.toMachine<DefinedAgentCtx<T>, T>(
-    wiring,
-  ) as unknown as DefinedAgentWired<T, D>;
-}
 
 /**
  * The system prompt the summarize round-trip runs under. It is the lid's, not
@@ -1133,6 +1066,13 @@ function compactionPolicyOf<R>(
         ),
       );
     },
+    // The messages the summarize call sends: the payload above, rendered when
+    // it is still a prompt, with media stripped — a summary is text.
+    loadMessages: async (call) =>
+      (media === undefined
+        ? renderPrompt(call.payload as AgentPrompt<unknown>, partsOf)
+        : (call.payload as readonly AgentMessage[])
+      ).map(withoutMedia),
   };
 }
 
@@ -1230,51 +1170,6 @@ function mediaSourceBytes(source: MediaSource): number {
     source: MediaSource,
   ) => number;
   return read(source);
-}
-
-/**
- * The `compact_run` interpret cell the lid wires: the summarize I/O, run through
- * the SAME `model` the brain calls, because a lid agent has exactly one model
- * and a second one would be a knob this issue did not add.
- *
- * The summary is the returned turn's `content`. A turn is what a
- * `defineAgent` model resolves, so nothing here asks the adapter for a second
- * output shape — the tool calls such a turn may carry are ignored, since the
- * summarizer is not in the loop that could run them.
- *
- * A throw propagates: the agent's dedicated compaction resilient slice owns the
- * retry / backoff and folds a failure as `compact_err`, which proceeds without
- * compacting rather than failing the run.
- *
- * Images and files in the folded turns reach the summarizer as text
- * placeholders (`omitMedia`): the summary replaces those turns as text, so the
- * pixels are not something it can carry forward, and resending every
- * screenshot to write it would cost the most exactly when the transcript is
- * longest.
- */
-function summarizeWith(
-  model: PlainModel<AgentMessage, AgentTurn>,
-  partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
-  clock: () => number,
-): (cmd: AgentCompactRunCmd) => Promise<AgentCompactOkMsg> {
-  return async (cmd) => {
-    const messages =
-      media === undefined
-        ? renderPrompt(cmd.input.payload as AgentPrompt<unknown>, partsOf)
-        : (cmd.input.payload as readonly AgentMessage[]);
-    const turn = await model(messages.map(withoutMedia));
-    return {
-      _tag: MsgType.CompactOk,
-      key: COMPACTION_PURPOSE,
-      result: {
-        key: COMPACTION_PURPOSE,
-        purpose: COMPACTION_PURPOSE,
-        output: { summary: turn.content },
-      },
-      at: clock(),
-    };
-  };
 }
 
 /** `payloadOf`: the prompt is the durable state, nothing else. PURE. */

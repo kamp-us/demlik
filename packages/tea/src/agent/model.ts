@@ -10,6 +10,7 @@
  * calls them and returns the outcome `llm.decode` builds.
  */
 
+import { describeError } from "../describe-error";
 import type { Outcome } from "../index";
 import type {
   createLlmCall,
@@ -19,7 +20,15 @@ import type {
   LlmRunCmd,
   Schema,
 } from "../internal/llm-call";
-import type { AgentTurn } from "./types";
+import { MsgType } from "../protocol";
+import {
+  type AgentCompactErrMsg,
+  type AgentCompactOkMsg,
+  type AgentCompactRunCmd,
+  COMPACTION_PURPOSE,
+  type CompactionPurpose,
+} from "./compaction";
+import { type AgentTurn, agentTurnSchema } from "./types";
 
 /** The one brain call's output, keyed by its purpose. */
 type BrainOutputs = { readonly act: AgentTurn };
@@ -201,6 +210,58 @@ export function brainHandler<Msg>(
       return llm.decode(cmd, await bound.invoke(messages));
     } catch (cause) {
       return llm.rejected(cause);
+    }
+  };
+}
+
+/**
+ * The `compact_run` cell: one summarize attempt with the agent's own model. The
+ * messages come from the compaction policy's `loadMessages` (omit → `[]`), and
+ * the summary is the content of the turn the model answers with. A throw, or an
+ * answer that is not a turn, settles `compact_err`; the agent's reducer owns the
+ * retry. `clock` stamps the settle.
+ */
+export function compactHandler<Msg>(
+  ports: {
+    readonly model: ModelPort<Msg, AgentTurn>;
+    readonly loadMessages?: MessageLoader<CompactionPurpose, Msg> | undefined;
+  },
+  clock: () => number,
+): (
+  cmd: AgentCompactRunCmd,
+) => Promise<AgentCompactOkMsg | AgentCompactErrMsg> {
+  const modelOf = asModelFactory(ports.model);
+  return async (cmd) => {
+    try {
+      const model = modelOf(cmd.input.model);
+      const messages = ports.loadMessages
+        ? await ports.loadMessages(cmd.input)
+        : [];
+      const turn = agentTurnSchema.parse(
+        await model.withStructuredOutput(agentTurnSchema).invoke(messages),
+      );
+      return {
+        _tag: MsgType.CompactOk,
+        key: COMPACTION_PURPOSE,
+        result: {
+          key: COMPACTION_PURPOSE,
+          purpose: COMPACTION_PURPOSE,
+          output: { summary: turn.content },
+        },
+        at: clock(),
+      };
+    } catch (cause) {
+      return {
+        _tag: MsgType.CompactErr,
+        key: COMPACTION_PURPOSE,
+        error: {
+          key: COMPACTION_PURPOSE,
+          purpose: COMPACTION_PURPOSE,
+          reason: describeError(cause),
+          error: cause,
+        },
+        at: clock(),
+      };
     }
   };
 }

@@ -1,15 +1,14 @@
 /**
  * @demlik/tea/agent — the context-compaction seam.
  *
- * The opt-in transcript snapshot-and-compact policy, shaped exactly like
- * `AgentSnapshotConfig` (see `./types`) so a short agent pays nothing and cannot
- * even mention the machinery. This module owns the whole `$compact` vocabulary:
- * the reserved purpose, the summary schema, the consumer policy, the config
- * discriminant, and the dedicated `compact_run` / `compact_ok` / `compact_err`
- * Cmd + Msgs re-keyed off the composed resilient call at the agent boundary.
+ * The opt-in transcript compaction policy: an agent without one never emits a
+ * `compact_run` Cmd. This module owns the whole `$compact` vocabulary: the
+ * reserved purpose, the summary schema, the consumer policy, and the dedicated
+ * `compact_run` / `compact_ok` / `compact_err` Cmd + Msgs. The agent runs the
+ * summarize call itself, with its own model.
  */
 
-import type { Cmd, Interpret } from "../index";
+import type { Cmd } from "../index";
 import type { LlmCall, LlmErr, LlmOk, Schema } from "../internal/llm-call";
 import type { MsgType } from "../protocol";
 import type { MessageLoader } from "./model";
@@ -74,10 +73,10 @@ export interface CompactionSummary {
 }
 
 /**
- * The consumer's compaction policy. One PURE trigger; the impure
- * summarize round-trip is composed by the agent (a dedicated resilient LLM call
- * under the reserved `$compact` purpose, inheriting retry/backoff — design B1),
- * so the policy never reaches the model itself.
+ * The consumer's compaction policy. One PURE trigger; the agent runs the
+ * summarize round-trip itself — its own model, under the reserved `$compact`
+ * purpose, with the brain call's retry/backoff (design B1). The summary is the
+ * content of the turn the model answers with.
  *
  *   - `planCompaction` — PURE: given the live conversation ABOUT to fire a brain
  *     call, return how many of the OLDEST turns to fold into a summary, or `0`
@@ -98,32 +97,17 @@ export interface CompactionPolicy<R, Msg = unknown> {
     conversation: Conversation<R>,
     folding: number,
   ) => unknown;
-  /** DI port — the SDK / message loader for the summarize call. Omit → invoke with `[]`. */
+  /** The messages the summarize call sends the agent's model. Omit → `[]`. */
   readonly loadMessages?: MessageLoader<CompactionPurpose, Msg>;
 }
-
-/**
- * The compaction discriminant, shaped exactly like {@link
- * AgentSnapshotConfig}. Compaction is either OFF —
- * `compaction` is structurally absent and the agent never emits a `compact_run`
- * Cmd — or ON, in which case `compaction` is a {@link CompactionPolicy}. A `{
- * compaction?: never }` member (rather than a bare optional) makes the OFF case
- * load-bearing: it forbids passing `compaction` at all, so `toMachine`
- * config-derives whether the `compact_run` interpret handler is REQUIRED (ON) or
- * FORBIDDEN (OFF) — never a silent no-op handler, the same type-lie-killer
- * `AgentSnapshotConfig` uses.
- */
-export type AgentCompactionConfig<R, Msg> =
-  | { readonly compaction?: never }
-  | { readonly compaction: CompactionPolicy<R, Msg> };
 
 /**
  * The "summarize the oldest N turns" effect Cmd — the compaction round-trip's
  * carrier. It mirrors the brain `resilient_run` Cmd's shape (a `key` + the
  * plain `LlmCall<CompactionPurpose>` input, no closures) but under the dedicated
- * `compact_run` discriminant so it routes to the compaction interpret handler, not
- * the brain one. The handler composes the resilient-call wrapper (retry/backoff) and
- * returns the re-keyed `compact_ok` / `compact_err` settle for re-entry.
+ * `compact_run` discriminant so it routes to the agent's summarize cell, not the
+ * brain one. The cell makes one attempt and returns `compact_ok` /
+ * `compact_err`; the agent's reducer owns the retry.
  */
 export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   readonly key: CompactionPurpose;
@@ -145,26 +129,3 @@ export type AgentCompactErrMsg = {
   readonly error: LlmErr<CompactionPurpose>;
   readonly at: number;
 };
-
-/**
- * The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`.
- * Resolves on the `Compact` discriminant the compaction overload of
- * `createAgent` fixes:
- *
- *   - compaction ON  → a REQUIRED `compact_run` handler
- *     (`Interpret<M, AgentCompactRunCmd, Ctx>`). The summarize round-trip MUST be
- *     wired — the agent never defaults it to a no-op.
- *   - compaction OFF → `{ compact_run?: never }`. The handler is FORBIDDEN: with no
- *     policy the agent never emits a `compact_run` Cmd, so wiring it would be
- *     dead code. The consumer cannot even mention `compact_run`.
- *
- * Same type-lie-killer as the snapshot derivation: the obligation is present
- * EXACTLY when the Cmd can fire, never as a silent gap the agent backfills.
- */
-export type CompactInterpret<
-  M extends { _tag: string },
-  Compact extends boolean,
-  Ctx,
-> = Compact extends true
-  ? Interpret<M, AgentCompactRunCmd, Ctx>
-  : { readonly compact_run?: never };

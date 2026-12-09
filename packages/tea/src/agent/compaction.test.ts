@@ -509,18 +509,9 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
   const agent = makeCompactingAgent(0, {
     policy: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
   });
-  // The consumer's compact_run cell returns a fixed summary.
+  // The log carries the compaction settle, so no cell runs during replay.
   type M = AgentMachineMsg<string>;
-  const compactInterpret: Interpret<M, AgentCompactRunCmd, object> = {
-    compact_run: async () => compactOk("SUM"),
-  };
-  const { machine } = agent.toMachine<object>({
-    toolInterpret: compactInterpret as Interpret<
-      M,
-      ToolCmd | AgentCompactRunCmd,
-      object
-    >,
-  });
+  const { machine } = agent.toMachine<object>();
   const bound = bindMachine(machine, {} as object);
 
   // A Msg log that drives: a turn (1 tool) → tool settle → fold (turnCount 1,
@@ -558,8 +549,8 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
 });
 
 // ---------------------------------------------------------------------------
-// 9. WIRED machine — the consumer's compact_run cell re-enters through the real
-// runtime, driving llm → tool → fold → compact → fold-back → llm end to end.
+// 9. WIRED machine — the agent's own compact_run cell summarizes with the
+// agent's model, driving llm → tool → fold → compact → fold-back → llm end to end.
 // ---------------------------------------------------------------------------
 
 describe("compaction — WIRED machine drives a real compaction round-trip", () => {
@@ -574,10 +565,24 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
       turnWith(), // loop done → done
     ];
     let invokeIdx = 0;
-    const model = fakeModel(async () => {
-      const t = turns[invokeIdx] ?? turnWith();
-      invokeIdx += 1;
-      return t;
+    let compactRuns = 0;
+    // The summarize call reaches the same model; its message says which call
+    // it is, and the summary is the content of the turn it answers.
+    const summarize: Message = { role: "system", text: "summarize" };
+    const model = () => ({
+      withStructuredOutput<T>(_s: Schema<T>) {
+        return {
+          invoke: async (messages: readonly Message[]) => {
+            if (messages[0] === summarize) {
+              compactRuns += 1;
+              return turnWith() as T;
+            }
+            const t = turns[invokeIdx] ?? turnWith();
+            invokeIdx += 1;
+            return t as T;
+          },
+        };
+      },
     });
 
     const agent = createAgent<string, ToolCmd, Message>({
@@ -585,22 +590,19 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
       retry,
       toolOf,
       rng: rngZero,
-      compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
+      compaction: {
+        planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0),
+        loadMessages: async () => [summarize],
+      },
     });
 
-    let compactRuns = 0;
-    const toolInterpret: Interpret<M, ToolCmd | AgentCompactRunCmd, object> = {
+    const toolInterpret: Interpret<M, ToolCmd, object> = {
       run_tool: async (cmd) => ({
         _tag: "agent_tool_ok",
         callId: cmd.callId,
         result: `done:${cmd.callId}`,
         at: 0,
       }),
-      // The consumer owns the summarize I/O — here a deterministic fake.
-      compact_run: async () => {
-        compactRuns += 1;
-        return compactOk("compacted");
-      },
     };
 
     let resolveDone: () => void = () => {};
@@ -636,44 +638,40 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Type-level guards (#55 reuse): the compact_run cell is REQUIRED when a policy
-// is configured and FORBIDDEN when it is not. These are compile-time assertions.
+// The agent owns the compact_run cell: a consumer's interpret names only its
+// tool Cmds, with or without a policy.
 // ---------------------------------------------------------------------------
 
-describe("compaction — toMachine config-derives the compact_run obligation (#55)", () => {
-  it("a no-policy agent forbids a compact_run cell; a policy agent requires it", () => {
-    type M = AgentMachineMsg<string>;
+describe("compaction — the agent owns the compact_run cell", () => {
+  it("the wired table carries the agent's compact_run cell", () => {
+    // The type side — a consumer cannot name the cell — is compaction.test-d.ts.
+    const on = makeCompactingAgent(0);
+    expect(typeof on.toMachine<object>().interpret.compact_run).toBe(
+      "function",
+    );
+  });
 
-    // OFF: the cell is FORBIDDEN — mentioning compact_run is a type error.
-    const off = createAgent<string, ToolCmd, Message>({
-      model: fakeModel(async () => ({ content: "", toolCalls: [] })),
+  it("the wired cell settles compact_err when the model throws, and the run carries on", async () => {
+    const agent = createAgent<string, ToolCmd, Message>({
+      model: fakeModel(async () => {
+        throw new Error("provider down");
+      }),
       toolOf,
       rng: rngZero,
+      compaction: { planCompaction: () => 2 },
     });
-    off.toMachine<object>({
-      toolInterpret: {
-        run_tool: async () => undefined,
-        // @ts-expect-error — compact_run is FORBIDDEN with no policy (#55).
-        compact_run: async () => compactOk("x"),
-      },
+    const { interpret } = agent.toMachine<object>({ clock: () => 77 });
+    const settled = await interpret.compact_run(
+      compactRunCmd(),
+      {} as never,
+      () => {},
+    );
+    expect(settled).toMatchObject({
+      _tag: "compact_err",
+      key: COMPACTION_PURPOSE,
+      error: { reason: "provider down" },
+      at: 77,
     });
-
-    // ON: the cell is REQUIRED — omitting compact_run is a type error.
-    const on = makeCompactingAgent(0);
-    on.toMachine<object>({
-      // @ts-expect-error — compact_run is REQUIRED when a policy is configured (#55).
-      toolInterpret: {
-        run_tool: async () => undefined,
-      } as Interpret<M, ToolCmd, object>,
-    });
-    // The well-typed ON wiring (supplies compact_run) compiles.
-    const okInterpret: Interpret<M, ToolCmd | AgentCompactRunCmd, object> = {
-      run_tool: async () => undefined,
-      compact_run: async () => compactOk("x"),
-    };
-    on.toMachine<object>({ toolInterpret: okInterpret });
-    expect(true).toBe(true);
   });
 });
 

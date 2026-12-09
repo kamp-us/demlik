@@ -21,7 +21,7 @@ These are the ones to read first:
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 | [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (157)
+## Exports (155)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -32,10 +32,9 @@ These are the ones to read first:
 | [`AgentCancelMsg`](#AgentCancelMsg) | Type | experimental | The Msg an aborted `AbortSignal` fires to settle the run `cancelled`. |
 | [`AgentCmd`](#AgentCmd) | Type | experimental | The Cmd union the agent emits, as a CLOSED discriminated union (precise `TC`, not the open `Cmd`) so `Interpret<M, AgentCmd<TC>, Ctx>` maps each key precisely and `toMachine` merges the interpret halves with no laundering cast: - `AgentLlmRunCmd` — the brain-call run Cmd (`resilient_run`), folded by the wired `brainHandlers` handler. |
 | [`AgentCompactErrMsg`](#AgentCompactErrMsg) | Type | experimental | The compaction round-trip failure settle Msg — carries the typed LlmErr. |
-| [`AgentCompactionConfig`](#AgentCompactionConfig) | Type | experimental | The compaction discriminant, shaped exactly like AgentSnapshotConfig. |
 | [`AgentCompactOkMsg`](#AgentCompactOkMsg) | Type | experimental | The compaction round-trip success settle Msg — carries the parsed CompactionSummary. |
 | [`AgentCompactRunCmd`](#AgentCompactRunCmd) | Type | experimental | The "summarize the oldest N turns" effect Cmd — the compaction round-trip's carrier. |
-| [`AgentConfig`](#AgentConfig) | Type | experimental | The agent configuration — the core seams intersected with the compaction discriminant (`AgentCompactionConfig`). |
+| [`AgentConfig`](#AgentConfig) | Type | experimental | The agent configuration — the core seams plus an optional compaction policy. |
 | [`AgentConfigCore`](#AgentConfigCore) | Interface | experimental | The core (non-compaction) agent configuration. |
 | [`AgentDomain`](#AgentDomain) | Interface | experimental | The host's own domain state, kept in the agent's Model under `domain` and updated by one pure fold over AgentDomainEvents. |
 | [`AgentDomainEvent`](#AgentDomainEvent) | Type | experimental | One transcript event the kernel just settled, handed to AgentDomain.step. |
@@ -67,7 +66,6 @@ These are the ones to read first:
 | [`AnyToolDef`](#AnyToolDef) | Type | experimental | The declaration-erased view the router reads. |
 | [`Awaiting`](#Awaiting) | Type | experimental | Whether the loop is waiting on the model (`llm`), on tools (`tools`), or on a compaction round-trip (`compacting`). |
 | [`ChildFailureReason`](#ChildFailureReason) | Type | experimental | Why a child run ended `failed` — the reason `status()` reports for it. |
-| [`CompactInterpret`](#CompactInterpret) | Type | experimental | The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`. |
 | [`COMPACTION_PURPOSE`](#COMPACTION_PURPOSE) | Variable | experimental | The reserved compaction purpose's value — the single in-flight summarize call's key. |
 | [`CompactionOutputs`](#CompactionOutputs) | Interface | experimental | The purpose→output map for the compaction LLM call — the single reserved `$compact` purpose mapping to a CompactionSummary. |
 | [`CompactionPolicy`](#CompactionPolicy) | Interface | experimental | The consumer's compaction policy. |
@@ -236,7 +234,7 @@ type AgentCancelMsg = {
 ### `AgentCmd`
 
 ```ts
-type AgentCmd<TC extends Cmd = Cmd, Compact extends boolean = true> = AgentLlmRunCmd | (Compact extends true ? AgentCompactRunCmd : never) | TC
+type AgentCmd<TC extends Cmd = Cmd> = AgentLlmRunCmd | AgentCompactRunCmd | TC
 ```
 
 <a id="AgentCompactErrMsg"></a>
@@ -250,18 +248,6 @@ type AgentCompactErrMsg = {
   readonly error: LlmErr<CompactionPurpose>;
   readonly key: CompactionPurpose;
 }
-```
-
-<a id="AgentCompactionConfig"></a>
-
-### `AgentCompactionConfig`
-
-```ts
-type AgentCompactionConfig<R, Msg> =
-  | { readonly compaction?: never }
-  | {
-    readonly compaction: CompactionPolicy<R, Msg>;
-  }
 ```
 
 <a id="AgentCompactOkMsg"></a>
@@ -293,7 +279,14 @@ type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
 ### `AgentConfig`
 
 ```ts
-type AgentConfig<R, TC extends Cmd = Cmd, Msg = unknown, D = never> = AgentConfigCore<R, TC, Msg, D> & AgentCompactionConfig<R, Msg>
+type AgentConfig<R, TC extends Cmd = Cmd, Msg = unknown, D = never> = AgentConfigCore<R, TC, Msg, D> & {
+  /**
+   * Summarize the oldest turns once the transcript grows. The agent runs the
+   * summarize call with its own `model`. Omit → the transcript is never
+   * compacted.
+   */
+  readonly compaction?: CompactionPolicy<R, Msg>;
+}
 ```
 
 <a id="AgentConfigCore"></a>
@@ -591,7 +584,7 @@ type AgentFailure =
 ### `AgentKnob`
 
 ```ts
-interface AgentKnob<R, TC extends Cmd, Compact extends boolean, D = never> {
+interface AgentKnob<R, TC extends Cmd, D = never> {
   readonly boot: AgentVerb1<R, TC, [at: number], D>;
   /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
   readonly brain: CmdDef<"resilient_run", {
@@ -628,7 +621,7 @@ interface AgentKnob<R, TC extends Cmd, Compact extends boolean, D = never> {
   readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
   readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub<undefined>[];
   readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
-  readonly toMachine: AgentToMachine<R, TC, Compact, D>;
+  readonly toMachine: AgentToMachine<R, TC, D>;
   /**
    * A bare `reason` string still works and settles an untagged failure — the
    * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
@@ -973,14 +966,15 @@ type AgentTimerMsg = LlmTimerMsg
 ### `AgentToMachine`
 
 ```ts
-type AgentToMachine<R, TC extends Cmd, Compact extends boolean, D = never> = <Ctx = object, T extends AnyToolDef = never>(
+type AgentToMachine<R, TC extends Cmd, D = never> = <Ctx = object, T extends AnyToolDef = never>(
   opts?: {
-    readonly toolInterpret?: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx> & CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, Compact, Ctx>;
+    readonly clock?: () => number;
+    readonly toolInterpret?: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx>;
     readonly tools?: ToolRouter<T>;
   },
 ) => {
-  readonly interpret: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC, Compact>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly interpret: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC>, Ctx & ToolsCtx<T>>;
+  readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC>, deadline.Subs, Ctx & ToolsCtx<T>>;
   readonly subscribe: Subscribe<AgentMachineMsg<R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
 }
 ```
@@ -1121,14 +1115,6 @@ type Awaiting =
 type ChildFailureReason = AgentTerminalFailure["reason"]
 ```
 
-<a id="CompactInterpret"></a>
-
-### `CompactInterpret`
-
-```ts
-type CompactInterpret<M extends { _tag: string }, Compact extends boolean, Ctx> = Compact extends true ? Interpret<M, AgentCompactRunCmd, Ctx> : { readonly compact_run?: never }
-```
-
 <a id="COMPACTION_PURPOSE"></a>
 
 ### `COMPACTION_PURPOSE`
@@ -1153,7 +1139,7 @@ interface CompactionOutputs extends Record<CompactionPurpose, unknown> {
 
 ```ts
 interface CompactionPolicy<R, Msg = unknown> {
-  /** DI port — the SDK / message loader for the summarize call. Omit → invoke with `[]`. */
+  /** The messages the summarize call sends the agent's model. Omit → `[]`. */
   readonly loadMessages?: MessageLoader<"$compact", Msg>;
   /** Build the summarize call's prompt payload from the turns being folded. Omit → `null`. */
   readonly payloadOf?: (conversation: Conversation<R>, folding: number) => unknown;
@@ -1238,13 +1224,15 @@ interface Conversation<R> {
 
 ```ts
 function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfigCore<R, TC, Msg, D> & DomainRequired<D, R> & {
-    readonly compaction: CompactionPolicy<R, Msg>;
-  },
-): AgentKnob<R, TC, true, D>
-function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfigCore<R, TC, Msg, D> & DomainRequired<D, R> & { readonly compaction?: undefined },
-): AgentKnob<R, TC, false, D>
+  config: AgentConfigCore<R, TC, Msg, D> & {
+    /**
+     * Summarize the oldest turns once the transcript grows. The agent runs the
+     * summarize call with its own `model`. Omit → the transcript is never
+     * compacted.
+     */
+    readonly compaction?: CompactionPolicy<R, Msg>;
+  } & DomainRequired<D, R>,
+): AgentKnob<R, TC, D>
 ```
 
 <a id="defineAgent"></a>
@@ -1546,7 +1534,7 @@ interface DefinedAgent<T extends AnyToolDef, D = never> {
 ### `DefinedAgentCmd`
 
 ```ts
-type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>, true>
+type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>>
 ```
 
 <a id="DefinedAgentCtx"></a>

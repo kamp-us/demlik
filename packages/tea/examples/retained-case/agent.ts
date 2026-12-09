@@ -23,15 +23,33 @@ export interface Ports {
 
 export const MAX_MODEL_TURNS = 32;
 
+/**
+ * What the scripted model is sent: the next turn's number, or — for a
+ * compaction — the turns to summarize.
+ */
+type Request = { readonly turn: number } | { readonly fold: unknown };
+
 export function investigation(ports: Ports) {
-  const agent = createAgent<Evidence, Search, { readonly turn: number }>({
+  // The agent summarizes with its own model, so the scripted model answers
+  // both kinds of request. A summary comes back as a turn's content.
+  const answer = async (request: Request): Promise<unknown> => {
+    if ("fold" in request) {
+      const { summary } = compactionSummarySchema.parse(
+        await ports.summarize(request.fold),
+      );
+      return { content: summary, toolCalls: [] };
+    }
+    return ports.model(requestSchema.parse(request).turn);
+  };
+  const agent = createAgent<Evidence, Search, Request>({
     model: () => ({
       withStructuredOutput<T>(schema: Schema<T>) {
         return {
-          invoke: async (messages: readonly { readonly turn: number }[]) => {
-            const request = requestSchema.parse(messages[0]);
+          invoke: async (messages: readonly Request[]) => {
             try {
-              return schema.parse(await ports.model(request.turn));
+              const [request] = messages;
+              if (request === undefined) throw new Error("no request");
+              return schema.parse(await answer(request));
             } catch (error) {
               throw reason(error);
             }
@@ -50,6 +68,7 @@ export function investigation(ports: Ports) {
       payloadOf: (conversation, folding) => ({
         turns: conversation.turns.slice(0, folding),
       }),
+      loadMessages: async (call) => [{ fold: call.payload }],
     },
   });
 
@@ -74,33 +93,8 @@ export function investigation(ports: Ports) {
           };
         }
       },
-      compact_run: async (cmd, ctx) => {
-        try {
-          const output = compactionSummarySchema.parse(
-            await ctx.summarize(cmd.input.payload),
-          );
-          return {
-            _tag: "compact_ok",
-            key: cmd.key,
-            result: { key: cmd.key, purpose: cmd.key, output },
-            at: ctx.now(),
-          };
-        } catch (error) {
-          const text = reason(error);
-          return {
-            _tag: "compact_err",
-            key: cmd.key,
-            error: {
-              key: cmd.key,
-              purpose: cmd.key,
-              reason: text,
-              error: text,
-            },
-            at: ctx.now(),
-          };
-        }
-      },
     },
+    clock: ports.now,
   });
 
   type Model = ReturnType<typeof agent.init>;

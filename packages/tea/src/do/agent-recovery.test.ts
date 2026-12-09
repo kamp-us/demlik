@@ -41,14 +41,11 @@
 import { describe, expect, it } from "vitest";
 import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
 import {
-  type AgentCompactOkMsg,
-  type AgentCompactRunCmd,
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentBootMsg,
   agentCancelMsg,
-  COMPACTION_PURPOSE,
   createAgent,
   type Schema,
   status,
@@ -116,14 +113,23 @@ const gate = () => {
   return { reached, release };
 };
 
-const model = (invoke: () => Promise<AgentTurn>) => () => ({
-  withStructuredOutput<T>(_schema: Schema<T>) {
-    return { invoke: invoke as () => Promise<T> };
-  },
-});
+// The summarize call reaches the same model; its messages say which call it is.
+const SUMMARIZE = "summarize";
 
-const base = (invoke: () => Promise<AgentTurn>) => ({
-  model: model(invoke),
+const model =
+  (invoke: () => Promise<AgentTurn>, summarize?: Compact) => () => ({
+    withStructuredOutput<T>(_schema: Schema<T>) {
+      return {
+        invoke: ((messages: readonly string[]) =>
+          messages[0] === SUMMARIZE && summarize !== undefined
+            ? summarize()
+            : invoke()) as (messages: readonly string[]) => Promise<T>,
+      };
+    },
+  });
+
+const base = (invoke: () => Promise<AgentTurn>, summarize?: Compact) => ({
+  model: model(invoke, summarize),
   toolOf: (call: ToolCall): ReadCmd => ({ _tag: "read", ...call }),
   retry,
 });
@@ -131,10 +137,14 @@ const base = (invoke: () => Promise<AgentTurn>) => ({
 const plainAgent = (invoke: () => Promise<AgentTurn>) =>
   createAgent<string, ReadCmd, string>(base(invoke));
 
-const compactingAgent = (invoke: () => Promise<AgentTurn>) =>
+const compactingAgent = (
+  invoke: () => Promise<AgentTurn>,
+  summarize: Compact,
+) =>
   createAgent<string, ReadCmd, string>({
-    ...base(invoke),
+    ...base(invoke, summarize),
     compaction: {
+      loadMessages: async () => [SUMMARIZE],
       planCompaction: (conversation) =>
         conversation.turns.length === DOCUMENTS - 1 ? DOCUMENTS - 1 : 0,
     },
@@ -147,19 +157,13 @@ const settled = (cmd: ReadCmd): M => ({
   at: 1,
 });
 
-const compacted = (): AgentCompactOkMsg => ({
-  _tag: "compact_ok",
-  key: COMPACTION_PURPOSE,
-  result: {
-    key: COMPACTION_PURPOSE,
-    purpose: COMPACTION_PURPOSE,
-    output: { summary: "first three documents checked" },
-  },
-  at: 1,
+const compacted = (): AgentTurn => ({
+  content: "first three documents checked",
+  toolCalls: [],
 });
 
 type Read = Interpret<M, ReadCmd, object>["read"];
-type Compact = Interpret<M, AgentCompactRunCmd, object>["compact_run"];
+type Compact = () => Promise<AgentTurn>;
 
 const wirePlain = (agent: ReturnType<typeof plainAgent>, read: Read) =>
   agent.toMachine<object>({ toolInterpret: { read } });
@@ -167,8 +171,7 @@ const wirePlain = (agent: ReturnType<typeof plainAgent>, read: Read) =>
 const wireCompacting = (
   agent: ReturnType<typeof compactingAgent>,
   read: Read,
-  compact: Compact,
-) => agent.toMachine<object>({ toolInterpret: { read, compact_run: compact } });
+) => agent.toMachine<object>({ toolInterpret: { read } });
 
 // A store that holds a clone of what was saved, the way a durable object does.
 function storage(seed: S | null = null) {
@@ -238,10 +241,13 @@ async function lostDuring(mode: "model" | "compaction") {
   const { host, teardown } =
     mode === "compaction"
       ? hostOver(
-          wireCompacting(compactingAgent(invoke), read, async () => {
-            reached.release();
-            return hangs<AgentCompactOkMsg>();
-          }),
+          wireCompacting(
+            compactingAgent(invoke, async () => {
+              reached.release();
+              return hangs<AgentTurn>();
+            }),
+            read,
+          ),
           saved.store,
         )
       : hostOver(wirePlain(plainAgent(invoke), read), saved.store);
@@ -269,10 +275,13 @@ async function wakeOver(
   const { host } =
     mode === "compaction"
       ? hostOver(
-          wireCompacting(compactingAgent(invoke), read, async () => {
-            compactions++;
-            return compacted();
-          }),
+          wireCompacting(
+            compactingAgent(invoke, async () => {
+              compactions++;
+              return compacted();
+            }),
+            read,
+          ),
           persisted.store,
         )
       : hostOver(wirePlain(plainAgent(invoke), read), persisted.store);
@@ -541,13 +550,13 @@ function activation(
     w.compactions.started++;
     if (hangOn === "compaction") {
       reached.release();
-      return hangs<AgentCompactOkMsg>();
+      return hangs<AgentTurn>();
     }
     w.compactions.folded++;
     return compacted();
   };
   if (mode === "compaction") {
-    const wired = wireCompacting(compactingAgent(invoke), read, compact);
+    const wired = wireCompacting(compactingAgent(invoke, compact), read);
     return assemble(wired, r, results, reached.reached, deferred, wiring);
   }
   const wired = wirePlain(plainAgent(invoke), read);

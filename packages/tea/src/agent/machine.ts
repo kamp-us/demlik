@@ -24,7 +24,6 @@ import type {
   AgentCompactErrMsg,
   AgentCompactOkMsg,
   AgentCompactRunCmd,
-  CompactInterpret,
 } from "./compaction";
 import { endedStatus } from "./status-table";
 import type {
@@ -58,54 +57,52 @@ export type AgentLlmRunCmd = LlmRunCmd<"act">;
  *
  *   - `AgentLlmRunCmd`     — the brain-call run Cmd (`resilient_run`), folded
  *                              by the wired `brainHandlers` handler.
+ *   - `AgentCompactRunCmd` — the summarize call (`compact_run`), emitted only
+ *                              when a compaction policy is set, and run by the
+ *                              agent's own cell with its own model.
  *   - `TC`                    — the consumer's per-tool effect, mapped to the
  *                              consumer's own tool interpret handler.
  */
-export type AgentCmd<TC extends Cmd = Cmd, Compact extends boolean = true> =
+export type AgentCmd<TC extends Cmd = Cmd> =
   | AgentLlmRunCmd
-  | (Compact extends true ? AgentCompactRunCmd : never)
+  | AgentCompactRunCmd
   | TC;
 
 /**
  * The `toMachine` signature. It returns a `Wired`: the machine and, beside it,
  * the merged `interpret` table and the `deadline` runner its one Sub needs — a
  * machine carries no handlers (#278, #279), so it is run as
- * `run(wired.machine, { ...wired, ctx })`. Parametrized on the `Compact`
- * discriminant so the compaction overloads of `createAgent` hand back the right
- * obligation. The `toolInterpret` requires (ON) or forbids (OFF) the
- * `compact_run` handler via {@link CompactInterpret}, and the machine's Cmd type
- * is the config-derived `AgentCmd<TC, Compact>`.
+ * `run(wired.machine, { ...wired, ctx })`. The agent wires its own brain and
+ * `compact_run` cells; `clock` stamps the summarize settle (omit → `Date.now`).
  *
  * `tools` is a `toolRouter`: its handlers are merged in, its settled
  * `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into the
  * conversation, and its Cmds leave the `toolInterpret` obligation — a consumer
- * whose `toolOf` is the router's supplies only the compaction handler.
+ * whose `toolOf` is the router's supplies no cell at all.
  * With no router (`T = never`) every type here reads exactly as before.
  */
-export type AgentToMachine<
-  R,
-  TC extends Cmd,
-  Compact extends boolean,
-  D = never,
-> = <Ctx = object, T extends AnyToolDef = never>(opts?: {
+export type AgentToMachine<R, TC extends Cmd, D = never> = <
+  Ctx = object,
+  T extends AnyToolDef = never,
+>(opts?: {
   readonly tools?: ToolRouter<T>;
   readonly toolInterpret?: Interpret<
     AgentMachineMsg<R> | WiredToolMsg<T>,
     Exclude<TC, WiredToolCmd<T>>,
     Ctx
-  > &
-    CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, Compact, Ctx>;
+  >;
+  readonly clock?: () => number;
 }) => {
   readonly machine: Machine<
     AgentStateOf<R, D>,
     AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC, Compact>,
+    AgentCmd<TC>,
     deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
   readonly interpret: Interpret<
     AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC, Compact>,
+    AgentCmd<TC>,
     Ctx & ToolsCtx<T>
   >;
   readonly subscribe: Subscribe<
@@ -123,12 +120,7 @@ export type AgentToMachine<
  * brain call's loader), so it is not a type parameter here — only `createAgent`
  * carries it, to thread the config's `loadMessages` / `model` ports.
  */
-export interface AgentKnob<
-  R,
-  TC extends Cmd,
-  Compact extends boolean,
-  D = never,
-> {
+export interface AgentKnob<R, TC extends Cmd, D = never> {
   readonly init: () => AgentStateOf<R, D>;
   /**
    * Start the run `runId`: seed a fresh conversation, zero the
@@ -182,7 +174,7 @@ export interface AgentKnob<
   readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
   readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
   readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub[];
-  readonly toMachine: AgentToMachine<R, TC, Compact, D>;
+  readonly toMachine: AgentToMachine<R, TC, D>;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
    * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the

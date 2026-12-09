@@ -124,9 +124,7 @@ import {
   type AgentCompactOkMsg,
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
-  type CompactInterpret,
   type CompactionOutputs,
-  type CompactionPolicy,
   type CompactionPurpose,
 } from "./compaction";
 import {
@@ -148,7 +146,7 @@ import {
   type AgentTimerMsg,
   mergeInterpret,
 } from "./machine";
-import { brainHandler } from "./model";
+import { brainHandler, compactHandler } from "./model";
 import { createMonitoredRun } from "./run";
 import { isMidRun, isSettled, requireAwaiting } from "./status-table";
 import {
@@ -167,7 +165,6 @@ import {
 } from "./tool-resilience";
 import {
   type AgentConfig,
-  type AgentConfigCore,
   type AgentDomainEvent,
   type AgentFailure,
   type AgentLifecycleNote,
@@ -207,34 +204,14 @@ export * from "./types";
  * which is the layer to reach for only once `defineAgent` cannot express the run
  * you want — a newcomer starts there, not here.
  *
- * Pass `compaction` to have long conversations summarized as they grow; passing
- * it obliges you to supply the matching handler at `toMachine`, and omitting it
- * forbids it. `rng` is the determinism seam for the retry backoff —
- * pass a fixed `() => 0` to pin it in tests; omit for `Math.random`.
- *
- * The two overloads exist because the obligation is derived from the `config`
- * VALUE, never inferred. `{ compaction: policy }` REQUIRES the `compact_run`
- * cell, `{ compaction?: never }` FORBIDS it. Overload resolution reads the field
- * off `config`, so the right `Compact` is fixed even when the call site passes
- * explicit type arguments (TS does not infer trailing type params — a
- * `Cfg`-inference scheme would silently fall back to OFF at every
- * explicit-type-arg call site).
+ * Pass `compaction` to have long conversations summarized as they grow; the
+ * agent runs the summarize call with its own `model`. `rng` is the determinism
+ * seam for the retry backoff — pass a fixed `() => 0` to pin it in tests; omit
+ * for `Math.random`.
  */
 export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfigCore<R, TC, Msg, D> &
-    DomainRequired<D, R> & {
-      readonly compaction: CompactionPolicy<R, Msg>;
-    },
-): AgentKnob<R, TC, true, D>;
-export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfigCore<R, TC, Msg, D> &
-    DomainRequired<D, R> & {
-      readonly compaction?: never;
-    },
-): AgentKnob<R, TC, false, D>;
-export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   config: AgentConfig<R, TC, Msg, D> & DomainRequired<D, R>,
-): AgentKnob<R, TC, boolean, D> {
+): AgentKnob<R, TC, D> {
   const rng = config.rng ?? Math.random;
   // ---- The three composed sub-knobs --------------------------------------
 
@@ -266,10 +243,9 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   // summarize call inherits the SAME retry/backoff machinery as the brain call
   // WITHOUT sharing its slice (a compaction retry never touches the brain breaker
   // / retry counter). The agent owns the retry ORCHESTRATION (trigger → settle →
-  // backoff → re-issue); the consumer's `compact_run` interpret cell owns the
-  // summarize I/O (the model round-trip + parse), exactly as the consumer owns
-  // tool I/O via `toolOf`. The slice's `input` is the plain `LlmCall<$compact>`
-  // request, its `result` the parsed `LlmOk` the consumer's cell returns. Always
+  // backoff → re-issue); the agent's own `compact_run` cell does the summarize
+  // I/O, one model round-trip per attempt. The slice's `input` is the plain
+  // `LlmCall<$compact>` request, its `result` the parsed `LlmOk`. Always
   // built; never driven when no policy is configured (the trigger never fires).
   const compactRc = createResilientCall<
     LlmCall<CompactionPurpose>,
@@ -1408,29 +1384,28 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
      */
     readonly tools?: ToolRouter<T>;
     /**
-     * The consumer's interpret for the non-brain Cmds — the per-tool effect
-     * `TC`, plus (ONLY when compaction is configured) the `compact_run` cell.
-     * The brain `resilient_run` cell the agent owns is merged in below, so the
-     * consumer supplies only the rest of the config-derived
-     * `AgentCmd<TC, Compact>` union.
+     * The consumer's interpret for the per-tool effect `TC`. The brain
+     * `resilient_run` and the `compact_run` cells the agent owns are merged in
+     * below.
      */
     readonly toolInterpret?: Interpret<
       AgentMachineMsg<R> | WiredToolMsg<T>,
       Exclude<TC, WiredToolCmd<T>>,
       Ctx
-    > &
-      CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, boolean, Ctx>;
+    >;
+    /** Stamps the summarize settle's `at`. Omit → `Date.now`. */
+    readonly clock?: () => number;
   }): {
     readonly machine: Machine<
       State,
       AgentMachineMsg<R> | WiredToolMsg<T>,
-      AgentCmd<TC, boolean>,
+      AgentCmd<TC>,
       deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
     readonly interpret: Interpret<
       AgentMachineMsg<R> | WiredToolMsg<T>,
-      AgentCmd<TC, boolean>,
+      AgentCmd<TC>,
       Ctx & ToolsCtx<T>
     >;
     readonly subscribe: Subscribe<
@@ -1441,30 +1416,23 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   } {
     type M = AgentMachineMsg<R> | WiredToolMsg<T>;
     const tools = opts?.tools;
-    // The implementation is typed at `Compact = boolean` — the SUPERSET; the
-    // public OVERLOADS narrow it to `true` / `false` and hand the consumer the
-    // precise obligation (#55). `ACmd` unions `NonBrainCmd` with the brain Cmd —
-    // fully concrete (no pending conditional) and built from the SAME pieces
-    // `mergeInterpret` joins, so the merge result is syntactically
-    // `Interpret<M, ACmd, Ctx>` with no `Exclude`/conditional TS refuses to reduce.
-    // `NonBrainCmd` is the consumer's half of the merged interpret — the per-tool
-    // `TC` AND the compaction `compact_run`
-    // Cmd (#85). The consumer owns the `compact_run` cell (the summarize I/O,
-    // returning `compact_ok` / `compact_err` for re-entry), exactly as it owns the
-    // tool cells; the agent owns only the retry ORCHESTRATION (the slice verbs).
-    // At `boolean` this is the SUPERSET; the overloads config-derive `compact_run`
-    // IN (policy) or OUT (`{ compact_run?: never }`) of the obligation (#55 reuse).
+    // `ACmd` unions `NonBrainCmd` with the brain Cmd — fully concrete (no
+    // pending conditional) and built from the SAME pieces `mergeInterpret`
+    // joins, so the merge result is syntactically `Interpret<M, ACmd, Ctx>`.
+    // `NonBrainCmd` is the per-tool `TC` and the `compact_run` Cmd (#85). The
+    // agent owns the `compact_run` cell: one summarize attempt with its own
+    // model, returning `compact_ok` / `compact_err`; the slice verbs own the
+    // retry. Without a policy the Cmd never fires.
     type NonBrainCmd = TC | AgentCompactRunCmd;
     type ACmd = AgentLlmRunCmd | NonBrainCmd;
     // The FIXED brain handler returns an outcome; the engine mints the
     // `resilient_run_ok` / `resilient_run_err` Msg from it and dispatches that
     // into `update` (the `resilient_run_*` arms below). It is PRECISELY an `Interpret` over the brain Cmd
-    // (`AgentLlmRunCmd`); the consumer's `toolInterpret` is PRECISELY an
-    // `Interpret` over the rest of the config-derived union (`TC`, and
-    // `compact_run` only when compacting). `mergeInterpret` joins the two
-    // disjoint halves into the full `Interpret<M, ACmd, Ctx>` — each key maps
-    // precisely (`resilient_run` → the brain cell, `TC["_tag"]` / `compact_run`
-    // → the consumer's cells), with the one sound mapped-type identity isolated in
+    // (`AgentLlmRunCmd`); the other half is an `Interpret` over `TC` and
+    // `compact_run`. `mergeInterpret` joins the two disjoint halves into the
+    // full `Interpret<M, ACmd, Ctx>` — each key maps precisely (`resilient_run`
+    // → the brain cell, `TC["_tag"]` → the consumer's cells, `compact_run` →
+    // the agent's summarize cell), with the one sound mapped-type identity isolated in
     // the helper rather than laundered through `as unknown as` here.
     //
     // The router's cells (#56) sit under the consumer's: the router owns the
@@ -1482,9 +1450,17 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
         : (config.toolConcurrency ?? 1) > 1
           ? fanOutInterpret<T>(tools.interpret)
           : tools.interpret;
+    const summarize = compactHandler<Msg>(
+      {
+        model: config.model,
+        loadMessages: config.compaction?.loadMessages,
+      },
+      opts?.clock ?? Date.now,
+    );
     const consumerInterpret = {
       ...toolCellsInterpret,
       ...opts?.toolInterpret,
+      [MsgType.CompactRun]: summarize,
     } as Interpret<M, NonBrainCmd, Ctx>;
     const interpret: Interpret<M, ACmd, Ctx> = mergeInterpret<
       M,
@@ -1497,12 +1473,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // and the Reducer-form overload of `defineMachine` matches cleanly (the
     // agent State is not a discriminated union, so the Transitions overload's
     // `update` field collapses to `never` and would otherwise mask inference).
-    // The verbs return `AgentCmd<TC>` — the `Compact = true` superset,
-    // because the verbs are not themselves config-typed. The machine declares
-    // the config-derived `ACmd`; the one narrowing (`update` below) is SOUND
-    // because a run without a compaction policy never emits `compact_run`, so
-    // the emitted array never carries the variant `ACmd` excludes.
-    //
     // The router's settled Msgs (#56) fold exactly as `agent_tool_ok` /
     // `agent_tool_err` do — one cell per `<name>_ok` / `<name>_err`, read off
     // the router's defs, each routed through `outcomeOf` so the `_ok` value and
@@ -1546,7 +1516,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       // success runs `succeed` (reset retry + fold the turn), failure runs `fail`.
       [MsgType.ResilientOk]: (s, m) => entering.succeed(s, m, m.at),
       [MsgType.ResilientErr]: (s, m) => entering.fail(s, m, m.at),
-      // The re-entered compaction settle Msgs (from the consumer's `compact_run`
+      // The re-entered compaction settle Msgs (from the agent's `compact_run`
       // cell, #85): `compact_ok` folds the summary back (drop oldest turns +
       // their records, fire the next brain call), `compact_err` backs off via the
       // compaction retry or proceeds without compacting.
@@ -1572,14 +1542,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // type params here; calling `defineMachine` with explicit type args instead
     // would defer the `Machine` type's conditionals over the generic `TC` and
     // fail the overload.
-    //
-    // The machine's Cmd type is the config-derived `ACmd`. `update` is the
-    // `AgentCmd<TC>` superset reducer; narrowing it to `Reducer<State, M,
-    // ACmd>` is the SINGLE sound assertion of the compaction derivation — a
-    // run without a policy never emits the `compact_run` variant `ACmd` drops,
-    // so the reducer's emitted arrays provably stay within `ACmd[]`. This
-    // is the same shape as `mergeInterpret`'s one sound mapped-type identity: the
-    // soundness lives in a documented seam, not smuggled at every verb.
     const machine: Omit<
       Machine<State, M, ACmd, deadline.Subs, Ctx>,
       "update"
@@ -1587,7 +1549,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       readonly update: Reducer<State, M, ACmd>;
     } = {
       init: (loaded) => (loaded !== null ? [loaded, []] : [init(), []]),
-      update: update as Reducer<State, M, ACmd>,
+      update,
       subs: [deadlinesSub(subs)],
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the
       // engine mint `resilient_run_ok` / `resilient_run_err` from the brain

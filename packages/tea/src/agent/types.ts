@@ -16,8 +16,8 @@ import type { LlmCall, LlmOk, Schema } from "../internal/llm-call";
 import type { resilientCall } from "../internal/resilience/resilient-call";
 import type { AnyRetryPolicy, RetryPolicy } from "../retry-backoff";
 import type {
-  AgentCompactionConfig,
   CompactionOutputs,
+  CompactionPolicy,
   CompactionPurpose,
 } from "./compaction";
 import { NO_USAGE } from "./internal";
@@ -461,9 +461,8 @@ export interface Conversation<R> {
 // ===========================================================================
 
 /**
- * The core (non-compaction) agent configuration. The full `AgentConfig`
- * intersects this with the `AgentCompactionConfig` discriminant — see that type
- * for why the policy is a discriminated union rather than a bare optional.
+ * The core (non-compaction) agent configuration. The full `AgentConfig` adds
+ * the optional compaction policy.
  *
  * Type parameters:
  *   - `R`       — the consumer's tool-result type (what `toolOk` carries).
@@ -630,16 +629,22 @@ export interface AgentConfigCore<
 }
 
 /**
- * The agent configuration — the core seams intersected with the compaction
- * discriminant (`AgentCompactionConfig`). Type parameters are documented on
- * `AgentConfigCore`.
+ * The agent configuration — the core seams plus an optional compaction policy.
+ * Type parameters are documented on `AgentConfigCore`.
  */
 export type AgentConfig<
   R,
   TC extends Cmd = Cmd,
   Msg = unknown,
   D = never,
-> = AgentConfigCore<R, TC, Msg, D> & AgentCompactionConfig<R, Msg>;
+> = AgentConfigCore<R, TC, Msg, D> & {
+  /**
+   * Summarize the oldest turns once the transcript grows. The agent runs the
+   * summarize call with its own `model`. Omit → the transcript is never
+   * compacted.
+   */
+  readonly compaction?: CompactionPolicy<R, Msg>;
+};
 
 // ===========================================================================
 // Slice — the Model field this configuration owns. Three composed slices + the loop's
