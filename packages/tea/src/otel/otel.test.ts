@@ -15,7 +15,6 @@ import {
   type AgentTurn,
   agentEvents,
   defineAgent,
-  type Schema,
   tool,
   toolRouter,
 } from "../agent/index";
@@ -50,17 +49,11 @@ const ANSWER: AgentTurn = { content: "the page is fine", toolCalls: [] };
 
 function scripted(turns: readonly (AgentTurn | Error)[]) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async (): Promise<T> => {
-          const next = turns[i++] ?? ANSWER;
-          if (next instanceof Error) throw next;
-          return next as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const next = turns[i++] ?? ANSWER;
+    if (next instanceof Error) throw next;
+    return next;
+  };
 }
 
 /** `screenshot` returns an image as a data URI; `fetch` fails. */
@@ -110,7 +103,6 @@ async function traced(
   const agent = createAgent<Tools>({
     model: scripted(turns),
     tools: router,
-    modelId: "claude-test",
     payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
     rng: () => 0,
   });
@@ -153,8 +145,8 @@ describe("traceAgent — one run as one span tree", () => {
     const spans = await traced([ASK, ANSWER]);
 
     expect(spans.map((s) => s.name).sort()).toEqual([
-      "chat claude-test",
-      "chat claude-test",
+      "chat",
+      "chat",
       "execute_tool fetch",
       "execute_tool screenshot",
       "invoke_agent agent",
@@ -186,16 +178,14 @@ describe("traceAgent — one run as one span tree", () => {
       "langfuse.observation.output": JSON.stringify(ANSWER),
     });
 
-    const [first, second] = byName(spans, "chat claude-test").sort(
+    const [first, second] = byName(spans, "chat").sort(
       (a, b) =>
         Number(a.attributes["tea.agent.turn"]) -
         Number(b.attributes["tea.agent.turn"]),
     );
     expect(first?.attributes).toMatchObject({
       "gen_ai.operation.name": "chat",
-      "gen_ai.request.model": "claude-test",
       "langfuse.observation.type": "generation",
-      "langfuse.observation.model.name": "claude-test",
       "langfuse.observation.output": JSON.stringify(ASK),
       "tea.agent.turn": 0,
       "tea.agent.purpose": "act",
@@ -255,7 +245,7 @@ describe("traceAgent — one run as one span tree", () => {
     const spans = await traced([new Error("model down")]);
 
     expect(spans.map((s) => s.name).sort()).toEqual([
-      "chat claude-test",
+      "chat",
       "invoke_agent agent",
     ]);
     for (const span of spans) {
@@ -273,7 +263,7 @@ describe("traceAgent — one run as one span tree", () => {
     expect(shot.attributes["langfuse.observation.output"]).toBe(
       JSON.stringify(`captured ${STRIPPED}`),
     );
-    const [firstTurn] = byName(spans, "chat claude-test").filter(
+    const [firstTurn] = byName(spans, "chat").filter(
       (s) => s.attributes["tea.agent.turn"] === 0,
     );
     expect(firstTurn?.attributes["langfuse.observation.input"]).toBe(
@@ -302,7 +292,6 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
       payload: null,
     },
     { ...head(2), _tag: "TurnSettled", turn: ASK },
@@ -415,7 +404,6 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
       payload: null,
     });
 
@@ -584,7 +572,6 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
       payload: null,
     });
     spans.onEvent({ runId: "run-p", at: 2, _tag: "TurnSettled", turn: ANSWER });
@@ -615,7 +602,6 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
       payload: null,
     });
     spans.onEvent({

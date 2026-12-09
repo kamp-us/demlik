@@ -12,7 +12,6 @@ import {
   type AgentTurn,
   agentEvents,
   isReservedToolName,
-  type Schema,
   type ToolCall,
   type ToolConstructors,
   type ToolRecord,
@@ -322,21 +321,15 @@ type Turns = readonly AgentTurn[];
 
 function fakeModel(turns: Turns) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async () => {
-          const t = turns[i] ?? { content: "", toolCalls: [] };
-          i += 1;
-          return t as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const t = turns[i] ?? { content: "", toolCalls: [] };
+    i += 1;
+    return t;
+  };
 }
 
 async function drive(turns: Turns) {
-  const agent = createAgent<typeof search | typeof count, unknown>({
+  const agent = createAgent<typeof search | typeof count>({
     model: fakeModel(turns),
     tools,
     toolConcurrency: 8,
@@ -478,7 +471,7 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
   // agent's verbs, not the router's fold (which returns `[s, []]` for any Msg
   // outside its own `<name>_ok` / `<name>_err`).
   it("the agent's own settle cells survive the router merge", () => {
-    const agent = createAgent<typeof search | typeof count, unknown>({
+    const agent = createAgent<typeof search | typeof count>({
       model: fakeModel([]),
       tools,
       rng: () => 0,
@@ -499,7 +492,7 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
       cmd: {
         _tag: "resilient_run",
         key: "act",
-        input: { purpose: "act", model: null, payload: null },
+        input: { purpose: "act", payload: null },
       },
       value: {
         key: "act",

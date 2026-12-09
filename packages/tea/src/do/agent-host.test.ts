@@ -19,7 +19,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createAgent } from "../agent/create-agent";
-import { type AgentState, type Schema, tool, toolRouter } from "../agent/index";
+import { type AgentState, tool, toolRouter } from "../agent/index";
 import type { Store } from "../index";
 import { run } from "../promise";
 import { createAgentHost } from "./agent-host";
@@ -36,11 +36,7 @@ const lookup = tool(
 );
 
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
 const retry = {
@@ -78,7 +74,7 @@ function makeHost(
   overrides: Partial<Parameters<typeof createAgentHost>[0]> = {},
 ) {
   const model = fakeModel(async () => ({ content: "idle", toolCalls: [] }));
-  const agent = createAgent<typeof lookup, string>({
+  const agent = createAgent<typeof lookup>({
     model,
     retry,
     tools: toolRouter([lookup]),

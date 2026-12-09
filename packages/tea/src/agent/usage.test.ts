@@ -241,7 +241,7 @@ describe("state.usage — the run's running total", () => {
   });
 
   it("a finished run clears its transcript but keeps its total", () => {
-    const agent = createAgent<typeof search, unknown>({
+    const agent = createAgent<typeof search>({
       model: async () => ({ content: "", toolCalls: [] }),
       tools: toolRouter([search]),
     });
@@ -455,7 +455,7 @@ describe("the run's total outlives the run (#354)", () => {
   };
 
   function agentOf() {
-    return createAgent<typeof search, unknown>({
+    return createAgent<typeof search>({
       model: async () => ({ content: "", toolCalls: [] }),
       tools: toolRouter([search]),
     });

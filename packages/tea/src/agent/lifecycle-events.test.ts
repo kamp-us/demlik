@@ -10,7 +10,6 @@ import {
   type AgentTurn,
   agentBootMsg,
   agentEvents,
-  type Schema,
   type ToolCall,
   tool,
   toolRouter,
@@ -38,17 +37,11 @@ const ANSWER: AgentTurn = { content: "found it", toolCalls: [] };
 /** A model that answers each call with the next scripted turn, or throws. */
 function scripted(turns: readonly (AgentTurn | Error)[]) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async (): Promise<T> => {
-          const next = turns[i++] ?? ANSWER;
-          if (next instanceof Error) throw next;
-          return next as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const next = turns[i++] ?? ANSWER;
+    if (next instanceof Error) throw next;
+    return next;
+  };
 }
 
 /** `search` succeeds; `fetch` fails with its own error. */
@@ -79,7 +72,6 @@ function makeAgent(turns: readonly (AgentTurn | Error)[]) {
   return createAgent<Tools>({
     model: scripted(turns),
     tools: router,
-    modelId: "test-model",
     rng: () => 0,
   });
 }
@@ -139,7 +131,6 @@ describe("#331 — the lifecycle event stream", () => {
       at: 0,
       turn: 0,
       purpose: "act",
-      model: "test-model",
       payload: null,
     });
     expect(events[2]).toMatchObject({

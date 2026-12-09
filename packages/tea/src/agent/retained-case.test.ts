@@ -121,6 +121,20 @@ describe("the retained investigation case", { timeout: 30_000 }, () => {
     expect(await runFixture(directory)).toEqual(view);
   });
 
+  it("reopens a log written before the model id was removed from the brain call", async () => {
+    const directory = join(work, "older");
+    const written = await runFixture(directory);
+    const path = join(directory, "investigation-593.jsonl");
+    // Each record is a JSON string inside the line's array, so its quotes are escaped.
+    const current = String.raw`\"input\":{\"purpose\":\"act\",`;
+    const older = String.raw`\"input\":{\"model\":null,\"purpose\":\"act\",`;
+    const text = await readFile(path, "utf8");
+    expect(text).toContain(current);
+    await writeFile(path, text.replaceAll(current, older));
+    expect(await readFile(path, "utf8")).toContain(`\\"model\\":null`);
+    expect(await runFixture(directory)).toEqual(written);
+  });
+
   it("keeps publication behind a pending source append and surfaces a failed save", async () => {
     const backing = fileJournal(join(work, "failed-save"));
     const reached = gate();

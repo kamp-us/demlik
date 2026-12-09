@@ -38,7 +38,7 @@
  *
  *   - **Durable** — the slice is resilient-call's plain-data slice (a Model
  *     field). Input carried on the `resilient_run` Cmd is the plain `LlmCall`
- *     request (purpose + modelId + payload) — no closures.
+ *     request (purpose + payload) — no closures.
  *   - **Replayable** — every transition is a resilient-call verb; nothing here
  *     reads a clock. The settled Msgs carry the `at` the engine stamps.
  *
@@ -125,8 +125,8 @@ export interface LlmCallConfig<P extends string, O extends Record<P, unknown>> {
  * One LLM call request — the resilient-call `input` for this module, carried on
  * the `resilient_run` Cmd as plain data — no closures, so it survives
  * persistence and replay. Purpose-discriminated: a `purpose` selecting the
- * schema + prompt assembly, the `model` id, and the opaque per-purpose
- * `payload` the handler's message loader consumes.
+ * schema + prompt assembly, and the opaque per-purpose `payload` the handler's
+ * model reads.
  *
  * `key` defaults to `purpose` when the consumer calls `attempt(s, input, at)`,
  * so one in-flight call per purpose is tracked under the resilient-call slice —
@@ -136,9 +136,7 @@ export interface LlmCallConfig<P extends string, O extends Record<P, unknown>> {
 export interface LlmCall<P extends string> {
   /** The stage / schema selector — drives both `schemas[purpose]` and message assembly. */
   readonly purpose: P;
-  /** The model id to invoke; `null` = the host's default model. */
-  readonly model: string | null;
-  /** The per-purpose prompt payload the message loader consumes. Opaque to the knob. */
+  /** The per-purpose prompt payload the model reads. Opaque to the knob. */
   readonly payload: unknown;
 }
 
@@ -346,9 +344,6 @@ export function createLlmCall<P extends string, O extends Record<P, unknown>>(
     timer: rc.timer,
     decode,
     rejected,
-    /** The structured-output schema for `purpose`. */
-    schemaOf: <K extends P>(purpose: K): Schema<O[K]> =>
-      config.schemas[purpose],
   };
 }
 

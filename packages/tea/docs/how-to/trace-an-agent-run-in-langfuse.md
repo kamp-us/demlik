@@ -107,12 +107,12 @@ export async function runTraced(input: string) {
 | Span | Langfuse type | Opens on | Closes on | Input → output |
 | --- | --- | --- | --- | --- |
 | `invoke_agent <name>` | agent | the run's first event | `RunDone` | the terminal turn |
-| `chat <model>` | generation | `BrainStarted` | `TurnSettled` | the brain call's `payload` → the turn |
+| `chat` | generation | `BrainStarted` | `TurnSettled` | the brain call's `payload` → the turn |
 | `execute_tool <tool>` | tool | `ToolStarted` | `ToolSettled` or `ToolFailed` | the call's `args` → its result or failure |
 
 The generation and tool spans are children of the run span. Each span carries
 the OpenTelemetry GenAI attributes, such as `gen_ai.operation.name`,
-`gen_ai.request.model`, `gen_ai.tool.name` and `gen_ai.tool.call.id`, beside
+`gen_ai.tool.name` and `gen_ai.tool.call.id`, beside
 Langfuse's `langfuse.observation.*` ones. A span's start and end times are the
 `at` of the transitions that opened and closed it.
 
@@ -127,7 +127,7 @@ Langfuse's `langfuse.observation.*` ones. A span's start and end times are the
 When the model reported a turn's token usage, its generation carries it as
 `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, plus the cached
 and reasoning counts when the provider gave them. Langfuse reads those as the
-generation's usage and prices it from the model name.
+generation's usage.
 
 ## A resumed run stays one trace
 

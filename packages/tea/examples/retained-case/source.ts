@@ -47,7 +47,8 @@ const turn = z.custom<AgentTurn>(isAgentTurn);
 const brainCmd = z.object({
   _tag: z.literal("resilient_run"),
   key: purpose,
-  input: z.object({ purpose, model: z.string().nullable(), payload: z.json() }),
+  // An older record also carries `model`, always null; the schema drops it.
+  input: z.object({ purpose, payload: z.json() }),
 });
 
 const malformedResult = z.object({

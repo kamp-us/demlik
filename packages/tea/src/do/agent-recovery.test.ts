@@ -48,7 +48,8 @@ import {
   type AgentTurn,
   agentBootMsg,
   agentCancelMsg,
-  type Schema,
+  COMPACTION_PURPOSE,
+  type LlmCall,
   status,
   type ToolMsg,
   tool,
@@ -129,20 +130,14 @@ const gate = () => {
   return { reached, release };
 };
 
-// The summarize call reaches the same model; its messages say which call it is.
-const SUMMARIZE = "summarize";
-
+// The summarize call reaches the same model; its request's purpose says which
+// call it is.
 const model =
-  (invoke: () => Promise<AgentTurn>, summarize?: Compact) => () => ({
-    withStructuredOutput<T>(_schema: Schema<T>) {
-      return {
-        invoke: ((messages: readonly string[]) =>
-          messages[0] === SUMMARIZE && summarize !== undefined
-            ? summarize()
-            : invoke()) as (messages: readonly string[]) => Promise<T>,
-      };
-    },
-  });
+  (invoke: () => Promise<AgentTurn>, summarize?: Compact) =>
+  async (call: LlmCall<string>) =>
+    call.purpose === COMPACTION_PURPOSE && summarize !== undefined
+      ? summarize()
+      : invoke();
 
 const base = (
   invoke: () => Promise<AgentTurn>,
@@ -155,17 +150,16 @@ const base = (
 });
 
 const plainAgent = (invoke: () => Promise<AgentTurn>, take: Take) =>
-  createAgent<Read, string>(base(invoke, take));
+  createAgent<Read>(base(invoke, take));
 
 const compactingAgent = (
   invoke: () => Promise<AgentTurn>,
   summarize: Compact,
   take: Take,
 ) =>
-  createAgent<Read, string>({
+  createAgent<Read>({
     ...base(invoke, take, summarize),
     compaction: {
-      loadMessages: async () => [SUMMARIZE],
       planCompaction: (conversation) =>
         conversation.turns.length === DOCUMENTS - 1 ? DOCUMENTS - 1 : 0,
     },

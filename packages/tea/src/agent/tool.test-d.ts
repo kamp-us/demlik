@@ -32,7 +32,6 @@ import {
   type AnyToolDef,
   defineAgent,
   type ReservedToolName,
-  type Schema,
   type ToolConstructors,
   type ToolResult,
   tool,
@@ -145,12 +144,8 @@ type Tool = typeof search | typeof count;
 const okValues: ToolResult<Tool>[] = [{ snippet: "s" }, 3];
 void okValues;
 
-const agent = createAgent<Tool, unknown>({
-  model: () => ({
-    withStructuredOutput: <T>(_s: Schema<T>) => ({
-      invoke: async () => ({ content: "", toolCalls: [] }) as T,
-    }),
-  }),
+const agent = createAgent<Tool>({
+  model: async () => ({ content: "", toolCalls: [] }),
   tools,
 });
 

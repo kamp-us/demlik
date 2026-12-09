@@ -22,6 +22,7 @@ import {
   isLoggedStore,
   type StoreAndOnError,
 } from "../runtime-types";
+import { COMPACTION_PURPOSE } from "./compaction";
 import {
   type ContentPart,
   type MediaSource,
@@ -41,7 +42,7 @@ import {
   agentBootMsg,
   agentCancelMsg,
 } from "./machine";
-import type { MessageLoader, PlainModel } from "./model";
+import type { PlainModel } from "./model";
 import type { EndedRun } from "./run";
 import { isMidRun, isSettled } from "./status-table";
 import {
@@ -719,15 +720,12 @@ function definedAgent<T extends AnyToolDef, D = never>(
   ): DefinedAgentWired<T, D> => {
     const fields: LidCoreFields<T, D> = {
       input,
-      // `createAgent` also takes a model factory and tells the two apart by the
-      // `async` tag, and a `defineAgent` model is never a factory — so wrapping
-      // it means a function that returns a promise without being declared
-      // `async` still runs.
-      model: async (messages: readonly AgentMessage[]) =>
-        config.model(messages),
+      // The one step between the Model and the user's function: render the
+      // call's prompt to the messages it reads. `async` also lets a function
+      // that returns a promise without being declared `async` run.
+      model: async (call) => config.model(messagesOf(call, tools.partsOf)),
       instructions: config.instructions,
       payloadOf: promptOf,
-      loadMessages: messagesOf(tools.partsOf),
       tools,
       // The BRAIN-call ladder (#146). Forwarded only when set, so an omitted
       // lid option leaves `AgentConfigCore.retry` unset and the brain call
@@ -747,7 +745,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       ...(config.domain !== undefined ? { domain: config.domain } : {}),
     };
     const core = fields as LidCoreConfig<T, D>;
-    const agent = createAgent<T, AgentMessage, D>({
+    const agent = createAgent<T, D>({
       ...core,
       ...(config.compaction !== undefined
         ? {
@@ -862,11 +860,7 @@ function overlaid<T extends AnyToolDef, D = never>(
  * The `createAgent` config `defineAgent` builds, apart from the compaction
  * policy it adds when the knob is set.
  */
-type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
-  T,
-  AgentMessage,
-  D
->;
+type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<T, D>;
 type LidCoreConfig<T extends AnyToolDef, D = never> = LidCoreFields<T, D> &
   DomainRequired<D, ToolResult<T>>;
 
@@ -899,7 +893,7 @@ const SUMMARIZE_INSTRUCTION =
 function compactionPolicyOf<R>(
   knob: DefineAgentCompaction,
   partsOf: ToolPartsOf,
-): CompactionPolicy<R, AgentMessage> {
+): CompactionPolicy<R> {
   const keep = knob.keepTurns ?? 0;
   return {
     planCompaction: (conversation) =>
@@ -916,12 +910,6 @@ function compactionPolicyOf<R>(
         nudges: conversation.nudges.filter((n) => n.turn < folding),
       },
     }),
-    // The messages the summarize call sends: the payload above, rendered, with
-    // media stripped — a summary is text.
-    loadMessages: async (call) =>
-      renderPrompt(call.payload as AgentPrompt<unknown>, partsOf).map(
-        withoutMedia,
-      ),
   };
 }
 
@@ -1030,13 +1018,20 @@ function promptOf<R>(
 }
 
 /**
- * `loadMessages`: render the call's prompt to the messages the model reads.
- * The payload is what `promptOf` built for this same agent, so the narrowing is
- * an identity — the one place the `unknown` payload is read back typed.
+ * The messages the model reads for one call: the call's prompt, rendered. The
+ * payload is what `promptOf` (or the compaction policy) built for this same
+ * agent, so the narrowing is an identity — the one place the `unknown` payload
+ * is read back typed. The summarize call's messages carry media as text
+ * placeholders: a summary is text.
  */
-function messagesOf(partsOf: ToolPartsOf): MessageLoader<"act", AgentMessage> {
-  return async (call: LlmCall<"act">) =>
-    renderPrompt(call.payload as AgentPrompt<unknown>, partsOf);
+function messagesOf(
+  call: LlmCall<string>,
+  partsOf: ToolPartsOf,
+): AgentMessage[] {
+  const messages = renderPrompt(call.payload as AgentPrompt<unknown>, partsOf);
+  return call.purpose === COMPACTION_PURPOSE
+    ? messages.map(withoutMedia)
+    : messages;
 }
 
 /**

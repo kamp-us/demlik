@@ -7,7 +7,6 @@ import {
   type AgentState,
   type AgentTurn,
   agentEvents,
-  type Schema,
   tool,
   toolRouter,
 } from "./index";
@@ -38,11 +37,7 @@ const ASK: AgentTurn = {
 };
 
 const agent = createAgent<typeof search>({
-  model: () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: async (): Promise<T> => ASK as T };
-    },
-  }),
+  model: async () => ASK,
   tools: toolRouter([search]),
   rng: () => 0,
 });

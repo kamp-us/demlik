@@ -23,7 +23,6 @@ import {
   type AgentTurn,
   defineAgent,
   type LlmRunCmd,
-  type Schema,
   type ToolCall,
   tool,
   toolRouter,
@@ -71,7 +70,7 @@ const turnWith = (provider: unknown, ...calls: ToolCall[]): AgentTurn => ({
 const brainRunCmd: LlmRunCmd<Purpose> = {
   _tag: "resilient_run",
   key: "act",
-  input: { purpose: "act", model: null, payload: null },
+  input: { purpose: "act", payload: null },
 };
 
 const brainOk = (output: AgentTurn, at: number): AgentLlmOkMsg => ({
@@ -123,12 +122,8 @@ function makeAgent(opts: { readonly retry?: RetryPolicy } = {}) {
       },
     },
   };
-  const agent = createAgent<typeof readTool, unknown, Screen>({
-    model: () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return { invoke: (async () => turnWith(null)) as () => Promise<T> };
-      },
-    }),
+  const agent = createAgent<typeof readTool, Screen>({
+    model: async () => turnWith(null),
     tools: toolRouter([readTool]),
     toolConcurrency: 2,
     domain,

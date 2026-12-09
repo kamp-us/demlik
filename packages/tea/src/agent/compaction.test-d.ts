@@ -4,10 +4,11 @@
 // `*.test-d.ts`). Every `@ts-expect-error` must sit on a line that fails.
 
 import { z } from "zod";
+import type { LlmCall } from "../internal/llm-call";
 import { createAgent } from "./create-agent";
 import { type AgentTurn, tool, toolRouter } from "./index";
 
-declare const model: (messages: readonly string[]) => Promise<AgentTurn>;
+declare const model: (call: LlmCall<string>) => Promise<AgentTurn>;
 
 const lookup = tool(
   "lookup",
@@ -21,12 +22,12 @@ const lookup = tool(
 );
 const tools = toolRouter([lookup]);
 
-const compacting = createAgent<typeof lookup, string>({
+const compacting = createAgent<typeof lookup>({
   model,
   tools,
   compaction: { planCompaction: () => 0 },
 });
-const plain = createAgent<typeof lookup, string>({ model, tools });
+const plain = createAgent<typeof lookup>({ model, tools });
 
 // `toMachine` takes a clock and nothing else.
 compacting.toMachine({ clock: () => 0 });

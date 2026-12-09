@@ -126,12 +126,7 @@ import {
   type AgentTimerMsg,
   agentEvents,
 } from "./machine";
-import {
-  brainHandler,
-  compactHandler,
-  type MessageLoader,
-  type ModelPort,
-} from "./model";
+import { type AgentModel, brainHandler, compactHandler } from "./model";
 import { createMonitoredRun } from "./run";
 import { isMidRun, isSettled, requireAwaiting } from "./status-table";
 import type {
@@ -171,12 +166,11 @@ import {
  *     char-length / turn-count / real deterministic-tokenizer heuristic all
  *     qualify. Returning `>= turns.length` is clamped to "fold all but keep the
  *     loop alive" by the trigger (it never folds the turn currently in flight).
- *   - `payloadOf` — build the per-call prompt payload the compaction
- *     `MessageLoader` reads (the turns being folded). Omit → `null` (the loader,
- *     if any, reads the conversation off the agent's own state). Opaque to the
+ *   - `payloadOf` — build the per-call prompt payload the model reads for the
+ *     summarize call (the turns being folded). Omit → `null`. Opaque to the
  *     agent, exactly like the brain call's `payloadOf`.
  */
-export interface CompactionPolicy<R, Msg = unknown> {
+export interface CompactionPolicy<R> {
   /** PURE trigger: how many OLDEST turns to fold (`0` = skip). No clock/RNG. */
   readonly planCompaction: (conversation: Conversation<R>) => number;
   /** Build the summarize call's prompt payload from the turns being folded. Omit → `null`. */
@@ -184,8 +178,6 @@ export interface CompactionPolicy<R, Msg = unknown> {
     conversation: Conversation<R>,
     folding: number,
   ) => unknown;
-  /** The messages the summarize call sends the agent's model. Omit → `[]`. */
-  readonly loadMessages?: MessageLoader<CompactionPurpose, Msg>;
 }
 
 // ===========================================================================
@@ -207,27 +199,23 @@ export interface CompactionPolicy<R, Msg = unknown> {
  *                 machine's interpret merge type-checks per key — the brain
  *                 handler maps to `resilient_run`, each tool to its own `_tag`
  *                 — with no laundering cast.
- *   - `Msg`     — the model's message shape (threaded through the llm-call loader).
  *   - `D`       — the host's domain slice ({@link AgentDomain}). Defaults to
  *                 `never`: no `domain` key on the Model.
  */
-export interface AgentConfigCore<
-  T extends AnyToolDef,
-  Msg = unknown,
-  D = never,
-> {
+export interface AgentConfigCore<T extends AnyToolDef, D = never> {
   // ---- the run seam (the watchdog) ---------------------------------------
   /** No-progress watchdog budget, in ms. Omit → no watchdog. */
   readonly deadlineMs?: number;
 
   // ---- llm-call seam (the brain) ------------------------------------------
   /**
-   * DI port — the brain. `async (messages) => turn` is the common path:
-   * the returned turn is validated through `agentTurnSchema`, so a malformed turn is the run's
-   * `llm` failure, not a throw. `(modelId) => Llm` is the advanced form for a
-   * model that binds the structured-output schema itself.
+   * The model. It gets the whole request (`purpose` and the opaque `payload`
+   * the config's `payloadOf` built) and answers with a turn: the one function
+   * the brain call and the summarize call both go through. The answer is
+   * validated through `agentTurnSchema`, so a malformed turn is the run's
+   * `llm` failure, not a throw.
    */
-  readonly model: ModelPort<Msg, AgentTurn>;
+  readonly model: AgentModel;
   /**
    * The system prompt, stored ON THE MODEL at `init` (`AgentState.instructions`)
    * rather than closed over — so a replay reproduces the exact prompt that ran,
@@ -245,8 +233,6 @@ export interface AgentConfigCore<
   readonly input?: string;
   /** Backoff policy for brain calls, composed into `../llm-call`. Omit → no backoff. */
   readonly retry?: RetryPolicy;
-  /** DI port — the SDK / message loader. Omit → brain calls invoke with `[]`. */
-  readonly loadMessages?: MessageLoader<"act", Msg>;
 
   // ---- fan-out seam (the tools) -------------------------------------------
   /**
@@ -288,8 +274,6 @@ export interface AgentConfigCore<
     instructions: string | null,
     input: string | null,
   ) => unknown;
-  /** The model id every brain call invokes. Omit → `null` (the host's default). */
-  readonly modelId?: string | null;
   /**
    * Livelock guard: bound on model round-trips within one run. On
    * `turnCount >= maxTurns` the run fails `{ reason: "turn_limit" }`. Omit → no
@@ -347,9 +331,10 @@ export interface AgentConfigCore<
   // ---- determinism seam ----------------------------------------------------
   /**
    * The impurity-injection seam for the inherited brain-call retry jitter — the
-   * ONE place this otherwise-pure machine reads randomness. Pass a fixed
-   * `() => 0` to pin backoff (tests, replay, durability proofs). Omit →
-   * `Math.random`, read only at the resilient-call verb boundary.
+   * ONE place this otherwise-pure machine reads randomness. It is the tests'
+   * hook: pass a fixed `() => 0` to pin backoff. `defineAgent` does not forward
+   * it and has no such option, so a defined agent always reads `Math.random`
+   * at the resilient-call verb boundary.
    */
   readonly rng?: () => number;
 }
@@ -358,17 +343,16 @@ export interface AgentConfigCore<
  * The agent configuration — the core seams plus an optional compaction policy.
  * Type parameters are documented on `AgentConfigCore`.
  */
-export type AgentConfig<
-  T extends AnyToolDef,
-  Msg = unknown,
-  D = never,
-> = AgentConfigCore<T, Msg, D> & {
+export type AgentConfig<T extends AnyToolDef, D = never> = AgentConfigCore<
+  T,
+  D
+> & {
   /**
    * Summarize the oldest turns once the transcript grows. The agent runs the
    * summarize call with its own `model`. Omit → the transcript is never
    * compacted.
    */
-  readonly compaction?: CompactionPolicy<ToolResult<T>, Msg>;
+  readonly compaction?: CompactionPolicy<ToolResult<T>>;
 };
 
 // ===========================================================================
@@ -419,10 +403,7 @@ export type AgentToMachine<T extends AnyToolDef, D = never> = (opts?: {
 
 /**
  * The agent handle `createAgent` returns — the uniform verb contract every tea
- * composition exposes, plus the wired `toMachine`. The model message shape `Msg` does not appear on the
- * handle's surface (it is internal to the brain call's loader), so it is not a
- * type parameter here — only `createAgent` carries it, to thread the config's
- * `loadMessages` / `model` ports.
+ * composition exposes, plus the wired `toMachine`.
  */
 export interface AgentKnob<T extends AnyToolDef, D = never> {
   readonly init: () => AgentStateOf<ToolResult<T>, D>;
@@ -529,8 +510,8 @@ export function mergeInterpret<
  * seam for the retry backoff — pass a fixed `() => 0` to pin it in tests; omit
  * for `Math.random`.
  */
-export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
-  config: AgentConfig<T, Msg, D> & DomainRequired<D, ToolResult<T>>,
+export function createAgent<T extends AnyToolDef, D = never>(
+  config: AgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
 ): AgentKnob<T, D> {
   /** The tools' result type — what the conversation carries and `toolOk` folds. */
   type R = ToolResult<T>;
@@ -552,15 +533,10 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
     },
     rng,
   );
-  // The one handler that invokes the model: the config's two ports around the
+  // The one handler that invokes the model: the config's `model` around the
   // pure `llm` knob, returning the outcome the engine mints into
   // `resilient_run_ok` / `resilient_run_err` (ADR 0021).
-  const invokeBrain = brainHandler<Msg>(llm, {
-    model: config.model,
-    ...(config.loadMessages !== undefined
-      ? { loadMessages: config.loadMessages }
-      : {}),
-  });
+  const invokeBrain = brainHandler(llm, config.model);
 
   // The DEDICATED compaction round-trip's resilient slice (#85, design B1) — a
   // SECOND resilient-call slice keyed on the reserved `$compact` purpose, so the
@@ -680,7 +656,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
     const instructions = s.instructions ?? null;
     return {
       purpose: "act",
-      model: config.modelId ?? null,
       payload: config.payloadOf
         ? config.payloadOf(conversation, instructions, s.input)
         : null,
@@ -709,7 +684,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
       kind: "brain_started",
       turn: s.conversation?.turnCount ?? 0,
       purpose: call.purpose,
-      model: call.model,
       at,
     });
     return [{ ...started, resilience }, cmds];
@@ -746,7 +720,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
     const payloadOf = config.compaction?.payloadOf;
     return {
       purpose: COMPACTION_PURPOSE,
-      model: config.modelId ?? null,
       payload: payloadOf ? payloadOf(conv, folding) : null,
     };
   }
@@ -1482,9 +1455,8 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
 
   /**
    * The brain-call interpret handler — the `resilient_run` cell `toMachine`
-   * wires, built from the config's `model` / `loadMessages` ports (`./model`).
-   * It assembles messages, binds the purpose schema, invokes, and RETURNS the
-   * outcome `llm.decode` builds: the brain Cmd is `Cmd.define`d, so the engine
+   * wires, built from the config's `model` (`./model`).
+   * It invokes the model and RETURNS the outcome `llm.decode` builds: the brain Cmd is `Cmd.define`d, so the engine
    * mints `resilient_run_ok` / `resilient_run_err` from it (ADR 0021), and
    * dispatches them to the reducer's `succeed` / `fail` arms — which advance
    * the inherited retry loop AND fold the parsed turn into the conversation.
@@ -1557,13 +1529,7 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
       (config.toolConcurrency ?? 1) > 1
         ? fanOutInterpret<T>(tools.interpret)
         : tools.interpret;
-    const summarize = compactHandler<Msg>(
-      {
-        model: config.model,
-        loadMessages: config.compaction?.loadMessages,
-      },
-      opts?.clock ?? Date.now,
-    );
+    const summarize = compactHandler(config.model, opts?.clock ?? Date.now);
     const nonBrainInterpret = {
       ...toolCellsInterpret,
       [MsgType.CompactRun]: summarize,

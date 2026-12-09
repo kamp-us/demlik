@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { agentIsResumable } from "../do/host";
+import type { LlmCall } from "../internal/llm-call";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
@@ -14,32 +15,24 @@ import {
   tool as declareTool,
   type LlmErr,
   type LlmRunCmd,
-  type Schema,
   status,
   type ToolCall,
   toolRouter,
 } from "./index";
-import { PLAIN_MODEL_MISROUTE_REASON } from "./model";
 
 // ---------------------------------------------------------------------------
 // Fixtures — an agent whose brain call returns an AgentTurn. A fake model
-// factory + structural schemas mirror the seed's brain-only path; the tool
+// mirrors the seed's brain-only path; the tool
 // effect is a `navigate` tool the router folds back into the conversation.
 // rng pinned to 0 so retry backoff collapses to 0.
 // ---------------------------------------------------------------------------
 
 type Purpose = "act";
 
-type Message = { readonly role: string; readonly text: string };
-
-// A fake model factory whose `withStructuredOutput().invoke` resolves to a
-// per-test turn (or throws). Used only by the detached-handler tests.
+// A fake model that resolves to a per-test turn (or throws). Used only by the
+// detached-handler tests.
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
 // The one tool every call here names. It answers `done:<id>`; `args` carries
@@ -84,9 +77,9 @@ const retry = {
 // The standard agent the unit tests reuse. No deadline / turn guard
 // unless a test builds its own with those bricks.
 function makeAgent(
-  over?: Partial<Parameters<typeof createAgent<typeof navigate, Message>>[0]>,
+  over?: Partial<Parameters<typeof createAgent<typeof navigate>>[0]>,
 ) {
-  return createAgent<typeof navigate, Message>({
+  return createAgent<typeof navigate>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
     tools,
@@ -113,7 +106,7 @@ const tool = (callId: string, name = "navigate"): ToolCall => ({
 const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
   key: purpose,
-  input: { purpose, model: null, payload: null },
+  input: { purpose, payload: null },
 });
 
 // The engine-minted brain-call failure Msg: the handler returned
@@ -608,7 +601,7 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
     const counted = toolRouter([
       navigateWith((id) => execCount.set(id, (execCount.get(id) ?? 0) + 1)),
     ]);
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model,
       retry,
       tools: counted,
@@ -661,19 +654,16 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
 });
 
 // ---------------------------------------------------------------------------
-// The plain-function model port (#58): `model: async (msgs) => turn` in the
-// slot the factory took. The wired machine drives it end to end; a turn that
-// fails `agentTurnSchema` lands as the run's `llm` failure — data, not a throw.
+// The model port: `model: async (call) => turn`. The wired machine drives it
+// end to end; a turn that fails `agentTurnSchema` lands as the run's `llm`
+// failure — data, not a throw.
 // ---------------------------------------------------------------------------
 
-describe("createAgent — plain-function model drives the wired machine", () => {
-  async function drive(
-    model: (messages: readonly Message[]) => Promise<AgentTurn>,
-  ) {
-    const agent = createAgent<typeof navigate, Message>({
+describe("createAgent — the model drives the wired machine", () => {
+  async function drive(model: (call: LlmCall<string>) => Promise<unknown>) {
+    const agent = createAgent<typeof navigate>({
       model,
       tools,
-      loadMessages: async (call) => [{ role: "user", text: call.purpose }],
       rng: rngZero,
     });
     let resolveDone: () => void = () => {};
@@ -696,12 +686,12 @@ describe("createAgent — plain-function model drives the wired machine", () => 
     return runtime.getState();
   }
 
-  it("llm -> tool -> fold -> llm -> done, the messages reaching the function", async () => {
-    const seen: (readonly Message[])[] = [];
+  it("llm -> tool -> fold -> llm -> done, the request reaching the function", async () => {
+    const seen: LlmCall<string>[] = [];
     const turns: AgentTurn[] = [turnWith(tool("c1")), turnWith()];
     let i = 0;
-    const final = await drive(async (messages) => {
-      seen.push(messages);
+    const final = await drive(async (call) => {
+      seen.push(call);
       const t = turns[i] ?? turnWith();
       i += 1;
       return t;
@@ -710,23 +700,15 @@ describe("createAgent — plain-function model drives the wired machine", () => 
     expect(final.failure).toBeNull();
     expect(final.output).toEqual(turnWith());
     expect(seen).toEqual([
-      [{ role: "user", text: "act" }],
-      [{ role: "user", text: "act" }],
+      { purpose: "act", payload: null },
+      { purpose: "act", payload: null },
     ]);
   });
 
-  it("a sync promise-returning function passed bare is the run's `llm` failure with a reason naming plainModel", async () => {
-    // `(m) => client.chat(m)` — no `async` tag, so the port cannot tell it from
-    // a factory. The failure must name the fix, not `.withStructuredOutput`.
-    const final = await drive((_m) => Promise.resolve(turnWith()));
-    const st = status(final);
-    expect(st.kind).toBe("failed");
-    if (st.kind !== "failed") throw new Error("unreachable");
-    expect(st.failure.reason).toBe("llm");
-    if (st.failure.reason !== "llm") throw new Error("unreachable");
-    const reason = (st.failure.error as LlmErr<Purpose>).reason;
-    expect(reason).toBe(PLAIN_MODEL_MISROUTE_REASON);
-    expect(reason).not.toContain("withStructuredOutput is not a function");
+  it("a model that returns a promise without being declared `async` runs", async () => {
+    const final = await drive((_call) => Promise.resolve(turnWith()));
+    expect(final.run.phase).toBe("done");
+    expect(final.output).toEqual(turnWith());
   });
 
   it("a returned object that fails agentTurnSchema is the run's `llm` failure, not a throw", async () => {
@@ -1017,7 +999,7 @@ describe("createAgent — the brain call's outcome", () => {
 
 describe("createAgent — payloadOf threads the conversation into the brain call", () => {
   it("the brain call carries the payload built from the durable state", () => {
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       retry,
       tools,
@@ -1036,7 +1018,6 @@ describe("createAgent — payloadOf threads the conversation into the brain call
         key: "act",
         input: {
           purpose: "act",
-          model: null,
           payload: { input: "find it", instructions: null, turnCount: 0 },
         },
       },
@@ -1151,7 +1132,7 @@ describe("createAgent — properties", () => {
     // No `retry` → the first brain-call failure settles the resilient slice
     // `failed` (terminal) and stamps the agent `llm` failure. deadlineMs +
     // maxTurns make the watchdog and livelock terminals reachable too.
-    const durable = createAgent<typeof navigate, Message>({
+    const durable = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       tools,
       deadlineMs: 1000,
@@ -1291,7 +1272,7 @@ describe("createAgent — properties", () => {
     // 4) llm — a no-retry agent settles `failed` on the first brain failure and
     // stamps the agent `llm` failure carrying the plain-data error sentinel.
     {
-      const a = createAgent<typeof navigate, Message>({
+      const a = createAgent<typeof navigate>({
         model: fakeModel(async () => ({ content: "", toolCalls: [] })),
         tools,
         rng: rngZero,
@@ -1503,7 +1484,6 @@ describe("createAgent — a Model saved with a stage queue", () => {
         key: "act",
         input: {
           purpose: "act",
-          model: null,
           payload: { input: "old request" },
         },
       },
@@ -1608,5 +1588,58 @@ describe("createAgent — a Model saved with a refusedCalls list", () => {
       ["c1", "c2"],
     );
     expect(cmds.map((c) => c._tag)).toEqual(["resilient_run"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A Model saved while every model call named a model id. The id was always
+// `null`; it rode on each in-flight call's input and on the `brain_started`
+// note. It must resume with the field dropped, and a call it re-fires must be
+// the call a current Model would have built.
+// ---------------------------------------------------------------------------
+
+describe("createAgent — a Model saved with a model id on its calls", () => {
+  const withModelId = (s: object) => {
+    const saved = JSON.parse(JSON.stringify(s)) as {
+      resilience: { calls: Record<string, { input?: object }> };
+      compaction: { calls: Record<string, unknown> };
+      lifecycle: { kind: string }[];
+    };
+    const running = saved.resilience.calls.act;
+    if (running?.input === undefined) throw new Error("no call in flight");
+    running.input = { ...running.input, model: null };
+    saved.compaction.calls.$compact = {
+      phase: "waiting_retry",
+      input: { purpose: "$compact", model: null, payload: null },
+      retryAtMs: 50,
+      budget: { remainingMs: 0, chargingSinceMs: 0 },
+    };
+    saved.lifecycle = saved.lifecycle.map((note) =>
+      note.kind === "brain_started" ? { ...note, model: null } : note,
+    );
+    return saved as unknown as ReturnType<ReturnType<typeof makeAgent>["init"]>;
+  };
+
+  it("holds the field on the saved Model, and drops it on the next step", () => {
+    const agent = makeAgent();
+    const [started] = agent.start(agent.init(), "r", 0);
+    const saved = withModelId(started);
+    expect(JSON.stringify(saved)).toContain('"model":null');
+
+    const [resumed] = agent.turn(saved, turnWith(), 10);
+
+    expect(JSON.stringify(resumed)).not.toContain('"model"');
+    expect(resumed.run.phase).toBe("done");
+    expect(resumed.output).toEqual(turnWith());
+  });
+
+  it("boot re-fires the in-flight call without the field", () => {
+    const agent = makeAgent();
+    const [started] = agent.start(agent.init(), "r", 0);
+
+    const [booted, cmds] = agent.boot(withModelId(started), 100);
+
+    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(JSON.stringify(booted)).not.toContain('"model"');
   });
 });

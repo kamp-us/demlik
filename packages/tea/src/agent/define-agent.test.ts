@@ -120,8 +120,8 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
     });
     const final = await agent.run(INPUT, { ctx: { kb } });
 
-    const core = createAgent<typeof search, AgentMessage>({
-      model,
+    const core = createAgent<typeof search>({
+      model: async () => ANSWER,
       tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });
@@ -411,15 +411,14 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
     const [fromLid] = lid.machine(INPUT).machine.init(null, { kb });
     expect(fromLid.instructions).toBe(INSTRUCTIONS);
 
-    const bare = createAgent<never, AgentMessage>({
-      model,
+    const bare = createAgent<never>({
+      model: async () => ANSWER,
       tools: toolRouter([]),
     });
     expect(bare.init().instructions).toBeNull();
   });
 
   it("is unchanged after a compaction fold — the fold touches only the conversation", () => {
-    const { model } = scripted([]);
     const note = tool(
       "t",
       {
@@ -430,8 +429,8 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
       },
       async (_args, _ctx, { ok }) => ok("noted"),
     );
-    const agent = createAgent<typeof note, AgentMessage>({
-      model,
+    const agent = createAgent<typeof note>({
+      model: async () => ANSWER,
       tools: toolRouter([note]),
       instructions: INSTRUCTIONS,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
@@ -1787,8 +1786,8 @@ describe("defineAgent — the knobs leave the durable Model's shape alone (#149)
       toolConcurrency: 4,
     }).run(INPUT, { ctx: { kb } });
 
-    const core = createAgent<typeof search, AgentMessage>({
-      model: brain.model,
+    const core = createAgent<typeof search>({
+      model: async () => ANSWER,
       tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });

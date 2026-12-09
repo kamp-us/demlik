@@ -197,7 +197,7 @@ export type AgentMachineMsg =
  * the same id on both sides of the kill (#331).
  *
  *   - `BrainStarted` — a brain call was issued for conversation turn `turn`,
- *     with the request's `purpose`, `model` and `payload`. Once per turn: a
+ *     with the request's `purpose` and `payload`. Once per turn: a
  *     retry of the same turn is not a new start, a cold-wake `boot` that
  *     re-fires it is.
  *   - `TurnSettled` — a brain turn settled (the model produced an `AgentTurn`).
@@ -217,7 +217,6 @@ export type AgentEvent<R> =
       readonly _tag: "BrainStarted";
       readonly turn: number;
       readonly purpose: string;
-      readonly model: string | null;
       readonly payload: unknown;
     })
   | (AgentEventHead & {
@@ -403,7 +402,6 @@ function projectNote<R>(
         at: note.at,
         turn: note.turn,
         purpose: note.purpose,
-        model: note.model,
         payload: inFlightPayload(state, note.purpose),
       };
     case "tool_started":

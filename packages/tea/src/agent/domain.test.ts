@@ -14,7 +14,6 @@ import {
   type DefinedAgentState,
   defineAgent,
   MissingAgentDomainError,
-  type Schema,
   type ToolCall,
   type ToolResult,
   tool,
@@ -497,17 +496,8 @@ describe("an agent's domain slice", () => {
 });
 
 function knob(domain: AgentDomain<Tally, R>) {
-  return createAgent<Tools, string, Tally>({
-    model: () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return {
-          invoke: (async () => ({
-            content: "unused",
-            toolCalls: [],
-          })) as () => Promise<T>,
-        };
-      },
-    }),
+  return createAgent<Tools, Tally>({
+    model: async () => ({ content: "unused", toolCalls: [] }),
     tools: toolRouter(TOOLS),
     domain,
     rng: () => 0,

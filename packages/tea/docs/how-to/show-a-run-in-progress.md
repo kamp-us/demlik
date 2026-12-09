@@ -30,7 +30,7 @@ Six events arrive in the order the kernel produces them, each carrying the run's
 
 | Event | When | Carries |
 | --- | --- | --- |
-| `BrainStarted` | a brain call went out for a turn | `turn`, the request's `purpose`, `model` and `payload` |
+| `BrainStarted` | a brain call went out for a turn | `turn`, the request's `purpose` and `payload` |
 | `TurnSettled` | the model produced a turn | `turn` — the narration and the tool calls it asked for — and `usage` when the provider reported it |
 | `ToolStarted` | a tool call went out | `callId`, `name`, `args` |
 | `ToolSettled` | a tool call came back OK | `callId`, and `result` typed against your tool set |

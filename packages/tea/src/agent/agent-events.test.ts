@@ -8,7 +8,6 @@ import {
   type AgentTurn,
   agentEvents,
   tool as declareTool,
-  type Schema,
   type ToolCall,
   toolRouter,
 } from "./index";
@@ -40,11 +39,7 @@ const navigate = declareTool(
 const router = toolRouter([navigate]);
 
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
 const rngZero = () => 0;
@@ -78,7 +73,7 @@ async function wiredRuntime() {
     return t;
   });
 
-  const agent = createAgent<typeof navigate, string>({
+  const agent = createAgent<typeof navigate>({
     model,
     retry,
     tools: router,
@@ -236,7 +231,7 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
     const turns: AgentTurn[] = [turnWith()];
     let i = 0;
     const model = fakeModel(async () => turns[i++] ?? turnWith());
-    const agent = createAgent<typeof navigate, string>({
+    const agent = createAgent<typeof navigate>({
       model,
       retry,
       tools: router,

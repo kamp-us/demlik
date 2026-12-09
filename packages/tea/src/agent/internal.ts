@@ -112,7 +112,55 @@ type PersistedRun = {
 type PersistedSlice = {
   readonly toolResilience?: unknown;
   readonly refusedCalls?: unknown;
+  readonly lifecycle?: readonly object[];
 };
+
+/**
+ * A resilient slice, or a lifecycle note, as a Model persisted before the model
+ * id was removed may hold it: an in-flight call's input and a `brain_started`
+ * note both carried a `model` field. It was always `null` under `defineAgent`.
+ */
+type PersistedCalls = {
+  readonly calls?: Readonly<Record<string, object | undefined>>;
+};
+
+/** The call's input when it has one: only a running or waiting call does. */
+function inputOf(call: object | undefined): object | null {
+  const input = (call as { input?: unknown } | undefined)?.input;
+  return typeof input === "object" ? input : null;
+}
+
+function holdsModelId(slice: PersistedCalls | undefined): boolean {
+  return Object.values(slice?.calls ?? {}).some((call) => {
+    const input = inputOf(call);
+    return input !== null && "model" in input;
+  });
+}
+
+/** The slice with the `model` field dropped from every in-flight call's input. PURE. */
+function dropModelId<S extends PersistedCalls>(slice: S): S {
+  if (!holdsModelId(slice)) return slice;
+  const calls = Object.fromEntries(
+    Object.entries(slice.calls ?? {}).map(([key, call]) => {
+      const input = inputOf(call);
+      if (input === null || !("model" in input)) return [key, call];
+      const { model: _model, ...rest } = input as { model?: unknown };
+      return [key, { ...call, input: rest }];
+    }),
+  );
+  return { ...slice, calls };
+}
+
+function noteHoldsModelId(note: object): boolean {
+  return "model" in note;
+}
+
+/** The note with the `model` field dropped. PURE. */
+function dropNoteModelId<N extends object>(note: N): N {
+  if (!noteHoldsModelId(note)) return note;
+  const { model: _model, ...rest } = note as N & { model?: unknown };
+  return rest as unknown as N;
+}
 
 /** The input an old Model kept as its running stage, or `null`. PURE. */
 function legacyInput(run: PersistedRun): string | null {
@@ -132,7 +180,9 @@ function legacyInput(run: PersistedRun): string | null {
  * `toolResilience` slice for per-tool timeouts and retries; it is dropped, and
  * a call that was waiting on one of those retries is simply re-fired by the
  * next `boot`, like any other call still in flight. A `refusedCalls` list an
- * older Model kept is dropped too. Identity on a Model that needs none of it.
+ * older Model kept is dropped too, and so is the `model` id an older Model kept
+ * on each in-flight call's input and on each `brain_started` note. Identity on a
+ * Model that needs none of it.
  * PURE.
  */
 export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
@@ -141,6 +191,9 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   const current =
     !("toolResilience" in s) &&
     !("refusedCalls" in s) &&
+    !holdsModelId(s.resilience) &&
+    !holdsModelId(s.compaction) &&
+    !((s as S & PersistedSlice).lifecycle ?? []).some(noteHoldsModelId) &&
     persisted.input !== undefined &&
     persisted.usage !== undefined &&
     (conv === null ||
@@ -166,6 +219,11 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   } = s as S & PersistedSlice;
   return {
     ...(slice as S),
+    resilience: dropModelId(s.resilience),
+    compaction: dropModelId(s.compaction),
+    ...(slice.lifecycle === undefined
+      ? {}
+      : { lifecycle: slice.lifecycle.map(dropNoteModelId) }),
     run,
     input: persisted.input ?? legacyInput(s.run as PersistedRun),
     usage: persisted.usage ?? conv?.usage ?? NO_USAGE,

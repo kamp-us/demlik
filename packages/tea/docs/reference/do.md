@@ -1110,7 +1110,6 @@ function sseFromAgentEvents<R, Frame>(
       handler: (
         event: Extract<AgentEventHead & {
           readonly _tag: "BrainStarted";
-          readonly model: string | null;
           readonly payload: unknown;
           readonly purpose: string;
           readonly turn: number;

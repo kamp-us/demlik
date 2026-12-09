@@ -621,7 +621,6 @@ export type AgentLifecycleNote =
       readonly kind: "brain_started";
       readonly turn: number;
       readonly purpose: string;
-      readonly model: string | null;
       readonly at: number;
     }
   | {

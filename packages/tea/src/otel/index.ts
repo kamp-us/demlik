@@ -236,21 +236,14 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
       case "BrainStarted": {
         // A boot in the same process re-issues the call already open.
         if (run.brain !== null) return;
-        const model = event.model;
         run.brain = startSpan(
           tracer,
-          model === null ? "chat" : `chat ${model}`,
+          "chat",
           event.at,
           {
             kind: SpanKind.CLIENT,
             attributes: {
               "gen_ai.operation.name": "chat",
-              ...(model === null
-                ? {}
-                : {
-                    "gen_ai.request.model": model,
-                    "langfuse.observation.model.name": model,
-                  }),
               "langfuse.observation.type": "generation",
               "langfuse.observation.input": exported(event.payload),
               "tea.agent.turn": event.turn,

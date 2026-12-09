@@ -116,7 +116,7 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
     const llm = makeLlm();
     const call: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     const [s, cmds] = llm.attempt(llm.init(), call, 0);
@@ -139,8 +139,8 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
 
   it("a distinct key fans out two calls of the same purpose independently", () => {
     const llm = makeLlm();
-    const a: LlmCall<Purpose> = { purpose: "plan", model: null, payload: "a" };
-    const b: LlmCall<Purpose> = { purpose: "plan", model: null, payload: "b" };
+    const a: LlmCall<Purpose> = { purpose: "plan", payload: "a" };
+    const b: LlmCall<Purpose> = { purpose: "plan", payload: "b" };
     let s = llm.init();
     [s] = llm.attempt(s, a, 0, "plan:a");
     [s] = llm.attempt(s, b, 0, "plan:b");
@@ -151,7 +151,7 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
     const llm = makeLlm();
     const call: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     let s = llm.init();
@@ -170,7 +170,7 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
     const llm = makeLlm(false);
     const call: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     let s = llm.init();
@@ -190,7 +190,7 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
     const llm = makeLlm();
     const call: LlmCall<Purpose> = {
       purpose: "report",
-      model: null,
+
       payload: "r",
     };
     let s = llm.init();
@@ -215,7 +215,7 @@ describe("createLlmCall — slice + verbs are resilient-call's (composition)", (
     const llm = makeLlm();
     const call: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     let s = llm.init();
@@ -237,7 +237,7 @@ describe("createLlmCall — decode / rejected / errOf: the pure outcome pieces",
   const llm = makeLlm();
 
   it("decode parses the model's answer with the purpose schema into an Ok LlmOk", () => {
-    const cmd = runCmd({ purpose: "plan", model: null, payload: 0 });
+    const cmd = runCmd({ purpose: "plan", payload: 0 });
     expect(llm.decode(cmd, { steps: ["a", "b"] })).toEqual({
       _tag: "Ok",
       value: { key: "plan", purpose: "plan", output: { steps: ["a", "b"] } },
@@ -245,13 +245,13 @@ describe("createLlmCall — decode / rejected / errOf: the pure outcome pieces",
   });
 
   it("decode keys the LlmOk by the Cmd's own key (a fanned-out call keeps its key)", () => {
-    const cmd = runCmd({ purpose: "plan", model: null, payload: 0 }, "plan:7");
+    const cmd = runCmd({ purpose: "plan", payload: 0 }, "plan:7");
     const out = llm.decode(cmd, { steps: [] });
     expect(out._tag === "Ok" && out.value.key).toBe("plan:7");
   });
 
   it("a structured-output mismatch is a port_rejected Err (a failure, not a corrupt success)", () => {
-    const cmd = runCmd({ purpose: "report", model: null, payload: 0 });
+    const cmd = runCmd({ purpose: "report", payload: 0 });
     const out = llm.decode(cmd, { score: "high" });
     expect(out._tag).toBe("Err");
     if (out._tag === "Err") {
@@ -273,7 +273,7 @@ describe("createLlmCall — decode / rejected / errOf: the pure outcome pieces",
     const boom = new Error("provider down");
     const input: LlmCall<Purpose> = {
       purpose: "report",
-      model: null,
+
       payload: 0,
     };
     expect(llm.errOf(errMsg(input, boom, 42))).toEqual({
@@ -282,11 +282,6 @@ describe("createLlmCall — decode / rejected / errOf: the pure outcome pieces",
       reason: "provider down",
       error: boom,
     });
-  });
-
-  it("schemaOf hands back the purpose's configured schema", () => {
-    expect(llm.schemaOf("plan")).toBe(schemas.plan);
-    expect(llm.schemaOf("report")).toBe(schemas.report);
   });
 });
 
@@ -343,7 +338,7 @@ describe("createLlmCall — wired in a machine (replay)", () => {
   it("a call_llm msg emits the run cmd through the reducer", () => {
     const input: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     bound.expectCmdSequence({ msgs: [{ _tag: "call_llm", input, at: 0 }] }, [
@@ -354,7 +349,7 @@ describe("createLlmCall — wired in a machine (replay)", () => {
   it("call → ok settles succeeded with the parsed output, no further subs", () => {
     const input: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     const { state, subs } = bound.replay({
@@ -373,7 +368,7 @@ describe("createLlmCall — wired in a machine (replay)", () => {
   it("call → err leaves the built-in retry timer desired at the final state", () => {
     const input: LlmCall<Purpose> = {
       purpose: "report",
-      model: null,
+
       payload: "r",
     };
     const { subs } = bound.replay({
@@ -449,7 +444,7 @@ describe("createLlmCall — wired end-to-end: retry loop drives to a terminal ph
     const runtime = await runWired(ledger).ready;
     const input: LlmCall<Purpose> = {
       purpose: "plan",
-      model: null,
+
       payload: "j",
     };
     await runtime.dispatch({ _tag: "call_llm", input, at: 0 });
@@ -472,7 +467,7 @@ describe("createLlmCall — wired end-to-end: retry loop drives to a terminal ph
     const runtime = await runWired(ledger).ready;
     const input: LlmCall<Purpose> = {
       purpose: "report",
-      model: null,
+
       payload: "r",
     };
     await runtime.dispatch({ _tag: "call_llm", input, at: 0 });
@@ -504,7 +499,7 @@ describe("createLlmCall — properties", () => {
         fc.constantFrom<Purpose>("plan", "report"),
         (at, purpose) => {
           const s0 = Object.freeze(llm.init());
-          const input: LlmCall<Purpose> = { purpose, model: null, payload: at };
+          const input: LlmCall<Purpose> = { purpose, payload: at };
           const [s1, cmds] = llm.attempt(s0, input, at);
           expect(s1).not.toBe(s0);
           const [s2] = llm.succeed(
@@ -533,7 +528,7 @@ describe("createLlmCall — properties", () => {
   ) {
     const input: LlmCall<Purpose> = {
       purpose: a.purpose,
-      model: null,
+
       payload: a.at,
     };
     switch (a.kind) {
@@ -616,7 +611,7 @@ describe("createLlmCall — properties", () => {
         fc.nat(1_000_000),
         (purpose, at) => {
           const llmNoRetry = makeLlm(false);
-          const input: LlmCall<Purpose> = { purpose, model: null, payload: at };
+          const input: LlmCall<Purpose> = { purpose, payload: at };
           let s = llmNoRetry.init();
           [s] = llmNoRetry.attempt(s, input, at);
           const cause = { _tag: "provider_error", status: 503 };

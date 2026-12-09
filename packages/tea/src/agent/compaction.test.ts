@@ -16,10 +16,10 @@ import {
   compactionSummarySchema,
   tool as declareTool,
   isCompactionSummary,
+  type LlmCall,
   type LlmErr,
   type LlmOk,
   type LlmRunCmd,
-  type Schema,
   status,
   type ToolCall,
   type ToolRecord,
@@ -35,14 +35,8 @@ import {
 
 type Purpose = "act";
 
-type Message = { readonly role: string; readonly text: string };
-
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
 // The one tool every call here names. It answers `done:<id>`; `args` carries
@@ -90,8 +84,8 @@ const tool = (callId: string, name = "navigate"): ToolCall => ({
 // optional; when supplied it threads the conversation through the compact call.
 function policyFolding(
   n: number,
-  over?: Partial<CompactionPolicy<string, Message>>,
-): CompactionPolicy<string, Message> {
+  over?: Partial<CompactionPolicy<string>>,
+): CompactionPolicy<string> {
   return { planCompaction: () => n, ...over };
 }
 
@@ -100,10 +94,10 @@ function makeCompactingAgent(
   n: number,
   over?: {
     readonly maxTurns?: number;
-    readonly policy?: Partial<CompactionPolicy<string, Message>>;
+    readonly policy?: Partial<CompactionPolicy<string>>;
   },
 ) {
-  return createAgent<typeof navigate, Message>({
+  return createAgent<typeof navigate>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
     tools,
@@ -117,14 +111,14 @@ function makeCompactingAgent(
 const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
   key: purpose,
-  input: { purpose, model: null, payload: null },
+  input: { purpose, payload: null },
 });
 
 // The compaction run Cmd the agent emits (the re-keyed dedicated discriminant).
 const compactRunCmd = (payload: unknown = null): AgentCompactRunCmd => ({
   _tag: "compact_run",
   key: COMPACTION_PURPOSE,
-  input: { purpose: COMPACTION_PURPOSE, model: null, payload },
+  input: { purpose: COMPACTION_PURPOSE, payload },
 });
 
 // The re-entered compaction success settle Msg (what the consumer's `compact_run`
@@ -146,7 +140,7 @@ const brainOk = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
   cmd: {
     _tag: "resilient_run",
     key: purpose,
-    input: { purpose, model: null, payload: null },
+    input: { purpose, payload: null },
   },
   value: { key: purpose, purpose, output },
   at: 0,
@@ -412,7 +406,7 @@ describe("compaction — maxTurns untouched (decision C)", () => {
 
 describe("compaction — off-path emits no compact_run ever (#55 forbidden cell)", () => {
   it("an agent with no policy never emits a compact_run Cmd", () => {
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       retry,
       tools,
@@ -463,7 +457,7 @@ describe("compaction — compact_err proceeds without compacting", () => {
   it("an exhausted-retry compact_err fires the brain call on the un-compacted transcript", () => {
     // No-retry agent so the first compact failure is terminal for the compact
     // slice → proceed without compacting.
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       tools,
       rng: rngZero,
@@ -584,33 +578,25 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
     ];
     let invokeIdx = 0;
     let compactRuns = 0;
-    // The summarize call reaches the same model; its message says which call
-    // it is, and the summary is the content of the turn it answers.
-    const summarize: Message = { role: "system", text: "summarize" };
-    const model = () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return {
-          invoke: async (messages: readonly Message[]) => {
-            if (messages[0] === summarize) {
-              compactRuns += 1;
-              return turnWith() as T;
-            }
-            const t = turns[invokeIdx] ?? turnWith();
-            invokeIdx += 1;
-            return t as T;
-          },
-        };
-      },
-    });
+    // The summarize call reaches the same model; its request's purpose says
+    // which call it is, and the summary is the content of the turn it answers.
+    const model = async (call: LlmCall<string>) => {
+      if (call.purpose === COMPACTION_PURPOSE) {
+        compactRuns += 1;
+        return turnWith();
+      }
+      const t = turns[invokeIdx] ?? turnWith();
+      invokeIdx += 1;
+      return t;
+    };
 
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model,
       retry,
       tools,
       rng: rngZero,
       compaction: {
         planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0),
-        loadMessages: async () => [summarize],
       },
     });
 
@@ -656,7 +642,7 @@ describe("compaction — the agent owns the compact_run cell", () => {
   });
 
   it("the wired cell settles compact_err when the model throws, and the run carries on", async () => {
-    const agent = createAgent<typeof navigate, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => {
         throw new Error("provider down");
       }),

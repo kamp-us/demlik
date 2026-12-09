@@ -103,7 +103,7 @@ These are the ones to read first:
 | [`MissingAgentDomainError`](#MissingAgentDomainError) | Class | experimental | Thrown when an agent configured with a `domain` meets a Model that is mid-run and has no domain slice — a save from before the domain was configured. |
 | [`Nudge`](#Nudge) | Interface | experimental | Feedback answering the empty model turn at index `turn` in the conversation. |
 | [`omitMedia`](#omitMedia) | Function | experimental | The parts with every image and file replaced by a text placeholder — what a summarizer is handed, since the summary is text and cannot carry the pixels forward. |
-| [`PlainModel`](#PlainModel) | Type | experimental | The plain-function model port — the common path. |
+| [`PlainModel`](#PlainModel) | Type | experimental | The model the user supplies: one async function from the messages the model reads to its answer. |
 | [`renderPrompt`](#renderPrompt) | Function | experimental | The prompt as messages: the head, then each turn with its tool outcomes and caller feedback. |
 | [`ReservedToolName`](#ReservedToolName) | Type | experimental | A tool name `tool()` refuses. |
 | [`ResolvedContentPart`](#ResolvedContentPart) | Type | experimental | Provider-ready content whose sources contain no unresolved blob keys. |
@@ -298,7 +298,6 @@ type AgentEndedStatus = Extract<AgentStatus, {
 type AgentEvent<R> =
   | AgentEventHead & {
     readonly _tag: "BrainStarted";
-    readonly model: string | null;
     readonly payload: unknown;
     readonly purpose: string;
     readonly turn: number;
@@ -395,7 +394,6 @@ type AgentLifecycleNote =
   | {
     readonly at: number;
     readonly kind: "brain_started";
-    readonly model: string | null;
     readonly purpose: string;
     readonly turn: number;
   }
@@ -1321,9 +1319,7 @@ function isTurnUsage(value: unknown): value is TurnUsage
 
 ```ts
 interface LlmCall<P extends string> {
-  /** The model id to invoke; `null` = the host's default model. */
-  readonly model: string | null;
-  /** The per-purpose prompt payload the message loader consumes. Opaque to the knob. */
+  /** The per-purpose prompt payload the model reads. Opaque to the knob. */
   readonly payload: unknown;
   /** The stage / schema selector — drives both `schemas[purpose]` and message assembly. */
   readonly purpose: P;
