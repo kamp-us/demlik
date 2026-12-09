@@ -214,6 +214,8 @@ describe("convertDoLog — a recording across a restart", () => {
     const updates = logUpdates(counter, log);
     expect(updates.map((u) => u.event)).toEqual(msgs);
     expect(updates.map((u) => u.state)).toEqual(statesAlong(msgs));
+    // Converted steps keep no Cmds: they ran under the old store.
+    expect(updates.map((u) => u.cmds)).toEqual(msgs.map(() => []));
     expect(log.records[0]?.record).toMatchObject({
       _tag: "birth",
       state: fresh,

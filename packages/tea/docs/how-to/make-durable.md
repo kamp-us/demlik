@@ -296,7 +296,8 @@ whose two States differ. A wake runs the code deployed now, so keep a Msg's case
 `update` while a running run still has that Msg after its newest checkpoint; a wake
 that meets a Msg `update` no longer handles is refused. A log store does not hold the
 current State: `load()` refuses, and `logUpdates(machine, await store.readLog())` folds
-the whole log into the State after each step.
+the whole log into one row per step: its Msg, the State after it, and the Cmds the log
+recorded for it (what the run asked for then, not what `update` would ask for now).
 
 ## 6. Hand long work to an external owner
 

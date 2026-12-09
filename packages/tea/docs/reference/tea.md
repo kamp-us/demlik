@@ -127,7 +127,7 @@ import { … } from "@demlik/tea";
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
-| [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it. |
+| [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it and the Cmds that step started. |
 | [`Machine`](#Machine) | Type | stable | A machine as plain data: `init`, `update`, and optionally `subs`, `cmds` and `identity`. |
 | [`MachineShape`](#MachineShape) | Type | stable | What `describeMachine` returns: the Msg types a machine handles and, for a transitions machine, its states and the Msg types each one accepts. |
 | [`MachineTypes`](#MachineTypes) | Type | stable | The `types` option: the slots of a machine's shape that no value in the object can imply, declared once as phantom values (`{} as Model`). |
@@ -1969,6 +1969,7 @@ function logUpdates<S, M extends { _tag: string }, C>(
     readonly toSeq?: number;
   },
 ): readonly {
+  readonly cmds: readonly C[];
   readonly event: M;
   readonly seq: number;
   readonly state: S;
