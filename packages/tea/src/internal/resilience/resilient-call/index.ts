@@ -900,26 +900,16 @@ export function createResilientCall<
 }
 
 // ===========================================================================
-// The concept — one export, `resilientCall`, carrying its members and types.
+// The knob's types — one type-only namespace, `resilientCall`.
 // ===========================================================================
 
 /**
- * The resilient-call concept: `resilientCall(config)` builds the knob — plain
- * functions you call from your own `update` (ADR 0022), not a machine you mount.
- * `init` seeds the slice, `attempt` / `resume` open a call, `settle` /
- * `settleFailed` close one, `onTimer` answers a fired timer, `deadlines` and
- * `timer` arm the next one, and `run` is the `Cmd.define`d effect it emits.
- * `cmd` and `DEFAULT_NAME` ride on it as members, and so do the knob's own types
- * (`resilientCall.Config`, `.State`, `.Phase`, `.Budget`, `.TimerMsg`, …), so the
- * whole concept is one import.
+ * The types of the resilient-call knob: `resilientCall.Config`, `.State`,
+ * `.Phase`, `.Budget`, `.TimerMsg`, … The knob itself is built by
+ * {@link createResilientCall}, and its run Cmd's `Cmd.define` factory is
+ * {@link runCmdDef}. This namespace has no value, so a module names its types
+ * with `import type { resilientCall }`.
  */
-export const resilientCall = Object.assign(createResilientCall, {
-  /** The run Cmd's `Cmd.define` factory: `<name>_run` and its settle Msgs. */
-  cmd: runCmdDef,
-  /** The Msg-name family an unnamed knob speaks — `resilient`, literally. */
-  DEFAULT_NAME: DEFAULT_RESILIENT_NAME,
-} as const);
-
 export declare namespace resilientCall {
   /**
    * The resilience knob. EVERY field is optional: omit a brick and its gate is
@@ -971,7 +961,7 @@ export declare namespace resilientCall {
    * The Msg-name family a resilient call uses when it is given no name:
    * `resilient`.
    */
-  type DefaultName = typeof resilientCall.DEFAULT_NAME;
+  type DefaultName = typeof DEFAULT_RESILIENT_NAME;
 
   /** The run Cmd's `_tag` for the `N` family. */
   type RunType<N extends string> = `${N}_run`;
@@ -1116,11 +1106,11 @@ export declare namespace resilientCall {
   type RunErr = TaggedError<"port_rejected" | "deadline_exceeded">;
 
   /**
-   * The type of the `Cmd.define` definition that `resilientCall.cmd` returns for a
+   * The type of the `Cmd.define` definition that `runCmdDef` returns for a
    * resilient call's run Cmd.
    */
   type RunCmdDef<I, R, N extends string = DefaultName> = ReturnType<
-    typeof resilientCall.cmd<I, R, N>
+    typeof runCmdDef<I, R, N>
   >;
 
   /**

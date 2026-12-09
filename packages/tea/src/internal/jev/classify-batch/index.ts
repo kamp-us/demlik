@@ -295,12 +295,7 @@ export function createClassifyBatch<I, C extends string>(
     };
   }
 
-  const fanOut = createFanOut<
-    Batch<I>,
-    AskOk,
-    ClassifyBatchCmd<C>,
-    ClassifyBatchCmd<C>
-  >({
+  const fanOut = createFanOut<Batch<I>, AskOk, ClassifyBatchCmd<C>>({
     concurrency: config.concurrency,
     idOf: idOfBatch,
     of: (batch) => askCmd({ key: batch.id, input: requestFor(batch) }),

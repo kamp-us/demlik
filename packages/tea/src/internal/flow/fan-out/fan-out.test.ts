@@ -1,12 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import {
-  __resetPortRegistry,
-  type Cmd,
-  defineMachine,
-  definePort,
-  type Runtime,
-} from "../../../index";
+import { type Cmd, defineMachine, type Runtime } from "../../../index";
 import { run } from "../../../promise";
 import { bindMachine } from "../../../testing";
 import {
@@ -25,20 +19,11 @@ import {
 type Item = string;
 type Result = string;
 type Crawl = Cmd<"crawl"> & { item: Item };
-type ReportDone = Cmd<"report_done"> & { results: readonly Result[] };
 
 const baseConfig = {
   concurrency: 2,
   idOf: (item: Item) => item,
   of: (item: Item): Crawl => ({ _tag: "crawl", item }),
-};
-
-const withJoin = {
-  ...baseConfig,
-  join: (results: readonly Result[]): ReportDone => ({
-    _tag: "report_done",
-    results,
-  }),
 };
 
 /** Drain `pending` + `running` from a slice into a flat id list for set assertions. */
@@ -121,12 +106,6 @@ describe("scatter — launch up to concurrency", () => {
     expect(frozen.running).toEqual([]);
     expect(after).not.toBe(frozen);
   });
-
-  it("scatter never fires join (a batch can't complete on the transition it starts)", () => {
-    const fan = createFanOut(withJoin);
-    const [, cmds] = fan.scatter(initFanOut<Item, Result>(), ["a"]);
-    expect(cmds).toEqual([{ _tag: "crawl", item: "a" }]);
-  });
 });
 
 describe("itemOk / itemErr — record + backfill", () => {
@@ -171,47 +150,6 @@ describe("itemOk / itemErr — record + backfill", () => {
     expect(cmds).toEqual([]);
     expect(s2.done).toEqual([{ item: "a", result: "A" }]); // first result stands
   });
-
-  it("fires join exactly once, at the transition that drains the last item", () => {
-    const fan = createFanOut(withJoin);
-    const [s0] = fan.scatter(initFanOut<Item, Result>(), ["a", "b"]); // both running
-    const [s1, cmds1] = fan.itemOk(s0, "a", "A");
-    // Not complete yet — b still running. No join.
-    expect(cmds1).toEqual([]);
-    const [s2, cmds2] = fan.itemErr(s1, "b", "nope");
-    // Now complete. join receives only the OK results.
-    expect(isComplete(s2)).toBe(true);
-    expect(cmds2).toEqual([{ _tag: "report_done", results: ["A"] }]);
-  });
-
-  it("omitting join → no completion Cmd ever", () => {
-    const fan = createFanOut(baseConfig); // no join
-    const [s0] = fan.scatter(initFanOut<Item, Result>(), ["a"]);
-    const [, cmds] = fan.itemOk(s0, "a", "A");
-    expect(cmds).toEqual([]);
-  });
-});
-
-describe("completion — out-of-band completion Port", () => {
-  it("emits gathered results onto the Port iff the batch just completed", () => {
-    __resetPortRegistry();
-    const complete = definePort<readonly Result[]>("fan-out.test.complete");
-    const fan = createFanOut(baseConfig);
-    const h = fan.completion({ complete });
-
-    const emitted: (readonly Result[])[] = [];
-    const emit = <T>(_port: unknown, value: T) => {
-      emitted.push(value as readonly Result[]);
-    };
-
-    const [s0] = fan.scatter(initFanOut<Item, Result>(), ["a"]);
-    h.emitOnComplete(emit, s0); // not complete → no emit
-    expect(emitted).toEqual([]);
-
-    const [s1] = fan.itemOk(s0, "a", "A");
-    h.emitOnComplete(emit, s1); // complete → emit results
-    expect(emitted).toEqual([["A"]]);
-  });
 });
 
 // === Machine-level integration ===
@@ -224,30 +162,25 @@ type Phase = "idle" | "fanning" | "done";
 interface MachineState {
   readonly phase: Phase;
   readonly fanOut: FanOutState<Item, Result>;
-  readonly report: readonly Result[] | null;
 }
 type Msg =
   | { _tag: "start"; items: readonly Item[] }
   | { _tag: "crawl_ok"; id: string; result: Result }
-  | { _tag: "crawl_err"; id: string; error: string }
-  | ReportDone;
+  | { _tag: "crawl_err"; id: string; error: string };
 
-const machineFan = createFanOut(withJoin);
+const machineFan = createFanOut<Item, Result, Crawl>(baseConfig);
 
 const machine = defineMachine({
   types: {
     model: {} as MachineState,
     msg: {} as Msg,
-    cmd: {} as Crawl | ReportDone,
+    cmd: {} as Crawl,
     ctx: undefined,
   },
   init: (loaded) =>
     loaded !== null
       ? [loaded, []]
-      : [
-          { phase: "idle", fanOut: initFanOut<Item, Result>(), report: null },
-          [],
-        ],
+      : [{ phase: "idle", fanOut: initFanOut<Item, Result>() }, []],
   update: {
     start: (s, m) => {
       const [fanOut, cmds] = machineFan.scatter(s.fanOut, m.items);
@@ -255,13 +188,18 @@ const machine = defineMachine({
     },
     crawl_ok: (s, m) => {
       const [fanOut, cmds] = machineFan.itemOk(s.fanOut, m.id, m.result);
-      return [{ ...s, fanOut }, cmds];
+      return [
+        { ...s, phase: isComplete(fanOut) ? "done" : s.phase, fanOut },
+        cmds,
+      ];
     },
     crawl_err: (s, m) => {
       const [fanOut, cmds] = machineFan.itemErr(s.fanOut, m.id, m.error);
-      return [{ ...s, fanOut }, cmds];
+      return [
+        { ...s, phase: isComplete(fanOut) ? "done" : s.phase, fanOut },
+        cmds,
+      ];
     },
-    report_done: (s, m) => [{ ...s, phase: "done", report: m.results }, []],
   },
 });
 
@@ -278,27 +216,21 @@ describe("machine integration", () => {
     );
   });
 
-  it("drives a full batch to `done` and folds results via join", () => {
+  it("drives a full batch to `done` when the slice reads complete", () => {
     const { state, cmds } = bound.replay({
       msgs: [
         { _tag: "start", items: ["a", "b", "c"] },
         { _tag: "crawl_ok", id: "a", result: "A" },
         { _tag: "crawl_ok", id: "b", result: "B" },
         { _tag: "crawl_ok", id: "c", result: "C" },
-        { _tag: "report_done", results: ["A", "B", "C"] },
       ],
       loaded: null,
     });
 
     expect(state.phase).toBe("done");
-    expect(state.report).toEqual(["A", "B", "C"]);
     expect(state.fanOut.done.map((d) => d.result)).toEqual(["A", "B", "C"]);
     // c was launched as a backfill once a or b settled.
     expect(cmds).toContainEqual({ _tag: "crawl", item: "c" });
-    expect(cmds).toContainEqual({
-      _tag: "report_done",
-      results: ["A", "B", "C"],
-    });
   });
 });
 
@@ -374,41 +306,6 @@ describe("fan-out invariants (property)", () => {
         ];
         expect(settled.slice().sort()).toEqual(items.slice().sort());
         expect(state.done.length + state.failed.length).toBe(items.length);
-        return true;
-      }),
-    );
-  });
-
-  it("join fires exactly once across the whole drain and carries every OK result", () => {
-    fc.assert(
-      fc.property(uniqueItems, fc.array(fc.boolean()), (items, oks) => {
-        const fan = createFanOut(withJoin);
-        let [state, cmds] = fan.scatter(initFanOut<Item, Result>(), items);
-        let joinCount = cmds.filter((c) => c._tag === "report_done").length;
-
-        let i = 0;
-        const okIds: string[] = [];
-        while (state.running.length > 0) {
-          const id = state.running[0];
-          if (id === undefined) break; // unreachable: the while-guard holds length > 0
-          const ok = oks[i % Math.max(1, oks.length)] ?? true;
-          let stepCmds: readonly (Crawl | ReportDone)[];
-          if (ok) {
-            okIds.push(id);
-            [state, stepCmds] = fan.itemOk(state, id, `R:${id}`);
-          } else {
-            [state, stepCmds] = fan.itemErr(state, id, "e");
-          }
-          joinCount += stepCmds.filter((c) => c._tag === "report_done").length;
-          i++;
-        }
-
-        // Exactly one join Cmd over the whole sequence.
-        expect(joinCount).toBe(1);
-        // The OK results it would carry equal the recorded done results.
-        expect(state.done.map((d) => d.result).sort()).toEqual(
-          okIds.map((id) => `R:${id}`).sort(),
-        );
         return true;
       }),
     );
@@ -555,115 +452,101 @@ describe("duplicate ids — settle exactly one running entry per settle", () => 
   });
 });
 
-// === Regression: CROSS-WAVE join (Bug 2) ===
+// === The saved shape ===
 //
-// `done` is append-only and persists across waves. The OLD `finishOrLaunch`
-// fired `join` whenever `isComplete` was true and folded the WHOLE cumulative
-// `done`. So a SECOND wave scattered into the same slice would, on completion,
-// re-fire join AND fold wave-1 + wave-2 results. The fix: a per-wave boundary
-// (`waveDoneFrom` + `joined`) so join folds only the current wave and fires
-// exactly once per wave.
-describe("cross-wave join — fold only the current wave, fire once per wave", () => {
-  it("the second wave's join carries only the second wave's results", () => {
-    const fan = createFanOut(withJoin);
-
-    // Wave 1: scatter + drain ["a","b"] → join over ["A","B"].
+// `classify-batch` keeps this slice in its saved State, so the keys it holds
+// are a shape a saved State carries. Nothing in fan-out reads `items`,
+// `waveDoneFrom`, `waveFailedFrom` or `joined` any more, and they stay so a
+// saved `./jev` State keeps the shape it had.
+describe("the saved shape — a slice keeps the keys a saved State carries", () => {
+  it("holds the same keys after two waves, with the wave marks where each began", () => {
+    const fan = createFanOut<Item, Result, Crawl>(baseConfig);
     let [s] = fan.scatter(initFanOut<Item, Result>(), ["a", "b"]);
-    let cmds: readonly (Crawl | ReportDone)[];
-    [s, cmds] = fan.itemOk(s, "a", "A");
-    expect(cmds.filter((c) => c._tag === "report_done")).toEqual([]); // not complete
-    [s, cmds] = fan.itemOk(s, "b", "B");
-    expect(cmds).toContainEqual({ _tag: "report_done", results: ["A", "B"] });
+    [s] = fan.itemOk(s, "a", "A");
+    [s] = fan.itemErr(s, "b", "nope");
+    expect(s.waveDoneFrom).toBe(0);
+    expect(s.waveFailedFrom).toBe(0);
 
-    // Wave 2: re-scatter into the SAME drained slice + drain ["c","d"].
-    [s] = fan.scatter(s, ["c", "d"]);
-    [s, cmds] = fan.itemOk(s, "c", "C");
-    expect(cmds.filter((c) => c._tag === "report_done")).toEqual([]); // not complete
-    [s, cmds] = fan.itemOk(s, "d", "D");
+    [s] = fan.scatter(s, ["c", "d", "e"]);
+    // The second wave opened over one done and one failed.
+    expect(s.waveDoneFrom).toBe(1);
+    expect(s.waveFailedFrom).toBe(1);
+    [s] = fan.itemOk(s, "c", "C");
+    [s] = fan.itemOk(s, "d", "D");
+    [s] = fan.itemOk(s, "e", "E");
 
-    // The wave-2 join must carry ONLY ["C","D"] — NOT the cumulative
-    // ["A","B","C","D"] the buggy code folded.
-    const joinCmds = cmds.filter((c) => c._tag === "report_done");
-    expect(joinCmds).toEqual([{ _tag: "report_done", results: ["C", "D"] }]);
-    // `done` still accumulates the full history (it is the public read surface).
-    expect(s.done.map((d) => d.result)).toEqual(["A", "B", "C", "D"]);
-  });
-
-  it("a stale settle reaching a completed wave does not re-fire join", () => {
-    const fan = createFanOut(withJoin);
-    let [s] = fan.scatter(initFanOut<Item, Result>(), ["a"]);
-    let cmds: readonly (Crawl | ReportDone)[];
-    [s, cmds] = fan.itemOk(s, "a", "A");
-    expect(cmds).toContainEqual({ _tag: "report_done", results: ["A"] });
-    // A second settle for the now-settled id is a no-op — no re-fire.
-    [s, cmds] = fan.itemOk(s, "a", "AGAIN");
-    expect(cmds).toEqual([]);
+    expect(Object.keys(s).sort()).toEqual([
+      "done",
+      "failed",
+      "items",
+      "joined",
+      "pending",
+      "running",
+      "waveDoneFrom",
+      "waveFailedFrom",
+    ]);
+    expect(s.joined).toBe(false);
+    expect(s.items.map((i) => i.status)).toEqual([
+      "done",
+      "failed",
+      "done",
+      "done",
+      "done",
+    ]);
   });
 });
 
 // === WIRED end-to-end machine test (the missing test class) ===
 //
-// The existing "machine integration" block hand-feeds the `report_done` Msg and
-// asserts intermediate Cmds — which is exactly why both bugs shipped green: it
-// never re-enters the machine with the join Cmd the verbs actually emit, and it
-// never drives a SECOND wave. This builds a REAL runtime via `run()` whose
-// `crawl` interpret handler RE-ENTERS the machine (dispatches `crawl_ok` back),
-// and whose `report_done` handler lands the join'd results in state. We drive
-// two real waves and assert the END STATE — the per-wave `reports` history —
-// not any Msg we hand-fed.
+// The "machine integration" block above hand-feeds Msgs. This one builds a REAL
+// runtime via `run()` whose `crawl` interpret handler RE-ENTERS the machine
+// (dispatches `crawl_ok` back), the way a consumer's interpret routes a resolved
+// effect to `itemOk`. Two real waves are driven through the same slice and the
+// END STATE is asserted, not any Msg we hand-fed.
 describe("wired machine — re-entrant interpret drives the real scatter-gather", () => {
   type WiredMsg =
     | { _tag: "start"; items: readonly Item[] }
-    | { _tag: "crawl_ok"; id: string; result: Result }
-    | ReportDone;
+    | { _tag: "crawl_ok"; id: string; result: Result };
 
   interface WiredState {
     readonly fanOut: FanOutState<Item, Result>;
-    // Every join the machine fires, in order — the END STATE we assert.
-    readonly reports: readonly (readonly Result[])[];
   }
 
   // Ctx carries a late-bound runtime ref so the `crawl` interpret handler can
-  // RE-ENTER the machine with the per-item result (the real runtime path the
-  // hand-fed test skipped).
+  // RE-ENTER the machine with the per-item result.
   interface WiredCtx {
     runtime: Runtime<WiredState, WiredMsg> | null;
   }
 
   async function buildWired() {
-    const fan = createFanOut(withJoin);
+    const fan = createFanOut<Item, Result, Crawl>(baseConfig);
     const ctx: WiredCtx = { runtime: null };
 
     const machine = defineMachine({
       types: {
         model: {} as WiredState,
         msg: {} as WiredMsg,
-        cmd: {} as Crawl | ReportDone,
+        cmd: {} as Crawl,
         ctx: {} as WiredCtx,
       },
-      init: () => [{ fanOut: initFanOut<Item, Result>(), reports: [] }, []],
+      init: () => [{ fanOut: initFanOut<Item, Result>() }, []],
       update: {
         start: (s, m) => {
           const [fanOut, cmds] = fan.scatter(s.fanOut, m.items);
-          return [{ ...s, fanOut }, cmds];
+          return [{ fanOut }, cmds];
         },
         crawl_ok: (s, m) => {
           const [fanOut, cmds] = fan.itemOk(s.fanOut, m.id, m.result);
-          return [{ ...s, fanOut }, cmds];
+          return [{ fanOut }, cmds];
         },
-        report_done: (s, m) => [
-          { ...s, reports: [...s.reports, m.results] },
-          [],
-        ],
       },
     });
 
     const runtime = await run(machine, {
       ctx,
       interpret: {
-        // The per-item effect: RE-ENTER the machine with the result, the way a
-        // real consumer's interpret routes a resolved effect back to itemOk.
-        // Result is the uppercased item so it is distinguishable from the input.
+        // The per-item effect: RE-ENTER the machine with the result. Result is
+        // the uppercased item so it is distinguishable from the input.
         crawl: async (cmd) => {
           ctx.runtime?.dispatch({
             _tag: "crawl_ok",
@@ -671,14 +554,6 @@ describe("wired machine — re-entrant interpret drives the real scatter-gather"
             result: cmd.item.toUpperCase(),
           });
         },
-        // `report_done` is the join Cmd. Its interpret RE-ENTERS it as the
-        // matching Msg (same `_tag`) so the reducer lands the results in
-        // `reports` — the runtime path that turns the verb's join Cmd into an
-        // observable state change.
-        report_done: async (cmd) => ({
-          _tag: "report_done" as const,
-          results: cmd.results,
-        }),
       },
     }).ready;
     ctx.runtime = runtime;
@@ -697,32 +572,28 @@ describe("wired machine — re-entrant interpret drives the real scatter-gather"
     throw new Error("settleUntil: predicate never held");
   }
 
-  it("drives TWO waves end-to-end; each wave's report carries only its own results", async () => {
+  it("drives TWO waves end-to-end; each wave drains and the next opens over it", async () => {
     const runtime = await buildWired();
 
     // Wave 1: scatter 3 items (concurrency 2 → c backfills). The crawl handler
-    // re-enters with each result; the verbs fold and fire join once.
+    // re-enters with each result.
     await runtime.dispatch({ _tag: "start", items: ["a", "b", "c"] });
-    await settleUntil(runtime, (s) => s.reports.length === 1);
+    await settleUntil(runtime, (s) => isComplete(s.fanOut));
+    const afterOne = runtime.getState().fanOut;
+    expect(afterOne.done.map((d) => d.result).sort()).toEqual(["A", "B", "C"]);
 
     // Wave 2: scatter into the SAME runtime/slice and drain.
     await runtime.dispatch({ _tag: "start", items: ["d", "e"] });
-    await settleUntil(runtime, (s) => s.reports.length >= 2);
+    await settleUntil(
+      runtime,
+      (s) => isComplete(s.fanOut) && s.fanOut.done.length === 5,
+    );
 
-    const end = runtime.getState();
-    // END-STATE assertion: exactly two joins, each scoped to its own wave. The
-    // buggy code would re-fold wave 1 into wave 2 — reports[1] would be the
-    // cumulative ["A","B","C","D","E"] instead of ["D","E"].
-    expect(end.reports.length).toBe(2);
-    const [wave1, wave2] = end.reports;
-    expect(wave1).toBeDefined();
-    expect(wave2).toBeDefined();
-    expect([...(wave1 ?? [])].sort()).toEqual(["A", "B", "C"]);
-    expect([...(wave2 ?? [])].sort()).toEqual(["D", "E"]);
-
-    // The full batch settled; `done` is the cumulative public read surface.
-    expect(isComplete(end.fanOut)).toBe(true);
-    expect(end.fanOut.done.map((d) => d.result).sort()).toEqual([
+    const end = runtime.getState().fanOut;
+    // The second wave opened over the three the first one settled.
+    expect(end.waveDoneFrom).toBe(3);
+    // `done` is the cumulative public read surface.
+    expect(end.done.map((d) => d.result).sort()).toEqual([
       "A",
       "B",
       "C",

@@ -1,50 +1,16 @@
 /**
- * ADR 0047, slice S21, first half: `resilient-call` declares its concept,
- * `resilientCall`, beside the verbs it already has. `resilientCall(config)`
- * builds the knob, `cmd` and `DEFAULT_NAME` are its members, and the types of
- * the knob's config, slice and timer ride on it as a type-only namespace
- * (`resilientCall.Config`, `.State`, `.Phase`, `.Budget`, `.TimerMsg`, ...).
- * Compositions import the concept and name its types on that namespace.
- *
- * The public barrel switches in the second half
- * (`src/resilience/resilient-call.test.ts`).
+ * `resilient-call` names the types of its knob on one type-only namespace,
+ * `resilientCall`: `resilientCall.Config`, `.State`, `.Phase`, `.Budget`,
+ * `.TimerMsg`, and the rest. Compositions import it with `import type` and name
+ * the knob's types on it. These tests pin that every name is there and that the
+ * slice is typed on the bricks' own namespaces.
  */
 
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it } from "vitest";
 import type { deadline } from "../deadline";
-import {
-  createResilientCall,
-  DEFAULT_RESILIENT_NAME,
-  resilientCall,
-  runCmdDef,
-} from "./index";
+import type { resilientCall } from "./index";
 
-describe("resilientCall — the concept beside the verbs", () => {
-  it("is a function that carries cmd and DEFAULT_NAME", () => {
-    expect(typeof resilientCall).toBe("function");
-    expect(Object.keys(resilientCall).sort()).toEqual(["DEFAULT_NAME", "cmd"]);
-    expect(resilientCall.DEFAULT_NAME).toBe(DEFAULT_RESILIENT_NAME);
-    expect(resilientCall.cmd).toBe(runCmdDef);
-    const input = { key: "k", input: "i" };
-    expect(resilientCall.cmd()(input)._tag).toBe("resilient_run");
-    expect(resilientCall.cmd("jev")(input)._tag).toBe("jev_run");
-  });
-
-  it("builds the knob createResilientCall builds", () => {
-    const config: resilientCall.Config = {
-      cache: { ttlMs: 1_000 },
-      circuit: { threshold: 2, cooldownMs: 500 },
-      rateLimit: { capacity: 2, refillPerSec: 1 },
-      deadline: { ms: 5_000 },
-    };
-    const rc = resilientCall<string, string>(config, () => 0);
-    const old = createResilientCall<string, string>(config, () => 0);
-    expect(rc.init()).toEqual(old.init());
-    expect(rc.attempt(rc.init(), "k", "in", 0)).toEqual(
-      old.attempt(old.init(), "k", "in", 0),
-    );
-  });
-
+describe("resilientCall — the knob's type namespace", () => {
   it("declares each type once: the short names are the namespace's", () => {
     expectTypeOf<resilientCall.Config>().toEqualTypeOf<resilientCall.Config>();
     expectTypeOf<resilientCall.Config<"jev">>().toEqualTypeOf<

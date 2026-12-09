@@ -462,6 +462,40 @@ describe("the effect boundary is `../ask`'s", () => {
   });
 });
 
+describe("the saved slice keeps its shape", () => {
+  it("carries the fan-out keys a saved State already holds, across several batches", () => {
+    const k = knob({ maxItems: 3, concurrency: 2 });
+    const [s1, cmds] = addAll(k, k.init(), txns(9), 0);
+    let s = s1;
+    const queue = [...cmds];
+    let at = 10;
+    while (queue.length > 0) {
+      const [next, more] = k.onBatchOk(s, okFor(only(queue.splice(0, 1)), at));
+      s = next;
+      queue.push(...more);
+      at += 10;
+    }
+
+    expect(Object.keys(s.fanOut).sort()).toEqual([
+      "done",
+      "failed",
+      "items",
+      "joined",
+      "pending",
+      "running",
+      "waveDoneFrom",
+      "waveFailedFrom",
+    ]);
+    expect(s.fanOut.done).toHaveLength(3);
+    expect(s.fanOut.items.map((i) => i.status)).toEqual([
+      "done",
+      "done",
+      "done",
+    ]);
+    expect(s.fanOut.joined).toBe(false);
+  });
+});
+
 describe("the slice is plain data", () => {
   it("survives a JSON round-trip with every verb still working", () => {
     const k = knob({ maxItems: 4 });

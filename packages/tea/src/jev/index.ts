@@ -22,7 +22,7 @@
  *
  * No name is declared twice behind this subpath, so every module is starred and
  * nothing is enumerated by hand. The slice `ask` keeps in your Model is
- * `resilientCall.State`, from `@demlik/tea/resilience`.
+ * `JevSlice<Questions>`, named from this subpath.
  *
  * `battery` tier (MAINTAINING.md): a published named pattern over the kernel,
  * which may break in a minor provided the changelog for that minor says so.

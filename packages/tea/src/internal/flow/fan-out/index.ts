@@ -2,10 +2,10 @@
  * internal/flow/fan-out — scatter-gather over a bounded-concurrency work list.
  *
  * The Level-2 combinator that fans a batch of items out across at most
- * `concurrency` in-flight effects, gathers each item's result (or error), and
- * — once every item has settled — fires an optional `join` over the collected
- * results. It is the "map a list through an effect, but never run more than N
- * at once" knob.
+ * `concurrency` in-flight effects and gathers each item's result (or error).
+ * It is the "map a list through an effect, but never run more than N at once"
+ * knob. Its one user is `internal/jev/classify-batch`, which keeps this slice in
+ * its saved state.
  *
  * The recipe (which bricks it composes):
  *   - `../work-queue` — fan-out's tracked items ARE work-queue items. Each
@@ -33,7 +33,6 @@
  *     concurrency: 4,
  *     idOf: (url) => url,                                 // stable, pure identity
  *     of: (url) => ({ _tag: "crawl", url }),              // the per-item effect, as data
- *     join: (results) => ({ _tag: "report_done", results }),
  *   });
  *
  *   // in `update`:
@@ -45,27 +44,24 @@
  *                             return [{ ...s, fanOut }, cmds]; },
  *
  * Every verb is PURE: it returns a NEW slice plus the Cmds to perform (the
- * `of(item)` effects for newly-launched items, and at most one `join` Cmd when
- * the batch completes). The reducer never reads a clock or RNG — item identity
+ * `of(item)` effects for newly-launched items). The reducer never reads a clock or RNG — item identity
  * is supplied by the caller's `idOf` so `scatter` is deterministic, and the
  * launch effects are plain data the runtime performs (invariant 3).
  *
  * Fan-out does NOT own the interpret handler for a launched `of(item)` Cmd: `of`
  * already produces a fully caller-defined Cmd, so the consumer's own
  * `interpret` performs the effect and routes Ok/Err back to the `itemOk` /
- * `itemErr` verbs. `completion(ports)` is the one piece fan-out CAN pre-wire
- * generically: emitting the gathered batch onto a typed Port when the batch
- * completes, for consumers that observe completion out-of-band rather than
- * through the `join` Cmd.
+ * `itemErr` verbs. A consumer that wants to know the batch finished reads
+ * `isComplete` off the slice.
  *
  * NOT a substrate primitive: it depends only on `../work-queue`'s pure types +
- * blessed ops and the core `Cmd` / `Port` types. Internal since #48 — not
+ * blessed ops and the core `Cmd` type. Internal since #48 — not
  * published on any subpath; reached from inside the package as
  * `internal/flow/fan-out`.
  */
 
 import { at } from "../../../at";
-import type { Cmd, Port } from "../../../index";
+import type { Cmd } from "../../../index";
 import type { QueueItem, QueueItemStatus } from "../../work-queue";
 import { queueAdapter } from "../../work-queue/adapter";
 
@@ -100,6 +96,11 @@ export interface FanOutFailed<I> {
  * lifecycle, plus the work-queue records the verbs thread the lifecycle
  * through.
  *
+ * The slice is also what `classify-batch` saves, so its keys are a saved shape:
+ * `items`, `waveDoneFrom`, `waveFailedFrom` and `joined` stay on it although
+ * nothing in fan-out reads them any more. Dropping one changes what a saved
+ * `./jev` State holds.
+ *
  * Why both the spec's four arrays AND `items`:
  *   - The four arrays (`pending` / `running` / `done` / `failed`) are the
  *     SPEC's public read surface — what a consumer's view renders and what
@@ -130,26 +131,19 @@ export interface FanOutState<I, R> {
    */
   readonly items: readonly QueueItem<I>[];
   /**
-   * Index into `done` where the CURRENT wave's OK results begin. `done` is
-   * append-only and accumulates across every wave (so a consumer reading
-   * `done` sees the full history), but `join` must fold only the wave that
-   * just drained — not the cumulative total. A wave opens when `scatter`
-   * enqueues into a slice with nothing in flight; this marks `done.length` at
-   * that moment so `join` receives exactly `done.slice(waveDoneFrom)`.
+   * Index into `done` where the CURRENT wave's OK results begin. A wave opens
+   * when `scatter` enqueues into a slice with nothing in flight; this marks
+   * `done.length` at that moment. Kept for the saved shape; nothing reads it.
    */
   readonly waveDoneFrom: number;
   /**
    * Index into `failed` where the current wave's failures begin. Symmetric to
-   * `waveDoneFrom` — the wave boundary over the failure partition. Carried for
-   * a consumer that wants to read only the current wave's failures; `join`
-   * itself folds only OK results.
+   * `waveDoneFrom`. Kept for the saved shape; nothing reads it.
    */
   readonly waveFailedFrom: number;
   /**
-   * Whether the current wave has already fired its `join`. `join` fires at most
-   * once per wave — set `true` at the completion edge so a stale settle that
-   * re-reaches `isComplete` cannot re-fire it. A new `scatter` that opens a wave
-   * resets it to `false`.
+   * Always `false`. It once recorded that the current wave had fired its `join`;
+   * `join` is gone and the field stays so a saved slice keeps its shape.
    */
   readonly joined: boolean;
 }
@@ -158,15 +152,9 @@ export interface FanOutState<I, R> {
  * The knob. `concurrency` caps how many `of(item)` effects are in flight at
  * once; `idOf` mints a stable, PURE identity per item (so `scatter` is
  * deterministic and `itemOk` / `itemErr` can address an item by id); `of`
- * turns an item into the launch Cmd; `join` (optional) turns the gathered
- * results into a single completion Cmd fired exactly once when every item has
- * settled.
- *
- * Field optionality follows the resilient-call rule — omit `join`, omit the
- * completion Cmd (a consumer that observes `isComplete` itself, or wires the
- * `completion` Port, doesn't need one).
+ * turns an item into the launch Cmd.
  */
-export interface FanOutConfig<I, R, C extends Cmd, J extends Cmd> {
+export interface FanOutConfig<I, C extends Cmd> {
   /** Max in-flight `of(item)` effects. Clamped to `>= 1` (a 0/negative cap would deadlock). */
   readonly concurrency: number;
   /**
@@ -179,12 +167,6 @@ export interface FanOutConfig<I, R, C extends Cmd, J extends Cmd> {
   readonly idOf: (item: I) => string;
   /** The per-item effect, as data. Performed by the consumer's own `interpret`. */
   readonly of: (item: I) => C;
-  /**
-   * Optional: fold the gathered done-results into a single completion Cmd,
-   * fired exactly once at the transition that empties `pending` + `running`.
-   * Omit to drive completion off `isComplete` (or the `completion` Port) instead.
-   */
-  readonly join?: (results: readonly R[]) => J;
 }
 
 /**
@@ -213,13 +195,13 @@ export function initFanOut<I, R>(): FanOutState<I, R> {
 
 /**
  * Whether every scattered item has settled (no `pending`, no `running`).
- * Derived — reads the slice, never mutates. The verbs use it to decide when to
- * fire `join`; consumers can read it directly to branch their own phase.
+ * Derived — reads the slice, never mutates; consumers read it to branch their
+ * own phase.
  *
  * An empty fan-out (nothing ever scattered) is NOT complete: completion is "a
  * non-empty batch fully drained," so `isComplete(initFanOut())` is `false` and
  * a `scatter([])` of zero items also reads `false` (there was no batch to
- * complete). This keeps `join` from firing on a degenerate empty scatter.
+ * complete).
  */
 export function isComplete<I, R>(state: FanOutState<I, R>): boolean {
   if (state.items.length === 0) return false;
@@ -355,30 +337,17 @@ function settleOne<I, R>(
 }
 
 /**
- * Optional Port for observing batch completion out-of-band. When a consumer
- * passes `completion(ports)` a `complete` Port, the runtime side can emit the
- * gathered results onto it the moment `isComplete` flips true — distinct from
- * the in-band `join` Cmd (which threads back through `update`). Use the Port
- * for "tell the outside world the batch finished" without folding a completion
- * signal into the consumer's Msg union.
- */
-export interface FanOutPorts<R> {
-  /** Fires once with every gathered done-result when the batch completes. */
-  readonly complete: Port<readonly R[]>;
-}
-
-/**
  * Build the fan-out knob from `config`. Returns the uniform combinator
- * contract: `init` for the owned slice, the three settle verbs + the derived
- * `isComplete`, and `completion` for the optional out-of-band completion Port.
+ * contract: `init` for the owned slice, `scatter`, the two settle verbs and the
+ * derived `isComplete`.
  *
  * No `subs` — fan-out runs no timers (the spec pins "Subs: none"). The
  * per-item effect's lifetime is owned by the consumer's `interpret`, and
  * completion is a pure function of the settle Msgs, so there is nothing
  * continuous to subscribe to.
  */
-export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
-  config: FanOutConfig<I, R, C, J>,
+export function createFanOut<I, R, C extends Cmd = Cmd>(
+  config: FanOutConfig<I, C>,
 ) {
   /**
    * Enqueue `items` and launch up to `concurrency` of them. PURE.
@@ -386,10 +355,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
    * Each item gets a ledger record (`status: "pending"`, its `idOf` id) and is
    * appended to `pending`; `launchUpTo` then promotes as many as the free
    * concurrency budget allows, emitting `of(item)` per launch. The returned
-   * Cmds are exactly the launch effects — `scatter` never fires `join` (a batch
-   * can't complete on the same transition it starts unless it launches zero
-   * effects, which `isComplete`'s empty-batch rule already declines to treat as
-   * completion).
+   * Cmds are exactly the launch effects.
    *
    * Each pending ledger record is minted by the `QueueAdapter`'s `enqueue` — the
    * same `pending` append `src/internal/work-queue/` owns — rather than re-rolled
@@ -415,13 +381,11 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
     }
     // A scatter OPENS A FRESH WAVE when nothing is in flight — either the very
     // first scatter, or a re-scatter after the previous wave fully drained. The
-    // wave boundary advances to the current `done` / `failed` length so `join`
-    // folds only THIS wave's results, never the cumulative history, and
-    // `joined` resets so the new wave can fire its own `join` exactly once.
+    // wave boundary advances to the current `done` / `failed` length. Nothing
+    // reads it; it is written so a saved slice keeps the shape it had.
     //
     // A scatter that adds to a wave still in flight (pending or running
-    // non-empty — e.g. enqueuing more work mid-batch) does NOT open a wave:
-    // those items join the current wave and settle under its single `join`.
+    // non-empty — e.g. enqueuing more work mid-batch) does NOT open a wave.
     const opensWave = state.pending.length === 0 && state.running.length === 0;
 
     const enqueued: FanOutState<I, R> = {
@@ -432,7 +396,6 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
         ? {
             waveDoneFrom: state.done.length,
             waveFailedFrom: state.failed.length,
-            joined: false,
           }
         : {}),
     };
@@ -445,10 +408,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
    *
    * Moves the item out of `running` into `done` (carrying the original input +
    * its result), flips its ledger record `running → done`, and runs
-   * `launchUpTo` to keep the pipeline full. If this transition empties both
-   * `pending` and `running` AND a `join` is configured, the returned Cmds also
-   * include the single `join(results)` Cmd — fired exactly once at the
-   * completion edge.
+   * `launchUpTo` to keep the pipeline full.
    *
    * A settle for an unknown / already-settled `id` is a no-op (returns the
    * slice unchanged, no Cmds): the runtime's serial dispatch makes a true
@@ -459,7 +419,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
     state: FanOutState<I, R>,
     id: string,
     result: R,
-  ): readonly [FanOutState<I, R>, readonly (C | J)[]] {
+  ): readonly [FanOutState<I, R>, readonly C[]] {
     const settled = settleOne(state, id, "done", config.idOf);
     if (settled === undefined) return [state, []];
 
@@ -469,7 +429,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
       done: [...state.done, { item: settled.input, result }],
       items: settled.items,
     };
-    return finishOrLaunch(next);
+    return launchUpTo(next, config);
   }
 
   /**
@@ -478,10 +438,9 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
    *
    * Symmetric to `itemOk`: moves the item out of `running` into `failed`
    * (carrying the original input + the error), flips its ledger record
-   * `running → failed`, backfills via `launchUpTo`, and fires `join` at the
-   * completion edge if configured. A failed item still counts toward completion
-   * — the batch is "done" when every item has settled, success or failure;
-   * `join` receives only the OK results (failures are read off `failed`).
+   * `running → failed` and backfills via `launchUpTo`. A failed item still
+   * counts toward completion — the batch is "done" when every item has settled,
+   * success or failure (failures are read off `failed`).
    *
    * Same unknown-`id` no-op contract as `itemOk`.
    */
@@ -489,7 +448,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
     state: FanOutState<I, R>,
     id: string,
     error: unknown,
-  ): readonly [FanOutState<I, R>, readonly (C | J)[]] {
+  ): readonly [FanOutState<I, R>, readonly C[]] {
     const settled = settleOne(state, id, "failed", config.idOf);
     if (settled === undefined) return [state, []];
 
@@ -499,70 +458,7 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
       failed: [...state.failed, { item: settled.input, error }],
       items: settled.items,
     };
-    return finishOrLaunch(next);
-  }
-
-  /**
-   * Shared tail of `itemOk` / `itemErr`: backfill the freed slot, then — if the
-   * CURRENT wave is now complete, a `join` is configured, and this wave has not
-   * already joined — append the single completion Cmd and mark the wave joined.
-   *
-   * Two guards keep `join` firing exactly once per wave:
-   *   - `isComplete(next)` is the completion edge (the transition that drains
-   *     the last in-flight item; `launchUpTo` cannot re-fill from an empty
-   *     `pending`, so `running` stays empty and the edge is reached once).
-   *   - `!next.joined` makes it idempotent even if a stale settle re-reaches a
-   *     completed slice, and — critically — combined with the per-wave reset in
-   *     `scatter` it stops `join` re-firing across waves. Without the wave
-   *     boundary, `done` is append-only, so a SECOND wave draining would see
-   *     `isComplete` true and re-fold the WHOLE cumulative `done` (wave 1 +
-   *     wave 2). The fix folds only `done.slice(waveDoneFrom)` — exactly the
-   *     results this wave produced.
-   */
-  function finishOrLaunch(
-    settled: FanOutState<I, R>,
-  ): readonly [FanOutState<I, R>, readonly (C | J)[]] {
-    const [launched, launchCmds] = launchUpTo(settled, config);
-    if (config.join !== undefined && !launched.joined && isComplete(launched)) {
-      const results = launched.done
-        .slice(launched.waveDoneFrom)
-        .map((d) => d.result);
-      const next: FanOutState<I, R> = { ...launched, joined: true };
-      return [next, [...launchCmds, config.join(results)]];
-    }
-    return [launched, launchCmds];
-  }
-
-  /**
-   * The out-of-band completion splice. Returns an observer-shaped function the
-   * consumer calls after every settle: when the batch has just completed it
-   * emits the gathered results onto `ports.complete`. This is the Port-side
-   * analogue of the `join` Cmd — use it when completion should leave the
-   * runtime as a typed signal rather than re-enter `update`.
-   *
-   * Returns the emit-on-complete callback so the consumer wires it into its own
-   * runtime `observe` (e.g. `runtime.observe((_, s) => emit(s.fanOut))`); fan-out
-   * stays out of the dispatch loop, matching `historyTracker`'s discipline.
-   */
-  function completion(ports: FanOutPorts<R>) {
-    return {
-      /**
-       * Emit the gathered done-results onto `ports.complete` iff `state` is a
-       * just-completed batch. Idempotency is the caller's concern (call it once
-       * per transition via `observe`); emitting to a Port with no subscribers
-       * is a no-op at the runtime, so an extra call is harmless.
-       */
-      emitOnComplete(
-        emit: <T>(port: Port<T>, value: T) => void,
-        state: FanOutState<I, R>,
-      ): void {
-        if (!isComplete(state)) return;
-        emit(
-          ports.complete,
-          state.done.slice(state.waveDoneFrom).map((d) => d.result),
-        );
-      },
-    };
+    return launchUpTo(next, config);
   }
 
   return {
@@ -571,6 +467,5 @@ export function createFanOut<I, R, C extends Cmd = Cmd, J extends Cmd = Cmd>(
     itemOk,
     itemErr,
     isComplete,
-    completion,
   };
 }
