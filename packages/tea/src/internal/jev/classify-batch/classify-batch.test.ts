@@ -6,7 +6,6 @@ import { MsgType } from "../../../protocol";
 import type { JevHttpReply } from "../ask";
 import type { JevRequest } from "../protocol";
 import {
-  type Batch,
   type ClassifyBatchCmd,
   type ClassifyBatchErrMsg,
   type ClassifyBatchOkMsg,
@@ -152,28 +151,13 @@ const stateOf = (cmd: ClassifyBatchCmd<Line>): readonly Txn[] =>
 
 // ---------------------------------------------------------------------------
 
-describe("createClassifyBatch — the composition, not a reimplementation", () => {
+describe("createClassifyBatch — time is a Msg", () => {
   const source = readFileSync(join(__dirname, "index.ts"), "utf8");
 
-  it("composes the four batteries and rolls none of them itself", () => {
-    for (const composed of [
-      "createBatchWindow",
-      "createFanOut",
-      "../../resilience/cache",
-      "decodeJevReply",
-    ]) {
-      expect(source).toContain(composed);
-    }
-  });
-
-  it("holds no timer, no clock, no chunk loop and no cache map of its own", () => {
+  it("holds no timer and no clock of its own", () => {
     const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
     expect(code).not.toContain("setTimeout");
     expect(code).not.toContain("Date.now");
-    // A `slice(`-based chunk loop is what `batch-window` already owns.
-    expect(code).not.toContain("slice(");
-    // The only cache is `../../resilience/cache`'s `ttlCache.State`.
-    expect(code).not.toContain("new Map(");
   });
 });
 
@@ -214,7 +198,7 @@ describe("cold cache — the native batch form, one choice per item", () => {
   });
 });
 
-describe("warm cache — a cached key never enters a batch", () => {
+describe("answered — an answered key never enters a batch", () => {
   it("emits 0 Cmds on the second pass and answers every key", () => {
     const k = knob();
     const items = txns(60);
@@ -266,7 +250,7 @@ describe("failure — marked in the slice, never written to the cache", () => {
         error: { _tag: "http_terminal", status: 401 },
       });
     }
-    expect(s2.cache.entries).toEqual({});
+    expect(s2.answers).toEqual({});
 
     // The key is re-addable — a failure is not an answer, so nothing blocks it.
     const [, retried] = addAll(k, s2, items, 600);
@@ -332,12 +316,35 @@ describe("in-flight keys", () => {
     const [s1, cmds] = addAll(k, k.init(), txns(3), 0);
     // Three batches flushed, one launched.
     expect(cmds).toHaveLength(1);
-    expect(s1.fanOut.running).toHaveLength(1);
-    expect(s1.fanOut.pending).toHaveLength(2);
+    expect(s1.running).toHaveLength(1);
+    expect(s1.pending).toHaveLength(2);
 
     const [s2, backfill] = k.onBatchOk(s1, okFor(only(cmds), 1));
     expect(backfill).toHaveLength(1);
-    expect(s2.fanOut.running).toHaveLength(1);
+    expect(s2.running).toHaveLength(1);
+    expect(s2.pending).toHaveLength(1);
+  });
+});
+
+describe("the limits read sensibly at the edge", () => {
+  it("a `concurrency` below one reads as one, so a batch is never stuck waiting for no slot", () => {
+    const k = knob({ maxItems: 1, concurrency: 0 });
+    const [s1, cmds] = addAll(k, k.init(), txns(2), 0);
+    expect(cmds).toHaveLength(1);
+    expect(s1.running).toHaveLength(1);
+    expect(s1.pending).toHaveLength(1);
+  });
+
+  it("a `maxItems` below one reads as one, so every item flushes on arrival", () => {
+    const k = knob({ maxItems: 0 });
+    const [, cmds] = addAll(k, k.init(), txns(3), 0);
+    expect(cmds).toHaveLength(3);
+  });
+
+  it("a window timer for a window that already flushed ships nothing", () => {
+    const k = knob({ maxItems: 2 });
+    const [s1] = addAll(k, k.init(), txns(2), 0);
+    expect(k.onWindow(s1, 5_000)).toEqual([s1, []]);
   });
 });
 
@@ -346,10 +353,10 @@ describe("eviction is a Msg", () => {
     const k = knob({ maxItems: 1, ttlMs: 10 });
     const [s1, cmds] = addAll(k, k.init(), txns(1), 0);
     const [s2] = k.onBatchOk(s1, okFor(only(cmds), 0));
-    expect(Object.keys(s2.cache.entries)).toEqual(["m0"]);
+    expect(Object.keys(s2.answers)).toEqual(["m0"]);
 
     const [s3] = k.onEvict(s2, 10);
-    expect(s3.cache.entries).toEqual({});
+    expect(s3.answers).toEqual({});
     // Window closed, no eviction period configured → no Subs at all.
     expect(k.subs(s3)).toEqual([]);
   });
@@ -462,8 +469,8 @@ describe("the effect boundary is `../ask`'s", () => {
   });
 });
 
-describe("the saved slice keeps its shape", () => {
-  it("carries the fan-out keys a saved State already holds, across several batches", () => {
+describe("the saved slice is small", () => {
+  it("keeps the window, the batches in flight, the answers and the failures, and nothing per settled batch", () => {
     const k = knob({ maxItems: 3, concurrency: 2 });
     const [s1, cmds] = addAll(k, k.init(), txns(9), 0);
     let s = s1;
@@ -476,23 +483,31 @@ describe("the saved slice keeps its shape", () => {
       at += 10;
     }
 
-    expect(Object.keys(s.fanOut).sort()).toEqual([
-      "done",
+    expect(Object.keys(s).sort()).toEqual([
+      "answers",
       "failed",
-      "items",
-      "joined",
       "pending",
       "running",
-      "waveDoneFrom",
-      "waveFailedFrom",
+      "window",
     ]);
-    expect(s.fanOut.done).toHaveLength(3);
-    expect(s.fanOut.items.map((i) => i.status)).toEqual([
-      "done",
-      "done",
-      "done",
-    ]);
-    expect(s.fanOut.joined).toBe(false);
+    expect(s.pending).toEqual([]);
+    expect(s.running).toEqual([]);
+    expect(Object.keys(s.answers)).toHaveLength(9);
+    expect(s.window).toEqual({ buffer: [], openedAt: null });
+  });
+
+  it("a settle for a batch that is not in flight changes no batch and starts none", () => {
+    const k = knob({ maxItems: 2, concurrency: 1 });
+    const [s1, cmds] = addAll(k, k.init(), txns(4), 0);
+    expect(cmds).toHaveLength(1);
+    const ok = okFor(only(cmds), 10);
+
+    const [s2, backfill] = k.onBatchOk(s1, ok);
+    expect(backfill).toHaveLength(1);
+    const [s3, again] = k.onBatchOk(s2, ok);
+    expect(again).toEqual([]);
+    expect(s3.running).toEqual(s2.running);
+    expect(s3.pending).toEqual(s2.pending);
   });
 });
 
@@ -508,9 +523,8 @@ describe("the slice is plain data", () => {
     expect(rehydrated).toEqual(s2);
     expect(k.answerFor(rehydrated, "m0", 10).status).toBe("answered");
 
-    const batches: readonly Batch<Txn>[] = rehydrated.fanOut.done.map(
-      (d) => d.item,
+    expect(Object.keys(rehydrated.answers)).toEqual(
+      txns(4).map((t) => t.merchant),
     );
-    expect(only(batches).items).toEqual(txns(4));
   });
 });

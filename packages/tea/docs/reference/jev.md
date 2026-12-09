@@ -12,13 +12,13 @@ import { … } from "@demlik/tea/jev";
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items and the id fan-out addresses it by. |
+| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items and the id its settle Msg addresses it by. |
 | [`ClassifyBatchCmd`](#ClassifyBatchCmd) | Type | battery | The Cmd a flushed batch becomes — `../ask`'s, carrying the native request. |
 | [`ClassifyBatchConfig`](#ClassifyBatchConfig) | Interface | battery | The knob. |
 | [`ClassifyBatchErrMsg`](#ClassifyBatchErrMsg) | Type | battery | The failure settle Msg — `../ask`'s, with the typed JevAskErr. |
 | [`ClassifyBatchKnob`](#ClassifyBatchKnob) | Type | battery | The bound knob createClassifyBatch returns. |
 | [`ClassifyBatchOkMsg`](#ClassifyBatchOkMsg) | Type | battery | The success settle Msg — `../ask`'s, with the batch's answers. |
-| [`ClassifyBatchState`](#ClassifyBatchState) | Interface | battery | The slice: the three batteries' own slices, plus the one fact none of them holds — which keys a failed batch left unanswered. |
+| [`ClassifyBatchState`](#ClassifyBatchState) | Interface | battery | The slice: the open window, the batches waiting for a slot and the ones in flight, the answers kept and the keys whose batch failed. |
 | [`ClassifyCriteria`](#ClassifyCriteria) | Type | battery | The rubric every item is classified against: option key → description, or `null` where an option needs no extra detail. |
 | [`classifyStatus`](#classifyStatus) | Function | battery | Classify one HTTP status, per the reference page's error table. |
 | [`createClassifyBatch`](#createClassifyBatch) | Function | battery | Build a classify-batch knob from `config`. |
@@ -102,11 +102,11 @@ type ClassifyBatchCmd<C extends string> = JevAskCmd<ItemQuestions<C>>
 
 ```ts
 interface ClassifyBatchConfig<I, C extends string> {
-  /** Max batches in flight, forwarded to fan-out. */
+  /** Max batches in flight at once. Below one reads as one. */
   readonly concurrency: number;
   /** The rubric every item is classified against. Its keys are the answer domain. */
   readonly criteria: ClassifyCriteria<C>;
-  /** Eviction tick for the TTL cache. Omit and no eviction Sub is declared. */
+  /** Period of the tick that drops expired answers. Omit and no eviction Sub is declared. */
   readonly evictEveryMs?: number;
   /** The pure decider `offline` answers with, for a handler with no key. */
   readonly fallback?: JevFallback<Readonly<Record<string, ItemQuestion<C>>>>;
@@ -121,13 +121,13 @@ interface ClassifyBatchConfig<I, C extends string> {
    * string, so two transactions at the same shop share one answer. PURE.
    */
   readonly keyOf: (item: I) => string;
-  /** Size trigger, forwarded to the batch window. Defaults to DEFAULT_CLASSIFY_MAX_ITEMS. */
+  /** A full window flushes at this many items. Defaults to DEFAULT_CLASSIFY_MAX_ITEMS; below one reads as one. */
   readonly maxItems?: number;
-  /** Latency ceiling in ms, forwarded to the batch window. */
+  /** Latency ceiling in ms: the window flushes this long after its first item. */
   readonly maxMs: number;
   /** The model asked for. Forwarded to `../ask`'s default when omitted. */
   readonly model?: string;
-  /** How long a settled answer stays cached, forwarded to the TTL cache. */
+  /** How long a settled answer is kept, from the instant its batch settled. */
   readonly ttlMs: number;
 }
 ```
@@ -162,14 +162,22 @@ type ClassifyBatchOkMsg<C extends string> = JevSucceedMsg<ItemQuestions<C>>
 
 ```ts
 interface ClassifyBatchState<I, C extends string> {
-  /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: ttlCache.State<JevChoiceAnswer<Extract<C, string>>>;
+  /** The answers, keyed by `keyOf`, each with the instant it expires. */
+  readonly answers: Readonly<Record<string, {
+    readonly answer: ItemAnswer<C>;
+    readonly expiresAtMs: number;
+  }>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
-  /** The in-flight batches — `../../flow/fan-out`'s slice. */
-  readonly fanOut: FanOutState<Batch<I>, JevOk<Readonly<Record<string, ItemQuestion<C>>>>>;
-  /** The open batch window — `../../flow/batch-window`'s slice. */
-  readonly window: BatchWindow<I>;
+  /** Flushed batches waiting for a free slot, oldest first. */
+  readonly pending: readonly Batch<I>[];
+  /** Batches whose ask Cmd is out; never more than `concurrency`. */
+  readonly running: readonly Batch<I>[];
+  /** The open window: items buffered, and the instant the first one arrived (`null` when closed). */
+  readonly window: {
+    readonly buffer: readonly I[];
+    readonly openedAt: number | null;
+  };
 }
 ```
 
@@ -200,10 +208,10 @@ function createClassifyBatch<I, C extends string>(
   /**
    * Offer `item` to the pipeline at `at`. PURE.
    *
-   * An item whose key is cached, buffered, or already in a batch is DROPPED:
-   * the cache hit is the whole point of the cache, and the other two are what
-   * keeps one key out of two batches at once — which is the property that makes
-   * a batch's id a usable identity and an answer's key unambiguous.
+   * An item whose key is answered, buffered, or already in a batch is DROPPED:
+   * the answered case is the whole point of keeping answers, and the other two
+   * are what keeps one key out of two batches at once — which is the property
+   * that makes a batch's id a usable identity and an answer's key unambiguous.
    *
    * An item that is NOT dropped loses its standing failure mark, exactly as
    * onBatchOk clears one: from the instant the key is buffered it is in
@@ -220,7 +228,7 @@ function createClassifyBatch<I, C extends string>(
    * The host passes the `at` of the Msg it is handling.
    *
    * The precedence is ANSWER_ORDER, not this function's statement
-   * order; `absent` is what every slice deferring means.
+   * order; `absent` is what every step deferring means.
    */
   answerFor: (state: State, key: string, at: number) => KeyAnswer<C>;
   /** The ask Cmd def — list it in the machine's `cmds`. */
@@ -242,7 +250,7 @@ function createClassifyBatch<I, C extends string>(
     request: JevRequest<Readonly<Record<string, ItemQuestion<C>>>>,
     reply: JevHttpReply,
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
-  /** The starting slice — each battery's own `init`, side by side. */
+  /** The starting slice: an empty window, nothing in flight, nothing answered. */
   init: () => State;
   /** Your handler's outcome with no network — the configured `fallback`. */
   offline: (
@@ -251,51 +259,51 @@ function createClassifyBatch<I, C extends string>(
   /**
    * A batch settled `resilient_run_err`. PURE.
    *
-   * Each of its keys is marked failed with the error that settled it and the
-   * cache is NOT touched: a failure is not an answer, and writing one back under
+   * Each of its keys is marked failed with the error that settled it and
+   * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
-   * key stays re-addable, because it is neither cached nor in flight once
-   * fan-out has moved the batch to `failed`.
+   * key stays re-addable, because it is neither answered nor in flight once the
+   * batch has left `running`.
    */
   onBatchErr: (state: State, msg: ClassifyBatchErrMsg) => readonly [State, Cmds];
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is written back to the cache with `ttlMs` at `msg.at`, the
-   * batch's keys lose any standing failure mark, and fan-out backfills the freed
-   * concurrency slot — so the returned Cmds are the next batches' asks.
+   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
+   * standing failure mark, and the freed slot is backfilled — so the returned
+   * Cmds are the next batches' asks.
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
    * request `state` array and the answers map.
    */
   onBatchOk: (state: State, msg: ClassifyBatchOkMsg<C>) => readonly [State, Cmds];
-  /** The eviction tick fired: drop every entry expired at `at`. PURE. */
+  /** The eviction tick fired: drop every answer expired at `at`. PURE. */
   onEvict: (state: State, at: number) => readonly [State, Cmds];
   /** The time window closed: flush whatever is buffered. PURE. */
-  onWindow: (state: State, at: number) => readonly [State, Cmds];
+  onWindow: (state: State, _at: number) => readonly [State, Cmds];
   /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /**
    * The machine's `subs` entries, over a host Model that holds the slice where
-   * `select` reads it: the window's built-in `timer`, plus the cache's eviction
-   * tick when `evictEveryMs` is configured.
+   * `select` reads it: the window's built-in `timer`, plus the eviction tick
+   * when `evictEveryMs` is configured.
    */
   subEntries: <Model>(
     select: (model: Model) => State,
     id?: string,
-  ) => readonly DepKeyedSub<Model, ttlCache.EvictionSub | TimerSub<BatchWindowExpired>>[];
+  ) => readonly DepKeyedSub<Model, EvictionSub | TimerSub<deadline.Exceeded<undefined>>>[];
   /**
-   * The window's flush deadline while a window is open. Fan-out lists none (it
-   * runs no timers). PURE.
+   * The window's flush deadline while a window is open. Nothing else here
+   * lists one. PURE.
    */
-  subs: (state: State, id?: string) => readonly BatchWindowSub[];
+  subs: (state: State, id?: string) => readonly deadline.Sub<undefined>[];
   /**
    * The runners the `subEntries` Subs need beyond the built-in `timer`, handed
-   * to `run` as `subscribe`: the cache's eviction tick.
+   * to `run` as `subscribe`: the eviction tick.
    */
   subscribers: () => {
-    cache: SubscribeHandler<ttlCache.EvictionSub, ttlCache.EvictMsg, unknown>;
+    cache: SubscribeHandler<EvictionSub, EvictMsg, unknown>;
   };
 }
 ```

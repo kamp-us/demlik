@@ -1,32 +1,30 @@
 /**
  * @packageDocumentation
- * internal/jev/classify-batch — the composition that turns a stream of items
- * into Jev calls. Internal since #218 — not published on any subpath.
+ * internal/jev/classify-batch — a stream of items turned into Jev calls: the
+ * items are coalesced into size- or time-bounded batches, at most `concurrency`
+ * batches are asked at once, and every answer is kept for `ttlMs`. It is plain
+ * State and Msgs, with no timer, clock, chunker, cache or retry of its own:
  *
- * It writes NO chunker, NO cache, NO concurrency limiter and NO retry. Every
- * one of those already exists as a battery, and this module is the wiring:
- *
- *   - `../../flow/batch-window` coalesces `add(item, at)` calls into size- or
- *     time-bounded batches (`maxItems`, `maxMs`).
- *   - `../../flow/fan-out` bounds how many batches are in flight
- *     (`concurrency`), keyed by a batch id that is a pure function of the
- *     batch's item keys.
- *   - `../../resilience/cache` is the TTL cache keyed by `keyOf(item)`. An item
- *     whose key is cached never enters a batch; every settled answer is written
- *     back with `ttlMs`.
- *   - `../ask` is the one effect: each flushed batch becomes one `resilient_run`
- *     Cmd (`Cmd.define`d; its handler is yours, and hands the HTTP reply to
- *     `decode`) carrying Jev's NATIVE batch form (grill #215, R1.2) — the item array
- *     IS the request `state`, and `questions` holds one `choice` question per
- *     item, keyed by `keyOf(item)`. There is no `{ transactions }` envelope of
- *     any kind.
+ *   - `add(item, at)` buffers an item. A full window (`maxItems`) flushes at
+ *     once; `maxMs` after the first buffered item the window timer flushes
+ *     whatever is there. An item whose key is already answered, buffered or in
+ *     a batch is dropped, so a key is never asked twice at once.
+ *   - A flushed batch waits in `pending` until a slot is free, then is `running`
+ *     as one `resilient_run` Cmd (`Cmd.define`d; its handler is yours, and hands
+ *     the HTTP reply to `decode`) carrying Jev's NATIVE batch form (grill #215,
+ *     R1.2) — the item array IS the request `state`, and `questions` holds one
+ *     `choice` question per item, keyed by `keyOf(item)`. There is no
+ *     `{ transactions }` envelope of any kind.
+ *   - Every settled answer is written to `answers` with the instant it expires.
+ *     A key whose batch failed is marked in `failed`; a failure is not an
+ *     answer, so nothing is cached and the key stays re-addable.
  *
  * ## The slice is plain data, and time arrives as `at`
  *
- * {@link ClassifyBatchState} is the three batteries' own slices plus a failure
- * map, so it survives a `Store` rehydrate unchanged. Every transition is a Msg
- * through the verbs (`add`, `onWindow`, `onBatchOk`, `onBatchErr`, `onEvict`);
- * no verb reads a clock — a settled batch carries the `at` the engine stamped.
+ * {@link ClassifyBatchState} survives a `Store` rehydrate unchanged. Every
+ * transition is a Msg through the verbs (`add`, `onWindow`, `onBatchOk`,
+ * `onBatchErr`, `onEvict`); no verb reads a clock — a settled batch carries the
+ * `at` the engine stamped.
  *
  * ## What this module deliberately does not decide
  *
@@ -68,25 +66,14 @@
  *   });
  */
 
-import { liftSlice, type ReadStep, readInOrder } from "../../../compose";
-import type { Cmd, DepKeyedSub, TimerSub } from "../../../index";
+import { type ReadStep, readInOrder } from "../../../compose";
+import type { DepKeyedSub, Sub, TimerSub } from "../../../index";
+import { fromInterval } from "../../../subs";
 import {
-  type BatchWindow,
-  type BatchWindowExpired,
-  type BatchWindowSub,
-  createBatchWindow,
-} from "../../flow/batch-window";
-import { createFanOut, type FanOutState } from "../../flow/fan-out";
-import {
-  cacheEvictionSub,
-  cacheEvictionSubscribe,
-  get as cacheGet,
-  has as cacheHas,
-  set as cacheSet,
-  evictExpired,
-  initCache,
-  type ttlCache,
-} from "../../resilience/cache";
+  type deadline,
+  deadlineExceeded,
+  deadlineSub,
+} from "../../resilience/deadline";
 import {
   DEFAULT_JEV_MODEL,
   decodeJevReply,
@@ -95,7 +82,6 @@ import {
   type JevFailMsg,
   type JevFallback,
   type JevHttpReply,
-  type JevOk,
   type JevSucceedMsg,
   jevAskCmdDef,
   jevAskErrOf,
@@ -144,10 +130,10 @@ export type ItemAnswer<C extends string> = JevAnswerFor<ItemQuestion<C>>;
 // ===========================================================================
 
 /**
- * One flushed batch, as plain data: the items and the id fan-out addresses it
- * by. `id` is a pure function of the batch's item keys (they are joined with a
- * separator no sanitized key contains), which is what lets a settle Msg — whose
- * `key` is that id — find its batch again after a rehydrate.
+ * One flushed batch, as plain data: the items and the id its settle Msg
+ * addresses it by. `id` is a pure function of the batch's item keys (they are
+ * joined with a separator no sanitized key contains), which is what lets a
+ * settle Msg — whose `key` is that id — find its batch again after a rehydrate.
  */
 export interface Batch<I> {
   readonly id: string;
@@ -164,16 +150,6 @@ export type ClassifyBatchOkMsg<C extends string> = JevSucceedMsg<
 
 /** The failure settle Msg — `../ask`'s, with the typed {@link JevAskErr}. */
 export type ClassifyBatchErrMsg = JevFailMsg;
-
-/**
- * The internal Cmd the batch window flushes into. It never leaves this module:
- * `add` and `onWindow` intercept it and hand the items to fan-out, which is
- * what bounds how many batches are in flight. Letting the window emit the ask
- * Cmd directly would flush straight past `concurrency`.
- */
-type FlushCmd<I> = Cmd<"classify_batch_flush"> & {
-  readonly items: readonly I[];
-};
 
 // ===========================================================================
 // Config and slice.
@@ -197,15 +173,15 @@ export interface ClassifyBatchConfig<I, C extends string> {
    * `state` the question is about.
    */
   readonly instructions?: (key: string, item: I) => JevText;
-  /** Size trigger, forwarded to the batch window. Defaults to {@link DEFAULT_CLASSIFY_MAX_ITEMS}. */
+  /** A full window flushes at this many items. Defaults to {@link DEFAULT_CLASSIFY_MAX_ITEMS}; below one reads as one. */
   readonly maxItems?: number;
-  /** Latency ceiling in ms, forwarded to the batch window. */
+  /** Latency ceiling in ms: the window flushes this long after its first item. */
   readonly maxMs: number;
-  /** Max batches in flight, forwarded to fan-out. */
+  /** Max batches in flight at once. Below one reads as one. */
   readonly concurrency: number;
-  /** How long a settled answer stays cached, forwarded to the TTL cache. */
+  /** How long a settled answer is kept, from the instant its batch settled. */
   readonly ttlMs: number;
-  /** Eviction tick for the TTL cache. Omit and no eviction Sub is declared. */
+  /** Period of the tick that drops expired answers. Omit and no eviction Sub is declared. */
   readonly evictEveryMs?: number;
   /** The model asked for. Forwarded to `../ask`'s default when omitted. */
   readonly model?: string;
@@ -214,16 +190,26 @@ export interface ClassifyBatchConfig<I, C extends string> {
 }
 
 /**
- * The slice: the three batteries' own slices, plus the one fact none of them
- * holds — which keys a failed batch left unanswered. All plain data.
+ * The slice: the open window, the batches waiting for a slot and the ones in
+ * flight, the answers kept and the keys whose batch failed. All plain data.
  */
 export interface ClassifyBatchState<I, C extends string> {
-  /** The open batch window — `../../flow/batch-window`'s slice. */
-  readonly window: BatchWindow<I>;
-  /** The in-flight batches — `../../flow/fan-out`'s slice. */
-  readonly fanOut: FanOutState<Batch<I>, JevOk<ItemQuestions<C>>>;
-  /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: ttlCache.State<ItemAnswer<C>>;
+  /** The open window: items buffered, and the instant the first one arrived (`null` when closed). */
+  readonly window: {
+    readonly buffer: readonly I[];
+    readonly openedAt: number | null;
+  };
+  /** Flushed batches waiting for a free slot, oldest first. */
+  readonly pending: readonly Batch<I>[];
+  /** Batches whose ask Cmd is out; never more than `concurrency`. */
+  readonly running: readonly Batch<I>[];
+  /** The answers, keyed by `keyOf`, each with the instant it expires. */
+  readonly answers: Readonly<
+    Record<
+      string,
+      { readonly answer: ItemAnswer<C>; readonly expiresAtMs: number }
+    >
+  >;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
 }
@@ -240,34 +226,50 @@ export type KeyAnswer<C extends string> =
   | { readonly status: "absent" };
 
 // ===========================================================================
+// The eviction tick — "eviction is a Msg".
+// ===========================================================================
+
+/** The periodic tick that asks for expired answers to be dropped. */
+type EvictionSub = Sub<
+  "cache",
+  { readonly name: string; readonly intervalMs: number }
+>;
+
+/** What the tick dispatches: route it to `onEvict` with the instant you read. */
+interface EvictMsg {
+  readonly _tag: "cache_evict";
+  readonly id: string;
+}
+
+/** The runner for the eviction tick: dispatch `cache_evict` every `intervalMs`. */
+const evictionSubscribe = fromInterval(
+  (sub: EvictionSub): EvictMsg => ({ _tag: "cache_evict", id: sub.deps.name }),
+);
+
+// ===========================================================================
 // The knob factory.
 // ===========================================================================
 
 /**
  * Build a classify-batch knob from `config`.
  *
- * The verbs are pure and the whole composition is the four batteries'; the only
- * thing this factory adds is the native-batch request shape and the bookkeeping
- * that keeps one key out of two batches at once.
+ * The verbs are pure. What this factory adds to Jev's ask is the native-batch
+ * request shape and the bookkeeping that keeps one key out of two batches at
+ * once.
  */
 export function createClassifyBatch<I, C extends string>(
   config: ClassifyBatchConfig<I, C>,
 ) {
   type State = ClassifyBatchState<I, C>;
-  type AskOk = JevOk<ItemQuestions<C>>;
   type Cmds = readonly ClassifyBatchCmd<C>[];
 
-  const maxItems = config.maxItems ?? DEFAULT_CLASSIFY_MAX_ITEMS;
+  const maxItems = Math.max(1, config.maxItems ?? DEFAULT_CLASSIFY_MAX_ITEMS);
+  const slots = config.concurrency < 1 ? 1 : Math.floor(config.concurrency);
   const askCmd = jevAskCmdDef<ItemQuestions<C>>();
   const instructionsFor =
     config.instructions ??
     ((key: string): JevText =>
       `Classify the element of \`state\` whose key is "${key}".`);
-
-  /** The batch's identity: its item keys, in arrival order. PURE. */
-  function idOfBatch(batch: Batch<I>): string {
-    return batch.id;
-  }
 
   /** One batch's `questions` map — one choice question per item, keyed by `keyOf`. */
   function questionsFor(items: readonly I[]): ItemQuestions<C> {
@@ -295,70 +297,88 @@ export function createClassifyBatch<I, C extends string>(
     };
   }
 
-  const fanOut = createFanOut<Batch<I>, AskOk, ClassifyBatchCmd<C>>({
-    concurrency: config.concurrency,
-    idOf: idOfBatch,
-    of: (batch) => askCmd({ key: batch.id, input: requestFor(batch) }),
-  });
-
-  const window = createBatchWindow<I, FlushCmd<I>>({
-    maxItems,
-    maxMs: config.maxMs,
-    flush: (items) => ({ _tag: "classify_batch_flush", items }),
-  });
-
-  /** The starting slice — each battery's own `init`, side by side. */
+  /** The starting slice: an empty window, nothing in flight, nothing answered. */
   function init(): State {
     return {
-      window: window.init(),
-      fanOut: fanOut.init(),
-      cache: initCache<ItemAnswer<C>>(),
+      window: { buffer: [], openedAt: null },
+      pending: [],
+      running: [],
+      answers: {},
       failed: {},
     };
+  }
+
+  /** The answer kept for `key` at `at`, unless it has expired. PURE. */
+  function answerAt(state: State, key: string, at: number) {
+    const kept = state.answers[key];
+    return kept === undefined || at >= kept.expiresAtMs ? undefined : kept;
   }
 
   /** Every key currently buffered or in flight. PURE. */
   function keysInFlight(state: State): ReadonlySet<string> {
     const keys = new Set<string>();
     for (const item of state.window.buffer) keys.add(config.keyOf(item));
-    for (const batch of state.fanOut.pending) {
-      for (const item of batch.items) keys.add(config.keyOf(item));
-    }
-    for (const batch of state.fanOut.running) {
+    for (const batch of [...state.pending, ...state.running]) {
       for (const item of batch.items) keys.add(config.keyOf(item));
     }
     return keys;
   }
 
-  /** The running batch a settle Msg's `key` addresses, or `undefined`. PURE. */
-  function runningBatch(state: State, id: string): Batch<I> | undefined {
-    return state.fanOut.running.find((batch) => batch.id === id);
+  /**
+   * Launch pending batches until `concurrency` are running: the returned Cmds
+   * are their asks. A window that flushes while every slot is taken parks its
+   * batch in `pending` and launches nothing. PURE.
+   */
+  function launch(state: State): readonly [State, Cmds] {
+    const free = slots - state.running.length;
+    if (free <= 0 || state.pending.length === 0) return [state, []];
+    const launched = state.pending.slice(0, free);
+    return [
+      {
+        ...state,
+        pending: state.pending.slice(free),
+        running: [...state.running, ...launched],
+      },
+      launched.map((batch) =>
+        askCmd({ key: batch.id, input: requestFor(batch) }),
+      ),
+    ];
+  }
+
+  /** Close the window around `items` as one batch, and launch what the slots allow. */
+  function flush(state: State, items: readonly I[]): readonly [State, Cmds] {
+    const batch: Batch<I> = {
+      id: items.map(config.keyOf).join("\u0000"),
+      items,
+    };
+    return launch({
+      ...state,
+      window: { buffer: [], openedAt: null },
+      pending: [...state.pending, batch],
+    });
   }
 
   /**
-   * Hand a flushed window's items to fan-out. Fan-out returns the launch Cmds —
-   * at most `concurrency` of them — so a window that flushes while the budget is
-   * spent parks its batch in `pending` and launches nothing.
+   * A batch has settled: take it out of `running` and backfill the freed slot.
+   * An id that is not running (a duplicate or a late settle) leaves the batches
+   * alone. PURE.
    */
-  function scatter(
-    state: State,
-    flushed: readonly FlushCmd<I>[],
-  ): readonly [State, Cmds] {
-    if (flushed.length === 0) return [state, []];
-    const batches = flushed.map((cmd) => ({
-      id: cmd.items.map(config.keyOf).join("\u0000"),
-      items: cmd.items,
-    }));
-    return liftSlice("fanOut", state, fanOut.scatter(state.fanOut, batches));
+  function settle(state: State, id: string): readonly [State, Cmds] {
+    const at = state.running.findIndex((batch) => batch.id === id);
+    if (at < 0) return [state, []];
+    return launch({
+      ...state,
+      running: [...state.running.slice(0, at), ...state.running.slice(at + 1)],
+    });
   }
 
   /**
    * Offer `item` to the pipeline at `at`. PURE.
    *
-   * An item whose key is cached, buffered, or already in a batch is DROPPED:
-   * the cache hit is the whole point of the cache, and the other two are what
-   * keeps one key out of two batches at once — which is the property that makes
-   * a batch's id a usable identity and an answer's key unambiguous.
+   * An item whose key is answered, buffered, or already in a batch is DROPPED:
+   * the answered case is the whole point of keeping answers, and the other two
+   * are what keeps one key out of two batches at once — which is the property
+   * that makes a batch's id a usable identity and an answer's key unambiguous.
    *
    * An item that is NOT dropped loses its standing failure mark, exactly as
    * {@link onBatchOk} clears one: from the instant the key is buffered it is in
@@ -368,35 +388,39 @@ export function createClassifyBatch<I, C extends string>(
    */
   function add(state: State, item: I, at: number): readonly [State, Cmds] {
     const key = config.keyOf(item);
-    if (cacheHas(state.cache, key, at)) return [state, []];
+    if (answerAt(state, key, at) !== undefined) return [state, []];
     if (keysInFlight(state).has(key)) return [state, []];
 
     const failed: Record<string, JevAskErr> = { ...state.failed };
     delete failed[key];
-    const [buffered, flushed] = liftSlice(
-      "window",
-      { ...state, failed },
-      window.add(state.window, item, at),
-    );
-    return scatter(buffered, flushed);
+    const buffer = [...state.window.buffer, item];
+    // A full window ships now; otherwise the window opens at THIS item's `at`,
+    // or keeps the instant its first item opened it (the latency clock).
+    if (buffer.length >= maxItems) return flush({ ...state, failed }, buffer);
+    return [
+      {
+        ...state,
+        failed,
+        window: { buffer, openedAt: state.window.openedAt ?? at },
+      },
+      [],
+    ];
   }
 
   /** The time window closed: flush whatever is buffered. PURE. */
-  function onWindow(state: State, at: number): readonly [State, Cmds] {
-    const [closed, flushed] = liftSlice(
-      "window",
-      state,
-      window.onWindow(state.window, at),
-    );
-    return scatter(closed, flushed);
+  function onWindow(state: State, _at: number): readonly [State, Cmds] {
+    // An empty buffer means a full window already flushed: a stale timer Msg
+    // must not ship an empty batch.
+    if (state.window.buffer.length === 0) return [state, []];
+    return flush(state, state.window.buffer);
   }
 
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is written back to the cache with `ttlMs` at `msg.at`, the
-   * batch's keys lose any standing failure mark, and fan-out backfills the freed
-   * concurrency slot — so the returned Cmds are the next batches' asks.
+   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
+   * standing failure mark, and the freed slot is backfilled — so the returned
+   * Cmds are the next batches' asks.
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
@@ -406,79 +430,72 @@ export function createClassifyBatch<I, C extends string>(
     state: State,
     msg: ClassifyBatchOkMsg<C>,
   ): readonly [State, Cmds] {
-    let cache = state.cache;
-    for (const [key, answer] of Object.entries(msg.value.answers)) {
-      cache = cacheSet(cache, key, answer, msg.at, config.ttlMs);
-    }
+    const answers = { ...state.answers };
     const failed: Record<string, JevAskErr> = { ...state.failed };
-    for (const key of Object.keys(msg.value.answers)) delete failed[key];
-
-    return liftSlice(
-      "fanOut",
-      { ...state, cache, failed },
-      fanOut.itemOk(state.fanOut, msg.cmd.key, msg.value),
-    );
+    for (const [key, answer] of Object.entries(msg.value.answers)) {
+      answers[key] = { answer, expiresAtMs: msg.at + config.ttlMs };
+      delete failed[key];
+    }
+    return settle({ ...state, answers, failed }, msg.cmd.key);
   }
 
   /**
    * A batch settled `resilient_run_err`. PURE.
    *
-   * Each of its keys is marked failed with the error that settled it and the
-   * cache is NOT touched: a failure is not an answer, and writing one back under
+   * Each of its keys is marked failed with the error that settled it and
+   * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
-   * key stays re-addable, because it is neither cached nor in flight once
-   * fan-out has moved the batch to `failed`.
+   * key stays re-addable, because it is neither answered nor in flight once the
+   * batch has left `running`.
    */
   function onBatchErr(
     state: State,
     msg: ClassifyBatchErrMsg,
   ): readonly [State, Cmds] {
-    const batch = runningBatch(state, msg.cmd.key);
+    const batch = state.running.find((b) => b.id === msg.cmd.key);
     const error = jevAskErrOf(msg.error);
     const failed: Record<string, JevAskErr> = { ...state.failed };
     if (batch !== undefined) {
       for (const item of batch.items) failed[config.keyOf(item)] = error;
     }
-    return liftSlice(
-      "fanOut",
-      { ...state, failed },
-      fanOut.itemErr(state.fanOut, msg.cmd.key, error),
-    );
+    return settle({ ...state, failed }, msg.cmd.key);
   }
 
-  /** The eviction tick fired: drop every entry expired at `at`. PURE. */
+  /** The eviction tick fired: drop every answer expired at `at`. PURE. */
   function onEvict(state: State, at: number): readonly [State, Cmds] {
-    return liftSlice("cache", state, [evictExpired(state.cache, at), []]);
+    const answers = Object.fromEntries(
+      Object.entries(state.answers).filter(([, kept]) => at < kept.expiresAtMs),
+    );
+    return [{ ...state, answers }, []];
   }
 
   /**
    * The precedence of {@link answerFor}'s composed read, as DATA — the order
-   * the three battery slices are consulted in, cache first.
+   * the slice's facts are consulted in, answers first.
    *
    * Written as a value rather than as three `if` statements because this read
    * is where the composition's one escaped defect lived: a key whose batch
    * failed and which the host then re-added is IN FLIGHT, and reading `failed`
-   * before the in-flight slices told a polling host to stop waiting for work
+   * before the in-flight batches told a polling host to stop waiting for work
    * that was running (`bec6545`, criterion 7 of #214). As a value the order is
-   * nameable and directly assertable — the per-battery suites cannot see it at
-   * all.
+   * nameable and directly assertable.
    *
-   * `cache` first: an unexpired answer is the strongest fact any slice holds.
+   * `answers` first: an unexpired answer is the strongest fact any slice holds.
    * `failed` next: a standing mark means the last attempt ended and none has
    * started since, because every path that starts one clears the mark. The
-   * in-flight slices last, and only then is the key genuinely `absent`.
+   * in-flight batches last, and only then is the key genuinely `absent`.
    */
   const ANSWER_ORDER: readonly ReadStep<
     { readonly state: State; readonly key: string; readonly at: number },
     KeyAnswer<C>
   >[] = [
     {
-      name: "cache",
+      name: "answers",
       read: ({ state, key, at }) => {
-        const answer = cacheGet(state.cache, key, at);
-        return answer === undefined
+        const kept = answerAt(state, key, at);
+        return kept === undefined
           ? undefined
-          : { status: "answered", answer };
+          : { status: "answered", answer: kept.answer };
       },
     },
     {
@@ -503,49 +520,65 @@ export function createClassifyBatch<I, C extends string>(
    * The host passes the `at` of the Msg it is handling.
    *
    * The precedence is {@link ANSWER_ORDER}, not this function's statement
-   * order; `absent` is what every slice deferring means.
+   * order; `absent` is what every step deferring means.
    */
   function answerFor(state: State, key: string, at: number): KeyAnswer<C> {
     return readInOrder({ state, key, at }, ANSWER_ORDER, { status: "absent" });
   }
 
   /**
-   * The window's flush deadline while a window is open. Fan-out lists none (it
-   * runs no timers). PURE.
+   * The window's flush deadline while a window is open. Nothing else here
+   * lists one. PURE.
    */
   function subs(
     state: State,
     id = "jev-classify-batch",
-  ): readonly BatchWindowSub[] {
-    return window.subs(state.window, id);
+  ): readonly deadline.Sub[] {
+    const { openedAt } = state.window;
+    return openedAt === null ? [] : [deadlineSub(id, openedAt + config.maxMs)];
+  }
+
+  /** The window's built-in `timer` deps: its flush deadline, or `null` while closed. */
+  function windowTimer(
+    state: State,
+    id = "jev-classify-batch",
+  ): { readonly ms: number; readonly msg: deadline.Exceeded } | null {
+    const { openedAt } = state.window;
+    if (openedAt === null) return null;
+    return {
+      ms: config.maxMs,
+      msg: deadlineExceeded(id, openedAt + config.maxMs),
+    };
   }
 
   /**
    * The machine's `subs` entries, over a host Model that holds the slice where
-   * `select` reads it: the window's built-in `timer`, plus the cache's eviction
-   * tick when `evictEveryMs` is configured.
+   * `select` reads it: the window's built-in `timer`, plus the eviction tick
+   * when `evictEveryMs` is configured.
    */
   function subEntries<Model>(
     select: (model: Model) => State,
     id = "jev-classify-batch",
-  ): readonly DepKeyedSub<
-    Model,
-    TimerSub<BatchWindowExpired> | ttlCache.EvictionSub
-  >[] {
-    const flush: DepKeyedSub<Model, TimerSub<BatchWindowExpired>> = {
+  ): readonly DepKeyedSub<Model, TimerSub<deadline.Exceeded> | EvictionSub>[] {
+    const flushTimer: DepKeyedSub<Model, TimerSub<deadline.Exceeded>> = {
       _tag: "timer",
-      deps: (model: Model) => window.timer(select(model).window, id),
+      deps: (model: Model) => windowTimer(select(model), id),
     };
-    if (config.evictEveryMs === undefined) return [flush];
-    return [flush, cacheEvictionSub(id, config.evictEveryMs)];
+    const everyMs = config.evictEveryMs;
+    if (everyMs === undefined) return [flushTimer];
+    const evictTick: DepKeyedSub<Model, EvictionSub> = {
+      _tag: "cache",
+      deps: () => ({ name: id, intervalMs: everyMs }),
+    };
+    return [flushTimer, evictTick];
   }
 
   /**
    * The runners the `subEntries` Subs need beyond the built-in `timer`, handed
-   * to `run` as `subscribe`: the cache's eviction tick.
+   * to `run` as `subscribe`: the eviction tick.
    */
   function subscribers() {
-    return { cache: cacheEvictionSubscribe };
+    return { cache: evictionSubscribe };
   }
 
   return {

@@ -18,9 +18,10 @@
  *   call is the handler you write; the subpath owns no key, no clock, no I/O
  *   and no retry loop of its own. A retry's jitter is drawn from the knob's
  *   name, the call's key and the attempt, so a replay waits as the run did.
- * - `classify-batch` — a stream of items turned into Jev calls by wiring
- *   `flow/batch-window`, `flow/fan-out` and `resilience/cache` around `ask`.
- *   It writes no chunker, cache, limiter or retry; it is the wiring.
+ * - `classify-batch` — a stream of items turned into Jev calls: a window
+ *   that flushes at `maxItems` or after `maxMs`, at most `concurrency` batches
+ *   asked at once through `ask`, and each answer kept for `ttlMs`. Plain State
+ *   and Msgs; it has no timer, clock or retry of its own.
  *
  * No name is declared twice behind this subpath, so every module is starred and
  * nothing is enumerated by hand. The slice `ask` keeps in your Model is
