@@ -1793,6 +1793,7 @@ type ToolHandler<Args, Ok, E extends Tagged, Ctx> = (
 type ToolInput<Args> = {
   readonly args: Args;
   readonly callId: string;
+  readonly id?: string;
 }
 ```
 
@@ -1908,8 +1909,11 @@ interface ToolRouter<T extends AnyToolDef> {
    * declared no `content`, and for a call no tool answers. PURE.
    */
   readonly partsOf: (call: ToolCall, outcome: ToolOutcome<unknown>) => readonly ContentPart[] | null;
-  /** Maps a model's call to the tool's Cmd: total, pure, parses `args` at the edge. */
-  readonly toolOf: (call: ToolCall) => ToolCmd<T>;
+  /**
+   * Maps a model's call to the tool's Cmd: total, pure, parses `args` at the
+   * edge. `id`, when given, is written on the Cmd (ToolInput).
+   */
+  readonly toolOf: (call: ToolCall, id?: string) => ToolCmd<T>;
 }
 ```
 
@@ -1928,6 +1932,7 @@ type ToolsCtx<T extends AnyToolDef> = UnionToIntersection<KnownToolCtx<ToolCtxBo
 ```ts
 type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;
+  readonly id?: string;
   readonly outcome: { readonly kind: "ok"; readonly result: R } | TaggedFailure<E>;
 }
 ```

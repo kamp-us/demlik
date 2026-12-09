@@ -182,9 +182,18 @@ function isTagged(value: unknown): value is Tagged {
  * The input a tool Cmd carries: the model's `callId` (the ledger's identity the
  * settle folds back on) and the `args` already parsed against the tool's
  * `input` schema — the boundary parses, the handler trusts.
+ *
+ * `id` names the turn the call was asked in, by run and turn. The agent writes
+ * it on every Cmd it issues and the settle Msg carries the Cmd back, so the
+ * agent can tell an answer to this turn's call from an answer to an earlier
+ * turn's call that has the same `callId`. A model may reuse a `callId` across
+ * turns, so `callId` alone does not say which. The agent always sets it; the
+ * type leaves it optional because a run logged before calls had ids carries
+ * none, and such a Msg answers the call of its `callId` that is in flight.
  */
 export type ToolInput<Args> = {
   readonly callId: string;
+  readonly id?: string;
   readonly args: Args;
 };
 
@@ -361,6 +370,7 @@ export type ToolRejection =
 const rejected = Cmd.define(REJECTED_TYPE, {
   input: unchecked<{
     readonly callId: string;
+    readonly id?: string;
     readonly error: ToolRejection;
   }>(),
   ok: rejectAll,
@@ -430,9 +440,13 @@ export type ToolError<T extends AnyToolDef> =
  */
 export type ToolFailureOf<T extends AnyToolDef> = TaggedFailure<ToolError<T>>;
 
-/** One settled tool, read back off a `ToolMsg` by `outcomeOf`. */
+/**
+ * One settled tool, read back off a `ToolMsg` by `outcomeOf`. `id` is the turn
+ * id the Cmd carried (see {@link ToolInput}), absent on a Msg logged before it.
+ */
 export type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;
+  readonly id?: string;
   readonly outcome:
     | { readonly kind: "ok"; readonly result: R }
     | TaggedFailure<E>;
@@ -447,8 +461,11 @@ export type ToolSettlement<R, E extends Tagged = Tagged> = {
 export interface ToolRouter<T extends AnyToolDef> {
   /** Every def the router settles through — hand to `Machine.cmds`. */
   readonly defs: readonly AnyCmdDef[];
-  /** Maps a model's call to the tool's Cmd: total, pure, parses `args` at the edge. */
-  readonly toolOf: (call: ToolCall) => ToolCmd<T>;
+  /**
+   * Maps a model's call to the tool's Cmd: total, pure, parses `args` at the
+   * edge. `id`, when given, is written on the Cmd ({@link ToolInput}).
+   */
+  readonly toolOf: (call: ToolCall, id?: string) => ToolCmd<T>;
   /** One interpret handler per tool plus the `tool_rejected` handler. */
   readonly interpret: Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>;
   /**
@@ -488,11 +505,13 @@ export function toolRouter<T extends AnyToolDef>(
   const okTypes = new Map(defs.map((d) => [d.okType, d]));
   const errTypes = new Map(defs.map((d) => [d.errType, d]));
 
-  const toolOf = (call: ToolCall): ToolCmd<T> => {
+  const toolOf = (call: ToolCall, id?: string): ToolCmd<T> => {
+    const named = id === undefined ? {} : { id };
     const t = byName.get(call.name);
     if (t === undefined) {
       return rejected({
         callId: call.callId,
+        ...named,
         error: { _tag: "unknown_tool", name: call.name },
       });
     }
@@ -504,6 +523,7 @@ export function toolRouter<T extends AnyToolDef>(
     if (parsed.issues !== undefined) {
       return rejected({
         callId: call.callId,
+        ...named,
         error: {
           _tag: "malformed_args",
           name: call.name,
@@ -514,7 +534,7 @@ export function toolRouter<T extends AnyToolDef>(
     // `t` is the def the name resolved to, so its constructor builds exactly
     // the `CmdOf<T>` arm for that name; `AnyToolDef` erases the call signature.
     const build = t as unknown as (input: ToolInput<unknown>) => CmdOf<T>;
-    return build({ callId: call.callId, args: parsed.value });
+    return build({ callId: call.callId, ...named, args: parsed.value });
   };
 
   const handlers: Record<string, unknown> = {
@@ -536,6 +556,7 @@ export function toolRouter<T extends AnyToolDef>(
       const ok = msg as unknown as SettledShape<ToolResult<T>>;
       return {
         callId: ok.cmd.callId,
+        ...idOf(ok.cmd),
         outcome: { kind: "ok", result: ok.value },
       };
     }
@@ -543,6 +564,7 @@ export function toolRouter<T extends AnyToolDef>(
       const err = msg as unknown as SettledShape<ToolResult<T>>;
       return {
         callId: err.cmd.callId,
+        ...idOf(err.cmd),
         // The tag and its payload spread FIRST, so `kind` and `reason` are
         // written over anything a payload field of those names carries: the
         // discriminant and the model's channel are the router's to state, and a
@@ -577,10 +599,15 @@ export function toolRouter<T extends AnyToolDef>(
 // The two settled arms share one shape once the `_tag` has been matched
 // against the router's own def; `value` / `error` are read per arm.
 type SettledShape<R> = {
-  readonly cmd: { readonly callId: string };
+  readonly cmd: { readonly callId: string; readonly id?: string };
   readonly value: R;
   readonly error: Tagged;
 };
+
+/** The Cmd's turn id as a settlement field, left off when the Cmd has none. */
+function idOf(cmd: { readonly id?: string }): { readonly id?: string } {
+  return cmd.id === undefined ? {} : { id: cmd.id };
+}
 
 /**
  * Turn a tool failure into the human-readable reason string the conversation

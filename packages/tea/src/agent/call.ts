@@ -99,6 +99,18 @@ export function callIdOf(
 }
 
 /**
+ * The identity of one turn's batch of tool calls: the run and the turn the model
+ * asked for them in. The agent writes it on every tool Cmd it issues, and the
+ * settle Msg carries the Cmd back. A model may reuse a call id from one turn to
+ * the next, so the id a model names a call by cannot tell this turn's call from
+ * an earlier turn's of the same name; the batch can. Distinct from every
+ * {@link callIdOf}, whose fourth part is an attempt number.
+ */
+export function toolBatchIdOf(runId: string, turn: number): string {
+  return `${runId}:${turn}:tools`;
+}
+
+/**
  * The run Cmd's definition: "run the model call for `key` with `input`". It is
  * `Cmd.define`d, so the handler returns an outcome and the engine mints
  * `resilient_run_ok` / `resilient_run_err` from it (ADR 0021). Its `settledCmd`

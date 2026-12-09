@@ -42,7 +42,11 @@ const search = tool(
 export const tools = toolRouter([search]);
 export type Tools = typeof search;
 export type S = AgentState<string>;
-export type Msg = AgentMachineMsg | ReturnType<typeof settledTool>;
+export type SearchCmd = ReturnType<typeof search>;
+export type Msg =
+  | AgentMachineMsg
+  | ReturnType<typeof settledTool>
+  | ReturnType<typeof toolErr>;
 
 export const call = (callId: string): ToolCall => ({
   callId,
@@ -64,6 +68,25 @@ export const settledTool = (callId: string, at: number) => ({
   _tag: "search_ok" as const,
   cmd: tools.toolOf(call(callId)) as ReturnType<typeof search>,
   value: `found:${callId}`,
+  at,
+});
+
+/**
+ * The Msg the engine mints when the tool behind `cmd` answers `value`. It is
+ * built from the Cmd the agent emitted, so it carries whatever that Cmd names.
+ */
+export const toolOk = (cmd: SearchCmd, value: string, at: number) => ({
+  _tag: "search_ok" as const,
+  cmd,
+  value,
+  at,
+});
+
+/** The Msg the engine mints when the tool behind `cmd` throws `message`. */
+export const toolErr = (cmd: SearchCmd, message: string, at: number) => ({
+  _tag: "search_err" as const,
+  cmd,
+  error: { _tag: "thrown" as const, message },
   at,
 });
 
@@ -189,6 +212,12 @@ const isBrain = (c: unknown): c is AgentLlmRunCmd =>
   (c as { _tag?: string })._tag === "resilient_run";
 const isCompact = (c: unknown): c is AgentCompactRunCmd =>
   (c as { _tag?: string })._tag === "compact_run";
+const isSearch = (c: unknown): c is SearchCmd =>
+  (c as { _tag?: string })._tag === "search";
+
+/** The tool Cmds among `cmds`, in the order the agent issued them. */
+export const toolCmdsOf = (cmds: readonly unknown[]): SearchCmd[] =>
+  cmds.filter(isSearch);
 
 /** The brain call among `cmds`; throws when there is none. */
 export const brainCmdOf = (cmds: readonly unknown[]): AgentLlmRunCmd => {

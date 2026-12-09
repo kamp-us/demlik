@@ -95,7 +95,7 @@ import {
 } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
 import type { RetryPolicy } from "../retry-backoff";
-import { brainRun, callIdOf, errOf, type LlmCall } from "./call";
+import { brainRun, callIdOf, errOf, type LlmCall, toolBatchIdOf } from "./call";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,
@@ -642,6 +642,20 @@ export function createAgent<T extends AnyToolDef, D = never>(
     );
   }
 
+  /**
+   * The Cmd that runs `call`, addressed to the batch of tool calls the Model is
+   * in: this run and this turn. A turn's `turnCount` holds from the model's
+   * answer until the batch drains, so every Cmd of the batch, a launch, a
+   * backfill or a boot's re-fire, carries the same id (see `identity` in
+   * `toMachine`). PURE.
+   */
+  function toolCmd(s: State, call: ToolCall): TC {
+    return config.tools.toolOf(
+      call,
+      toolBatchIdOf(seedOf(s), s.conversation?.turnCount ?? 0),
+    );
+  }
+
   function seededDomain(s: State): State {
     const domain = config.domain;
     if (domain === undefined || domainOf(s) !== undefined) return s;
@@ -862,7 +876,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
         { ...counted, run: runSlice, tools, conversation: nextConv },
         ...toolsStarted(tools.running, at),
       ),
-      launched.map((call) => config.tools.toolOf(call)),
+      launched.map((call) => toolCmd(s, call)),
     ];
   }
 
@@ -942,7 +956,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     const kept = keptOutcome(call, outcome, at);
     // The freed slot backfills from the queue.
     const [tools, launched] = settle(prev.tools, call, kept, concurrency);
-    const launchCmds = launched.map((c) => config.tools.toolOf(c));
+    const launchCmds = launched.map((c) => toolCmd(prev, c));
     // The settle body is where a failure becomes public, so it is also where
     // it is noted — ahead of the backfilled launches, the order they happened
     // in (#331).
@@ -1385,7 +1399,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     const running = resumed.tools.running;
     return [
       noted(resumed, ...toolsStarted(running, at)),
-      running.map((c) => config.tools.toolOf(c)),
+      running.map((c) => toolCmd(resumed, c)),
     ];
   }
 
@@ -1418,19 +1432,22 @@ export function createAgent<T extends AnyToolDef, D = never>(
   // === Identity =============================================================
 
   /**
-   * The model call this Model is waiting on, by id: the brain call while it
-   * awaits a turn, the summarize call while it awaits a summary, and `undefined`
-   * when it awaits nothing (tools are out, or the run is over). `undefined`
+   * What this Model is waiting on, by id: the brain call while it awaits a turn,
+   * the summarize call while it awaits a summary, the turn's batch of tool calls
+   * while it awaits tools, and `undefined` once the run is over. `undefined`
    * lets every Msg through to its verb, whose own guard drops what the Model is
-   * not waiting for; a call that is awaited drops every answer but its own. PURE.
+   * not waiting for; a wait that has an id drops every answer addressed to
+   * another. Within a batch the ledger tells the calls apart by `callId`. PURE.
    */
-  function awaitedCallId(s: State): string | undefined {
+  function awaitedId(s: State): string | undefined {
     if (isSettled(s)) return undefined;
     switch (s.conversation?.awaiting.kind) {
       case "llm":
         return callIdFor(s, "act", s.resilience);
       case "compacting":
         return callIdFor(s, COMPACTION_PURPOSE, s.compaction);
+      case "tools":
+        return toolBatchIdOf(seedOf(s), s.conversation.turnCount);
       default:
         return undefined;
     }
@@ -1573,8 +1590,8 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
     const toolCell: ToolCell = (s, m) =>
       transition(s, m.at, (entered) => foldTool(entered, m));
-    const addressedCallId = (m: M): string | undefined =>
-      isModelSettle(m) ? settledCallId(m) : undefined;
+    const addressedId = (m: M): string | undefined =>
+      isModelSettle(m) ? settledCallId(m) : tools.outcomeOf(m)?.id;
     const toolCells: Record<string, ToolCell> = {};
     for (const def of tools.defs) {
       toolCells[def.okType] = toolCell;
@@ -1620,12 +1637,14 @@ export function createAgent<T extends AnyToolDef, D = never>(
     } = {
       init: (loaded) => (loaded !== null ? [loaded, []] : [init(), []]),
       update,
-      // A model answer is addressed to the call it settles (`callIdFor`). The
-      // engine drops one that is not the call this Model awaits before `update`
-      // runs, so a late answer from an earlier run, turn or attempt never
-      // reaches a verb. A Msg that names no call, such as one logged before
-      // calls had ids, is not addressed and goes through.
-      identity: { ofState: awaitedCallId, ofMsg: addressedCallId },
+      // An answer is addressed to what it settles: a model answer to its call
+      // (`callIdFor`), a tool answer to its turn's batch (`toolBatchIdOf`). The
+      // engine drops one that is not what this Model awaits before `update`
+      // runs, so a late or repeated answer from an earlier run, turn or attempt
+      // never reaches a verb, even when a model reuses a call id. A Msg that
+      // names none, such as one logged before calls had ids, is not addressed
+      // and goes through.
+      identity: { ofState: awaitedId, ofMsg: addressedId },
       subs: [deadlinesSub(subs)],
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the
       // engine mint `resilient_run_ok` / `resilient_run_err` from the brain

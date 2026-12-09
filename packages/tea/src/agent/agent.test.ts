@@ -5,7 +5,7 @@ import { agentIsResumable } from "../do/host";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
-import { callIdOf } from "./call";
+import { callIdOf, toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
 import {
   type AgentLlmErrMsg,
@@ -109,6 +109,11 @@ const brainRunCmd = (purpose: Purpose, id?: string): LlmRunCmd<Purpose> => ({
 // try: the Cmd a settle Msg carries back, so the settle names the call it answers.
 const issued = (runId: string, turn: number, attempt = 0) =>
   brainRunCmd("act", callIdOf(runId, turn, "act", attempt));
+
+// The tool Cmd the agent issues for `call` in `runId`'s `turn`th turn: the Cmd a
+// settle Msg carries back, so the settle names the turn it answers.
+const launched = (call: ToolCall, runId = "r", turn = 0) =>
+  tools.toolOf(call, toolBatchIdOf(runId, turn));
 
 // The engine-minted brain-call failure Msg: the handler returned
 // `err({ _tag: "port_rejected", cause })` for the purpose's run Cmd.
@@ -401,7 +406,7 @@ describe("createAgent — turn (tool calls → scatter across fan-out)", () => {
     expect(s.conversation?.turns).toHaveLength(1);
     expect(s.conversation?.awaiting).toEqual({ kind: "tools", batchTurn: 0 });
     // Serial dispatch (concurrency default 1): exactly ONE tool launched.
-    expect(cmds).toEqual([tools.toolOf(tool("c1"))]);
+    expect(cmds).toEqual([launched(tool("c1"))]);
     expect(s.tools.running.map((c) => c.callId)).toEqual(["c1"]);
     expect(s.tools.pending.map((c) => c.callId)).toEqual(["c2"]);
   });
@@ -416,9 +421,9 @@ describe("createAgent — turn (tool calls → scatter across fan-out)", () => {
     );
     s = next;
     expect(cmds).toEqual([
-      tools.toolOf(tool("c1")),
-      tools.toolOf(tool("c2")),
-      tools.toolOf(tool("c3")),
+      launched(tool("c1")),
+      launched(tool("c2")),
+      launched(tool("c3")),
     ]);
     expect(s.tools.running).toHaveLength(3);
     expect(s.tools.pending).toHaveLength(0);
@@ -440,7 +445,7 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
     expect(s.conversation?.toolRecords).toEqual([
       { call: tool("c1"), outcome: { kind: "ok", result: "ok-1" }, turn: 0 },
     ]);
-    expect(cmds).toEqual([tools.toolOf(tool("c2"))]);
+    expect(cmds).toEqual([launched(tool("c2"))]);
     expect(s.conversation?.awaiting).toEqual({ kind: "tools", batchTurn: 0 });
   });
 
@@ -544,7 +549,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
     // Cmds across the run: brain call, tool launch, next brain call.
     expect(cmds).toEqual([
       issued("r", 0),
-      tools.toolOf(tool("c1")),
+      launched(tool("c1")),
       issued("r", 1),
     ]);
   });
@@ -916,7 +921,7 @@ describe("createAgent — boot reconcile", () => {
     [s] = agent.turn(s, turnWith(tool("c1"), tool("c2"), tool("c3")), 10);
     // c1, c2 running; c3 queued.
     const [, cmds] = agent.boot(s, 100);
-    expect(cmds).toEqual([tools.toolOf(tool("c1")), tools.toolOf(tool("c2"))]);
+    expect(cmds).toEqual([launched(tool("c1")), launched(tool("c2"))]);
   });
 
   it("no conversation (never started) → boot emits no effect", () => {
@@ -1550,7 +1555,7 @@ describe("createAgent — a Model saved with a tool-resilience slice", () => {
     const [booted, cmds] = agent.boot(saved, 100);
 
     expect("toolResilience" in booted).toBe(false);
-    expect(cmds).toEqual([tools.toolOf(tool("c2"))]);
+    expect(cmds).toEqual([launched(tool("c2"))]);
   });
 });
 
