@@ -21,8 +21,8 @@ import {
   type Sub,
 } from "../index";
 import { run as runPromise } from "../promise";
+import { drive as drivePromise } from "../testing";
 import { drive as driveEffect } from "../testing/effect";
-import { drive as drivePromise } from "../testing/promise";
 import { Cmd, Machine, run as runEffect } from ".";
 
 type State = { readonly asked: number };

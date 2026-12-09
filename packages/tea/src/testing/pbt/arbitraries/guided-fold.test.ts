@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineMachine } from "../../index";
+import { defineMachine } from "../../../index";
 import { type Answerer, type BlindEvent, resolveGuided } from "./guided-fold";
 
 // `ping` sends one `ask`; `asked` answers it. The state counts, never keeps a Cmd.

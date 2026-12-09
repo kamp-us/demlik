@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineMachine } from "../../../index";
-import { drive } from "../../../testing/promise";
+import { drive } from "../../../testing";
 import { deadlineSub } from "../../resilience/deadline";
 import type { resilientCall } from "../../resilience/resilient-call";
 import {

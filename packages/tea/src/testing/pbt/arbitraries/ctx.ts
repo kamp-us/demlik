@@ -38,7 +38,7 @@
  *   arbMsgSequence,
  *   propertyTerminates,
  *   stubCtxThrowingProxy,
- * } from "@demlik/tea/pbt";
+ * } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "done" };
@@ -50,7 +50,7 @@
  * const ctx = stubCtxThrowingProxy<MyCtx>();
  * propertyTerminates(machine, ctx, arbMsgSequence(msgArb), (s) => s._tag === "done");
  * // If anything reads ctx.someField during the run, an Error throws:
- * //   "@demlik/tea/pbt: ctx access denied (PBT operates on the pure
+ * //   "@demlik/tea/testing/pbt: ctx access denied (PBT operates on the pure
  * //    reducer; ctx field 'someField' was read)"
  * ```
  */
@@ -75,7 +75,7 @@ export function stubCtxThrowingProxy<Ctx>(): Ctx {
         return undefined;
       }
       throw new Error(
-        `@demlik/tea/pbt: ctx access denied (PBT operates on the pure reducer; ` +
+        `@demlik/tea/testing/pbt: ctx access denied (PBT operates on the pure reducer; ` +
           `ctx field '${prop}' was read). Pass a real ctx value if the reducer's ` +
           `init reads from ctx.`,
       );

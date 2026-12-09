@@ -1,14 +1,14 @@
-# @demlik/tea/pbt
+# @demlik/tea/testing/pbt
 
-> Property-based testing primitives for `@demlik/tea` machines.
+> property-based testing for `@demlik/tea` machines, on `fast-check`, the one package this entry needs beyond `@demlik/tea/testing`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/pbt";
+import { … } from "@demlik/tea/testing/pbt";
 ```
 
-## Exports (30)
+## Exports (23)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -18,8 +18,6 @@ import { … } from "@demlik/tea/pbt";
 | [`arbMsg`](#arbMsg) | Function | stable | Build a single `fc.Arbitrary<M>` from a `MsgArbitraryTable<M>`. |
 | [`arbMsgSequence`](#arbMsgSequence) | Function | stable | Build an arbitrary of Msg sequences over a per-Msg arbitrary. |
 | [`arbRecordMsg`](#arbRecordMsg) | Function | stable | Build a record-shaped Msg variant arbitrary. |
-| [`Fold`](#Fold) | Interface | stable | What foldEvents hands back: every state in order, one Step per Msg, the final state, and the Cmds `init` sent. |
-| [`foldEvents`](#foldEvents) | Function | stable | Fold a Msg sequence through a machine's pure reducer, returning the per-step trace, every state in order, the final state, and the Cmds `init` sent. |
 | [`GuidedCells`](#GuidedCells) | Interface | stable | What arbGuidedSequence draws from. |
 | [`journalConformance`](#journalConformance) | Variable | experimental | Check a journal driver against K1–K10 and return passed, failed or skipped cases. |
 | [`JournalKitFactory`](#JournalKitFactory) | Type | experimental | Create isolated storage and controls for one conformance history. |
@@ -27,10 +25,6 @@ import { … } from "@demlik/tea/pbt";
 | [`KitCase`](#KitCase) | Type | experimental | The K1–K10 journal contract case identifiers. |
 | [`KitOptions`](#KitOptions) | Type | experimental | Scale, clock, generation and replay options for journal conformance. |
 | [`KitResult`](#KitResult) | Type | experimental | The outcome of one named journal conformance case, with diagnostic detail. |
-| [`LawBreak`](#LawBreak) | Interface | experimental | What a broken law says. |
-| [`lawInvariant`](#lawInvariant) | Function | experimental | The law `propertyInvariant` runs: `invariant` holds on every step of the fold. |
-| [`lawTerminates`](#lawTerminates) | Function | experimental | The law `propertyTerminates` runs: the fold's final state is one `terminal` accepts. |
-| [`lawTrace`](#lawTrace) | Function | experimental | The law `propertyTrace` runs: `predicate` holds on the fold's steps and final state together. |
 | [`MsgArbitraryTable`](#MsgArbitraryTable) | Type | stable | Strict per-variant Msg arbitrary table. |
 | [`MsgCount`](#MsgCount) | Interface | stable | What a property run's lists did with one Msg type. |
 | [`msgTypeKeys`](#msgTypeKeys) | Function | stable | Extract the Msg discriminant set at runtime from a machine. |
@@ -40,7 +34,6 @@ import { … } from "@demlik/tea/pbt";
 | [`PropertyRun`](#PropertyRun) | Interface | stable | What a property run did. |
 | [`propertyTerminates`](#propertyTerminates) | Function | stable | Assert every generated Msg sequence ends in a terminal state. |
 | [`propertyTrace`](#propertyTrace) | Function | stable | Assert a predicate over the full trace plus the final state. |
-| [`Step`](#Step) | Interface | stable | One unit in a fold trace — the four pieces of data a property invariant typically asserts on. |
 | [`stubCtxThrowingProxy`](#stubCtxThrowingProxy) | Function | stable | Build a Ctx value whose every property access throws. |
 
 ## Declarations
@@ -131,38 +124,6 @@ function arbRecordMsg<T extends string, R>(
   type: T,
   fields: { [K in string | number | symbol]: Arbitrary<R[K]> },
 ): Arbitrary<{ _tag: T } & R>
-```
-
-<a id="Fold"></a>
-
-### `Fold`
-
-```ts
-interface Fold<S, M, C> {
-  readonly finalState: S;
-  readonly initCmds: readonly C[];
-  readonly states: readonly S[];
-  readonly steps: readonly Step<S, M, C>[];
-}
-```
-
-<a id="foldEvents"></a>
-
-### `foldEvents`
-
-```ts
-function foldEvents<
-  S,
-  M extends { _tag: string },
-  C extends Cmd,
-  U extends Sub,
-  Ctx,
->(
-  machine: Machine<S, M, C, U, Ctx>,
-  ctx: NoInfer<Ctx>,
-  loaded: NoInfer<S> | null,
-  msgs: readonly NoInfer<M>[],
-): Fold<S, M, C>
 ```
 
 <a id="GuidedCells"></a>
@@ -256,57 +217,6 @@ type KitResult = {
   readonly status: "passed" | "failed" | "skipped";
   readonly detail?: string;
 };
-```
-
-<a id="LawBreak"></a>
-
-### `LawBreak`
-
-```ts
-interface LawBreak {
-  readonly reason: string | null;
-  readonly report: string;
-}
-```
-
-<a id="lawInvariant"></a>
-
-### `lawInvariant`
-
-```ts
-function lawInvariant<S, M, C>(
-  fold: Fold<S, M, C>,
-  invariant: (
-    step: Step<NoInfer<S>, NoInfer<M>, NoInfer<C>>,
-    initCmds: readonly NoInfer<C>[],
-  ) => string | boolean | null,
-): LawBreak | null
-```
-
-<a id="lawTerminates"></a>
-
-### `lawTerminates`
-
-```ts
-function lawTerminates<S, M, C>(
-  fold: Fold<S, M, C>,
-  terminal: (state: NoInfer<S>, initCmds: readonly NoInfer<C>[]) => boolean,
-): LawBreak | null
-```
-
-<a id="lawTrace"></a>
-
-### `lawTrace`
-
-```ts
-function lawTrace<S, M, C>(
-  fold: Fold<S, M, C>,
-  predicate: (
-    steps: readonly Step<NoInfer<S>, NoInfer<M>, NoInfer<C>>[],
-    finalState: NoInfer<S>,
-    initCmds: readonly NoInfer<C>[],
-  ) => string | boolean | null,
-): LawBreak | null
 ```
 
 <a id="MsgArbitraryTable"></a>
@@ -513,19 +423,6 @@ function propertyTrace<
   ) => string | boolean | null,
   opts?: NoInfer<PropertyOpts<S>>,
 ): PropertyRun
-```
-
-<a id="Step"></a>
-
-### `Step`
-
-```ts
-interface Step<S, M, C> {
-  readonly cmds: readonly C[];
-  readonly msg: M;
-  readonly next: S;
-  readonly prev: S;
-}
 ```
 
 <a id="stubCtxThrowingProxy"></a>

@@ -13,7 +13,7 @@ import { … } from "@demlik/tea/persistence";
 The experimental K1–K10 kit checks a driver for `eventSourcedStore`: exact record order, exclusive reads, atomic batches, reopen, append cost, stream isolation, optional fencing, torn tails and, for a driver that sets `ranged`, a read cut to its `limit` and refusal of an invalid limit.
 
 ```ts
-import { journalConformance, type JournalKitFactory } from "@demlik/tea/pbt";
+import { journalConformance, type JournalKitFactory } from "@demlik/tea/testing/pbt";
 ```
 
 Install `@demlik/tea` and `fast-check`. A `JournalKitFactory` creates fresh, isolated storage for each history and returns a fixture with these members:

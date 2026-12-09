@@ -61,17 +61,13 @@
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
     },
-    "./testing/promise": {
-      "types": "./dist/testing/promise/index.d.ts",
-      "import": "./dist/testing/promise/index.js"
-    },
     "./testing/effect": {
       "types": "./dist/testing/effect/index.d.ts",
       "import": "./dist/testing/effect/index.js"
     },
-    "./pbt": {
-      "types": "./dist/pbt/index.d.ts",
-      "import": "./dist/pbt/index.js"
+    "./testing/pbt": {
+      "types": "./dist/testing/pbt/index.d.ts",
+      "import": "./dist/testing/pbt/index.js"
     },
     "./agent": {
       "types": "./dist/agent/index.d.ts",

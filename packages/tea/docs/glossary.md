@@ -141,8 +141,7 @@ Reference: [`@demlik/tea/jev`](./reference/jev.md). Why:
 ## law
 
 A rule a machine must keep on every list of Msgs. `lawInvariant`,
-`lawTerminates` and `lawTrace`, from `@demlik/tea/testing/effect` and
-`@demlik/tea/pbt`, each take one [fold](#fold) and a check you write, and judge
+`lawTerminates` and `lawTrace`, from `@demlik/tea/testing`, each take one [fold](#fold) and a check you write, and judge
 a different part of it: every step, the final state, or the steps and the final
 state together. A law answers `null` when the rule holds and a `LawBreak` when
 it does not. The `LawBreak`'s `reason` is the string your check returned, or

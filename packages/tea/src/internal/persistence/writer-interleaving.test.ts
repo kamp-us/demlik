@@ -29,8 +29,8 @@ import { run } from "../../promise";
 import type { FencedJournal, Journal } from "../journal";
 import { durableView, messageId } from "./durable-log/format";
 import { projectLog } from "./durable-log/projection";
-import { stateOf } from "./state-of.fixture";
 import { createLogStore } from "./log-store";
+import { stateOf } from "./state-of.fixture";
 
 const EVERY = 2;
 const logKey = JSON.stringify(["default", "log"]);

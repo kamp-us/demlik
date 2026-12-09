@@ -25,12 +25,10 @@ import {
   tryApplyCell,
   tryFoldMsgs,
 } from "./index";
-import { foldEvents } from "./pbt";
-import { resolveGuided } from "./pbt/arbitraries/guided-fold";
 import { recorder, replayTrace, type Trace } from "./persistence";
 import { run } from "./promise";
-import { step } from "./testing";
-import { drive } from "./testing/promise";
+import { drive, foldEvents, step } from "./testing";
+import { resolveGuided } from "./testing/pbt/arbitraries/guided-fold";
 
 interface State {
   readonly request: number;

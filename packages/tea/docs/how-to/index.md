@@ -11,7 +11,7 @@ guides use are each defined in the [glossary](../glossary.md).
   reshaped API, before and after: [`run`](../glossary.md#run) on `@demlik/tea/promise`,
   [handlers](../glossary.md#handler) and [Sub](../glossary.md#sub) runners at `run`, Subs as `{ _tag, deps }` data, handler outcomes, the end
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
-  `@demlik/tea/testing/promise`, and `store.migrate`'s `Refusal`.
+  `@demlik/tea/testing`, and `store.migrate`'s `Refusal`.
 
 ## Adopt tea in existing code
 
@@ -87,7 +87,7 @@ guides use are each defined in the [glossary](../glossary.md).
   did by [re-folding](../glossary.md#fold) its messages with [`replay`](../glossary.md#replay) and the `@demlik/tea/testing`
   assertions — pure, synchronous, no effects.
 - [Test a machine with `drive`](./test-a-machine-with-drive.md) — hand `drive`
-  from `@demlik/tea/testing/promise` or `@demlik/tea/testing/effect` fake
+  from `@demlik/tea/testing` or `@demlik/tea/testing/effect` fake
   [handlers](../glossary.md#handler), then assert on the final Model, on the
   whole [Cmds](../glossary.md#cmd) that ran in order, and on each failure path.
 - [Find a wrong machine with a law](./find-a-wrong-machine-with-a-law.md) —

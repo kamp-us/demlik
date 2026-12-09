@@ -12,7 +12,7 @@ import {
   UndeclaredFailureError,
 } from "./index";
 import type { deadline } from "./internal/resilience/deadline";
-import { PropertyFailure } from "./pbt";
+import { PropertyFailure } from "./testing/pbt";
 
 // ───────────────────────────────────────────────────────────────────────────
 // #283 — one error idiom PER KIND, and the conformance guard that pins it.

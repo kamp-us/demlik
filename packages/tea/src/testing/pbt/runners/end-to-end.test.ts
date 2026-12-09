@@ -1,14 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Cmd, defineMachine, type Reducer, type Settled } from "../../index";
+import { Cmd, defineMachine, type Reducer, type Settled } from "../../../index";
+import type { Step } from "../../replay-fold";
 import { arbMsg, arbMsgSequence } from "../arbitraries";
 import {
   PropertyFailure,
   type PropertyRun,
   propertyInvariant,
 } from "./property";
-import type { Step } from "./replay-fold";
 
 // Epic #765's realistic case: what experiment 121 wrote about 67 lines around, in
 // the runner's own options. A ship machine climbs 20 checks before `release` can

@@ -35,10 +35,9 @@ export is not done until it has a row here. The list itself is pinned by
 | `.` | stable | the neutral core: defineMachine / Cmd / replay / supervision / ports — plus the runtime-free surface, the Sub factories, and the composition seam (`liftSlice` / `readInOrder`) both `./resilience` and `./jev` import. It imports no engine; also `HandlerFamily`, `HandlersFor` and `PromiseHandlers`, the family `EngineRun` and `RunOptions` take to say whose handlers a `run` carries, the Promise engine's unless it says otherwise (#852) |
 | `./promise` | stable | the Promise engine: `run` and `driveToDone`, moved off `.`; also `tell`, the same helper `./effect` carries, which puts a Msg on a run's line without waiting (#639), and `BootingRun` and `Run`, the handle types `run` and `ready` give; `tell` asks for a `Run` (#782) |
 | `./effect` | stable | the Effect engine: `run` with Effect handlers, Stream sub runners, Layers and interruption, against Effect 4.2 (peer range `^4.2.0`); `effect` is an optional peer, and only this entry and `./testing/effect` may import it; also `spawn`, `stop` and `tell`, the helpers a host runs child machines under a parent with, which keep no table of runs (#556, #567); also `EffectBootingRun` and `EffectRun`, the handle types `run` and `ready` give; `tell` asks for an `EffectRun` (#782); also `Cmd`, the core's list helpers and `Cmd.make`, which takes plain Effect schemas (#631), and `Cmd.answers`, a member and no new export, which gives a cell in a logged run its in-cell answers: `save` one under a part and `kept` to read it back (#1060); graduated from `experimental` once it ran Tuval fully (kamp-us/phoenix#9798); also `runIn`, which turns the caller's `ManagedRuntime` into the `run` `useMachine` takes, and `BridgedRun`, `EffectHandlers` and `EffectHandlerTables`, the types that say which handlers it takes (#852) |
-| `./testing` | stable | testing infra is kernel: the engine-neutral helpers (`expectFinalState`, `step`, `expectReplayDeterministic`, …); it imports no engine |
-| `./testing/promise` | stable | `drive` for the Promise engine, moved off `./testing` (#321) |
+| `./testing` | stable | testing infra is kernel, and needs only `vitest`: the helpers (`expectFinalState`, `step`, `expectReplayDeterministic`, …), `drive` for the Promise engine, `foldEvents` and the laws; it imports neither `effect` nor `fast-check`. The testing entries split by the one optional peer each needs, and by nothing else |
 | `./testing/effect` | stable | `drive` for the Effect engine: Effect handlers, Layers for `R`, Subs; graduated with `./effect`, and is the one entry besides it that may import `effect` |
-| `./pbt` | stable | arbitraries + runners, one subpath |
+| `./testing/pbt` | stable | property-based testing on `fast-check`: arbitraries, the property runners, `journalConformance`; the one entry that may import `fast-check` |
 | `./do` | stable | durable/host seam |
 | `./react` | stable | `useMachine` takes either engine's `run`, and its declaration names no Effect type: the Effect engine's is `runIn(runtime)` on `./effect`, which carries its handler family in the type of `run` (#852) |
 | `./node` | stable | |
@@ -58,20 +57,20 @@ and graduates with the rest of the layer rather than separately.
 
 `eventSourcedStore`, `rowStore`, `RowPort` and `RowStoreOptions`, and the journal contract types
 on `./persistence`, `memoryJournal` on `./mem`, and `journalConformance`, `JournalKitFixture`,
-`JournalKitFactory`, `KitResult`, `KitCase` and `KitOptions` on `./pbt`
+`JournalKitFactory`, `KitResult`, `KitCase` and `KitOptions` on `./testing/pbt`
 carry `@experimental` independently of the containing
 subpath's stamp, following `fileJournal`'s existing exception.
 
 **Property testing on Effect's `Arbitrary` is experimental on two stable subpaths**, the way
 `fileJournal` is on `./node` (below): `arbSchemaGuidedSequence` on `./testing/effect`, with its
 option type `SchemaGuidedOptions`, its error union `SchemaAnswersError` and the three errors in
-it, and the laws `lawTerminates`, `lawInvariant` and `lawTrace` with `LawBreak` on both `./pbt`
-and `./testing/effect`. Each carries `@experimental` in its TSDoc, which makes its row on the
-generated reference page read `experimental` while the page reads `stable`. The laws import
-neither `fast-check` nor `effect`, which is how both entries export them
-([ADR 0032](../../.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)).
-`foldEvents`, `Fold` and `Step`, re-exported on `./testing/effect`, carry no `@experimental`:
-they keep the `stable` promise of the subpath they are exported from, as `Fold` does on `./pbt`.
+it, and the laws `lawTerminates`, `lawInvariant` and `lawTrace` with `LawBreak` on `./testing`.
+Each carries `@experimental` in its TSDoc, which makes its row on the generated reference page
+read `experimental` while the page reads `stable`. The laws import neither `fast-check` nor
+`effect`, which is how `./testing/pbt`'s runners and Effect's `Arbitrary.checkEffect` both run
+them ([ADR 0032](../../.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)).
+`foldEvents`, `Fold` and `Step` on `./testing` carry no `@experimental`: they keep that
+subpath's `stable` promise.
 
 ### Internal parts
 
@@ -172,8 +171,8 @@ read `experimental` while the page reads `stable`. The contract types `Journal`,
 `memoryJournal`, including its opt-in `{ fenced: true }` widening, is experimental
 on `./mem`. The K1–K10 runner `journalConformance` and its caller types
 `JournalKitFixture`, `JournalKitFactory`, `KitResult`, `KitCase` and `KitOptions`
-are experimental on `./pbt`, requiring only the optional peer `fast-check`.
-`describeJournalConformance` remains internal; nothing is added to `./testing`,
+are experimental on `./testing/pbt`, requiring only the optional peer `fast-check`.
+`describeJournalConformance` remains internal; nothing of the kit is on `./testing`,
 which requires `vitest` and loads without `fast-check`. The kit checks order, exclusive reads,
 atomicity, reopen, append cost, stream isolation, optional fencing, torn tails and limits on ranged reads.
 
@@ -223,7 +222,7 @@ deprecated re-export is published first
 
 1. The removal, every internal import rewrite and a changeset land together. The
    changeset is `minor` for a `stable` or `battery` subpath and its breaking-change note
-   names where each thing went (`drive` from `./testing` → `./testing/promise`).
+   names where each thing went (`propertyTrace` from `./pbt` → `./testing/pbt`).
    `experimental` removes silently, as its tier allows.
 2. A collapse **moves every capability a consumer or a guide uses** to a member of the
    concept's export, and an export with no consumer and no guide page becomes internal:

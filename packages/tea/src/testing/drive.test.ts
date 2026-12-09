@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { burst, burstAnswer } from "../../__fixtures__/engine-conformance";
+import { burst, burstAnswer } from "../__fixtures__/engine-conformance";
 import {
   Cmd,
   defineMachine,
@@ -18,8 +18,8 @@ import {
   OutcomeContractError,
   replay,
   type Settled,
-} from "../../index";
-import { cmdEdgeOf } from "../../pure/core";
+} from "../index";
+import { cmdEdgeOf } from "../pure/core";
 import {
   DEFAULT_MAX_ROUNDS,
   DriveNoHandlerError,

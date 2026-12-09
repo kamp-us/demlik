@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { defineMachine, type Reducer } from "../../index";
-import { foldEvents } from "../runners";
+import { defineMachine, type Reducer } from "../../../index";
+import { foldEvents } from "../../replay-fold";
 import { arbMsg } from "./msg";
 import { arbMsgSequence } from "./sequence";
 

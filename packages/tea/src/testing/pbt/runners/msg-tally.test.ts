@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { defineMachine, type Reducer, structuralHash } from "../../index";
+import { defineMachine, type Reducer, structuralHash } from "../../../index";
+import { foldEvents, type Step } from "../../replay-fold";
 import { arbMsg, arbMsgSequence } from "../arbitraries";
 import { MsgTally } from "./msg-tally";
 import {
@@ -10,7 +11,6 @@ import {
   propertyTerminates,
   propertyTrace,
 } from "./property";
-import { foldEvents, type Step } from "./replay-fold";
 
 // A review path, four states deep. `merge` is reachable only through `approve`, so
 // the one-line change below makes both of them never act while every law still

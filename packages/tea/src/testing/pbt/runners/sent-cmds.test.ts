@@ -7,7 +7,8 @@ import {
   type Reducer,
   replay,
   type Settled,
-} from "../../index";
+} from "../../../index";
+import { foldEvents } from "../../replay-fold";
 import { arbMsg, arbMsgSequence } from "../arbitraries";
 import {
   PropertyFailure,
@@ -15,7 +16,6 @@ import {
   propertyTerminates,
   propertyTrace,
 } from "./property";
-import { foldEvents } from "./replay-fold";
 import { HAS_ERROR_WITH_CAUSE, MAJOR } from "./test-fast-check";
 
 // A machine shaped like one a real reducer grows into: a defined Cmd in `cmds`,

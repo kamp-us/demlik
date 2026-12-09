@@ -9,8 +9,9 @@ import {
   replay,
   type Transitions,
 } from "./index";
-import { foldEvents, msgTypeKeys } from "./pbt";
 import { run } from "./promise";
+import { foldEvents } from "./testing";
+import { msgTypeKeys } from "./testing/pbt";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Vertical tracer (#275): ONE machine, the exact shape `__form` disambiguates,

@@ -30,11 +30,16 @@
 // ---------------------------------------------------------------------------
 
 import * as fc from "fast-check";
-import { type Cmd, type Machine, msgKeysOf, type Sub } from "../../index";
-import { assertDistinctCmdNames } from "../../pure/core";
-import { type LawBreak, lawInvariant, lawTerminates, lawTrace } from "../laws";
+import { type Cmd, type Machine, msgKeysOf, type Sub } from "../../../index";
+import { assertDistinctCmdNames } from "../../../pure/core";
+import {
+  type LawBreak,
+  lawInvariant,
+  lawTerminates,
+  lawTrace,
+} from "../../laws";
+import { type Fold, foldEvents, type Step } from "../../replay-fold";
 import { type MsgCount, MsgTally } from "./msg-tally";
-import { type Fold, foldEvents, type Step } from "./replay-fold";
 
 /**
  * What every property runner takes: the saved state to start from, the two checks
@@ -154,7 +159,7 @@ export interface PropertyRun {
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { PropertyFailure, propertyInvariant } from "@demlik/tea/pbt";
+ * import { PropertyFailure, propertyInvariant } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "done" };
@@ -495,7 +500,7 @@ function runProperty<
  *   arbMsgSequence,
  *   propertyTerminates,
  *   stubCtxThrowingProxy,
- * } from "@demlik/tea/pbt";
+ * } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" } | { _tag: "done" };
@@ -555,7 +560,7 @@ export function propertyTerminates<
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { arbMsgSequence, propertyInvariant } from "@demlik/tea/pbt";
+ * import { arbMsgSequence, propertyInvariant } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" };
@@ -617,7 +622,7 @@ export function propertyInvariant<
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { propertyTrace } from "@demlik/tea/pbt";
+ * import { propertyTrace } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "auditing" } | { _tag: "done" };

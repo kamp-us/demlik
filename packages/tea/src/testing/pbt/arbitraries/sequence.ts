@@ -15,8 +15,8 @@
 // ---------------------------------------------------------------------------
 
 import * as fc from "fast-check";
-import type { Cmd, Machine, Sub } from "../../index";
-import { assertDistinctCmdNames } from "../../pure/core";
+import type { Cmd, Machine, Sub } from "../../../index";
+import { assertDistinctCmdNames } from "../../../pure/core";
 import {
   type Answerer,
   type BlindEvent,
@@ -39,7 +39,7 @@ import {
  *
  * @example
  * ```ts
- * import { arbMsgSequence } from "@demlik/tea/pbt";
+ * import { arbMsgSequence } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type Msg = { _tag: "ws:client:hello" } | { _tag: "tick" };
@@ -154,7 +154,7 @@ export interface GuidedCells<
  *   arbGuidedSequence,
  *   propertyTrace,
  *   stubCtxThrowingProxy,
- * } from "@demlik/tea/pbt";
+ * } from "@demlik/tea/testing/pbt";
  * import * as fc from "fast-check";
  *
  * type Merge = { readonly _tag: "merge"; readonly pr: number };
@@ -236,7 +236,7 @@ export function arbGuidedSequence<
   }
   if (arms.length === 0) {
     throw new Error(
-      "@demlik/tea/pbt: arbGuidedSequence got no cells, in `outside` or `answers`, so it could only draw empty lists.",
+      "@demlik/tea/testing/pbt: arbGuidedSequence got no cells, in `outside` or `answers`, so it could only draw empty lists.",
     );
   }
 

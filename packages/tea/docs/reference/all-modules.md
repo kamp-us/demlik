@@ -1,6 +1,6 @@
 # @demlik/tea — all modules
 
-The complete export catalog — all 17 public subpaths. Curated
+The complete export catalog — all 16 public subpaths. Curated
 modules link to their dedicated reference page; the rest are plumbing,
 discoverable here with a one-line gloss from their source barrel.
 
@@ -14,12 +14,11 @@ discoverable here with a one-line gloss from their source barrel.
 | [`./mem`](./mem.md) | stable | in-memory `Store<S>` adapter for `@demlik/tea`. |
 | [`./node`](./node.md) | stable | Node host adapter for `@demlik/tea`. |
 | [`./otel`](./otel.md) | experimental | an agent run as OpenTelemetry spans. |
-| [`./pbt`](./pbt.md) | stable | Property-based testing primitives for `@demlik/tea` machines. |
 | [`./persistence`](./persistence.md) | battery | the durability batteries: record a run to a trace, replay that trace back, checkpoint a long-running machine to a host store between evictions, and keep a machine's State in a store this subpath ships: `eventSourcedStore`, a durable log over a journal, and `rowStore`, one SQL row fenced by its revision. |
 | [`./promise`](./promise.md) | stable | the Promise engine: `run` boots a machine and drives its serial dispatch loop on Promises, `driveToDone` runs one to its terminal state, and `tell` puts a Msg on a run's line without waiting for it. |
 | [`./react`](./react.md) | stable | React host adapter for `@demlik/tea`. |
 | [`./resilience`](./resilience.md) | battery | `deadline`: absolute wall-clock deadlines kept in State, and `nextTimer`, which arms the soonest of a list through the engine's built-in `timer` Sub. |
 | [`./retry-backoff`](./retry-backoff.md) | battery | exponential backoff with jitter + cap, and the retry-attempt state every fallible `interpret` handler folds over. |
-| [`./testing`](./testing.md) | stable | test-side ergonomics over @demlik/tea's pure substrate. |
+| [`./testing`](./testing.md) | stable | testing a machine, with nothing beyond `vitest`. |
 | [`./testing/effect`](./testing-effect.md) | stable | `drive` for the Effect engine: a machine run against its real Effect `interpret` handlers and its Subs, round by round, until it goes quiet, yielding `{ state, trace }`. |
-| [`./testing/promise`](./testing-promise.md) | stable | `drive` for the Promise engine: a machine run against its real `interpret` handlers, round by round, until it goes quiet, returning `{ state, trace }` so a test asserts on the sequence as well as the endpoint. |
+| [`./testing/pbt`](./testing-pbt.md) | stable | property-based testing for `@demlik/tea` machines, on `fast-check`, the one package this entry needs beyond `@demlik/tea/testing`. |

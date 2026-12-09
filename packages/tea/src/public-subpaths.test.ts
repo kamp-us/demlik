@@ -41,10 +41,11 @@ const WORKSPACE_ROOT = resolve(PKG_ROOT, "../..");
  * `./promise` and `./effect` are the two engines beside the neutral core at
  * `.` (#274 R2.1).
  *
- * `./testing/promise` and `./testing/effect` are `drive`'s two forms, one per
- * engine, beside the engine-neutral `./testing` (#321, ruled R13.1 in #325):
- * `./testing/effect` is the one subpath outside `./effect` that imports `effect`,
- * so a Promise test never installs it.
+ * The three testing subpaths are split by the one optional peer each needs:
+ * `./testing` needs `vitest` (its helpers, the Promise engine's `drive`, the
+ * laws), `./testing/effect` needs `effect` (the Effect engine's `drive`), and
+ * `./testing/pbt` needs `fast-check` (generators, property runners, the journal
+ * kit). So a Promise test installs neither `effect` nor `fast-check`.
  *
  * `./otel` is a subpath because it is the one module that imports
  * `@opentelemetry/api`, an optional peer (#331): folding it into `./agent`
@@ -70,9 +71,8 @@ const PUBLIC_SUBPATHS = [
   "./mem",
   "./react",
   "./testing",
-  "./testing/promise",
   "./testing/effect",
-  "./pbt",
+  "./testing/pbt",
   "./agent",
   "./retry-backoff",
   "./resilience",

@@ -8,7 +8,7 @@ import {
   journalConformance,
   type KitOptions,
   type KitResult,
-} from "@demlik/tea/pbt";
+} from "@demlik/tea/testing/pbt";
 import {
   eventSourcedStore,
   type Journal,

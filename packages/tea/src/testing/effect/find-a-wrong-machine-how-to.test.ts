@@ -49,7 +49,7 @@ const lists = Result.getOrThrow(
 
 // #region law
 import type { Settled } from "@demlik/tea";
-import { foldEvents, lawTrace } from "@demlik/tea/testing/effect";
+import { foldEvents, lawTrace } from "@demlik/tea/testing";
 
 type Msg =
   | OrderMsg

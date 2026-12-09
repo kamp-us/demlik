@@ -37,7 +37,7 @@ import * as fc from "fast-check";
  *   arbConstantMsg,
  *   arbRecordMsg,
  *   type MsgArbitraryTable,
- * } from "@demlik/tea/pbt";
+ * } from "@demlik/tea/testing/pbt";
  * import * as fc from "fast-check";
  *
  * type Msg = { _tag: "start" } | { _tag: "tick"; now: number };
@@ -62,7 +62,7 @@ export type MsgArbitraryTable<M extends { _tag: string }> = {
  *
  * @example
  * ```ts
- * import { arbConstantMsg, arbMsg, arbRecordMsg } from "@demlik/tea/pbt";
+ * import { arbConstantMsg, arbMsg, arbRecordMsg } from "@demlik/tea/testing/pbt";
  * import * as fc from "fast-check";
  *
  * type Msg = { _tag: "start" } | { _tag: "tick"; now: number } | { _tag: "stop" };
@@ -80,7 +80,7 @@ export function arbMsg<M extends { _tag: string }>(
   const weights = opts?.weights;
   const entries = Object.entries(table) as [M["_tag"], fc.Arbitrary<M>][];
   if (entries.length === 0) {
-    throw new Error("@demlik/tea/pbt: arbMsg table is empty");
+    throw new Error("@demlik/tea/testing/pbt: arbMsg table is empty");
   }
   const weighted = entries.map(([key, arb]) => ({
     arbitrary: arb,
@@ -95,7 +95,7 @@ export function arbMsg<M extends { _tag: string }>(
  *
  * @example
  * ```ts
- * import { arbConstantMsg } from "@demlik/tea/pbt";
+ * import { arbConstantMsg } from "@demlik/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * const stop: fc.Arbitrary<{ _tag: "stop" }> = arbConstantMsg("stop");
@@ -114,7 +114,7 @@ export function arbConstantMsg<T extends string>(
  *
  * @example
  * ```ts
- * import { arbRecordMsg } from "@demlik/tea/pbt";
+ * import { arbRecordMsg } from "@demlik/tea/testing/pbt";
  * import * as fc from "fast-check";
  *
  * const tick: fc.Arbitrary<{ _tag: "tick"; now: number }> =

@@ -10,8 +10,8 @@
 // drew, and `numRuns` does not count them either.
 // ---------------------------------------------------------------------------
 
-import { type Cmd, structuralHash } from "../../index";
-import type { Step } from "./replay-fold";
+import { type Cmd, structuralHash } from "../../../index";
+import type { Step } from "../../replay-fold";
 
 /** What a property run's lists did with one Msg type. */
 export interface MsgCount {

@@ -75,9 +75,9 @@ interface StartHere {
 }
 
 interface Curated {
-  /** package.json exports subpath, e.g. "." or "./pbt". */
+  /** package.json exports subpath, e.g. "." or "./testing/pbt". */
   readonly subpath: string;
-  /** Import specifier shown on the page, e.g. "@demlik/tea/pbt". */
+  /** Import specifier shown on the page, e.g. "@demlik/tea/testing/pbt". */
   readonly importPath: string;
   /** Output page filename under docs/reference/. */
   readonly file: string;
@@ -224,7 +224,7 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
 The experimental K1–K10 kit checks a driver for \`eventSourcedStore\`: exact record order, exclusive reads, atomic batches, reopen, append cost, stream isolation, optional fencing, torn tails and, for a driver that sets \`ranged\`, a read cut to its \`limit\` and refusal of an invalid limit.
 
 \`\`\`ts
-import { journalConformance, type JournalKitFactory } from "@demlik/tea/pbt";
+import { journalConformance, type JournalKitFactory } from "@demlik/tea/testing/pbt";
 \`\`\`
 
 Install \`@demlik/tea\` and \`fast-check\`. A \`JournalKitFactory\` creates fresh, isolated storage for each history and returns a fixture with these members:
@@ -258,13 +258,6 @@ A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenc
     group: "Testing",
   },
   {
-    subpath: "./testing/promise",
-    importPath: "@demlik/tea/testing/promise",
-    file: "testing-promise.md",
-    typedocName: "testing/promise",
-    group: "Testing",
-  },
-  {
     subpath: "./testing/effect",
     importPath: "@demlik/tea/testing/effect",
     file: "testing-effect.md",
@@ -272,10 +265,10 @@ A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenc
     group: "Testing",
   },
   {
-    subpath: "./pbt",
-    importPath: "@demlik/tea/pbt",
-    file: "pbt.md",
-    typedocName: "pbt",
+    subpath: "./testing/pbt",
+    importPath: "@demlik/tea/testing/pbt",
+    file: "testing-pbt.md",
+    typedocName: "testing/pbt",
     group: "Testing",
   },
 ];

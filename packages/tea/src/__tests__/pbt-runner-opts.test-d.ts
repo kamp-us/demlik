@@ -14,7 +14,7 @@ import {
   propertyInvariant,
   propertyTerminates,
   propertyTrace,
-} from "../pbt";
+} from "../testing/pbt";
 
 type State = { readonly _tag: "idle" } | { readonly _tag: "done" };
 type Msg = { readonly _tag: "finish" };

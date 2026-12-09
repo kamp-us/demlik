@@ -57,7 +57,7 @@ export const rules: readonly Rule[] = [
   {
     when: "Check whether your storage driver preserves order and atomic batches",
     use: "journalConformance",
-    from: "@demlik/tea/pbt",
+    from: "@demlik/tea/testing/pbt",
     page: "docs/reference/persistence.md#check-a-host-written-journal",
     instead: "a home-grown driver test suite; inspect failed and skipped cases",
   },

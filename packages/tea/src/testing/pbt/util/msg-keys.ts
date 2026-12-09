@@ -22,7 +22,7 @@ import {
   type Reducer,
   type Transitions,
   type UpdateForm,
-} from "../../index";
+} from "../../../index";
 
 /**
  * Extract the Msg discriminant set at runtime from a machine. Useful for
@@ -42,7 +42,7 @@ import {
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { msgTypeKeys } from "@demlik/tea/pbt";
+ * import { msgTypeKeys } from "@demlik/tea/testing/pbt";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" };
  * type Msg = { _tag: "start_audit" } | { _tag: "stop_audit" } | { _tag: "window_created" };

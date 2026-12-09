@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Property runners, published on the `@demlik/tea/pbt` subpath (`propertyTerminates`,
+// Property runners, published on the `@demlik/tea/testing/pbt` subpath (`propertyTerminates`,
 // `propertyInvariant`, `propertyTrace`) plus the internal `foldEvents`
 // helper they all share.
 // ---------------------------------------------------------------------------
@@ -13,4 +13,3 @@ export {
   propertyTerminates,
   propertyTrace,
 } from "./property";
-export { type Fold, foldEvents, type Step } from "./replay-fold";

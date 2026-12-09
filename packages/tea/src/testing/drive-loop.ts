@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// The round loop both `drive`s run — `@demlik/tea/testing/promise` and
+// The round loop both `drive`s run — `@demlik/tea/testing` and
 // `@demlik/tea/testing/effect` — said once, so the two cannot drift.
 //
 // `bindMachine` hands back the Cmds a fold emitted and stops there; performing

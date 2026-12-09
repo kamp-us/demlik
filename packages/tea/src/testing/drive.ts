@@ -20,8 +20,8 @@ import {
   Outcome,
   type PortEmitter,
   type Sub,
-} from "../../index";
-import { cmdEdge } from "../../pure/core";
+} from "../index";
+import { cmdEdge } from "../pure/core";
 import {
   DEFAULT_MAX_ROUNDS,
   type DriveCell,
@@ -29,7 +29,7 @@ import {
   type DriveResult,
   driveContractOf,
   driveLoop,
-} from "../drive-loop";
+} from "./drive-loop";
 
 /**
  * Drive `machine` from `initial` through `msg` against the REAL interpret

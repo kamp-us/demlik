@@ -214,7 +214,7 @@ The invariant spans multiple cells. No single cell can express it. The property 
 
 Example: "From `idle`, the machine never reaches `done` without passing through `auditing`." No single cell can prove this; the property test does.
 
-Use `@demlik/tea/pbt`'s `propertyTrace`, `propertyInvariant`, `propertyTerminates`.
+Use `@demlik/tea/testing/pbt`'s `propertyTrace`, `propertyInvariant`, `propertyTerminates`.
 
 ### Substrate or external contract → Comment + (optional) test in substrate
 
@@ -385,7 +385,7 @@ The agent's first response must be a brief (5–8 bullets) demonstrating it read
 - **Msg arm** — A variant in the Msg union representing a typed event. A State that does not accept it leaves the cell out and refuses it; adding one asks a cell only of the States that accept it.
 - **Sub** — Long-lived subscription (WebSocket, chrome.alarms). Spawned/torn down by the substrate's reconcile loop. Observes external events and dispatches Msgs.
 - **Fire-and-forget** — A Cmd whose failure doesn't affect state. Examples: detach at teardown, close-window. Leave the failure undeclared: classify the benign, log the rest; no `err` tag.
-- **Property test** — A `fast-check`-driven test that asserts an invariant holds across generated input sequences. Owned by `@demlik/tea/pbt`.
+- **Property test** — A `fast-check`-driven test that asserts an invariant holds across generated input sequences. Owned by `@demlik/tea/testing/pbt`.
 - **Non-local reasoning** — A cell that requires knowledge of other cells to be evaluated. The primary anti-pattern this doc exists to eliminate.
 - **Closure-scope trust** — A cell or handler that relies on a value being correct because of where the value came from (dispatch chain origin, function arg), not because of any local check. See Rule 6 Pattern B.
 - **Boundary parse** — `unknown` → typed conversion at the wire/disk boundary. Invariant 1. Defensive fallbacks here are correct.

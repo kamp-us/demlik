@@ -12,7 +12,7 @@
 // export it. The ruling: https://github.com/kamp-us/demlik/issues/749#issuecomment-6564369809
 // ---------------------------------------------------------------------------
 
-import type { Fold, Step } from "./runners/replay-fold";
+import type { Fold, Step } from "./replay-fold";
 
 /**
  * What a broken law says. `report` names the fold that broke it. `reason` is the
@@ -45,7 +45,7 @@ function verdict(
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawTerminates } from "@demlik/tea/pbt";
+ * import { foldEvents, lawTerminates } from "@demlik/tea/testing";
  *
  * type State = { _tag: "idle" } | { _tag: "done" };
  * type Msg = { _tag: "finish" };
@@ -79,7 +79,7 @@ export function lawTerminates<S, M, C>(
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawInvariant } from "@demlik/tea/pbt";
+ * import { foldEvents, lawInvariant } from "@demlik/tea/testing";
  *
  * type State = { readonly n: number };
  * type Msg = { _tag: "inc" };
@@ -119,7 +119,7 @@ export function lawInvariant<S, M, C>(
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawTrace } from "@demlik/tea/pbt";
+ * import { foldEvents, lawTrace } from "@demlik/tea/testing";
  *
  * type State = { _tag: "open" } | { _tag: "done" };
  * type Msg = { _tag: "close" };

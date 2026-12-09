@@ -7,7 +7,8 @@ import {
   CmdNameCollisionError,
   defineMachine,
   type Reducer,
-} from "../../index";
+} from "../../../index";
+import { foldEvents } from "../../replay-fold";
 import { arbMsg, arbMsgSequence } from "../arbitraries";
 import {
   PropertyFailure,
@@ -16,7 +17,6 @@ import {
   propertyTerminates,
   propertyTrace,
 } from "./property";
-import { foldEvents } from "./replay-fold";
 import { HAS_ERROR_WITH_CAUSE, MAJOR } from "./test-fast-check";
 
 // A machine that lands a proved head, restarted from whatever storage hands

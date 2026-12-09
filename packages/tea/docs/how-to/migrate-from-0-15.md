@@ -22,7 +22,7 @@ The short version:
 - A `Cmd.define`d handler returns an outcome, and the engine mints the Msg.
 - There is no DI (`provide`, `layer`, `R`) and no battery layer (`mount*`,
   `with*`, `handlers(ports)`).
-- `drive` lives in `@demlik/tea/testing/promise`.
+- `drive` lives in `@demlik/tea/testing`.
 - `store.migrate` can answer a `Refusal`, and a Sub runner that throws stops
   the run.
 
@@ -437,25 +437,13 @@ expectReplayDeterministic(machine, { msgs, ctx });
 It fails when `init` or `update` reads `Date.now()` or `Math.random()`. Delete
 the other wrapper checks. They have no successor.
 
-## 12. Import `drive` from `@demlik/tea/testing/promise`
+## 12. Keep importing `drive` from `@demlik/tea/testing`
 
-`drive` left `@demlik/tea/testing`, with `DriveResult`, `DriveTraceEntry`,
-`DriveOptions`, `DriveCtxArg`, `DriveRoundsExceededError`,
-`DriveNoHandlerError`, `driveTraceOf` and `DEFAULT_MAX_ROUNDS`. The signature
-is the same.
-
-```ts
-// before
-import { drive, expectFinalState } from "@demlik/tea/testing";
-
-// after
-import { expectFinalState } from "@demlik/tea/testing";
-import { drive } from "@demlik/tea/testing/promise";
-```
-
-The helpers that work with either engine stay on `@demlik/tea/testing`. To
-drive a machine with Effect handlers, import `drive` from
-`@demlik/tea/testing/effect`.
+The Promise engine's `drive` is still on `@demlik/tea/testing`, with
+`DriveResult`, `DriveTraceEntry`, `DriveOptions`, `DriveCtxArg`,
+`DriveRoundsExceededError`, `DriveNoHandlerError`, `driveTraceOf` and
+`DEFAULT_MAX_ROUNDS`. The signature is the same. To drive a machine with
+Effect handlers, import `drive` from `@demlik/tea/testing/effect`.
 
 `drive` now throws `OutcomeContractError` when a `Cmd.define`d handler
 dispatches its own `_ok` or `_err` Msg, as `run` already did. Return the

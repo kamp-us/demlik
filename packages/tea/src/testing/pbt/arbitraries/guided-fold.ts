@@ -15,7 +15,7 @@ import {
   type Machine,
   replay,
   type Sub,
-} from "../../index";
+} from "../../../index";
 
 /**
  * One drawn event. It means nothing until the fold reads it. An answer event

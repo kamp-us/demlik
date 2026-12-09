@@ -81,7 +81,7 @@ const describeKit = spawnSync(
   [
     "--input-type=module",
     "-e",
-    'import { describeJournalConformance } from "@demlik/tea/pbt";',
+    'import { describeJournalConformance } from "@demlik/tea/testing/pbt";',
   ],
   { cwd: pkgDir, encoding: "utf8" },
 );
@@ -91,5 +91,5 @@ assert.match(
   /does not provide an export named 'describeJournalConformance'/,
 );
 console.log(
-  "verify-exports: journalConformance remains unavailable on ./testing; describeJournalConformance remains unavailable on ./pbt",
+  "verify-exports: journalConformance remains unavailable on ./testing; describeJournalConformance remains unavailable on ./testing/pbt",
 );

@@ -78,7 +78,7 @@ type ForkEffect = (
  * Yields the settled state together with the whole history, `{ state, trace }`.
  *
  * The rounds, the trace, `maxRounds` and `clock` are the Promise `drive`'s
- * (`@demlik/tea/testing/promise`). What is the Effect engine's:
+ * (`@demlik/tea/testing`). What is the Effect engine's:
  *
  *   - a cell returns an Effect. A `Cmd.define`d Cmd's success mints `_ok` and
  *     its declared failure `_err`; a hand-written Cmd's success is its

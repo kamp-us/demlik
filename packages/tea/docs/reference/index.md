@@ -44,6 +44,5 @@ defined in the [glossary](../glossary.md).
 ## Testing
 
 - [`@demlik/tea/testing`](./testing.md) — stable
-- [`@demlik/tea/testing/promise`](./testing-promise.md) — stable
 - [`@demlik/tea/testing/effect`](./testing-effect.md) — stable
-- [`@demlik/tea/pbt`](./pbt.md) — stable
+- [`@demlik/tea/testing/pbt`](./testing-pbt.md) — stable

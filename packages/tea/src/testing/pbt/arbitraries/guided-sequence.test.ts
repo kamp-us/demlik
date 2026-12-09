@@ -8,13 +8,13 @@ import {
   type Reducer,
   type Settled,
   type Transitions,
-} from "../../index";
+} from "../../../index";
+import { foldEvents, type Step } from "../../replay-fold";
 import {
   PropertyFailure,
   propertyTerminates,
   propertyTrace,
 } from "../runners/property";
-import { foldEvents, type Step } from "../runners/replay-fold";
 import { stubCtxThrowingProxy } from "./ctx";
 import { arbRecordMsg } from "./msg";
 import { arbGuidedSequence } from "./sequence";

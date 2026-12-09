@@ -15,18 +15,18 @@
 
 import { Arbitrary, Data, Result, Schema } from "effect";
 import {
-  type Answerer,
-  type BlindEvent,
-  MAX_PICK,
-  resolveGuided,
-} from "../../pbt/arbitraries/guided-fold";
-import {
   type AnyCmdDef,
   assertDistinctCmdNames,
   type Cmd,
   type Machine,
   type Sub,
 } from "../../pure/core";
+import {
+  type Answerer,
+  type BlindEvent,
+  MAX_PICK,
+  resolveGuided,
+} from "../pbt/arbitraries/guided-fold";
 
 /**
  * The machine has no `cmds` list, so there is no schema to draw an answer from.
@@ -183,11 +183,8 @@ function outcomesOf(def: AnyCmdDef): Arbitrary.Arbitrary<Outcome> | null {
  * ```ts
  * import type { CmdOf, Machine, Settled } from "@demlik/tea";
  * import { Cmd } from "@demlik/tea/effect";
- * import {
- *   arbSchemaGuidedSequence,
- *   foldEvents,
- *   lawInvariant,
- * } from "@demlik/tea/testing/effect";
+ * import { foldEvents, lawInvariant } from "@demlik/tea/testing";
+ * import { arbSchemaGuidedSequence } from "@demlik/tea/testing/effect";
  * import { Arbitrary, Effect, Result, Schema } from "effect";
  *
  * const fetchCount = Cmd.make("fetch_count", {

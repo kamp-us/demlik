@@ -29,7 +29,7 @@ import {
   type Machine,
   replay,
   type Sub,
-} from "../../index";
+} from "../index";
 
 /**
  * One unit in a fold trace — the four pieces of data a property
@@ -80,7 +80,7 @@ export interface Fold<S, M, C> {
  * @example
  * ```ts
  * import type { Machine } from "@demlik/tea";
- * import { foldEvents } from "@demlik/tea/pbt";
+ * import { foldEvents } from "@demlik/tea/testing";
  *
  * type State = { _tag: "idle" } | { _tag: "counting"; n: number } | { _tag: "stopped" };
  * type Msg = { _tag: "start" } | { _tag: "tick" } | { _tag: "stop" };

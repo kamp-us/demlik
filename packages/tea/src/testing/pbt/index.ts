@@ -1,10 +1,10 @@
 /**
  * @packageDocumentation
- * @demlik/tea/pbt — Property-based testing primitives for `@demlik/tea` machines.
+ * @demlik/tea/testing/pbt — property-based testing for `@demlik/tea` machines,
+ * on `fast-check`, the one package this entry needs beyond `@demlik/tea/testing`.
  *
- * The sibling-package shape to `@demlik/tea/testing`. Where the testing subpath
- * ships example-based assertions over `replay`, this package ships
- * arbitrary-driven fold-and-check primitives over the same pure substrate:
+ * `@demlik/tea/testing` holds the laws (`lawTerminates`, `lawInvariant`,
+ * `lawTrace`) and `foldEvents`; this entry draws the inputs and runs them:
  *
  *   - `arbMsg` / `arbMsgSequence` — build `fc.Arbitrary<M>` and `Arbitrary<M[]>`
  *     from a strict, mapped-type Msg-variant table.
@@ -12,24 +12,18 @@
  *     sent, by folding blind picks through the machine.
  *   - `propertyTerminates` / `propertyInvariant` / `propertyTrace` — wrap
  *     `fc.check(fc.property(...))` with a TEA-shaped fold over Msg sequences,
- *     returning a `PropertyRun` and throwing a `PropertyFailure` that carries one.
- *   - `lawTerminates` / `lawInvariant` / `lawTrace` — the laws those runners
- *     judge each fold by, as plain check functions over one `foldEvents` result.
- *     They import no `fast-check`, so `@demlik/tea/testing/effect` exports them
- *     too, for Effect's `Arbitrary.checkEffect`. Experimental.
+ *     judged by those laws, returning a `PropertyRun` and throwing a
+ *     `PropertyFailure` that carries one.
  *   - `stubCtxThrowingProxy<Ctx>()` — type-shaped Ctx value whose every access
  *     throws (PBT runs the reducer; Ctx must never be touched).
  *   - `journalConformance` — check a host-written journal driver against K1–K10
  *     through a fixture that owns interruption and storage controls. Experimental.
  *
- * Resolves the decoupling target: PBT
- * lives as a sibling package, never inside the substrate.
- *
  * Machine checks exercise the pure reducer surface; `interpret` and subscription
  * handlers are never invoked. Journal checks exercise the fixture's driver I/O.
  */
 
-import * as JournalKit from "../internal/journal/conformance";
+import * as JournalKit from "../../internal/journal/conformance";
 
 /** Check a journal driver against K1–K10 and return passed, failed or skipped cases.
  * @experimental
@@ -67,10 +61,7 @@ export {
   type MsgArbitraryTable,
   stubCtxThrowingProxy,
 } from "./arbitraries";
-export { type LawBreak, lawInvariant, lawTerminates, lawTrace } from "./laws";
 export {
-  type Fold,
-  foldEvents,
   type MsgCount,
   PropertyFailure,
   type PropertyOpts,
@@ -78,6 +69,5 @@ export {
   propertyInvariant,
   propertyTerminates,
   propertyTrace,
-  type Step,
 } from "./runners";
 export { msgTypeKeys } from "./util/msg-keys";
