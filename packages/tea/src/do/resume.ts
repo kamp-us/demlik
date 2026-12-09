@@ -100,8 +100,7 @@ export async function beginResume<
  * `cancelled`) are false.
  *
  * It reads the agent's own typed `status` channel (issue #49), so a failure
- * annotation on a still-`running` phase reads as `failed`, and a `stale` run
- * reads as `running`. The host does not inspect the slice's private `awaiting`
+ * annotation on a still-`running` phase reads as `failed`. The host does not inspect the slice's private `awaiting`
  * shape, and a new status kind is a compile error in the table that answers
  * this, not a silent `false` here.
  */

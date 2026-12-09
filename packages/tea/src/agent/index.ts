@@ -16,7 +16,7 @@
  *
  * ## The composition (three siblings wired into ONE machine)
  *
- *   - `../monitored-run` — the lifecycle + safety watchdog. The no-progress
+ *   - `./run` — the lifecycle + safety watchdog. The no-progress
  *     deadline auto-fails a wedged run, and `boot` re-arms it on a cold wake.
  *     The agent slice OWNS this slice and delegates `start` / `finish` /
  *     `progress` / `onDeadline` / `boot` to it.
@@ -59,11 +59,11 @@
  * tool Cmds. Re-fire is Model-idempotent — had the prior effect's result been
  * processed, the durable Model would already have advanced and boot re-emits the
  * NEXT effect. `boot` re-seeds the watchdog clock to NOW (a cold wake is not a
- * no-progress wedge) via the inherited monitored-run `boot`.
+ * no-progress wedge) via the run's `boot`.
  *
  * ## The two non-negotiables (canon, inherited)
  *
- *   - **Durable** — the whole slice is plain data: the monitored-run slice, the
+ *   - **Durable** — the whole slice is plain data: the run slice, the
  *     resilient (retry) slice, the fan-out ledger, and the conversation are all
  *     JSON-serializable. It survives DO eviction / reload.
  *   - **Replayable** — every transition is a pure verb returning new state +
@@ -103,7 +103,6 @@ import {
   type Subscribe,
 } from "../index";
 import { createFanOut, initFanOut } from "../internal/flow/fan-out";
-import { createMonitoredRun } from "../internal/flow/monitored-run";
 import {
   createLlmCall,
   type LlmCall,
@@ -150,6 +149,7 @@ import {
   mergeInterpret,
 } from "./machine";
 import { brainHandler } from "./model";
+import { createMonitoredRun } from "./run";
 import { isMidRun, isSettled, requireAwaiting } from "./status-table";
 import {
   type AnyToolDef,
@@ -520,7 +520,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
 
   /**
    * Begin the run for `runId` at `at`, entering the agentic loop: seed the
-   * run (via monitored-run), seed a fresh conversation, and fire the first
+   * run, seed a fresh conversation, and fire the first
    * brain call. It always resets: whether a Model should be reset is decided in
    * `entering.start` ({@link STARTS}), before this runs. PURE — `at` is the only
    * clock.
@@ -623,7 +623,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       ...withTurn,
       awaiting: { kind: "tools", batchTurn: withTurn.turns.length - 1 },
     };
-    // An advance of the loop is progress — bump the monitored-run watchdog.
+    // An advance of the loop is progress — bump the run watchdog.
     const [runSlice] = run.progress(s.run, at);
     const [toolResilience, launchCmds, launched] = armLaunch(
       s,
@@ -1159,7 +1159,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
    * A timer fired — disambiguated by Sub id across the composed bricks:
    *
    *   - a `monitored:safety:*` id → the no-progress watchdog → fail the run via
-   *     the inherited monitored-run `onDeadline`.
+   *     the run's `onDeadline`.
    *   - a `resilient:*:$compact` id → a COMPACTION retry/deadline timer →
    *     re-run the compaction call via the compaction slice's `onTimer`, re-keying
    *     its re-issued `resilient_run` to the dedicated `compact_run` (#85).
@@ -1239,7 +1239,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   /**
    * Resume after a reload (cold wake) — the seed's boot reconcile, generalized.
    * Re-seeds the watchdog clock to `at` (a cold wake is not a no-progress wedge)
-   * via monitored-run `boot`, then RE-EMITS the ONE outstanding effect derived
+   * via the run's `boot`, then RE-EMITS the ONE outstanding effect derived
    * from `phase × awaiting`:
    *
    *   - awaiting `llm`   → re-fire the brain call (idempotent:
@@ -1311,7 +1311,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
 
   /**
    * Settle the run `cancelled` at `at` — the fold of an aborted `AbortSignal`.
-   * Delegates the phase move to monitored-run and emits NO Cmd, which is the
+   * Delegates the phase move to the run and emits NO Cmd, which is the
    * whole of "stop dispatching new work": from here `isSettled` holds, so every
    * later Msg — a tool settling, a brain call returning, a retry timer firing —
    * folds to a no-op and issues nothing. The effects already in flight are not
@@ -1323,7 +1323,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
    * transcript of the work that DID happen before the stop, and a cancelled run
    * is a run someone may still want to read.
    *
-   * A no-op on a settled run — monitored-run's own guard — so an abort racing a
+   * A no-op on a settled run — the run's own guard — so an abort racing a
    * finish never overwrites the outcome that won. PURE.
    */
   function cancel(
@@ -1340,7 +1340,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
    * The merged deadline list — the brain-call retry timers (`../llm-call`),
    * the COMPACTION retry timers (the dedicated `$compact` slice, #85), the
    * PER-TOOL retry + timeout timers (the `$tool:`-keyed ladders, #117), and the
-   * no-progress safety deadline (`../monitored-run`). All are `deadline.Sub`s
+   * no-progress safety deadline (`./run`). All are `deadline.Sub`s
    * told apart by id (the compaction timers are keyed `resilient:*:$compact`,
    * distinct from every brain timer), armed by ONE `deadline` Sub
    * (`deadlinesSub`) and its `subscribeDeadline` runner. PURE.
@@ -1720,10 +1720,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
 }
 
 export type {
-  EndedRun,
-  RunFailure,
-} from "../internal/flow/monitored-run";
-export type {
   LlmCall,
   LlmErr,
   LlmFailMsg,
@@ -1740,3 +1736,7 @@ export type {
   PlainModel,
 } from "./model";
 export { PLAIN_MODEL_MISROUTE_REASON, plainModel } from "./model";
+export type {
+  EndedRun,
+  RunFailure,
+} from "./run";

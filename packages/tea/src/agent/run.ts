@@ -1,6 +1,5 @@
 /**
- * internal/flow/monitored-run — a long-running operation that is watched: its
- * lifecycle phase plus a no-progress safety deadline. The agent is its one user.
+ * The agent's run: its lifecycle phase plus a no-progress safety deadline.
  *
  * While `running`, a no-progress deadline is armed at `lastProgressAt +
  * deadlineMs` and keyed on `progressSeq`. Every `progress` / `finish` bumps the
@@ -9,21 +8,16 @@
  * `failed` with a deadline reason. Omit `deadlineMs` → no watchdog.
  *
  * The slice is plain data and every verb is pure: time arrives as an `at` /
- * `atMs` parameter, nothing reads the clock or RNG, and the knob ships no I/O.
+ * `atMs` parameter, nothing reads the clock or RNG, and nothing here does I/O.
  */
 
-import type { Cmd, TimerDeps } from "../../../index";
-import {
-  type deadline,
-  deadlineSub,
-  nextTimer,
-} from "../../resilience/deadline";
+import { type deadline, deadlineSub } from "../internal/resilience/deadline";
 
 // ===========================================================================
-// Config — the knob. Omit a field → omit its gate.
+// Config
 // ===========================================================================
 
-/** The monitored-run knob. Omit `deadlineMs` → no no-progress watchdog. */
+/** The run's config. Omit `deadlineMs` → no no-progress watchdog. */
 export interface MonitoredRunConfig {
   /**
    * No-progress watchdog budget, in ms. The safety deadline is armed at
@@ -34,17 +28,12 @@ export interface MonitoredRunConfig {
 }
 
 // ===========================================================================
-// Slice — the Model field this knob owns.
+// Slice — `state.run`.
 // ===========================================================================
 
 /**
  * Why a run terminated as `failed`: the no-progress watchdog fired
  * (`onDeadline`).
- *
- * `stale` is a SEPARATE phase (not a fail reason): a run is `stale` only by an
- * explicit consumer signal that progress has wedged WITHOUT the deadline having
- * fired — a soft, recoverable observation. The deadline firing is a hard
- * terminal (`failed { reason: "deadline" }`).
  */
 export type RunFailure = { readonly reason: "deadline"; readonly at: number };
 
@@ -72,9 +61,6 @@ interface RunCore {
  *   - `idle`    — created but never started. Carries no `runId` (identity is
  *                 host-minted at `start`). `start` is the only transition out.
  *   - `running` — the run is live. Carries the host-minted `runId`.
- *   - `stale`   — a soft "no progress observed" mark the consumer can set and
- *                 clear; still resumable (a `progress` clears it back to
- *                 `running`). Distinct from a fired deadline, which is terminal.
  *   - `done`    — `finish` landed.
  *   - `failed`  — terminal failure; the typed `failure` reason rides ONLY this
  *                 arm.
@@ -86,7 +72,6 @@ interface RunCore {
 export type MonitoredRunState =
   | (RunCore & { readonly phase: "idle" })
   | (RunCore & { readonly phase: "running"; readonly runId: string })
-  | (RunCore & { readonly phase: "stale"; readonly runId: string })
   | (RunCore & { readonly phase: "done"; readonly runId: string })
   | (RunCore & {
       readonly phase: "failed";
@@ -99,11 +84,8 @@ export type MonitoredRunState =
       readonly at: number;
     });
 
-/** The live (still-timed) phases — `running` or `stale`. */
-type LiveRun = Extract<
-  MonitoredRunState,
-  { readonly phase: "running" | "stale" }
->;
+/** The live (still-timed) phase. */
+type LiveRun = Extract<MonitoredRunState, { readonly phase: "running" }>;
 
 /**
  * The ENDED phases — a run that finished (`done`) or was stopped from outside
@@ -123,10 +105,10 @@ function safetyTimerId(runId: string, progressSeq: number): string {
 }
 
 // ===========================================================================
-// The knob factory.
+// The verbs.
 // ===========================================================================
 
-/** Build a monitored-run knob from `config`. */
+/** The run's verbs for `config`. */
 export function createMonitoredRun(config: MonitoredRunConfig = {}) {
   /** The starting slice for a never-started run: the `idle` phase, no `runId`. */
   function init(): MonitoredRunState {
@@ -160,28 +142,13 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     return { ...s, lastProgressAt: at, progressSeq: s.progressSeq + 1 };
   }
 
-  /**
-   * Record forward progress: bump the watchdog and clear any `stale` mark back
-   * to `running`. A no-op unless the run is live. PURE.
-   */
+  /** Record forward progress: bump the watchdog. A no-op unless live. PURE. */
   function progress(
     s: MonitoredRunState,
     at: number,
   ): readonly [MonitoredRunState, readonly never[]] {
-    if (s.phase !== "running" && s.phase !== "stale") return [s, []];
-    return [{ ...bumpProgress(s, at), phase: "running" }, []];
-  }
-
-  /**
-   * Mark the run `stale` — a soft "no progress observed" signal raised WITHOUT
-   * the deadline having fired. The next `progress` flips it back. A no-op
-   * unless `running`. Not progress, so `progressSeq` is untouched. PURE.
-   */
-  function markStale(
-    s: MonitoredRunState,
-  ): readonly [MonitoredRunState, readonly never[]] {
     if (s.phase !== "running") return [s, []];
-    return [{ ...s, phase: "stale" }, []];
+    return [bumpProgress(s, at), []];
   }
 
   /**
@@ -194,9 +161,7 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     s: MonitoredRunState,
     at: number,
   ): readonly [MonitoredRunState, readonly never[]] {
-    if (s.phase !== "idle" && s.phase !== "running" && s.phase !== "stale") {
-      return [s, []];
-    }
+    if (s.phase !== "idle" && s.phase !== "running") return [s, []];
     return [
       {
         phase: "cancelled",
@@ -218,7 +183,7 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     s: MonitoredRunState,
     at: number,
   ): readonly [MonitoredRunState, readonly never[]] {
-    if (s.phase !== "running" && s.phase !== "stale") return [s, []];
+    if (s.phase !== "running") return [s, []];
     return [{ ...bumpProgress(s, at), phase: "done" }, []];
   }
 
@@ -232,7 +197,7 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     s: MonitoredRunState,
     msg: MonitoredRunTimerMsg,
   ): readonly [MonitoredRunState, readonly never[]] {
-    if (s.phase !== "running" && s.phase !== "stale") return [s, []];
+    if (s.phase !== "running") return [s, []];
     if (msg.id !== safetyTimerId(s.runId, s.progressSeq)) return [s, []];
     return [
       { ...s, phase: "failed", failure: { reason: "deadline", at: msg.atMs } },
@@ -250,16 +215,8 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     s: MonitoredRunState,
     at: number,
   ): readonly [MonitoredRunState, readonly never[]] {
-    if (s.phase !== "running" && s.phase !== "stale") return [s, []];
-    return [
-      {
-        ...s,
-        phase: "running",
-        lastProgressAt: at,
-        progressSeq: s.progressSeq + 1,
-      },
-      [],
-    ];
+    if (s.phase !== "running") return [s, []];
+    return [{ ...s, lastProgressAt: at, progressSeq: s.progressSeq + 1 }, []];
   }
 
   /**
@@ -271,7 +228,7 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
    */
   function deadlines(s: MonitoredRunState): readonly deadline.Sub[] {
     if (config.deadlineMs === undefined) return [];
-    if (s.phase !== "running" && s.phase !== "stale") return [];
+    if (s.phase !== "running") return [];
     return [
       deadlineSub(
         safetyTimerId(s.runId, s.progressSeq),
@@ -280,32 +237,14 @@ export function createMonitoredRun(config: MonitoredRunConfig = {}) {
     ];
   }
 
-  /** The built-in `timer` Sub's deps for the watchdog. PURE. */
-  function timer(s: MonitoredRunState): TimerDeps<MonitoredRunTimerMsg> | null {
-    return nextTimer(deadlines(s), s.lastProgressAt);
-  }
-
   return {
     init,
     start,
     progress,
-    markStale,
     cancel,
     finish,
     onDeadline,
     boot,
     deadlines,
-    timer,
   };
-}
-
-/**
- * Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the
- * slice lives at `state.run`. PURE.
- */
-export function liftRun<S extends { run: MonitoredRunState }, C extends Cmd>(
-  state: S,
-  [slice, cmds]: readonly [MonitoredRunState, readonly C[]],
-): readonly [S, readonly C[]] {
-  return [{ ...state, run: slice }, cmds];
 }

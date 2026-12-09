@@ -181,7 +181,7 @@ async function uninterrupted() {
 
 /**
  * An uninterrupted run's final Model as a resumed run reaches it. The one field
- * a boot moves is the watchdog's `progressSeq`: monitored-run's `boot` bumps it
+ * a boot moves is the watchdog's `progressSeq`: the run's `boot` bumps it
  * so the safety alarm re-arms under a fresh id. Everything else — transcript,
  * outcome, runId, timestamps — is the uninterrupted run's, and `toEqual` says so.
  */

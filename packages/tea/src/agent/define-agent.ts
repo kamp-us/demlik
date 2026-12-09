@@ -10,7 +10,6 @@
  */
 
 import type { Machine, Subscribe } from "../index";
-import type { EndedRun } from "../internal/flow/monitored-run";
 import type { LlmCall } from "../internal/llm-call";
 import type { deadline } from "../internal/resilience/deadline";
 import { driveToDone, run } from "../promise";
@@ -46,6 +45,7 @@ import {
   agentEvents,
 } from "./machine";
 import type { MessageLoader, PlainModel } from "./model";
+import type { EndedRun } from "./run";
 import { isMidRun, isSettled } from "./status-table";
 import {
   type AnyToolDef,
@@ -293,7 +293,7 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * watchdog.
    *
    * The failure is `{ reason: "deadline", at }` on the Model's `run.failure`,
-   * the monitored-run slice, and not on the agent's own `failure` field where
+   * the run slice, and not on the agent's own `failure` field where
    * `turn_limit` and `elapsed_limit` land. `at` is when the watchdog fired. A
    * tool or model call already out runs to its own end first, so `run` can
    * settle later than `at`.

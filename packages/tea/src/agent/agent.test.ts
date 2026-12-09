@@ -114,7 +114,7 @@ describe("createAgent — init + start", () => {
   it("init produces every brick's starting slice and no conversation", () => {
     const agent = makeAgent();
     const s = agent.init();
-    // The monitored-run starts in its never-started `idle` phase (no host-minted
+    // The run starts in its never-started `idle` phase (no host-minted
     // runId until `start`).
     expect(s.run.phase).toBe("idle");
     expect("runId" in s.run).toBe(false);
@@ -169,10 +169,6 @@ describe("createAgent — a repeated start for the stored run", () => {
     const agent = makeAgent({ maxTurns: 1, deadlineMs: 1000 });
     const [running] = agent.start(agent.init(), "r", 0);
     const [suspended] = agent.turn(running, turnWith(tool("c1")), 10);
-    const stale = <T extends typeof running>(state: T): T => ({
-      ...state,
-      run: { ...state.run, phase: "stale" as const },
-    });
     const plain = makeAgent();
     const folds = makeAgent({
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
@@ -205,8 +201,6 @@ describe("createAgent — a repeated start for the stored run", () => {
       matrix: [
         ["running a brain call", running],
         ["suspended on a tool", suspended],
-        ["stale, awaiting the model", stale(running)],
-        ["stale, awaiting tools", stale(suspended)],
         ["compacting", compacting],
         ["done", done],
         ["failure annotation on a running phase", annotated],
@@ -773,7 +767,7 @@ describe("createAgent — guards", () => {
   it("the safety deadline arms while running and fails the run when it fires", () => {
     const agent = makeAgent({ deadlineMs: 1000 });
     const [s] = agent.start(agent.init(), "r", 100);
-    // A monitored-run safety deadline is desired at lastProgressAt + deadlineMs.
+    // The run's safety deadline is desired at lastProgressAt + deadlineMs.
     const safety = agent
       .subs(s)
       .find((sub) => sub.id.startsWith("monitored:safety:"));
@@ -898,7 +892,7 @@ describe("createAgent — guards", () => {
 // Subs — the merged set across both bricks
 // ---------------------------------------------------------------------------
 
-describe("createAgent — subs (merged across llm-call + monitored-run)", () => {
+describe("createAgent — subs (merged across llm-call + the run watchdog)", () => {
   it("running with a deadline brick arms ONLY the safety deadline", () => {
     const agent = makeAgent({ deadlineMs: 1000 });
     const [s] = agent.start(agent.init(), "r", 100);
@@ -1342,19 +1336,6 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
     expect(status(s)).toEqual({ kind: "idle" });
   });
 
-  it("a stale run (soft no-progress mark, still live) → { kind: 'running' } (#92)", () => {
-    const agent = makeAgent();
-    const [running] = agent.start(agent.init(), "r", 0);
-    // monitored-run's `markStale` is exactly this flip: `running` → `stale`,
-    // same `runId`, nothing else moves. The next `progress` flips it back.
-    if (running.run.phase !== "running") throw new Error("expected running");
-    const stale = {
-      ...running,
-      run: { ...running.run, phase: "stale" as const },
-    };
-    expect(status(stale)).toEqual({ kind: "running" });
-  });
-
   it("running + awaiting tools → { kind: 'suspended', pending } with the outstanding calls", () => {
     const agent = makeAgent();
     let [s] = agent.start(agent.init(), "r", 0);
@@ -1440,12 +1421,7 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
       turnWith(tool("c1"), tool("c2")),
       10,
     );
-    const stale = <T extends typeof running>(s: T): T => ({
-      ...s,
-      run: { ...s.run, phase: "stale" as const },
-    });
     let [done] = agent.start(makeAgent().init(), "r", 0);
-    [done] = makeAgent().turn(done, turnWith(), 10);
     [done] = makeAgent().turn(done, turnWith(), 20);
     // A failure annotation on a RAW running phase: turn_limit leaves
     // `run.phase === "running"` and sets `state.failure`.
@@ -1470,9 +1446,7 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
     const matrix = [
       ["idle", agent.init(), "idle", false],
       ["running", running, "running", true],
-      ["stale, awaiting the model", stale(running), "running", true],
       ["suspended", suspended, "suspended", true],
-      ["stale, awaiting tools", stale(suspended), "suspended", true],
       ["done", done, "done", false],
       ["failure annotation on a running phase", annotated, "failed", false],
       ["failed by its deadline", deadlined, "failed", false],

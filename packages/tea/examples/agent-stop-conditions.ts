@@ -117,7 +117,7 @@ async function ended(run: () => Promise<unknown>): Promise<string> {
     const elapsed = Date.now() - startedAt;
     if (!(error instanceof DriveFailedError)) throw error;
     // Two failure channels, one rejection: the agent's own annotation carries
-    // `turn_limit`, and the monitored-run slice carries `deadline`.
+    // `turn_limit`, and the run slice carries `deadline`.
     const state = error.state as {
       failure?: { reason: string; at: number };
       run: { failure?: { reason: string; at: number } };

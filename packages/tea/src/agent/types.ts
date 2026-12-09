@@ -12,10 +12,6 @@
 
 import { absurd, type Cmd, type Tagged } from "../index";
 import type { FanOutState } from "../internal/flow/fan-out";
-import type {
-  MonitoredRunState,
-  RunFailure,
-} from "../internal/flow/monitored-run";
 import type { LlmCall, LlmOk, Schema } from "../internal/llm-call";
 import type { resilientCall } from "../internal/resilience/resilient-call";
 import type { AnyRetryPolicy, RetryPolicy } from "../retry-backoff";
@@ -26,6 +22,7 @@ import type {
 } from "./compaction";
 import { NO_USAGE } from "./internal";
 import type { MessageLoader, ModelPort } from "./model";
+import type { MonitoredRunState, RunFailure } from "./run";
 import { schemaFromGuard } from "./schema";
 
 // ===========================================================================
@@ -487,7 +484,7 @@ export interface AgentConfigCore<
   Msg = unknown,
   D = never,
 > {
-  // ---- monitored-run seam (the watchdog) ----------------------------------
+  // ---- the run seam (the watchdog) ---------------------------------------
   /** No-progress watchdog budget, in ms. Omit → no watchdog. */
   readonly deadlineMs?: number;
 
@@ -650,9 +647,9 @@ export type AgentConfig<
 // ===========================================================================
 
 /**
- * Why a run terminated as `failed`, beyond monitored-run's own reasons. The
+ * Why a run terminated as `failed`, beyond the run's own reasons. The
  * `turn_limit` reason is the agent's livelock guard and `elapsed_limit` its
- * wall-clock one; a deadline failure surfaces through the monitored-run
+ * wall-clock one; a deadline failure surfaces through the run
  * slice's own `failure`.
  */
 export type AgentFailure =
@@ -664,7 +661,7 @@ export type AgentFailure =
  * The agent slice — every composed wrapper's slice plus the loop's conversation
  * and the agent-specific failure annotation.
  *
- *   - `run`          — the `../monitored-run` slice (lifecycle +
+ *   - `run`          — the `./run` slice (lifecycle +
  *                      watchdog). The OUTER lifecycle truth.
  *   - `resilience`   — the `../llm-call` (= resilient-call) slice (brain-call
  *                      retry / backoff). Per-purpose retry lives here.
@@ -964,7 +961,7 @@ export class MissingAgentDomainError extends Error {
  *     exhausted-retry). Set WITHOUT moving
  *     `run.phase` (it stays `running`); `isSettled` treats a non-null `failure`
  *     as terminal regardless of `run.phase`.
- *   - `state.run.failure` (`RunFailure`) — the monitored-run channel
+ *   - `state.run.failure` (`RunFailure`) — the run channel
  *     (the `deadline` watchdog), present iff `run.phase` is
  *     `"failed"`.
  *
@@ -1032,11 +1029,8 @@ export type AgentLifecycleNote =
  *                   `running` so a "start or resume?" decision never boots a
  *                   run that has not begun (#92); the next move is `agent_start`.
  *   - `running`   — live, NOT awaiting tools (a brain call or a compaction is
- *                   in flight). Resumable on cold
- *                   wake, the same as `suspended`: the in-flight call re-fires
- *                   from `boot`. A `stale` run reads here too: monitored-run
- *                   documents it as a soft, still-resumable live mark that the
- *                   next `progress` flips back to `running`.
+ *                   in flight). Resumable on cold wake, the same as
+ *                   `suspended`: the in-flight call re-fires from `boot`.
  *   - `suspended` — running + a live conversation + `awaiting.kind === "tools"`.
  *                   `pending` is the outstanding tool calls
  *                   (`conversation.awaiting` … the in-flight batch), read off
@@ -1104,7 +1098,7 @@ export type AgentEndedStatus = Extract<
  *   4. `run.phase === "done"` → `done` with `state.output` (#46) and the run's
  *      usage total (#354).
  *   5. `run.phase === "cancelled"` → `cancelled`, carrying when the stop landed.
- *   6. `running` / `stale` + conversation + `awaiting.kind === "tools"` →
+ *   6. `running` + conversation + `awaiting.kind === "tools"` →
  *      `suspended` with the outstanding tool calls (`tools.running`); otherwise
  *      the run reads `running`. Both are mid-run states a cold wake resumes.
  *
@@ -1125,11 +1119,11 @@ export function status<R>(s: AgentState<R>): AgentStatus {
   // only reachable — and only type-checks — while every phase above returns.
   const run = s.run;
   switch (run.phase) {
-    // 2) Never started — monitored-run's `idle` phase is exactly the "has this
+    // 2) Never started — the run's `idle` phase is exactly the "has this
     //    actually started?" guard, and the status channel keeps that distinction.
     case "idle":
       return { kind: "idle" };
-    // 3) The monitored-run terminal failure (the deadline). `run.failure`
+    // 3) The run's terminal failure (the deadline). `run.failure`
     //    rides ONLY the `failed` arm of the discriminated union, so narrowing on
     //    `phase === "failed"` surfaces it with no nullable side field and no
     //    fabricated fallback — the old "failed-yet-failure-null" state is
@@ -1149,10 +1143,8 @@ export function status<R>(s: AgentState<R>): AgentStatus {
       return { kind: "cancelled", at: run.at };
     // 6) Live. Awaiting tools is the suspended shape — the outstanding calls are
     //    the in-flight fan-out batch (`tools.running`); anything else is plain
-    //    `running`, which is also where `stale` reads (a soft mark the next
-    //    progress clears, not an outcome).
+    //    `running`.
     case "running":
-    case "stale":
       return s.conversation !== null && s.conversation.awaiting.kind === "tools"
         ? { kind: "suspended", pending: s.tools.running }
         : { kind: "running" };

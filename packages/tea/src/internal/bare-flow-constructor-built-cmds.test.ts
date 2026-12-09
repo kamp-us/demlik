@@ -1,6 +1,6 @@
 /**
  * Every Cmd the bare-flow knobs emit is constructor-built (#48, ADR 0014).
- * `fan-out`, `monitored-run` and `batch-window` live under
+ * `fan-out` and `batch-window` live under
  * `src/internal/flow/`; the scanner and its reasoning live in
  * `./constructor-built-scan`, this file is the folder's expectation.
  *
@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { scan, sourceFiles } from "./constructor-built-scan";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const KNOBS = ["fan-out", "monitored-run", "batch-window"] as const;
+const KNOBS = ["fan-out", "batch-window"] as const;
 
 const files = sourceFiles(`${here}flow/`);
 

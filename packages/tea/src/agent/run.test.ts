@@ -1,13 +1,13 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { defineMachine, type Reducer, subIdOf } from "../../../index";
-import { bindMachine } from "../../../testing";
-import { deadlineSub } from "../../resilience/deadline";
+import { defineMachine, type Reducer, subIdOf } from "../index";
+import { deadlineSub, nextTimer } from "../internal/resilience/deadline";
+import { bindMachine } from "../testing";
 import {
   createMonitoredRun,
   type MonitoredRunState,
   type MonitoredRunTimerMsg,
-} from "./index";
+} from "./run";
 
 // Recursively freeze a value and every nested array/object it reaches, so any
 // attempt to write through a nested branch throws in strict mode. A shallow
@@ -118,10 +118,10 @@ describe("createMonitoredRun — finish", () => {
 });
 
 // ---------------------------------------------------------------------------
-// progress + markStale — the anti-stale bump
+// progress — the watchdog bump
 // ---------------------------------------------------------------------------
 
-describe("createMonitoredRun — progress / markStale", () => {
+describe("createMonitoredRun — progress", () => {
   it("progress bumps the watchdog clock + seq", () => {
     const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
@@ -129,26 +129,6 @@ describe("createMonitoredRun — progress / markStale", () => {
     expect(s.lastProgressAt).toBe(42);
     expect(s.progressSeq).toBe(1);
     expect(s.phase).toBe("running");
-  });
-
-  it("markStale flips running → stale; the next progress recovers it", () => {
-    const run = createMonitoredRun({ deadlineMs: 1000 });
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.markStale(s);
-    expect(s.phase).toBe("stale");
-    // Stale does not bump the seq — the armed deadline keeps counting.
-    expect(s.progressSeq).toBe(0);
-    [s] = run.progress(s, 50);
-    expect(s.phase).toBe("running");
-    expect(s.progressSeq).toBe(1);
-  });
-
-  it("markStale is a no-op unless the run is running", () => {
-    const run = createMonitoredRun();
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.finish(s, 1); // done
-    const [after] = run.markStale(s);
-    expect(after).toBe(s);
   });
 
   it("progress on a settled run is ignored", () => {
@@ -182,15 +162,6 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
     // New id (seq bumped) + new target (lastProgressAt moved).
     expect(run.deadlines(s)).toEqual([
       deadlineSub("monitored:safety:run-x:1", 850),
-    ]);
-  });
-
-  it("a stale run still arms the watchdog (it is still resumable, still being timed)", () => {
-    const run = createMonitoredRun({ deadlineMs: 600 });
-    let [s] = run.start(run.init(), "run-x", 100);
-    [s] = run.markStale(s);
-    expect(run.deadlines(s)).toEqual([
-      deadlineSub("monitored:safety:run-x:0", 700),
     ]);
   });
 
@@ -277,14 +248,6 @@ describe("createMonitoredRun — boot", () => {
     ]);
   });
 
-  it("boot flips a stale run back to running (a cold wake is not a wedge)", () => {
-    const run = createMonitoredRun({ deadlineMs: 600 });
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.markStale(s);
-    const [booted] = run.boot(s, 1000);
-    expect(booted.phase).toBe("running");
-  });
-
   it("boot is a no-op on a settled run, emitting no Cmd", () => {
     const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
@@ -343,7 +306,13 @@ function makeMachine(config: Parameters<typeof createMonitoredRun>[0]) {
       loaded !== null ? [loaded, []] : [{ run: run.init() }, []],
     update,
     // The watchdog rides the engine's built-in `timer` — no runner to wire.
-    subs: [{ _tag: "timer", deps: (s: HostState) => run.timer(s.run) }],
+    subs: [
+      {
+        _tag: "timer",
+        deps: (s: HostState) =>
+          nextTimer(run.deadlines(s.run), s.run.lastProgressAt),
+      },
+    ],
   });
   return { run, machine };
 }
@@ -503,7 +472,6 @@ describe("createMonitoredRun — properties", () => {
 
         const [s1] = run.progress(frozen, at + 1);
         const [s2] = run.finish(frozen, at + 1);
-        const [s3] = run.markStale(frozen);
         const [s4] = run.boot(frozen, at + 2);
         const [s5] = run.onDeadline(frozen, {
           _tag: "deadline_exceeded",
@@ -514,13 +482,12 @@ describe("createMonitoredRun — properties", () => {
         // Every verb returns a NEW top-level reference.
         expect(s1).not.toBe(frozen);
         expect(s2).not.toBe(frozen);
-        expect(s3).not.toBe(frozen);
         expect(s4).not.toBe(frozen);
         // onDeadline at seq 0 matches the live alarm → fails → new reference.
         expect(s5).not.toBe(frozen);
 
         // The input slice — including every nested array/object — is byte-for-byte
-        // unchanged after all five verbs ran against it.
+        // unchanged after all four verbs ran against it.
         expect(frozen).toEqual(inputSnapshot);
         return true;
       }),
@@ -532,12 +499,10 @@ describe("createMonitoredRun — properties", () => {
     type Action =
       | { kind: "progress"; at: number }
       | { kind: "finish"; at: number }
-      | { kind: "stale" }
       | { kind: "boot"; at: number };
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(50_000) }),
       fc.record({ kind: fc.constant("finish" as const), at: fc.nat(50_000) }),
-      fc.record({ kind: fc.constant("stale" as const) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(50_000) }),
     );
     fc.assert(
@@ -551,9 +516,6 @@ describe("createMonitoredRun — properties", () => {
               break;
             case "finish":
               [s] = run.finish(s, a.at);
-              break;
-            case "stale":
-              [s] = run.markStale(s);
               break;
             case "boot":
               [s] = run.boot(s, a.at);
@@ -587,14 +549,12 @@ describe("createMonitoredRun — properties", () => {
       | { kind: "progress"; at: number }
       | { kind: "finish"; at: number }
       | { kind: "deadline"; at: number }
-      | { kind: "boot"; at: number }
-      | { kind: "stale" };
+      | { kind: "boot"; at: number };
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
-      fc.record({ kind: fc.constant("stale" as const) }),
     );
     fc.assert(
       fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
@@ -623,9 +583,6 @@ describe("createMonitoredRun — properties", () => {
             case "boot":
               [s] = run.boot(s, a.at);
               break;
-            case "stale":
-              [s] = run.markStale(s);
-              break;
           }
           // Every intermediate slice is a save/reload boundary.
           roundTrips(s);
@@ -647,14 +604,12 @@ describe("createMonitoredRun — properties", () => {
       | { kind: "progress"; at: number }
       | { kind: "finish"; at: number }
       | { kind: "deadline"; at: number }
-      | { kind: "boot"; at: number }
-      | { kind: "stale" };
+      | { kind: "boot"; at: number };
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
-      fc.record({ kind: fc.constant("stale" as const) }),
     );
     fc.assert(
       fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
@@ -677,9 +632,6 @@ describe("createMonitoredRun — properties", () => {
               break;
             case "boot":
               [s] = run.boot(s, a.at);
-              break;
-            case "stale":
-              [s] = run.markStale(s);
               break;
           }
           const isSettled = s.phase === "done" || s.phase === "failed";

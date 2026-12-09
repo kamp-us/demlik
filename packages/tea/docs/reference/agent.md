@@ -43,7 +43,7 @@ These are the ones to read first:
 | [`AgentEvent`](#AgentEvent) | Type | experimental | The agent's PUBLIC lifecycle events — the semantic stream a consumer subscribes to via `runtime.on(type, …)`. |
 | [`AgentEventHead`](#AgentEventHead) | Interface | experimental | The two fields every AgentEvent carries. |
 | [`agentEvents`](#agentEvents) | Function | experimental | Project one APPLIED agent transition `(msg, state)` to its semantic AgentEvents — the `events` projector a consumer passes to `run(machine, { events: agentEvents() })` to light up `runtime.on(...)`. |
-| [`AgentFailure`](#AgentFailure) | Type | experimental | Why a run terminated as `failed`, beyond monitored-run's own reasons. |
+| [`AgentFailure`](#AgentFailure) | Type | experimental | Why a run terminated as `failed`, beyond the run's own reasons. |
 | [`AgentKnob`](#AgentKnob) | Interface | experimental | The agent handle `createAgent` returns — the uniform verb contract every tea composition exposes, plus the wired `toMachine` and `brainInterpret`, the brain call's handler for a consumer wiring the verbs by hand. |
 | [`AgentLifecycleNote`](#AgentLifecycleNote) | Type | experimental | One fact a transition recorded on AgentState.lifecycle — the input the `agentEvents` projector turns into `BrainStarted`, `ToolStarted`, `ToolFailed` and `RunDone`. |
 | [`AgentLlmErrMsg`](#AgentLlmErrMsg) | Type | experimental | The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than ending the run. |
@@ -57,7 +57,7 @@ These are the ones to read first:
 | [`AgentStateOf`](#AgentStateOf) | Type | experimental | The agent's Model with its domain slice: AgentState when no domain is configured (`D = never`), and AgentState plus `domain: D` otherwise. |
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
-| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg` are both `deadline.Exceeded`). |
+| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are both `deadline.Exceeded`). |
 | [`AgentToMachine`](#AgentToMachine) | Type | experimental | The `toMachine` signature. |
 | [`agentTool`](#agentTool) | Function | experimental | Wrap a child `defineAgent` as a tool a parent `defineAgent` calls and awaits — pass it the child, how to phrase its input and how to read its answer, and get back a tool definition the parent's `tools` accepts like any `tool()`. |
 | [`AgentToolError`](#AgentToolError) | Type | experimental | The failures an agent tool settles with beside `thrown`. |
@@ -1315,7 +1315,7 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * watchdog.
    *
    * The failure is `{ reason: "deadline", at }` on the Model's `run.failure`,
-   * the monitored-run slice, and not on the agent's own `failure` field where
+   * the run slice, and not on the agent's own `failure` field where
    * `turn_limit` and `elapsed_limit` land. `at` is when the watchdog fired. A
    * tool or model call already out runs to its own end first, so `run` can
    * settle later than `at`.

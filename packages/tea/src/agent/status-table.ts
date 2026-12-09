@@ -76,7 +76,7 @@ export function isSettled<R>(state: AgentState<R>): boolean {
 /**
  * Whether a restored agent Model is mid-flight and `agent_boot` reissues its one
  * outstanding operation. Reads `status`, which already puts a failure annotation
- * ahead of the run phase and reads a `stale` run as `running`. An `agent_start`
+ * ahead of the run phase. An `agent_start`
  * for such a run would mint a new `runId` and a fresh conversation over the work
  * already done, which is a restart, and neither host ever restarts a run it
  * restored. PURE.

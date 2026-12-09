@@ -9,7 +9,6 @@
 // Model is untouched and still carries no `runId`.
 
 import { z } from "zod";
-import type { EndedRun } from "../internal/flow/monitored-run";
 import { memoryStore } from "../mem";
 import {
   type AgentTurn,
@@ -17,6 +16,7 @@ import {
   defineAgent,
   tool,
 } from "./index";
+import type { EndedRun } from "./run";
 
 const clock = tool(
   "clock",

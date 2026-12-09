@@ -223,8 +223,8 @@ export type AgentLlmErrMsg = LlmFailMsg<"act">;
 
 /**
  * The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared
- * shape of both composed wrappers' timer Msgs (`LlmTimerMsg` and `MonitoredRunTimerMsg`
- * are both `deadline.Exceeded`). One Msg variant covers both timers; `onTimer`
+ * shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are
+ * both `deadline.Exceeded`). One Msg variant covers both timers; `onTimer`
  * disambiguates by deadline id. This is also the machine Msg the
  * `subscribeDeadline` runner dispatches directly (no wrapping), matching the
  * sibling gold standard.
@@ -337,7 +337,7 @@ export type AgentMachineMsg<R> =
   | AgentCompactErrMsg
   // The timer Msg is `deadline.Exceeded` itself (not wrapped) so the
   // `subscribeDeadline` runner dispatches it straight into `update`, exactly as
-  // the resilient-call / llm-call / monitored-run gold standards wire it.
+  // the resilient-call / llm-call / run gold standards wire it.
   | AgentTimerMsg
   | AgentBootMsg
   // The outside-in stop. Unlike every other variant here it is dispatched by the

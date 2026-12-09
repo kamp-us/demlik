@@ -24,8 +24,7 @@
  *     `createQueue(store)` adapter is NOT used here because its `load → mutate
  *     → save` reads the clock and lives at an I/O boundary, while a combinator's
  *     verbs must be pure (invariant 2) — fan-out binds the pure `QueueAdapter`
- *     to its in-Model ledger instead, the same route `monitored-run` /
- *     `idempotent-intake` / `saga` take. The slice lives in the Model instead —
+ *     to its in-Model ledger instead. The slice lives in the Model —
  *     durable + replayable, the two non-negotiables every knob preserves.
  *
  * Typical wiring (combinator form — splice the hooks into your machine):
