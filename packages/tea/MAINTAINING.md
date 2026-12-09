@@ -75,7 +75,7 @@ subpath's `stable` promise.
 ### Internal parts
 
 Everything under `src/internal/` is **not** a tier and carries no promise: the flow family, the
-resilience family, the persistence ops, the journal, prediction, the chart compiler.
+resilience family, the persistence ops, the journal, the chart compiler.
 A part lives there when it is real code the package depends on but not something a consumer is
 invited to import — the way in is a published subpath that re-exports what it chooses to. Moving,
 renaming or deleting an internal part is not a break and needs no changelog entry.

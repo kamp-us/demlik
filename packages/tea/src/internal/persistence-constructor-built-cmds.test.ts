@@ -1,17 +1,16 @@
 /**
  * Every Cmd the persistence / observability modules and the three agent-side
  * leaves emit is constructor-built (#49, ADR 0014). `recorder`, `snapshot` and
- * `trace-replay` moved under `src/internal/persistence/`; `journal`,
- * `prediction` and `llm-call` each moved under `src/internal/` as their own
- * folder; all six were retyped in one PR. The scanner and its reasoning live
+ * `trace-replay` moved under `src/internal/persistence/`; `journal` and
+ * `llm-call` each moved under `src/internal/` as their own folder. The scanner and its reasoning live
  * in `./constructor-built-scan`, this file is the folders' expectation.
  *
  * Only `snapshot` mints Cmds of its own — `snapshot_write` and
  * `snapshot_load`. `llm-call` emits the `resilient_run` Cmd it inherits from
  * `resilience/resilient-call` (declared and proven there); `recorder`,
- * `trace-replay`, `journal` and `prediction` emit no Cmd at all — so the
- * defined set below is snapshot's two, and the two literal checks still cover
- * every file in the four folders.
+ * `trace-replay` and `journal` emit no Cmd at all — so the defined set below
+ * is snapshot's two, and the two literal checks still cover every file in the
+ * five folders.
  */
 
 import { fileURLToPath } from "node:url";
@@ -24,7 +23,6 @@ const FOLDERS = [
   "persistence/snapshot",
   "persistence/trace-replay",
   "journal",
-  "prediction",
   "llm-call",
 ] as const;
 

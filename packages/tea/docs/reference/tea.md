@@ -8,16 +8,13 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (218)
+## Exports (207)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
 | [`absurd`](#absurd) | Function | stable | Compile-time exhaustiveness assertion for default branches of switches over discriminated unions narrowed by hand (Sub handlers, message-bridge dispatchers, port fanouts) — TS narrows the operand to `never` only if every variant is covered, so adding one produces a compile error at the `absurd(x)` site. |
 | [`acceptedTypes`](#acceptedTypes) | Function | stable | The Msg types this machine would accept in this state — the same set a `NoCellError` reports, asked before anything is dispatched. |
 | [`acceptsOf`](#acceptsOf) | Function | stable | List the Msg types a machine accepts in the state named `stateType`. |
-| [`ack`](#ack) | Function | stable | Construct an `Ack` for a last-applied sequence number. |
-| [`Ack`](#Ack) | Interface | stable | The authoritative side's acknowledgement: the highest `seq` it has applied. |
-| [`AckPartition`](#AckPartition) | Interface | stable | The result of splitting a seq-tagged buffer against an ack. |
 | [`AnyCmdDef`](#AnyCmdDef) | Type | stable | The declaration-erased view the runtime reads: which `_tag` a def builds, which two Msg types it settles with, the `ok` schema the edge parses against and the tags an `Err` may carry. |
 | [`appliedEffects`](#appliedEffects) | Function | stable | Build a live guard. |
 | [`AppliedEffects`](#AppliedEffects) | Type | stable | The set of keys whose effect has been applied. |
@@ -108,7 +105,6 @@ import { … } from "@demlik/tea";
 | [`IdempotentOutcome`](#IdempotentOutcome) | Type | stable | The outcome of running a keyed effect through the guard. |
 | [`Identity`](#Identity) | Interface | stable | A machine's optional message filter: `ofState` names the identity this instance owns, and `ofMsg` the identity a Msg is addressed to. |
 | [`IdentityDropNotice`](#IdentityDropNotice) | Class | stable | Reported to the `OnError` sink under `phase: "identity-drop"` when the `Identity` filter drops a message addressed to a different instance. |
-| [`initAck`](#initAck) | Function | stable | The `Ack` for a server that has applied nothing yet — `ack(NO_ACK)`. |
 | [`Interpret`](#Interpret) | Type | stable | The Cmd handler table an engine is handed: one async handler per Cmd type. |
 | [`InterpretArg`](#InterpretArg) | Type | stable | The `interpret` option of an engine's `run`: optional for a machine that emits no Cmd, required — one handler per Cmd variant — for one that does. |
 | [`InterpretCell`](#InterpretCell) | Type | stable | One cell of Interpret: the outcome-returning form for a `Cmd.define`d Cmd, the form returning a Msg, a list of Msgs or nothing for a hand-written one. |
@@ -141,8 +137,6 @@ import { … } from "@demlik/tea";
 | [`matchesIdentity`](#matchesIdentity) | Function | stable | Return `true` when the engine would let `msg` through the identity filter, or `false` when it would drop it. |
 | [`Migrated`](#Migrated) | Type | stable | What `Store.migrate` answers: the parsed `S`, `null` when nothing was saved, or a Refusal for saved bytes it cannot read. |
 | [`msgKeysOf`](#msgKeysOf) | Function | stable | List every Msg type a machine has an update cell for, across all of its states. |
-| [`nextSeq`](#nextSeq) | Function | stable | The next sequence number to assign: one past the highest `seq` in the buffer, or `0` for an empty buffer. |
-| [`NO_ACK`](#NO_ACK) | Variable | stable | The "nothing applied yet" cursor — the ack value for a server that has applied no client input at all. |
 | [`NoCellError`](#NoCellError) | Class | stable | Thrown when a Msg is dispatched to a state that has no update cell for it. |
 | [`NoCtx`](#NoCtx) | Type | stable | The `Ctx` of a machine whose handlers read nothing from context. |
 | [`noop`](#noop) | Function | stable | An update cell that ignores its Msg: it returns the state unchanged, with no Cmds. |
@@ -156,7 +150,6 @@ import { … } from "@demlik/tea";
 | [`owed`](#owed) | Function | stable | End this logged invocation without a Msg or automatic delivery confirmation. |
 | [`Owed`](#Owed) | Type | stable | A logged Cmd handed to an external owner without completing its delivery. |
 | [`OwedEffect`](#OwedEffect) | Interface | stable | A single surviving entry to re-emit: its id and the effect it owes. |
-| [`partitionByAck`](#partitionByAck) | Function | stable | Partition a buffer of seq-tagged commands into ACKED and PENDING against the authoritative `lastAppliedSeq`. |
 | [`pendingEffectsLedger`](#pendingEffectsLedger) | Function | stable | Build a live recorder. |
 | [`PendingEffectsLedger`](#PendingEffectsLedger) | Type | stable | The pending-effects ledger: owed-but-unconfirmed effects keyed by their monotonic delivery id. |
 | [`PendingEffectsRecorder`](#PendingEffectsRecorder) | Interface | stable | A live, monotonic-id-issuing ledger recorder. |
@@ -168,7 +161,6 @@ import { … } from "@demlik/tea";
 | [`QuiescenceTimeoutError`](#QuiescenceTimeoutError) | Class | stable | Raised by `idle()` when the quiescence wait hits its iteration cap without the dispatch tail stabilizing — `idle()` REJECTS rather than silently resolving, so a livelocking machine surfaces instead of masquerading as quiescent. |
 | [`readInOrder`](#readInOrder) | Function | stable | Run a composed read through `order` and return the first answer any step gives, or `absent` when every one defers. |
 | [`ReadStep`](#ReadStep) | Interface | stable | One step of a composed read: the slice it consults, under the name that slice goes by. |
-| [`reconcile`](#reconcile) | Function | stable | The client prediction/reconciliation helper — the Gambetta/Valve authoritative-server loop's reconcile step, generalized. |
 | [`ReconnectingWebSocketFactoryOpts`](#ReconnectingWebSocketFactoryOpts) | Interface | stable | Options for `fromReconnectingWebSocket`: the event-to-Msg mappers, the backoff settings, and an injectable `connect` and `schedule` for tests. |
 | [`Reducer`](#Reducer) | Type | stable | The flat form of `update`: a record with one handler per Msg type, each returning `[nextState, cmds]`. |
 | [`Refusal`](#Refusal) | Class | stable | `migrate`'s answer for saved bytes it cannot read. |
@@ -185,8 +177,6 @@ import { … } from "@demlik/tea";
 | [`RuntimeRef`](#RuntimeRef) | Interface | stable | The dispatch-only view of a runtime. |
 | [`Schema`](#Schema) | Interface | stable | The minimal validator shape `schemaMigrate` accepts: an object with `safeParse`. |
 | [`schemaMigrate`](#schemaMigrate) | Function | stable | Build a `Store.migrate` from a schema (job 1) and an optional thin `upcast` (job 2). |
-| [`Seq`](#Seq) | Type | stable | A monotonic, non-negative sequence number tagging one client-predicted command. |
-| [`SeqTagged`](#SeqTagged) | Interface | stable | A command (or `Msg`) tagged with the `seq` the client assigned it. |
 | [`ServerSentEvent`](#ServerSentEvent) | Interface | stable | One named server-sent event as a host receives it: the event's `type` (the SSE `event:` field), its `data` (the `data:` lines joined), and the `lastEventId` the browser holds after this event (the `id:` field, or the last one seen). |
 | [`Settled`](#Settled) | Type | stable | The settled-Msg union a def (or a union of defs) mints: `<name>_ok` carrying `value`, `<name>_err` carrying `error`. |
 | [`SettledErr`](#SettledErr) | Type | stable | The Msg the engine mints when a `Cmd.define`d Cmd's handler fails: `<name>_err`, carrying the Cmd and the tagged error. |
@@ -210,7 +200,6 @@ import { … } from "@demlik/tea";
 | [`SyncReturn`](#SyncReturn) | Type | stable | What an update cell returns: the `[nextState, cmds]` tuple, typed so that a Promise cannot stand in for it. |
 | [`Tagged`](#Tagged) | Type | stable | The shape every settled failure has (ADR 0011): a plain `_tag` record. |
 | [`TaggedError`](#TaggedError) | Type | stable | One declared failure per tag. |
-| [`tagSeq`](#tagSeq) | Function | stable | Tag a command/`Msg` with its sequence number. |
 | [`TelemetryEvent`](#TelemetryEvent) | Interface | stable | What the `telemetry` sink passed to `run` receives, once per APPLIED transition. |
 | [`TelemetrySink`](#TelemetrySink) | Type | stable | The `telemetry` option of `run`: a fire-and-forget sink. |
 | [`TimerDeps`](#TimerDeps) | Type | stable | The `deps` a `timer` Sub declares: fire `msg` once, `ms` after it starts. |
@@ -261,37 +250,6 @@ function acceptsOf(
   machine: { __form?: UpdateForm; update: object },
   stateType: string,
 ): readonly string[]
-```
-
-<a id="ack"></a>
-
-### `ack`
-
-```ts
-function ack(lastAppliedSeq: number): Ack
-```
-
-<a id="Ack"></a>
-
-### `Ack`
-
-```ts
-interface Ack {
-  readonly lastAppliedSeq: number;
-}
-```
-
-<a id="AckPartition"></a>
-
-### `AckPartition`
-
-```ts
-interface AckPartition<T> {
-  /** Inputs the authoritative side has applied (`seq <= lastAppliedSeq`). */
-  readonly acked: readonly SeqTagged<T>[];
-  /** Inputs still in flight / un-acked (`seq > lastAppliedSeq`) — the replay tail. */
-  readonly pending: readonly SeqTagged<T>[];
-}
 ```
 
 <a id="AnyCmdDef"></a>
@@ -1707,14 +1665,6 @@ class IdentityDropNotice extends RuntimeDiscardNotice {
 }
 ```
 
-<a id="initAck"></a>
-
-### `initAck`
-
-```ts
-function initAck(): Ack
-```
-
 <a id="Interpret"></a>
 
 ### `Interpret`
@@ -2245,22 +2195,6 @@ function msgKeysOf(
 ): readonly string[]
 ```
 
-<a id="nextSeq"></a>
-
-### `nextSeq`
-
-```ts
-function nextSeq<T>(buffer: readonly SeqTagged<T>[]): number
-```
-
-<a id="NO_ACK"></a>
-
-### `NO_ACK`
-
-```ts
-const NO_ACK: Seq
-```
-
 <a id="NoCellError"></a>
 
 ### `NoCellError`
@@ -2387,17 +2321,6 @@ interface OwedEffect<E> {
   readonly effect: E;
   readonly id: number;
 }
-```
-
-<a id="partitionByAck"></a>
-
-### `partitionByAck`
-
-```ts
-function partitionByAck<T>(
-  buffer: readonly SeqTagged<T>[],
-  ackOrSeq: number | Ack,
-): AckPartition<T>
 ```
 
 <a id="pendingEffectsLedger"></a>
@@ -2527,25 +2450,6 @@ interface ReadStep<In, Out> {
   /** What this slice says about `input`, or `undefined` to defer. */
   readonly read: (input: In) => Out | undefined;
 }
-```
-
-<a id="reconcile"></a>
-
-### `reconcile`
-
-```ts
-function reconcile<
-  S,
-  M extends { _tag: string },
-  C extends Cmd,
-  U extends Sub,
-  Ctx,
->(
-  machine: Machine<S, M, C, U, Ctx>,
-  authoritativeState: S,
-  lastAppliedSeq: number | Ack,
-  pending: readonly SeqTagged<M>[],
-): S
 ```
 
 <a id="ReconnectingWebSocketFactoryOpts"></a>
@@ -2847,25 +2751,6 @@ function schemaMigrate<S>(
 ): (raw: unknown) => Migrated<S>
 ```
 
-<a id="Seq"></a>
-
-### `Seq`
-
-```ts
-type Seq = number
-```
-
-<a id="SeqTagged"></a>
-
-### `SeqTagged`
-
-```ts
-interface SeqTagged<T> {
-  readonly seq: number;
-  readonly value: T;
-}
-```
-
 <a id="ServerSentEvent"></a>
 
 ### `ServerSentEvent`
@@ -3120,14 +3005,6 @@ type TaggedError<Tag extends string> = Tag extends string ? {
   readonly [detail: string]: unknown;
   readonly _tag: Tag;
 } : never
-```
-
-<a id="tagSeq"></a>
-
-### `tagSeq`
-
-```ts
-function tagSeq<T>(seq: number, value: T): SeqTagged<T>
 ```
 
 <a id="TelemetryEvent"></a>

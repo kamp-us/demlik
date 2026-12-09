@@ -55,7 +55,7 @@ that happens by drift.
   path into `src/internal/`. The subpath is the promise; the file layout behind it
   is not, and the two are deliberately allowed to diverge.
 - **An import that is not in the export map is not a public API.** The package
-  has real internal code — the journal, the prediction and LLM-call plumbing —
+  has real internal code — the journal and the LLM-call plumbing —
   that it depends on and does not invite you to import. It has no tier
   and no promise, and it can move or vanish with no changelog entry at all. If you
   can only reach something by a deep path into files, that is the library telling
