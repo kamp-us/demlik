@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { Interpret } from "../index";
 import { run } from "../promise";
+import { createAgent } from "./create-agent";
 import {
   type AgentEndedStatus,
   type AgentEvent,
   type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  createAgent,
   type Schema,
   type ToolCall,
 } from "./index";

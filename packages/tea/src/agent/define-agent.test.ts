@@ -9,6 +9,7 @@ import {
 } from "../index";
 import { memoryStore } from "../mem";
 import { driveToDone, run } from "../promise";
+import { createAgent } from "./create-agent";
 import {
   type AgentMachineMsg,
   type AgentMessage,
@@ -17,7 +18,6 @@ import {
   agentBootMsg,
   agentTurnSchema,
   COMPACTION_PURPOSE,
-  createAgent,
   type DefinedAgentEvent,
   type DefinedAgentState,
   defineAgent,

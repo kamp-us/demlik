@@ -247,37 +247,34 @@ export interface AgentHost<
  *
  * @example
  * ```ts
- * import type { Interpret, Migrated } from "@demlik/tea";
- * import type {
- *   AgentKnob,
- *   AgentMachineMsg,
- *   AgentState,
- *   ToolCall,
+ * import type { Migrated } from "@demlik/tea";
+ * import {
+ *   type DefinedAgent,
+ *   type DefinedAgentState,
+ *   type ToolResult,
+ *   tool,
  * } from "@demlik/tea/agent";
  * import { createAgentHost, doStore } from "@demlik/tea/do";
  * import { run } from "@demlik/tea/promise";
  *
- * type ClientResult = string;
- * type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
+ * declare const lookup: ReturnType<typeof tool<"lookup", { q: string }, string, []>>;
+ * type Result = ToolResult<typeof lookup>;
  * type SseEvent =
- *   | { kind: "result"; callId: string; result: ClientResult }
+ *   | { kind: "result"; callId: string; result: Result }
  *   | { kind: "verdict"; verdict: string }
  *   | { kind: "phase"; phase: string };
- * interface Ctx { readonly apiKey: string }
- * type S = AgentState<ClientResult>;
+ * type S = DefinedAgentState<typeof lookup>;
  *
- * // From `createAgent(...)`, and the interpret for its tool Cmd.
- * declare const agent: AgentKnob<ClientResult, ToolCmd>;
- * declare const toolInterpret: Interpret<AgentMachineMsg<ClientResult>, ToolCmd, Ctx>;
+ * // From `defineAgent({ model, tools: [lookup], instructions })`.
+ * declare const agent: DefinedAgent<typeof lookup>;
  * declare const storage: DurableObjectStorage;
  * declare const parse: (raw: unknown) => Migrated<S>;
- * declare const ctx: Ctx;
  *
  * const host = createAgentHost({
  *   run,
- *   buildMachine: () => agent.toMachine<Ctx>({ toolInterpret }),
+ *   buildMachine: () => agent.machine("Find the open invoices."),
  *   store: doStore(storage, parse),
- *   ctx,
+ *   ctx: {},
  *   toSseFrame: (e): SseEvent | null =>
  *     e._tag === "ToolSettled" ? { kind: "result", callId: e.callId, result: e.result } :
  *     e._tag === "TurnSettled" && e.turn.toolCalls.length === 0

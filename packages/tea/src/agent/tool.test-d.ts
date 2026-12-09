@@ -27,9 +27,9 @@ import {
 } from "../index";
 import { run } from "../promise";
 import type { MsgTypeValue } from "../protocol";
+import { createAgent } from "./create-agent";
 import {
   type AnyToolDef,
-  createAgent,
   defineAgent,
   type ReservedToolName,
   type Schema,

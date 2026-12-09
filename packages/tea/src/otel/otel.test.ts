@@ -8,13 +8,13 @@ import {
 } from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { createAgent } from "../agent/create-agent";
 import {
   type AgentEvent,
   type AgentMachineMsg,
   type AgentMessage,
   type AgentTurn,
   agentEvents,
-  createAgent,
   defineAgent,
   type Schema,
   type ToolCall,

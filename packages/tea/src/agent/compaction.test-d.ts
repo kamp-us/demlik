@@ -4,12 +4,12 @@
 // `*.test-d.ts`). Every `@ts-expect-error` must sit on a line that fails.
 
 import type { Interpret } from "../index";
-import {
-  type AgentCompactOkMsg,
-  type AgentMachineMsg,
-  type AgentTurn,
-  createAgent,
-  type ToolCall,
+import { createAgent } from "./create-agent";
+import type {
+  AgentCompactOkMsg,
+  AgentMachineMsg,
+  AgentTurn,
+  ToolCall,
 } from "./index";
 
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;

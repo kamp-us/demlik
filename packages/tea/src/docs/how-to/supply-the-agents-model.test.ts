@@ -10,7 +10,7 @@
  * program (`tsconfig.test.json`, gated in CI as `typecheck:test`), and the
  * tests below assert the page shows each `#region` verbatim. Both adapters are
  * then driven against a stubbed `fetch`, so the chat-completions mapping is
- * proven to run, and the page's `async` claim is checked against `defineAgent`.
+ * proven to run, and a model is checked to run whether or not it is `async`.
  *
  * `openai` is a devDependency and only this file imports it: the package's
  * `dependencies`, `peerDependencies` and export map are untouched.
@@ -26,12 +26,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
-import { DriveFailedError } from "@demlik/tea";
-import {
-  type DefinedAgentState,
-  PLAIN_MODEL_MISROUTE_REASON,
-  tool,
-} from "@demlik/tea/agent";
+import { tool } from "@demlik/tea/agent";
 
 // The wiring region builds its client at import, and the client refuses to
 // construct without a key — so the key the reader exports is set before it.
@@ -780,30 +775,20 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
     });
   });
 
-  it("fails a run whose promise-returning model is not declared async, naming plainModel", async () => {
-    const bare = (_messages: readonly AgentMessage[]) =>
-      Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] });
-    const failed = await defineAgent({
-      model: bare,
-      tools: [note],
-      instructions: "",
-    })
-      .run("go")
-      .catch((e: unknown) => e);
-    expect(failed).toBeInstanceOf(DriveFailedError);
-    const state = (failed as DriveFailedError<DefinedAgentState<typeof note>>)
-      .state;
-    expect(state.failure?.reason).toBe("llm");
-    expect(JSON.stringify(state.failure)).toContain(
-      PLAIN_MODEL_MISROUTE_REASON,
-    );
-  });
-
-  it("runs the same function once it is declared async", async () => {
-    const marked = async (_messages: readonly AgentMessage[]) =>
-      Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] });
+  it.each([
+    [
+      "returns a promise without being declared async",
+      (_messages: readonly AgentMessage[]) =>
+        Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] }),
+    ],
+    [
+      "is declared async",
+      async (_messages: readonly AgentMessage[]) =>
+        Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] }),
+    ],
+  ])("runs a model that %s", async (_shape, model) => {
     const final = await defineAgent({
-      model: marked,
+      model,
       tools: [note],
       instructions: "",
     }).run("go");

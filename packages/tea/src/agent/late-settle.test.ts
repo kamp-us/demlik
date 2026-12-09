@@ -21,12 +21,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { memoryStore } from "../mem";
+import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
   type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  createAgent,
   defineAgent,
   type Schema,
   type ToolCall,

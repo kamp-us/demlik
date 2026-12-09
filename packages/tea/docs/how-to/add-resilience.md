@@ -232,9 +232,8 @@ the delay beside `retryAtMs` and hand it over as
 
 The recipe above is for a call your own reducer owns. An agent's brain call is
 already a resilient slice on the Model, so a `defineAgent` declares the policy
-and writes no timing at all — the lid's `retry` is threaded to the same
-`createAgent` knob, which is why the wait is durable and the attempt count
-survives a reload:
+and writes no timing at all — the lid's `retry` drives that slice, which is why
+the wait is durable and the attempt count survives a reload:
 
 ```ts
 import { defineAgent } from "@demlik/tea/agent";

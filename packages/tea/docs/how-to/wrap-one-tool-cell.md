@@ -1,14 +1,11 @@
 # Wrap one tool's interpret cell
 
 **Goal:** give ONE tool of a `defineAgent` agent a behaviour the lid has no
-option for — a queue, an audit log, a header the handler cannot see — without
-rebuilding the agent with `createAgent`.
+option for — a queue, an audit log, a header the handler cannot see.
 
-`defineAgent` takes three intents; `createAgent` takes fourteen fields. `.with`
-is the ramp between them: it wraps a named interpret cell of the machine
-`defineAgent` already built and hands back another defined agent. Reach for
-`createAgent` when you want a different machine, not when you want one different
-cell.
+`.with` wraps a named interpret cell of the machine `defineAgent` already built
+and hands back another defined agent. Everything else about the agent stays as
+it was.
 
 ## The wrap point
 
@@ -74,8 +71,8 @@ fold:
   with that call's result. A cell that returns nothing dispatches nothing, and
   the call never settles.
 
-A cell that genuinely has to settle differently is a different machine, and
-`createAgent` is where you build one.
+A cell that genuinely has to settle differently is a different tool: declare it
+with `tool()` and give the agent that one instead.
 
 The outcome `next` resolves, and the Msg the engine mints from each arm:
 

@@ -103,9 +103,13 @@ describe("the retained investigation case", { timeout: 30_000 }, () => {
       view.history
         .filter((row) => row.event._tag === "ToolFailed")
         .map((row) =>
-          row.event._tag === "ToolFailed" ? row.event.failure.reason : "",
+          row.event._tag === "ToolFailed" ? row.event.failure : null,
         ),
-    ).toEqual(["Lookup 3 failed", "Lookup 7 failed", "Lookup 11 failed"]);
+    ).toMatchObject(
+      ["Lookup 3 failed", "Lookup 7 failed", "Lookup 11 failed"].map(
+        (message) => ({ _tag: "lookup_failed", message }),
+      ),
+    );
     expect(view.history[0]?.event).toMatchObject({
       _tag: "TurnSettled",
       turn: { content: "Settled reasoning 1" },

@@ -1,6 +1,6 @@
 # @demlik/tea/agent
 
-> THE headline Level-3 machine: a durable, crash-recoverable AI agent that drives the classic loop `llm → tools → fold → llm` until the model stops asking for tools.
+> a durable, crash-recoverable AI agent that drives the loop `llm → tools → fold → llm` until the model stops asking for tools.
 
 Tier: `experimental`
 
@@ -19,9 +19,8 @@ These are the ones to read first:
 | [`tool`](#tool) | Declare one thing the model may call — its input/result schemas, the failures it may name, and the handler. |
 | [`ToolOutcome`](#ToolOutcome) | Read what a settled call hands back, whether it succeeded or failed. |
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
-| [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (155)
+## Exports (141)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -34,8 +33,6 @@ These are the ones to read first:
 | [`AgentCompactErrMsg`](#AgentCompactErrMsg) | Type | experimental | The compaction round-trip failure settle Msg — carries the typed LlmErr. |
 | [`AgentCompactOkMsg`](#AgentCompactOkMsg) | Type | experimental | The compaction round-trip success settle Msg — carries the parsed CompactionSummary. |
 | [`AgentCompactRunCmd`](#AgentCompactRunCmd) | Type | experimental | The "summarize the oldest N turns" effect Cmd — the compaction round-trip's carrier. |
-| [`AgentConfig`](#AgentConfig) | Type | experimental | The agent configuration — the core seams plus an optional compaction policy. |
-| [`AgentConfigCore`](#AgentConfigCore) | Interface | experimental | The core (non-compaction) agent configuration. |
 | [`AgentDomain`](#AgentDomain) | Interface | experimental | The host's own domain state, kept in the agent's Model under `domain` and updated by one pure fold over AgentDomainEvents. |
 | [`AgentDomainEvent`](#AgentDomainEvent) | Type | experimental | One transcript event the kernel just settled, handed to AgentDomain.step. |
 | [`AgentEndedStatus`](#AgentEndedStatus) | Type | experimental | The three AgentStatus arms a run can end on — what `RunDone` carries. |
@@ -43,7 +40,6 @@ These are the ones to read first:
 | [`AgentEventHead`](#AgentEventHead) | Interface | experimental | The two fields every AgentEvent carries. |
 | [`agentEvents`](#agentEvents) | Function | experimental | Project one APPLIED agent transition `(msg, state)` to its semantic AgentEvents — the `events` projector a consumer passes to `run(machine, { events: agentEvents() })` to light up `runtime.on(...)`. |
 | [`AgentFailure`](#AgentFailure) | Type | experimental | Why a run terminated as `failed`, beyond the run's own reasons. |
-| [`AgentKnob`](#AgentKnob) | Interface | experimental | The agent handle `createAgent` returns — the uniform verb contract every tea composition exposes, plus the wired `toMachine` and `brainInterpret`, the brain call's handler for a consumer wiring the verbs by hand. |
 | [`AgentLifecycleNote`](#AgentLifecycleNote) | Type | experimental | One fact a transition recorded on AgentState.lifecycle — the input the `agentEvents` projector turns into `BrainStarted`, `ToolStarted`, `ToolFailed` and `RunDone`. |
 | [`AgentLlmErrMsg`](#AgentLlmErrMsg) | Type | experimental | The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than ending the run. |
 | [`AgentLlmOkMsg`](#AgentLlmOkMsg) | Type | experimental | The brain-call SUCCESS settle Msg, inherited from `../llm-call`. |
@@ -57,7 +53,6 @@ These are the ones to read first:
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
 | [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are both `deadline.Exceeded`). |
-| [`AgentToMachine`](#AgentToMachine) | Type | experimental | The `toMachine` signature. |
 | [`agentTool`](#agentTool) | Function | experimental | Wrap a child `defineAgent` as a tool a parent `defineAgent` calls and awaits — pass it the child, how to phrase its input and how to read its answer, and get back a tool definition the parent's `tools` accepts like any `tool()`. |
 | [`AgentToolError`](#AgentToolError) | Type | experimental | The failures an agent tool settles with beside `thrown`. |
 | [`AgentToolSpec`](#AgentToolSpec) | Type | experimental | What `agentTool` takes. |
@@ -68,14 +63,12 @@ These are the ones to read first:
 | [`ChildFailureReason`](#ChildFailureReason) | Type | experimental | Why a child run ended `failed` — the reason `status()` reports for it. |
 | [`COMPACTION_PURPOSE`](#COMPACTION_PURPOSE) | Variable | experimental | The reserved compaction purpose's value — the single in-flight summarize call's key. |
 | [`CompactionOutputs`](#CompactionOutputs) | Interface | experimental | The purpose→output map for the compaction LLM call — the single reserved `$compact` purpose mapping to a CompactionSummary. |
-| [`CompactionPolicy`](#CompactionPolicy) | Interface | experimental | The consumer's compaction policy. |
 | [`CompactionPurpose`](#CompactionPurpose) | Type | experimental | The reserved purpose the compaction round-trip runs under. |
 | [`CompactionSummary`](#CompactionSummary) | Interface | experimental | The result a compaction round-trip produces — the model's summary of the folded-away turns. |
 | [`compactionSummarySchema`](#compactionSummarySchema) | Variable | experimental | The `Schema<CompactionSummary>` the compaction call binds — tea's own parse target for the summarize round-trip (it OWNS the `$compact` purpose's output). |
 | [`ContentPart`](#ContentPart) | Type | experimental | One part of a multimodal message. |
 | [`contentParts`](#contentParts) | Function | experimental | A message's content as parts — a string reads as one text part, so an adapter maps one shape whichever it was handed. |
 | [`Conversation`](#Conversation) | Interface | experimental | The conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
-| [`createAgent`](#createAgent) | Function | experimental | Assemble an agent from `config` — the model and how a tool call is turned into a command — and get back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it into one machine you hand to `run`, which is the layer to reach for only once `defineAgent` cannot express the run you want — a newcomer starts there, not here. |
 | [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself. |
 | [`DefineAgentCompaction`](#DefineAgentCompaction) | Type | experimental | The lid's compaction budget: when a transcript is too long, and how much of it survives the fold. |
 | [`DefineAgentConfig`](#DefineAgentConfig) | Interface | experimental | What `defineAgent` takes: the model, the tools and the instructions, plus the four optional guards that stop a run — `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff ladder, and `continueWhen`, the caller's rule for refusing an early finish. |
@@ -105,8 +98,6 @@ These are the ones to read first:
 | [`isReservedToolName`](#isReservedToolName) | Function | experimental | Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. |
 | [`isStreamingModel`](#isStreamingModel) | Function | experimental | Whether a model port wants the ModelStream — read off its declared arity, which is the mark JavaScript already carries. |
 | [`isTurnUsage`](#isTurnUsage) | Function | experimental | Narrow an unknown to a TurnUsage — the two required counts present, and each optional one either absent or a count too. |
-| [`liftAgent`](#liftAgent) | Function | experimental | Lift an agent result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.agent`. |
-| [`Llm`](#Llm) | Interface | experimental | The minimal chat-model contract every model the handler talks to must satisfy — the seed's `InjectableChatModel`, trimmed to the one operation the brain call drives: `withStructuredOutput(schema)` → a runnable whose `invoke(messages)` resolves to a typed object matching `schema`. |
 | [`LlmCall`](#LlmCall) | Interface | experimental | One LLM call request — the resilient-call `input` for this module, carried on the `resilient_run` Cmd as plain data — no closures, so it survives persistence and replay. |
 | [`LlmErr`](#LlmErr) | Interface | experimental | The typed failure variant — every failure path surfaces this, tagged by purpose. |
 | [`LlmFailMsg`](#LlmFailMsg) | Type | experimental | The failure Msg the engine mints — resilient-call's. |
@@ -115,17 +106,11 @@ These are the ones to read first:
 | [`LlmSucceedMsg`](#LlmSucceedMsg) | Type | experimental | The success Msg the engine mints — resilient-call's, with the parsed `LlmOk`. |
 | [`MediaReference`](#MediaReference) | Interface | experimental | An opaque host-owned blob key and its decoded byte length, safe to persist. |
 | [`MediaSource`](#MediaSource) | Type | experimental | Inline content, a URL, or a blob the model adapter resolves before sending. |
-| [`mergeInterpret`](#mergeInterpret) | Function | experimental | Join two `Interpret` dictionaries over DISJOINT Cmd subsets `A` and `B` (over the same Msg union `M` and Ctx) into the full `Interpret<M, A \| B, Ctx>`. |
 | [`MessageContent`](#MessageContent) | Type | experimental | A message's content: a plain string, or a list of parts. |
-| [`MessageLoader`](#MessageLoader) | Type | experimental | Build the `Msg[]` the handler hands to the bound model for a given call. |
 | [`MissingAgentDomainError`](#MissingAgentDomainError) | Class | experimental | Thrown when an agent configured with a `domain` meets a Model that is mid-run and has no domain slice — a save from before the domain was configured. |
-| [`ModelFactory`](#ModelFactory) | Type | experimental | The model factory — the first DI port. |
-| [`ModelPort`](#ModelPort) | Type | experimental | Either model port. |
 | [`ModelStream`](#ModelStream) | Interface | experimental | The side channel a StreamingModel writes its deltas to — the second argument of the streaming port. |
 | [`Nudge`](#Nudge) | Interface | experimental | Feedback answering the empty model turn at index `turn` in the conversation. |
 | [`omitMedia`](#omitMedia) | Function | experimental | The parts with every image and file replaced by a text placeholder — what a summarizer is handed, since the summary is text and cannot carry the pixels forward. |
-| [`PLAIN_MODEL_MISROUTE_REASON`](#PLAIN_MODEL_MISROUTE_REASON) | Variable | experimental | The reason an `LlmErr` carries when a sync promise-returning function was passed as `model` bare — the one runtime shape neither port can own. |
-| [`plainModel`](#plainModel) | Function | experimental | Lift a plain-function model into the `ModelFactory` port. |
 | [`PlainModel`](#PlainModel) | Type | experimental | The plain-function model port — the common path. |
 | [`renderPrompt`](#renderPrompt) | Function | experimental | The prompt as messages: the head, then each turn with its tool outcomes and caller feedback. |
 | [`ReservedToolName`](#ReservedToolName) | Type | experimental | A tool name `tool()` and `agentTool()` refuse. |
@@ -274,164 +259,6 @@ type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
 }
 ```
 
-<a id="AgentConfig"></a>
-
-### `AgentConfig`
-
-```ts
-type AgentConfig<R, TC extends Cmd = Cmd, Msg = unknown, D = never> = AgentConfigCore<R, TC, Msg, D> & {
-  /**
-   * Summarize the oldest turns once the transcript grows. The agent runs the
-   * summarize call with its own `model`. Omit → the transcript is never
-   * compacted.
-   */
-  readonly compaction?: CompactionPolicy<R, Msg>;
-}
-```
-
-<a id="AgentConfigCore"></a>
-
-### `AgentConfigCore`
-
-```ts
-interface AgentConfigCore<R, TC extends Cmd = Cmd, Msg = unknown, D = never> {
-  /**
-   * Consulted when a turn asks for no tools. `null` lets the run finish;
-   * a string keeps it running and is read next turn as a user message.
-   * Omit → the run finishes on its first turn without tools.
-   *
-   * It must be PURE and total over the state it is handed — the reducer calls
-   * it, so a replay of the same Msg log calls it with the same state and must
-   * get the same answer. It is config, not Model: a resumed run consults the
-   * predicate the config passed to THIS boot.
-   */
-  readonly continueWhen?: (state: AgentStateOf<R, D>) => string | null;
-  /** No-progress watchdog budget, in ms. Omit → no watchdog. */
-  readonly deadlineMs?: number;
-  /**
-   * The host's own domain state, folded from the transcript events the kernel
-   * settles and kept in the Model under `domain`. See AgentDomain.
-   * Omit → the Model has no `domain` key and the reducer is unchanged.
-   */
-  readonly domain?: AgentDomain<D, R>;
-  /**
-   * The user's request this run answers, stored ON THE MODEL at `init` and
-   * again at every `start` (`AgentState.input`) for the same reasons as
-   * `instructions`. It reaches the brain call through `payloadOf`'s third
-   * argument. Omit → `null`.
-   */
-  readonly input?: string;
-  /**
-   * The system prompt, stored ON THE MODEL at `init` (`AgentState.instructions`)
-   * rather than closed over — so a replay reproduces the exact prompt that ran,
-   * a rehydrated run keeps the prompt it started with, and a compaction fold
-   * (which touches only the conversation) can never lose it (ADR 0004). It
-   * reaches the brain call through `payloadOf`'s second argument. Omit → `null`.
-   */
-  readonly instructions?: string;
-  /** DI port — the SDK / message loader. Omit → brain calls invoke with `[]`. */
-  readonly loadMessages?: MessageLoader<"act", Msg>;
-  /**
-   * Wall-clock guard: total milliseconds from `run.startedAt` the run may take.
-   * At the turn boundary, `at - run.startedAt >= maxElapsedMs` fails the run
-   * `{ reason: "elapsed_limit" }`. Unlike `deadlineMs` — a no-progress watchdog
-   * that RESTARTS on every advance — this budget never restarts, so a run that
-   * keeps progressing is bounded by it. Omit → no wall-clock cap.
-   *
-   * `startedAt` is durable, so a resumed run continues the ORIGINAL budget
-   * rather than starting a fresh one; the elapsed span a killed run spent dead
-   * counts against it.
-   */
-  readonly maxElapsedMs?: number;
-  /**
-   * Livelock guard: bound on model round-trips within one run. On
-   * `turnCount >= maxTurns` the run fails `{ reason: "turn_limit" }`. Omit → no
-   * turn guard (the other stop conditions still bound the loop).
-   */
-  readonly maxTurns?: number;
-  /**
-   * DI port — the brain. `async (messages) => turn` is the common path:
-   * the returned turn is validated through `agentTurnSchema`, so a malformed turn is the run's
-   * `llm` failure, not a throw. `(modelId) => Llm` is the advanced form for a
-   * model that binds the structured-output schema itself.
-   */
-  readonly model: ModelPort<Msg, AgentTurn>;
-  /** The model id every brain call invokes. Omit → `null` (the host's default). */
-  readonly modelId?: string | null;
-  /**
-   * Build the brain-call payload from the durable state: the conversation and
-   * the Model's `instructions` and `input` slots. Omit → `null`.
-   */
-  readonly payloadOf?: (
-    conversation: Conversation<R>,
-    instructions: string | null,
-    input: string | null,
-  ) => unknown;
-  /** Backoff policy for brain calls, composed into `../llm-call`. Omit → no backoff. */
-  readonly retry?: RetryPolicy;
-  /**
-   * The impurity-injection seam for the inherited brain-call retry jitter — the
-   * ONE place this otherwise-pure machine reads randomness. Pass a fixed
-   * `() => 0` to pin backoff (tests, replay, durability proofs). Omit →
-   * `Math.random`, read only at the resilient-call verb boundary.
-   */
-  readonly rng?: () => number;
-  /**
-   * The consumer's own stop condition, consulted at the turn boundary once the
-   * turn-count and wall-clock guards have passed. `true` settles the run
-   * `cancelled` at `at` — the same terminal an aborted `signal` reaches, so the
-   * transcript stands and no further model call goes out. Omit → no predicate.
-   *
-   * Where `maxTurns` and `maxElapsedMs` bound a quantity this agent counts,
-   * this bounds one only the caller can see (an external flag, a condition on
-   * the turns so far) — or a token budget: `state.usage` is the run's running
-   * total of provider-reported usage, so a budget stop is a predicate over it
-   * and needs no knob of its own (#332). It must be PURE and total over the state
-   * it is handed — the reducer calls it, so a replay of the same Msg log calls
-   * it with the same state and must get the same answer. It is config, not
-   * Model: a resumed run consults the predicate the config passed to THIS boot.
-   */
-  readonly stopWhen?: (state: AgentStateOf<R, D>) => boolean;
-  /**
-   * How many of ONE turn's tool calls a transition LAUNCHES at once. At the
-   * default `1` a turn's calls go out one at a time; raise it and up to that
-   * many move from `pending` to `running` in the fan-out ledger in a single
-   * transition, so the durable Model (and a `store`'s record of it) says what
-   * was launched.
-   *
-   * Above `1` those calls also OVERLAP on the clock, so a turn of two slow
-   * tools costs the slower rather than the sum — but only for the tool cells a
-   * `toolRouter` owns (the `toMachine({ tools })` path, which `defineAgent`
-   * takes). The overlap lives inside those cells, never in the kernel:
-   * `runInterpret` still interprets a transition's Cmds one after another and
-   * never interleaves two handlers (ADR 0018). A hand-wired `toolInterpret`
-   * cell is yours, so it overlaps only if you write it to.
-   *
-   * Overlapping does NOT reorder the fold. Settle Msgs are dispatched in
-   * Cmd-EMISSION order whichever call finishes first, so a replayed log
-   * reproduces the same Model — invariant 2's serializability, which the knob
-   * was never allowed to spend.
-   *
-   * Omit (or `1`) → serial dispatch, exactly as before.
-   */
-  readonly toolConcurrency?: number;
-  /** Map one tool call to the effect Cmd the consumer's interpret performs. */
-  readonly toolOf: (call: ToolCall) => TC;
-  /**
-   * The per-tool timeout / retry knob for a call, read once per launch. `null`
-   * (or an omitted seam) → the tool runs bare and its settle path is the plain
-   * fan-out one, byte for byte what it was before the knob existed.
-   *
-   * This is the seam a `toolRouter` fills from the `tool()` specs
-   * (`router.resilienceOf`), which is how `defineAgent` grows the knob without
-   * growing a lid option: the policy is declared where the tool is. A hand-wired
-   * `createAgent` supplies it directly. It must be PURE and config-derived — the
-   * reducer calls it on the launch path.
-   */
-  readonly toolResilienceOf?: (call: ToolCall) => ToolResilience | null;
-}
-```
-
 <a id="AgentDomain"></a>
 
 ### `AgentDomain`
@@ -577,61 +404,6 @@ type AgentFailure =
     readonly error: unknown;
     readonly reason: "llm";
   }
-```
-
-<a id="AgentKnob"></a>
-
-### `AgentKnob`
-
-```ts
-interface AgentKnob<R, TC extends Cmd, D = never> {
-  readonly boot: AgentVerb1<R, TC, [at: number], D>;
-  /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
-  readonly brain: CmdDef<"resilient_run", {
-    readonly input: LlmCall;
-    readonly key: string;
-  }>;
-  readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
-  /**
-   * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
-   * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
-   * `resilient_run_ok` / `resilient_run_err` Msg that `succeed` / `fail` fold
-   * (ADR 0021). List `AgentKnob`'s brain Cmd def in `cmds` when you hand-wire.
-   */
-  readonly brainInterpret: () => Interpret<AgentLlmOkMsg | AgentLlmErrMsg, AgentLlmRunCmd, unknown>;
-  readonly compactErr: AgentVerb1<R, TC, [key: string, msg: AgentCompactErrMsg, at: number], D>;
-  readonly compactOk: AgentVerb1<R, TC, [key: string, msg: AgentCompactOkMsg, at: number], D>;
-  readonly fail: AgentVerb1<R, TC, [msg: AgentLlmErrMsg, at: number], D>;
-  readonly init: () => AgentStateOf<R, D>;
-  /**
-   * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
-   * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
-   * `terminal`.
-   */
-  readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
-  readonly onTimer: AgentVerb1<R, TC, [msg: LlmTimerMsg], D>;
-  /**
-   * Start the run `runId`: seed a fresh conversation, zero the
-   * run's usage, clear its output and failure, and fire the first brain call.
-   * The `runId` is the run's identity, so a start for the run the State already
-   * holds, in any phase, is a repeat: it returns that State itself and no
-   * commands. That is what makes a retried or concurrent start request safe.
-   * Only a State with no run, or a different `runId`, starts a run.
-   */
-  readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
-  readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub<undefined>[];
-  readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
-  readonly toMachine: AgentToMachine<R, TC, D>;
-  /**
-   * A bare `reason` string still works and settles an untagged failure — the
-   * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
-   * instead to keep the `{ _tag, …payload }` beside that reason, which is what
-   * `onToolError` and any host code discriminating on `_tag` then read (#115).
-   */
-  readonly toolErr: AgentVerb1<R, TC, [callId: string, failure: string | ToolFailure, at: number], D>;
-  readonly toolOk: AgentVerb1<R, TC, [callId: string, result: R, at: number], D>;
-  readonly turn: AgentVerb1<R, TC, [result: AgentTurn, at: number], D>;
-}
 ```
 
 <a id="AgentLifecycleNote"></a>
@@ -961,24 +733,6 @@ type AgentTerminalFailure = AgentFailure | RunFailure
 type AgentTimerMsg = LlmTimerMsg
 ```
 
-<a id="AgentToMachine"></a>
-
-### `AgentToMachine`
-
-```ts
-type AgentToMachine<R, TC extends Cmd, D = never> = <Ctx = object, T extends AnyToolDef = never>(
-  opts?: {
-    readonly clock?: () => number;
-    readonly toolInterpret?: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx>;
-    readonly tools?: ToolRouter<T>;
-  },
-) => {
-  readonly interpret: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC>, deadline.Subs, Ctx & ToolsCtx<T>>;
-  readonly subscribe: Subscribe<AgentMachineMsg<R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
-}
-```
-
 <a id="agentTool"></a>
 
 ### `agentTool`
@@ -1133,21 +887,6 @@ interface CompactionOutputs extends Record<CompactionPurpose, unknown> {
 }
 ```
 
-<a id="CompactionPolicy"></a>
-
-### `CompactionPolicy`
-
-```ts
-interface CompactionPolicy<R, Msg = unknown> {
-  /** The messages the summarize call sends the agent's model. Omit → `[]`. */
-  readonly loadMessages?: MessageLoader<"$compact", Msg>;
-  /** Build the summarize call's prompt payload from the turns being folded. Omit → `null`. */
-  readonly payloadOf?: (conversation: Conversation<R>, folding: number) => unknown;
-  /** PURE trigger: how many OLDEST turns to fold (`0` = skip). No clock/RNG. */
-  readonly planCompaction: (conversation: Conversation<R>) => number;
-}
-```
-
 <a id="CompactionPurpose"></a>
 
 ### `CompactionPurpose`
@@ -1216,23 +955,6 @@ interface Conversation<R> {
   /** Model turns this run has produced, in order. */
   readonly turns: readonly AgentTurn[];
 }
-```
-
-<a id="createAgent"></a>
-
-### `createAgent`
-
-```ts
-function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfigCore<R, TC, Msg, D> & {
-    /**
-     * Summarize the oldest turns once the transcript grows. The agent runs the
-     * summarize call with its own `model`. Omit → the transcript is never
-     * compacted.
-     */
-    readonly compaction?: CompactionPolicy<R, Msg>;
-  } & DomainRequired<D, R>,
-): AgentKnob<R, TC, D>
 ```
 
 <a id="defineAgent"></a>
@@ -1810,27 +1532,6 @@ function isStreamingModel(model: (...args: never[]) => unknown): boolean
 function isTurnUsage(value: unknown): value is TurnUsage
 ```
 
-<a id="liftAgent"></a>
-
-### `liftAgent`
-
-```ts
-function liftAgent<S extends { agent: AgentState<R> }, R, C extends Cmd>(
-  state: S,
-  __namedParameters: readonly [AgentState<R>, readonly C[]],
-): readonly [S, readonly C[]]
-```
-
-<a id="Llm"></a>
-
-### `Llm`
-
-```ts
-interface Llm<Msg> {
-  withStructuredOutput<T>(schema: Schema<T>): { invoke(messages: readonly Msg[]): Promise<T> };
-}
-```
-
 <a id="LlmCall"></a>
 
 ### `LlmCall`
@@ -1917,36 +1618,12 @@ interface MediaReference {
 type MediaSource = ResolvedMediaSource | MediaReference
 ```
 
-<a id="mergeInterpret"></a>
-
-### `mergeInterpret`
-
-```ts
-function mergeInterpret<
-  M extends { _tag: string },
-  A extends Cmd,
-  B extends Cmd,
-  Ctx,
->(
-  a: Interpret<M, A, Ctx> | undefined,
-  b: Interpret<M, B, Ctx>,
-): Interpret<M, A | B, Ctx>
-```
-
 <a id="MessageContent"></a>
 
 ### `MessageContent`
 
 ```ts
 type MessageContent = string | readonly ContentPart[]
-```
-
-<a id="MessageLoader"></a>
-
-### `MessageLoader`
-
-```ts
-type MessageLoader<P extends string, Msg> = (call: LlmCall<P>) => Promise<readonly Msg[]>
 ```
 
 <a id="MissingAgentDomainError"></a>
@@ -1960,22 +1637,6 @@ class MissingAgentDomainError extends Error {
   readonly name: "MissingAgentDomainError";
   readonly runId: string | null;
 }
-```
-
-<a id="ModelFactory"></a>
-
-### `ModelFactory`
-
-```ts
-type ModelFactory<Msg> = (modelId: string | null) => Llm<Msg>
-```
-
-<a id="ModelPort"></a>
-
-### `ModelPort`
-
-```ts
-type ModelPort<Msg, T = unknown> = ModelFactory<Msg> | PlainModel<Msg, T>
 ```
 
 <a id="ModelStream"></a>
@@ -2006,22 +1667,6 @@ interface Nudge {
 
 ```ts
 function omitMedia(parts: readonly ContentPart[]): readonly ContentPart[]
-```
-
-<a id="PLAIN_MODEL_MISROUTE_REASON"></a>
-
-### `PLAIN_MODEL_MISROUTE_REASON`
-
-```ts
-const PLAIN_MODEL_MISROUTE_REASON: string
-```
-
-<a id="plainModel"></a>
-
-### `plainModel`
-
-```ts
-function plainModel<Msg, T>(fn: PlainModel<Msg, T>): ModelFactory<Msg>
 ```
 
 <a id="PlainModel"></a>

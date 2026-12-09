@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { Store } from "../index";
 import { memoryStore } from "../mem";
+import { createAgent } from "./create-agent";
 import {
   type AgentMessage,
   type AgentTurn,
   agentTurnSchema,
-  createAgent,
   type DefinedAgentEvent,
   type DefinedAgentState,
   defineAgent,

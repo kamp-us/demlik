@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import type { Interpret } from "../index";
 import { memoryStore } from "../mem";
 import { run } from "../promise";
+import { createAgent } from "./create-agent";
 import {
   AGENT_EVENT_TYPES,
   type AgentEvent,
@@ -10,7 +11,6 @@ import {
   type AgentTurn,
   agentBootMsg,
   agentEvents,
-  createAgent,
   type Schema,
   type ToolCall,
 } from "./index";

@@ -5,12 +5,12 @@ import { memoryStore } from "../mem";
 import { recorder, replayTrace } from "../persistence";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
+import { createAgent } from "./create-agent";
 import {
   type AgentDomain,
   type AgentDomainEvent,
   type AgentMessage,
   type AgentTurn,
-  createAgent,
   type DefinedAgentState,
   defineAgent,
   MissingAgentDomainError,

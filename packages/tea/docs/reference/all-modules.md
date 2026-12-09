@@ -7,7 +7,7 @@ discoverable here with a one-line gloss from their source barrel.
 | Subpath | Tier | Summary |
 | --- | --- | --- |
 | [`.`](./tea.md) | stable | TEA-faithful state machine substrate. |
-| [`./agent`](./agent.md) | experimental | THE headline Level-3 machine: a durable, crash-recoverable AI agent that drives the classic loop `llm → tools → fold → llm` until the model stops asking for tools. |
+| [`./agent`](./agent.md) | experimental | a durable, crash-recoverable AI agent that drives the loop `llm → tools → fold → llm` until the model stops asking for tools. |
 | [`./do`](./do.md) | stable | Durable Object adapter for `@demlik/tea`. |
 | [`./effect`](./effect.md) | stable | the Effect engine: `run` boots a machine with Effect handlers and sub runners, the caller's Layers and interruption on stop, and yields an Effect handle: the Promise engine's member names, with Effects that fail with `Stopped`, `StoreFailed` or a cell's declared failure where the Promise engine returns Promises. |
 | [`./jev`](./jev.md) | battery | ask TypeSafe **Jev** (System One) a map of typed questions and get a typed answer back under each name: the wire contract, the one Cmd that issues the call, and the batching composition over it. |

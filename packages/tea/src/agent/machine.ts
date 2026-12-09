@@ -8,17 +8,13 @@
  * `createAgent` factory that implements this surface) lives in `./index`.
  */
 
-import type { Cmd, Interpret, Machine, Subscribe } from "../index";
+import type { Cmd } from "../index";
 import type {
-  LlmCall,
   LlmFailMsg,
-  LlmOk,
   LlmRunCmd,
   LlmSucceedMsg,
   LlmTimerMsg,
 } from "../internal/llm-call";
-import type { deadline } from "../internal/resilience/deadline";
-import type { resilientCall } from "../internal/resilience/resilient-call";
 import { MsgType } from "../protocol";
 import type {
   AgentCompactErrMsg,
@@ -26,18 +22,11 @@ import type {
   AgentCompactRunCmd,
 } from "./compaction";
 import { endedStatus } from "./status-table";
-import type {
-  AnyToolDef,
-  ToolRouter,
-  ToolsCtx,
-  WiredToolCmd,
-  WiredToolMsg,
-} from "./tool";
+import type { AnyToolDef, ToolRouter, WiredToolMsg } from "./tool";
 import type {
   AgentEndedStatus,
   AgentLifecycleNote,
   AgentState,
-  AgentStateOf,
   AgentTurn,
   ToolFailure,
   TurnUsage,
@@ -67,142 +56,6 @@ export type AgentCmd<TC extends Cmd = Cmd> =
   | AgentLlmRunCmd
   | AgentCompactRunCmd
   | TC;
-
-/**
- * The `toMachine` signature. It returns a `Wired`: the machine and, beside it,
- * the merged `interpret` table and the `deadline` runner its one Sub needs — a
- * machine carries no handlers (#278, #279), so it is run as
- * `run(wired.machine, { ...wired, ctx })`. The agent wires its own brain and
- * `compact_run` cells; `clock` stamps the summarize settle (omit → `Date.now`).
- *
- * `tools` is a `toolRouter`: its handlers are merged in, its settled
- * `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into the
- * conversation, and its Cmds leave the `toolInterpret` obligation — a consumer
- * whose `toolOf` is the router's supplies no cell at all.
- * With no router (`T = never`) every type here reads exactly as before.
- */
-export type AgentToMachine<R, TC extends Cmd, D = never> = <
-  Ctx = object,
-  T extends AnyToolDef = never,
->(opts?: {
-  readonly tools?: ToolRouter<T>;
-  readonly toolInterpret?: Interpret<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    Exclude<TC, WiredToolCmd<T>>,
-    Ctx
-  >;
-  readonly clock?: () => number;
-}) => {
-  readonly machine: Machine<
-    AgentStateOf<R, D>,
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC>,
-    deadline.Subs,
-    Ctx & ToolsCtx<T>
-  >;
-  readonly interpret: Interpret<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC>,
-    Ctx & ToolsCtx<T>
-  >;
-  readonly subscribe: Subscribe<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    deadline.Subs,
-    Ctx & ToolsCtx<T>
-  >;
-};
-
-/**
- * The agent handle `createAgent` returns — the uniform verb contract every tea
- * composition exposes, plus the wired `toMachine` and `brainInterpret`, the
- * brain call's handler for a consumer wiring the verbs by hand. The model
- * message shape `Msg` does not appear on the handle's surface (it is internal to the
- * brain call's loader), so it is not a type parameter here — only `createAgent`
- * carries it, to thread the config's `loadMessages` / `model` ports.
- */
-export interface AgentKnob<R, TC extends Cmd, D = never> {
-  readonly init: () => AgentStateOf<R, D>;
-  /**
-   * Start the run `runId`: seed a fresh conversation, zero the
-   * run's usage, clear its output and failure, and fire the first brain call.
-   * The `runId` is the run's identity, so a start for the run the State already
-   * holds, in any phase, is a repeat: it returns that State itself and no
-   * commands. That is what makes a retried or concurrent start request safe.
-   * Only a State with no run, or a different `runId`, starts a run.
-   */
-  readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
-  readonly turn: AgentVerb1<R, TC, [result: AgentTurn, at: number], D>;
-  readonly toolOk: AgentVerb1<
-    R,
-    TC,
-    [callId: string, result: R, at: number],
-    D
-  >;
-  /**
-   * A bare `reason` string still works and settles an untagged failure — the
-   * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
-   * instead to keep the `{ _tag, …payload }` beside that reason, which is what
-   * `onToolError` and any host code discriminating on `_tag` then read (#115).
-   */
-  readonly toolErr: AgentVerb1<
-    R,
-    TC,
-    [callId: string, failure: string | ToolFailure, at: number],
-    D
-  >;
-  readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
-  readonly fail: AgentVerb1<R, TC, [msg: AgentLlmErrMsg, at: number], D>;
-  readonly compactOk: AgentVerb1<
-    R,
-    TC,
-    [key: string, msg: AgentCompactOkMsg, at: number],
-    D
-  >;
-  readonly compactErr: AgentVerb1<
-    R,
-    TC,
-    [key: string, msg: AgentCompactErrMsg, at: number],
-    D
-  >;
-  readonly onTimer: AgentVerb1<R, TC, [msg: AgentTimerMsg], D>;
-  readonly boot: AgentVerb1<R, TC, [at: number], D>;
-  /**
-   * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
-   * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
-   * `terminal`.
-   */
-  readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
-  readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
-  readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub[];
-  readonly toMachine: AgentToMachine<R, TC, D>;
-  /**
-   * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
-   * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
-   * `resilient_run_ok` / `resilient_run_err` Msg that `succeed` / `fail` fold
-   * (ADR 0021). List `AgentKnob`'s brain Cmd def in `cmds` when you hand-wire.
-   */
-  readonly brainInterpret: () => Interpret<
-    AgentLlmOkMsg | AgentLlmErrMsg,
-    AgentLlmRunCmd,
-    unknown
-  >;
-  /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
-  readonly brain: resilientCall.RunCmdDef<
-    LlmCall<"act">,
-    LlmOk<"act", { readonly act: AgentTurn }>
-  >;
-}
-
-/** A verb taking the state + `Args`, returning the agent's `[State, Cmd[]]` tuple. */
-type AgentVerb1<
-  R,
-  TC extends Cmd,
-  Args extends readonly unknown[],
-  D = never,
-> = (
-  s: AgentStateOf<R, D>,
-  ...args: Args
-) => readonly [AgentStateOf<R, D>, readonly AgentCmd<TC>[]];
 
 /** The brain-call SUCCESS settle Msg, inherited from `../llm-call`. */
 export type AgentLlmOkMsg = LlmSucceedMsg<"act", { readonly act: AgentTurn }>;
@@ -666,45 +519,4 @@ function projectOwn<R>(
     case MsgType.AgentBoot:
       break;
   }
-}
-
-/**
- * Join two `Interpret` dictionaries over DISJOINT Cmd subsets `A` and `B` (over
- * the same Msg union `M` and Ctx) into the full `Interpret<M, A | B, Ctx>`. The
- * agent uses it to merge the consumer's per-tool interpret (`A`) with
- * the agent-owned brain-call handler (`B = AgentLlmRunCmd`) into the wired
- * machine's single interpret table.
- *
- * The runtime result is exactly the spread of the two key-disjoint records. The
- * single `as` is a SOUND mapped-type identity, not a laundering cast: `Interpret`
- * is a homomorphic mapped type keyed by `Cmd["_tag"]`, so
- * `Interpret<M, A, Ctx> & Interpret<M, B, Ctx>` IS `Interpret<M, A | B, Ctx>`
- * (`(A | B)["_tag"] = A["_tag"] | B["_tag"]`). TypeScript does not reduce that
- * intersection of two GENERIC mapped types on its own, so the equality is
- * asserted ONCE here — preserving `M` and `Ctx` exactly — rather than smuggled
- * through `as unknown as Interpret<...>` at every wiring site. Pure.
- */
-export function mergeInterpret<
-  M extends { _tag: string },
-  A extends Cmd,
-  B extends Cmd,
-  Ctx,
->(
-  a: Interpret<M, A, Ctx> | undefined,
-  b: Interpret<M, B, Ctx>,
-): Interpret<M, A | B, Ctx> {
-  return { ...(a ?? {}), ...b } as Interpret<M, A | B, Ctx>;
-}
-
-/**
- * Lift an agent result `[slice, cmds]` into a host `[State, cmds]` where the slice
- * lives at `state.agent`. Convenience for a host that nests the agent slice
- * under a named field; the single-slice host uses the verbs' tuple directly.
- * PURE — a thin record rebuild, no clock / RNG.
- */
-export function liftAgent<S extends { agent: AgentState<R> }, R, C extends Cmd>(
-  state: S,
-  [slice, cmds]: readonly [AgentState<R>, readonly C[]],
-): readonly [S, readonly C[]] {
-  return [{ ...state, agent: slice }, cmds];
 }

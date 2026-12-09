@@ -11,9 +11,7 @@
 import type { Cmd } from "../index";
 import type { LlmCall, LlmErr, LlmOk, Schema } from "../internal/llm-call";
 import type { MsgType } from "../protocol";
-import type { MessageLoader } from "./model";
 import { schemaFromGuard } from "./schema";
-import type { Conversation } from "./types";
 
 /**
  * The reserved purpose the compaction round-trip runs under. Compaction
@@ -70,35 +68,6 @@ export const compactionSummarySchema: Schema<CompactionSummary> =
 export interface CompactionSummary {
   /** The model's summary of the folded-away (oldest) turns + their tool records. */
   readonly summary: string;
-}
-
-/**
- * The consumer's compaction policy. One PURE trigger; the agent runs the
- * summarize round-trip itself — its own model, under the reserved `$compact`
- * purpose, with the brain call's retry/backoff (design B1). The summary is the
- * content of the turn the model answers with.
- *
- *   - `planCompaction` — PURE: given the live conversation ABOUT to fire a brain
- *     call, return how many of the OLDEST turns to fold into a summary, or `0`
- *     to skip. No clock, no RNG → replay re-decides identically (design D). A
- *     char-length / turn-count / real deterministic-tokenizer heuristic all
- *     qualify. Returning `>= turns.length` is clamped to "fold all but keep the
- *     loop alive" by the trigger (it never folds the turn currently in flight).
- *   - `payloadOf` — build the per-call prompt payload the compaction
- *     `MessageLoader` reads (the turns being folded). Omit → `null` (the loader,
- *     if any, reads the conversation off the agent's own state). Opaque to the
- *     agent, exactly like the brain call's `payloadOf`.
- */
-export interface CompactionPolicy<R, Msg = unknown> {
-  /** PURE trigger: how many OLDEST turns to fold (`0` = skip). No clock/RNG. */
-  readonly planCompaction: (conversation: Conversation<R>) => number;
-  /** Build the summarize call's prompt payload from the turns being folded. Omit → `null`. */
-  readonly payloadOf?: (
-    conversation: Conversation<R>,
-    folding: number,
-  ) => unknown;
-  /** The messages the summarize call sends the agent's model. Omit → `[]`. */
-  readonly loadMessages?: MessageLoader<CompactionPurpose, Msg>;
 }
 
 /**

@@ -5,12 +5,12 @@ import { run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
+import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
   type AgentLlmOkMsg,
   type AgentTurn,
   agentEvents,
-  createAgent,
   isReservedToolName,
   type Schema,
   type ToolCall,

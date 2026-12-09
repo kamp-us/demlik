@@ -81,7 +81,7 @@ back without a model call; a fresh input needs a fresh instance name.
 The sections above use `defineAgent` and `agent.run`, which build and boot their
 own run. A Durable Object that holds the run itself, answers `/step` pulls from a
 driver and wakes on an alarm composes the pieces from `@demlik/tea/do` instead:
-a `createAgent` agent wired through `toMachine` and `createAgentHost`. That is a
+the same `defineAgent` agent's `agent.machine(input)` and `createAgentHost`. That is a
 different host with a different owner of boot, so use one host or the other for a
 run, never both. Each block below is a piece of that Durable Object.
 
@@ -100,7 +100,7 @@ yourself beside it, or the run boots twice.
 ```ts
 const host = createAgentHost({
   run,
-  buildMachine: () => agent.toMachine<object>({ toolInterpret }),
+  buildMachine: () => agent.machine(input),
   store: doStore(this.ctx.storage, parse),
   ctx: {},
   toSseFrame: () => null,
@@ -119,7 +119,7 @@ It reads each record through the schemas you give it for the State, the Msgs and
 the Cmds:
 
 ```ts
-const wired = agent.toMachine<object>({ toolInterpret });
+const wired = agent.machine(input);
 const store = eventSourcedStore(doJournal(this.ctx.storage), {
   state: agentState,
   message: agentMsg,
@@ -170,7 +170,7 @@ const host = createAgentHost({
       ...options,
       cancellation: { signal: stop.signal, cancel },
     }),
-  buildMachine: () => agent.toMachine<object>({ toolInterpret }),
+  buildMachine: () => agent.machine(input),
   store: doStore(this.ctx.storage, parse),
   ctx: {},
   toSseFrame: () => null,

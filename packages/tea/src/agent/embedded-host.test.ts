@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentEvents,
-  createAgent,
   type Schema,
   type ToolCall,
 } from "./index";

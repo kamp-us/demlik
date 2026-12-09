@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { memoryStore } from "../mem";
 import type { RetryPolicy } from "../retry-backoff";
+import { createAgent } from "./create-agent";
 import {
   type AgentDomain,
   type AgentDomainEvent,
@@ -20,7 +21,6 @@ import {
   type AgentLlmOkMsg,
   type AgentMessage,
   type AgentTurn,
-  createAgent,
   defineAgent,
   type LlmRunCmd,
   type Schema,

@@ -17,7 +17,7 @@ The port is `async (messages) => turn`. `messages` is the transcript tea
 rendered from the durable Model: the `instructions` as a `system` message, the
 run's input as a `user` message, then each earlier turn as an `assistant`
 message followed by one `tool` message per call it made. The turn you resolve
-is an `AgentTurn`, and four rules apply to it.
+is an `AgentTurn`, and three rules apply to it.
 
 **Return the tool calls in `toolCalls`.** Each entry is
 `{ callId, name, args }`: the id the provider minted, the tool's name (its
@@ -38,18 +38,6 @@ rest of the Model, so it must be JSON-serializable. A
 [compaction](https://github.com/kamp-us/demlik/blob/main/.decisions/0004-agent-context-compaction.md) fold summarises
 old turns into text and drops their `provider` with them. That is fine, because
 nothing replays a summarised turn.
-
-**Declare the function `async`.** tea's lower-level `ModelPort` accepts either
-this function or a factory `(modelId) => Llm`, and both are one-argument
-functions. The only runtime mark that tells them apart is the `AsyncFunction`
-tag an `async` declaration carries, and that tag is what tea's internal
-`asModelFactory` reads when it resolves the port. A plain function that returns
-a promise, such as `(m) => client.chat(m)`, is read as a factory. The run then fails with
-an `llm` failure whose reason is `PLAIN_MODEL_MISROUTE_REASON`. Declaring the
-function `async`, or wrapping the call in `async (m) => client.chat(m)`, fixes
-it. On `createAgent`, which takes the `ModelPort` directly, `plainModel(fn)` is
-the explicit route: it lifts a promise-returning function into the factory
-shape, so nothing depends on the tag.
 
 **Take a second parameter to stream.** The streaming form is
 `async (messages, { onChunk }) => turn`. `defineAgent` reads the function's

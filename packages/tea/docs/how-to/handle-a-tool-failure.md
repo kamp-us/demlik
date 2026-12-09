@@ -72,8 +72,8 @@ its spec declares `timeoutMs` or `retry`, [below](#bound-a-slow-tool-or-retry-a-
 `_tag` *is* one of your declared tags is passed through as that tag; anything
 else becomes `{ _tag: "thrown", message }`.
 
-The router's two are no tool's. `toolOf` is total — it never throws inside the
-reducer — so a call it cannot route rides its own Cmd and settles like any other
+The router's two are no tool's. Routing a call never throws inside the
+reducer, so a call it cannot route rides its own Cmd and settles like any other
 tool failure. Your reducer sees no special case.
 
 ## Bound a slow tool, or retry a flaky one

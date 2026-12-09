@@ -5,20 +5,20 @@ import type { Interpret } from "../index";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
+import { createAgent } from "./create-agent";
 import {
   type AgentLlmErrMsg,
   type AgentLlmOkMsg,
   type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  createAgent,
   type LlmErr,
   type LlmRunCmd,
-  PLAIN_MODEL_MISROUTE_REASON,
   type Schema,
   status,
   type ToolCall,
 } from "./index";
+import { PLAIN_MODEL_MISROUTE_REASON } from "./model";
 
 // ---------------------------------------------------------------------------
 // Fixtures — an agent whose brain call returns an AgentTurn. A fake model

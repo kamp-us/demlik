@@ -17,12 +17,12 @@
  * through `toMachine`, driven by a fresh in-memory store.
  */
 import { describe, expect, it } from "vitest";
-import {
-  type AgentMachineMsg,
-  type AgentState,
-  createAgent,
-  type Schema,
-  type ToolCall,
+import { createAgent } from "../agent/create-agent";
+import type {
+  AgentMachineMsg,
+  AgentState,
+  Schema,
+  ToolCall,
 } from "../agent/index";
 import type { Interpret, Store } from "../index";
 import { run } from "../promise";

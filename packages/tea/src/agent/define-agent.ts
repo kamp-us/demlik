@@ -22,14 +22,17 @@ import {
   isLoggedStore,
   type StoreAndOnError,
 } from "../runtime-types";
-import type { CompactionPolicy } from "./compaction";
 import {
   type ContentPart,
   type MediaSource,
   type MessageContent,
   omitMedia,
 } from "./content";
-import { createAgent } from "./index";
+import {
+  type AgentConfigCore,
+  type CompactionPolicy,
+  createAgent,
+} from "./create-agent";
 import {
   AGENT_EVENT_TYPES,
   type AgentCmd,
@@ -53,7 +56,6 @@ import {
   type WiredToolMsg,
 } from "./tool";
 import {
-  type AgentConfigCore,
   type AgentDomain,
   type AgentState,
   type AgentStateOf,
@@ -949,11 +951,12 @@ function overlaid<T extends AnyToolDef, D = never>(
 /**
  * The `ModelPort` `createAgent` is configured with, for either model shape.
  *
- * A plain model is passed through UNTOUCHED — same reference, same one-argument
- * call, so the arity that `isPlainModel` reads (and the misroute error a
- * non-`async` model earns) is exactly what it was before streaming existed. A
- * streaming model is wrapped in an `async` one-argument function that binds this
- * run's sink, which is what makes the sink per-run while `model` stays per-agent.
+ * Both are wrapped in an `async` one-argument function. `createAgent` also
+ * takes a model factory and tells the two apart by the `async` tag, and a
+ * `defineAgent` model is never a factory — so wrapping it means a function that
+ * returns a promise without being declared `async` still runs. A streaming
+ * model's wrapper binds this run's sink, which is what makes the sink per-run
+ * while `model` stays per-agent.
  *
  * The wrapper resolves whatever the streaming model resolves and adds nothing:
  * the turn still meets `agentTurnSchema` at the same seam, so the settled turn
@@ -964,7 +967,8 @@ function brainOf(
   onChunk: ((chunk: TurnChunk) => void) | undefined,
 ): PlainModel<AgentMessage, AgentTurn> {
   if (!isStreamingModel(model)) {
-    return model as PlainModel<AgentMessage, AgentTurn>;
+    const plain = model as PlainModel<AgentMessage, AgentTurn>;
+    return async (messages) => plain(messages);
   }
   const streaming = model as StreamingModel<AgentMessage, AgentTurn>;
   const stream: ModelStream = {

@@ -173,11 +173,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
         reachFor:
           "Type the Model a defined agent persists — what a `Store` reads and writes.",
       },
-      {
-        symbol: "createAgent",
-        reachFor:
-          "Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express.",
-      },
     ],
   },
   {

@@ -107,8 +107,7 @@ guides use are each defined in the [glossary](../glossary.md).
   step at a time, then all four on one agent, with a token budget on the way.
 - [Wrap one tool's interpret cell](./wrap-one-tool-cell.md) — use
   `defineAgent(cfg).with({ interpret })` to give one tool a behaviour the [lid](../glossary.md#lid) has
-  no option for — a queue, an audit log — without rebuilding the agent with
-  `createAgent`.
+  no option for — a queue, an audit log.
 - [Keep an agent's domain state in its Model](./keep-domain-state-in-the-model.md) —
   give `defineAgent` a `domain: { init, step }` that folds each settled turn,
   tool outcome, nudge and compaction into a slice `stopWhen` and

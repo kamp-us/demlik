@@ -23,12 +23,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { RetryPolicy } from "../retry-backoff";
-import {
-  type AgentTurn,
-  createAgent,
-  type ToolCall,
-  type ToolResilience,
-} from "./index";
+import { createAgent } from "./create-agent";
+import type { AgentTurn, ToolCall, ToolResilience } from "./index";
 
 /** The budget under test. Every instant below is chosen against this number. */
 const TIMEOUT_MS = 2_000;

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Interpret } from "../index";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
+import { type CompactionPolicy, createAgent } from "./create-agent";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,
@@ -11,10 +12,8 @@ import {
   type AgentMachineMsg,
   type AgentTurn,
   COMPACTION_PURPOSE,
-  type CompactionPolicy,
   type CompactionSummary,
   compactionSummarySchema,
-  createAgent,
   isCompactionSummary,
   type LlmErr,
   type LlmOk,

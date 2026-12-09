@@ -40,13 +40,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
+import { createAgent } from "../agent/create-agent";
 import {
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentBootMsg,
   agentCancelMsg,
-  createAgent,
   type Schema,
   status,
   type ToolCall,
