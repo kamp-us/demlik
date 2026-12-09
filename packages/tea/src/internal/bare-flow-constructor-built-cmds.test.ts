@@ -4,9 +4,8 @@
  * `src/internal/flow/`; the scanner and its reasoning live in
  * `./constructor-built-scan`, this file is the folder's expectation.
  *
- * None of them mints a Cmd of its own. `monitored-run` emits the snapshot Cmds
- * it inherits from `persistence/snapshot` (declared and proven there, #49), and
- * the rest emit only what the consumer's own hook builds — so the defined set
+ * None of them mints a Cmd of its own: they emit only what the consumer's own
+ * hook builds — so the defined set
  * below is empty, and the two literal checks still cover every file in the
  * folder.
  */

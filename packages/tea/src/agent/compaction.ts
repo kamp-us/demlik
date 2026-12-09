@@ -147,8 +147,7 @@ export type AgentCompactErrMsg = {
 };
 
 /**
- * The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`
- * — the exact twin of {@link SnapshotInterpret}.
+ * The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`.
  * Resolves on the `Compact` discriminant the compaction overload of
  * `createAgent` fixes:
  *

@@ -14,8 +14,6 @@
  * - `recorder` — capture a run as a `Trace` (plus breadcrumbs and
  *   attachments), sufficient to reproduce it.
  * - `row-store` — a fenced Store over one SQL row.
- * - `snapshot` — periodic state checkpoint to a host store, so a long-running
- *   machine resumes from its last checkpoint rather than from the top.
  * - `trace-replay` — feed a recorded `Trace` back through a machine and report
  *   where, if anywhere, the replay diverged.
  *
@@ -30,7 +28,6 @@ export {
   type RowStoreOptions,
   rowStore,
 } from "../internal/persistence/row-store";
-export * from "../internal/persistence/snapshot";
 export * from "../internal/persistence/trace-replay";
 
 import type * as JournalContract from "../internal/journal";

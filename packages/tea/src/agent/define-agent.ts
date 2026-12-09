@@ -178,8 +178,6 @@ export type DefinedAgentMsg<T extends AnyToolDef> =
 /**
  * The Cmd union a defined agent's machine emits — one interpret cell per member.
  *
- * Snapshotting is fixed OFF (the lid checkpoints through the run's `store`, not
- * the monitored-run cadence), so `snapshot_write` is out of the union.
  * Compaction is fixed ON, which is the SUPERSET of the two machines
  * `defineAgent` builds: with the knob set the `compact_run` cell is the one the
  * lid wires, and without it the reducer provably emits no such Cmd, so the
@@ -191,7 +189,6 @@ export type DefinedAgentMsg<T extends AnyToolDef> =
 export type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<
   LidPurpose,
   ToolCmd<T>,
-  false,
   true
 >;
 

@@ -21,7 +21,7 @@ These are the ones to read first:
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 | [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (161)
+## Exports (158)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -35,8 +35,8 @@ These are the ones to read first:
 | [`AgentCompactionConfig`](#AgentCompactionConfig) | Type | experimental | The compaction discriminant, shaped exactly like AgentSnapshotConfig. |
 | [`AgentCompactOkMsg`](#AgentCompactOkMsg) | Type | experimental | The compaction round-trip success settle Msg — carries the parsed CompactionSummary. |
 | [`AgentCompactRunCmd`](#AgentCompactRunCmd) | Type | experimental | The "summarize the oldest N turns" effect Cmd — the compaction round-trip's carrier. |
-| [`AgentConfig`](#AgentConfig) | Type | experimental | The agent configuration — the core seams intersected with the snapshotting discriminant (`AgentSnapshotConfig`). |
-| [`AgentConfigCore`](#AgentConfigCore) | Interface | experimental | The core (non-snapshot, non-compaction) agent configuration. |
+| [`AgentConfig`](#AgentConfig) | Type | experimental | The agent configuration — the core seams intersected with the compaction discriminant (`AgentCompactionConfig`). |
+| [`AgentConfigCore`](#AgentConfigCore) | Interface | experimental | The core (non-compaction) agent configuration. |
 | [`AgentDomain`](#AgentDomain) | Interface | experimental | The host's own domain state, kept in the agent's Model under `domain` and updated by one pure fold over AgentDomainEvents. |
 | [`AgentDomainEvent`](#AgentDomainEvent) | Type | experimental | One transcript event the kernel just settled, handed to AgentDomain.step. |
 | [`AgentEndedStatus`](#AgentEndedStatus) | Type | experimental | The three AgentStatus arms a run can end on — what `RunDone` carries. |
@@ -53,7 +53,6 @@ These are the ones to read first:
 | [`AgentMessage`](#AgentMessage) | Type | experimental | One message a `defineAgent` `model` receives. |
 | [`AgentPrompt`](#AgentPrompt) | Interface | experimental | The brain-call payload `defineAgent` builds from the durable state — everything `messagesOf` renders, so the prompt is a pure function of the Model and the resilient slice carries exactly what was sent. |
 | [`AgentRetention`](#AgentRetention) | Interface | experimental | The pure projections from a settled event to what the agent keeps of it, for a domain slice that already owns part of that event. |
-| [`AgentSnapshotConfig`](#AgentSnapshotConfig) | Type | experimental | The snapshotting discriminant. |
 | [`AgentState`](#AgentState) | Interface | experimental | The agent slice — every composed wrapper's slice plus the loop's conversation and the agent-specific failure annotation. |
 | [`AgentStateOf`](#AgentStateOf) | Type | experimental | The agent's Model with its domain slice: AgentState when no domain is configured (`D = never`), and AgentState plus `domain: D` otherwise. |
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
@@ -68,7 +67,7 @@ These are the ones to read first:
 | [`AnyToolDef`](#AnyToolDef) | Type | experimental | The declaration-erased view the router reads. |
 | [`Awaiting`](#Awaiting) | Type | experimental | Whether the agentic stage is waiting on the model (`llm`), on tools (`tools`), or on a compaction round-trip (`compacting`). |
 | [`ChildFailureReason`](#ChildFailureReason) | Type | experimental | Why a child run ended `failed` — the reason `status()` reports for it. |
-| [`CompactInterpret`](#CompactInterpret) | Type | experimental | The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret` — the exact twin of SnapshotInterpret. |
+| [`CompactInterpret`](#CompactInterpret) | Type | experimental | The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`. |
 | [`COMPACTION_PURPOSE`](#COMPACTION_PURPOSE) | Variable | experimental | The reserved compaction purpose's value — the single in-flight summarize call's key. |
 | [`CompactionOutputs`](#CompactionOutputs) | Interface | experimental | The purpose→output map for the compaction LLM call — the single reserved `$compact` purpose mapping to a CompactionSummary. |
 | [`CompactionPolicy`](#CompactionPolicy) | Interface | experimental | The consumer's compaction policy. |
@@ -126,7 +125,6 @@ These are the ones to read first:
 | [`ModelFactory`](#ModelFactory) | Type | experimental | The model factory — the first DI port. |
 | [`ModelPort`](#ModelPort) | Type | experimental | Either model port. |
 | [`ModelStream`](#ModelStream) | Interface | experimental | The side channel a StreamingModel writes its deltas to — the second argument of the streaming port. |
-| [`MonitoredRunCmd`](#MonitoredRunCmd) | Type | experimental | The checkpoint-write Cmd, generic over the consumer's checkpoint value `V`. |
 | [`Nudge`](#Nudge) | Interface | experimental | Feedback answering the empty model turn at index `turn` in the conversation. |
 | [`omitMedia`](#omitMedia) | Function | experimental | The parts with every image and file replaced by a text placeholder — what a summarizer is handed, since the summary is text and cannot carry the pixels forward. |
 | [`PLAIN_MODEL_MISROUTE_REASON`](#PLAIN_MODEL_MISROUTE_REASON) | Variable | experimental | The reason an `LlmErr` carries when a sync promise-returning function was passed as `model` bare — the one runtime shape neither port can own. |
@@ -139,7 +137,6 @@ These are the ones to read first:
 | [`resolveMediaParts`](#resolveMediaParts) | Function | experimental | Resolve references at the model boundary using the host's blob reader. |
 | [`RunFailure`](#RunFailure) | Type | experimental | Why a run terminated as `failed`. |
 | [`Schema`](#Schema) | Interface | experimental | The minimal structured-output schema contract: `parse(unknown) => T`, the zod-style call `decode` uses to validate the model's output before it settles `resilient_run_ok`. |
-| [`SnapshotInterpret`](#SnapshotInterpret) | Type | experimental | The CONFIG-DERIVED snapshot obligation on `toMachine`'s `toolInterpret`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
 | [`StreamingModel`](#StreamingModel) | Type | experimental | The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`. |
 | [`TaggedFailure`](#TaggedFailure) | Type | experimental | The failure arm typed against a KNOWN tag union — `{ kind, reason }` beside each arm of `E`, distributed, so a `switch` on `_tag` narrows the payload and an unhandled tag is a compile error. |
@@ -240,16 +237,7 @@ type AgentCancelMsg = {
 ### `AgentCmd`
 
 ```ts
-type AgentCmd<
-  P extends string,
-  TC extends Cmd = Cmd,
-  Snap extends boolean = true,
-  Compact extends boolean = true,
-> =
-  | AgentLlmRunCmd<P>
-  | (Snap extends true ? MonitoredRunCmd<unknown> : never)
-  | (Compact extends true ? AgentCompactRunCmd : never)
-  | TC
+type AgentCmd<P extends string, TC extends Cmd = Cmd, Compact extends boolean = true> = AgentLlmRunCmd<P> | (Compact extends true ? AgentCompactRunCmd : never) | TC
 ```
 
 <a id="AgentCompactErrMsg"></a>
@@ -314,7 +302,7 @@ type AgentConfig<
   TC extends Cmd = Cmd,
   Msg = unknown,
   D = never,
-> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> & AgentSnapshotConfig & AgentCompactionConfig<R, Msg>
+> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> & AgentCompactionConfig<R, Msg>
 ```
 
 <a id="AgentConfigCore"></a>
@@ -637,7 +625,6 @@ interface AgentKnob<
   O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
-  Snap extends boolean,
   Compact extends boolean,
   D = never,
 > {
@@ -678,7 +665,7 @@ interface AgentKnob<
   readonly start: AgentVerb1<Stage, P, O, R, TC, [runId: string, at: number], D>;
   readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly deadline.Sub<undefined>[];
   readonly succeed: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmOkMsg<P, O>, at: number], D>;
-  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Snap, Compact, D>;
+  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Compact, D>;
   /**
    * A bare `reason` string still works and settles an untagged failure — the
    * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
@@ -847,14 +834,6 @@ interface AgentRetention<R> {
     },
   ) => unknown;
 }
-```
-
-<a id="AgentSnapshotConfig"></a>
-
-### `AgentSnapshotConfig`
-
-```ts
-type AgentSnapshotConfig = { readonly snapshotEvery?: never } | { readonly snapshotEvery: number }
 ```
 
 <a id="AgentState"></a>
@@ -1038,17 +1017,16 @@ type AgentToMachine<
   O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
-  Snap extends boolean,
   Compact extends boolean,
   D = never,
 > = <Ctx = object, T extends AnyToolDef = never>(
   opts?: {
-    readonly toolInterpret?: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx> & SnapshotInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Snap, Ctx> & CompactInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Compact, Ctx>;
+    readonly toolInterpret?: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx> & CompactInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Compact, Ctx>;
     readonly tools?: ToolRouter<T>;
   },
 ) => {
-  readonly interpret: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Snap, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly interpret: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Compact>, Ctx & ToolsCtx<T>>;
+  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
   readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
 }
 ```
@@ -1316,9 +1294,8 @@ function createAgent<
 >(
   config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & {
     readonly compaction: CompactionPolicy<R, Msg>;
-    readonly snapshotEvery: number;
   },
-): AgentKnob<Stage, P, O, R, TC, true, true, D>
+): AgentKnob<Stage, P, O, R, TC, true, D>
 function createAgent<
   Stage,
   P extends string,
@@ -1328,39 +1305,8 @@ function createAgent<
   Msg = unknown,
   D = never,
 >(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & {
-    readonly compaction?: undefined;
-    readonly snapshotEvery: number;
-  },
-): AgentKnob<Stage, P, O, R, TC, true, false, D>
-function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & {
-    readonly compaction: CompactionPolicy<R, Msg>;
-    readonly snapshotEvery?: undefined;
-  },
-): AgentKnob<Stage, P, O, R, TC, false, true, D>
-function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & {
-    readonly compaction?: undefined;
-    readonly snapshotEvery?: undefined;
-  },
-): AgentKnob<Stage, P, O, R, TC, false, false, D>
+  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & { readonly compaction?: undefined },
+): AgentKnob<Stage, P, O, R, TC, false, D>
 ```
 
 <a id="defineAgent"></a>
@@ -1662,7 +1608,7 @@ interface DefinedAgent<T extends AnyToolDef, D = never> {
 ### `DefinedAgentCmd`
 
 ```ts
-type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<LidPurpose, ToolCmd<T>, false, true>
+type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<LidPurpose, ToolCmd<T>, true>
 ```
 
 <a id="DefinedAgentCtx"></a>
@@ -2132,14 +2078,6 @@ interface ModelStream {
 }
 ```
 
-<a id="MonitoredRunCmd"></a>
-
-### `MonitoredRunCmd`
-
-```ts
-type MonitoredRunCmd<V> = SnapshotWriteCmd<V>
-```
-
 <a id="Nudge"></a>
 
 ### `Nudge`
@@ -2205,11 +2143,7 @@ function renderPrompt(
 ### `ReservedToolName`
 
 ```ts
-type ReservedToolName =
-  | MsgTypeValue
-  | SettlePrefixOf<MsgTypeValue>
-  | typeof REJECTED_TYPE
-  | typeof SNAPSHOT_WRITE_TYPE
+type ReservedToolName = MsgTypeValue | SettlePrefixOf<MsgTypeValue> | typeof REJECTED_TYPE
 ```
 
 <a id="ResolvedContentPart"></a>
@@ -2274,14 +2208,6 @@ interface Schema<T> {
   /** Validate + narrow `value` to `T`, or throw on mismatch (the zod contract). */
   parse(value: unknown): T;
 }
-```
-
-<a id="SnapshotInterpret"></a>
-
-### `SnapshotInterpret`
-
-```ts
-type SnapshotInterpret<M extends { _tag: string }, Snap extends boolean, Ctx> = Snap extends true ? Interpret<M, MonitoredRunCmd<unknown>, Ctx> : { readonly snapshot_write?: never }
 ```
 
 <a id="status"></a>

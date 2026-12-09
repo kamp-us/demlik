@@ -32,13 +32,12 @@ Call `await journalConformance(make, { records: 10000, now: () => performance.no
 
 A fenced driver returned by `open()` exposes `fenced: true` and `appendFenced`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose `writePoints` returns no point gets K3 `failed` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.
 
-## Exports (39)
+## Exports (27)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
 | [`breadcrumbsFromTrace`](#breadcrumbsFromTrace) | Function | battery | Project a Trace's recorded msgs into Sentry-shaped breadcrumbs — a human-readable timeline of "what happened before the crash". |
 | [`BreadcrumbsOptions`](#BreadcrumbsOptions) | Interface | battery | Options for breadcrumbsFromTrace. |
-| [`createSnapshot`](#createSnapshot) | Function | battery | Create a snapshot knob from a `SnapshotConfig`. |
 | [`deepEqual`](#deepEqual) | Function | battery | Order-insensitive structural deep-equality — the comparator the record/replay lane owns, exposed so callers reuse it rather than adding a third deep-compare. |
 | [`EncodedRecord`](#EncodedRecord) | Type | experimental | Opaque well-formed Unicode text preserved exactly by a driver. |
 | [`eventSourcedStore`](#eventSourcedStore) | Function | experimental | Plain journal-backed stores require one active writer per stream throughout the loaded activation; concurrent plain writers can corrupt history. |
@@ -59,17 +58,6 @@ A fenced driver returned by `open()` exposes `fenced: true` and `appendFenced`; 
 | [`RowPort`](#RowPort) | Interface | experimental | One SQL row, bound by the host to its table and row id (and, when the save must be part of the host's transaction, to that transaction's connection). |
 | [`rowStore`](#rowStore) | Function | experimental | A fenced `Store` whose storage is one SQL row: the State lives in the row's own columns, and the fence is the row's revision. |
 | [`RowStoreOptions`](#RowStoreOptions) | Interface | experimental | The host's side of the boundary for rowStore. |
-| [`SnapshotConfig`](#SnapshotConfig) | Interface | battery | The snapshot knob. |
-| [`SnapshotFailedMsg`](#SnapshotFailedMsg) | Type | battery | The Msg the engine mints when a write fails. |
-| [`SnapshotKnob`](#SnapshotKnob) | Interface | battery | The bundle `createSnapshot` returns: plain functions plus the two Cmd defs to list in `cmds`. |
-| [`SnapshotLoadCmd`](#SnapshotLoadCmd) | Type | battery | The Cmd `requestLoad` emits to read the checkpoint saved under `key`. |
-| [`snapshotLoadDef`](#snapshotLoadDef) | Function | battery | The checkpoint-READ Cmd a `requestLoad` decision emits — the recovery half of the module. |
-| [`SnapshotLoadedMsg`](#SnapshotLoadedMsg) | Type | battery | The Msg the engine mints when a read resolves. |
-| [`SnapshotLoadFailedMsg`](#SnapshotLoadFailedMsg) | Type | battery | The Msg the engine mints when a read fails. |
-| [`SnapshotSavedMsg`](#SnapshotSavedMsg) | Type | battery | The Msg the engine mints when a write lands. |
-| [`SnapshotState`](#SnapshotState) | Interface | battery | The snapshot bookkeeping slice. |
-| [`SnapshotWriteCmd`](#SnapshotWriteCmd) | Type | battery | The Cmd a snapshot decision emits to write a checkpoint: `payload` under `key`, at sequence `seq`. |
-| [`snapshotWriteDef`](#snapshotWriteDef) | Function | battery | The checkpoint-write Cmd a `record` / `force` decision emits. |
 | [`Trace`](#Trace) | Interface | battery | A recorded run, sufficient to reproduce it via `../trace-replay`. |
 | [`traceAttachment`](#traceAttachment) | Function | battery | Serialize a Trace into a Sentry-shaped attachment so a crash event carries the full, replayable run. |
 | [`TraceAttachment`](#TraceAttachment) | Interface | battery | A Sentry-shaped attachment carrying the full Trace as JSONL. |
@@ -110,14 +98,6 @@ interface BreadcrumbsOptions<M> {
    */
   readonly serialize?: (msg: M) => string;
 }
-```
-
-<a id="createSnapshot"></a>
-
-### `createSnapshot`
-
-```ts
-function createSnapshot<V>(config: SnapshotConfig): SnapshotKnob<V>
 ```
 
 <a id="deepEqual"></a>
@@ -548,216 +528,6 @@ interface RowStoreOptions<S> {
   /** The row's columns to `S`, or `refuse(reason)` for a row it cannot read. It never answers `null`: the row exists, and absence is decided only by `read` returning no row. It is never called with `null`, and it must not throw. */
   readonly parse: (row: unknown) => Refusal | S;
 }
-```
-
-<a id="SnapshotConfig"></a>
-
-### `SnapshotConfig`
-
-```ts
-interface SnapshotConfig {
-  /**
-   * Write a checkpoint once this many progress units have accumulated since the
-   * last write. `every: 1` checkpoints on every `record`; a value `<= 0` is
-   * treated as `1` (every progress unit triggers a write) — a non-positive
-   * cadence has no other sensible meaning, and clamping keeps `record` from
-   * never checkpointing on a misconfigured `0`.
-   */
-  readonly every: number;
-  /** Store key the rolling checkpoint is written under. Defaults to `"@@snapshot"`. */
-  readonly key?: string;
-}
-```
-
-<a id="SnapshotFailedMsg"></a>
-
-### `SnapshotFailedMsg`
-
-```ts
-type SnapshotFailedMsg<V = unknown> = SettledErr<"snapshot_write", SnapshotWriteCmd<V>, TaggedError<"snapshot_write_failed">>
-```
-
-<a id="SnapshotKnob"></a>
-
-### `SnapshotKnob`
-
-```ts
-interface SnapshotKnob<V> {
-  /** The `snapshot_load` Cmd def — list it in the machine's `cmds`. */
-  readonly load: CmdDef<"snapshot_load">;
-  /** The `snapshot_write` Cmd def — list it in the machine's `cmds`. */
-  readonly write: CmdDef<"snapshot_write">;
-  /**
-   * Resume after a reload. PURE. Resets `sinceLast` to 0 because any
-   * un-checkpointed progress accumulated before the crash is moot — recovery
-   * resumes from the last DURABLE checkpoint, so the cadence counter starts
-   * fresh from there. `seq` / `lastSavedSeq` / `lastSavedAt` are preserved
-   * (they describe what is durable, which a reload does not change). A pure
-   * restored `init` may use this to return resume State and Cmds. A host `boot`
-   * Msg after `run(...)` is an optional protocol; Subs are already open then.
-   *
-   * Returns the reducer-cell shape `readonly [SnapshotState, readonly Cmd[]]`
-   * (with `Cmd.none` — a resume emits nothing) so it drops straight into a
-   * `snapshot_load_ok` cell.
-   */
-  boot(state: SnapshotState): readonly [SnapshotState, readonly Cmd[]];
-  /**
-   * Record a confirmed durable write. PURE. Advances `lastSavedSeq` /
-   * `lastSavedAt` to the acknowledged write's `seq` / `at`, but only forward:
-   * an out-of-order acknowledgement of an OLDER `seq` (a slow write landing
-   * after a newer one) is ignored, so the confirmed watermark is monotonic.
-   * Fold the `snapshot_write_ok` Msg here.
-   *
-   * Returns the reducer-cell shape `readonly [SnapshotState, readonly Cmd[]]`
-   * (with `Cmd.none` — an ack emits nothing) for uniformity with every sibling
-   * knob, so it drops straight into a `snapshot_write_ok` cell.
-   */
-  confirm(
-    state: SnapshotState,
-    msg: SnapshotSavedMsg<V>,
-  ): readonly [SnapshotState, readonly Cmd[]];
-  /**
-   * Force a checkpoint regardless of the cadence counter. PURE. Always bumps
-   * `seq`, resets `sinceLast`, and emits the write Cmd. Use on a phase boundary
-   * the cadence would otherwise miss — e.g. "the run just finished, checkpoint
-   * the terminal state now" — so the last durable checkpoint is the final state,
-   * not whatever the modulo happened to land on.
-   */
-  force(
-    state: SnapshotState,
-    payload: V,
-    at: number,
-  ): readonly [SnapshotState, readonly CmdValue<"snapshot_write", {
-    readonly at: number;
-    readonly key: string;
-    readonly payload: V;
-    readonly seq: number;
-  }, undefined, {
-    readonly [detail: string]: unknown;
-    readonly _tag: "snapshot_write_failed";
-  }>[]];
-  /** The initial slice — zero progress, no checkpoint emitted or confirmed yet. */
-  init(): SnapshotState;
-  /**
-   * Account one unit of progress. PURE. Increments `sinceLast`; once the
-   * accumulated count reaches the configured cadence, DECIDES to checkpoint:
-   * resets `sinceLast` to 0, bumps `seq`, and emits a single `snapshot_write`
-   * Cmd carrying `payload` + `key` + the new `seq` + `at`. Below the cadence it
-   * returns the bumped slice and NO Cmd.
-   *
-   * `payload` is the checkpoint value to persist (the consumer's domain state);
-   * `at` is the caller-stamped time the progress occurred (epoch ms) — injected,
-   * never read from the clock here.
-   */
-  record(
-    state: SnapshotState,
-    payload: V,
-    at: number,
-  ): readonly [SnapshotState, readonly CmdValue<"snapshot_write", {
-    readonly at: number;
-    readonly key: string;
-    readonly payload: V;
-    readonly seq: number;
-  }, undefined, {
-    readonly [detail: string]: unknown;
-    readonly _tag: "snapshot_write_failed";
-  }>[]];
-  /**
-   * Ask the store for the durable checkpoint. PURE. Emits a single
-   * `snapshot_load` Cmd carrying the configured `key`; returns the slice
-   * UNCHANGED (a read decides nothing about the cadence bookkeeping — only the
-   * later `snapshot_load_ok` fold, via `boot`, touches the slice). This is the
-   * entry point of the recovery loop: call from pure restored `init` to return
-   * resume State and the load Cmd, or from an optional host `boot` Msg after
-   * `run(...)`, when Subs are already open.
-   */
-  requestLoad(
-    state: SnapshotState,
-  ): readonly [SnapshotState, readonly CmdValue<"snapshot_load", { readonly key: string }, V | null, {
-    readonly [detail: string]: unknown;
-    readonly _tag: "snapshot_load_failed";
-  }>[]];
-}
-```
-
-<a id="SnapshotLoadCmd"></a>
-
-### `SnapshotLoadCmd`
-
-```ts
-type SnapshotLoadCmd<V = unknown> = CmdOf<ReturnType<typeof snapshotLoadDef>>
-```
-
-<a id="snapshotLoadDef"></a>
-
-### `snapshotLoadDef`
-
-```ts
-function snapshotLoadDef<V>(): CmdDef<"snapshot_load", { readonly key: string }, V | null, {
-  readonly [detail: string]: unknown;
-  readonly _tag: "snapshot_load_failed";
-}>
-```
-
-<a id="SnapshotLoadedMsg"></a>
-
-### `SnapshotLoadedMsg`
-
-```ts
-type SnapshotLoadedMsg<V> = SettledOk<"snapshot_load", SnapshotLoadCmd<V>, V | null>
-```
-
-<a id="SnapshotLoadFailedMsg"></a>
-
-### `SnapshotLoadFailedMsg`
-
-```ts
-type SnapshotLoadFailedMsg<V = unknown> = SettledErr<"snapshot_load", SnapshotLoadCmd<V>, TaggedError<"snapshot_load_failed">>
-```
-
-<a id="SnapshotSavedMsg"></a>
-
-### `SnapshotSavedMsg`
-
-```ts
-type SnapshotSavedMsg<V = unknown> = SettledOk<"snapshot_write", SnapshotWriteCmd<V>, undefined>
-```
-
-<a id="SnapshotState"></a>
-
-### `SnapshotState`
-
-```ts
-interface SnapshotState {
-  readonly lastSavedAt: number | null;
-  readonly lastSavedSeq: number | null;
-  readonly seq: number;
-  readonly sinceLast: number;
-}
-```
-
-<a id="SnapshotWriteCmd"></a>
-
-### `SnapshotWriteCmd`
-
-```ts
-type SnapshotWriteCmd<V> = CmdOf<ReturnType<typeof snapshotWriteDef>>
-```
-
-<a id="snapshotWriteDef"></a>
-
-### `snapshotWriteDef`
-
-```ts
-function snapshotWriteDef<V>(): CmdDef<"snapshot_write", {
-  readonly at: number;
-  readonly key: string;
-  readonly payload: V;
-  readonly seq: number;
-}, undefined, {
-  readonly [detail: string]: unknown;
-  readonly _tag: "snapshot_write_failed";
-}>
 ```
 
 <a id="Trace"></a>

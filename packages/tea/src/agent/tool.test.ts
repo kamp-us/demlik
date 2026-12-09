@@ -199,7 +199,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
   it("the interpret keys `toMachine` merges under are reserved too", () => {
     expect(declare("compact_run")).toThrow(/is reserved/);
     expect(declare("resilient_run")).toThrow(/is reserved/);
-    expect(declare("snapshot_write")).toThrow(/is reserved/);
   });
 
   it("a name beside the reserved ones still constructs", () => {
@@ -214,7 +213,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
       if (prefix !== undefined) expect(isReservedToolName(prefix)).toBe(true);
     }
     expect(isReservedToolName("tool_rejected")).toBe(true);
-    expect(isReservedToolName("snapshot_write")).toBe(true);
     expect(isReservedToolName("search")).toBe(false);
   });
 });

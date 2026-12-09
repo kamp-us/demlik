@@ -95,7 +95,7 @@
  *     retry: defaultRetryPolicy,
  *     loadMessages,
  *   });
- *   // The consumer supplies the per-tool (+ snapshot) interpret; the agent owns
+ *   // The consumer supplies the per-tool interpret; the agent owns
  *   // the brain interpret and merges them in `toMachine`.
  *   const wired = agent.toMachine({ toolInterpret });
  *   const runtime = run(wired.machine, { ...wired, ctx, store });
@@ -110,10 +110,7 @@ import {
   type Subscribe,
 } from "../index";
 import { createFanOut, initFanOut } from "../internal/flow/fan-out";
-import {
-  createMonitoredRun,
-  type MonitoredRunCmd,
-} from "../internal/flow/monitored-run";
+import { createMonitoredRun } from "../internal/flow/monitored-run";
 import {
   createLlmCall,
   type LlmCall,
@@ -159,7 +156,6 @@ import {
   type AgentMachineMsg,
   type AgentTimerMsg,
   mergeInterpret,
-  type SnapshotInterpret,
 } from "./machine";
 import { brainHandler } from "./model";
 import { isMidRun, isSettled, requireAwaiting } from "./status-table";
@@ -218,21 +214,18 @@ export * from "./types";
  * which is the layer to reach for only once `defineAgent` cannot express the run
  * you want — a newcomer starts there, not here.
  *
- * Pass `snapshotEvery` to have the run persist itself every N steps, and
- * `compaction` to have long conversations summarized as they grow; each one you
- * pass obliges you to supply the matching handler at `toMachine`, and each one
- * you omit forbids it. `rng` is the determinism seam for the retry backoff —
+ * Pass `compaction` to have long conversations summarized as they grow; passing
+ * it obliges you to supply the matching handler at `toMachine`, and omitting it
+ * forbids it. `rng` is the determinism seam for the retry backoff —
  * pass a fixed `() => 0` to pin it in tests; omit for `Math.random`.
  *
- * The four overloads exist because the two obligations are derived
- * from the `config` VALUE, never inferred. `{ snapshotEvery: number }` REQUIRES
- * the `snapshot_write` cell, `{ snapshotEvery?: never }` FORBIDS it; `{ compaction:
- * policy }` REQUIRES the `compact_run` cell, `{ compaction?: never }` FORBIDS it.
- * They enumerate the snapshot × compaction grid: overload resolution
- * reads the two fields off `config`, so the right `Snap`/`Compact` pair is fixed
- * even when the call site passes explicit type arguments (TS does not infer
- * trailing type params — a `Cfg`-inference scheme would silently fall back to OFF
- * at every explicit-type-arg call site). The overloads fix both concretely.
+ * The two overloads exist because the obligation is derived from the `config`
+ * VALUE, never inferred. `{ compaction: policy }` REQUIRES the `compact_run`
+ * cell, `{ compaction?: never }` FORBIDS it. Overload resolution reads the field
+ * off `config`, so the right `Compact` is fixed even when the call site passes
+ * explicit type arguments (TS does not infer trailing type params — a
+ * `Cfg`-inference scheme would silently fall back to OFF at every
+ * explicit-type-arg call site).
  */
 export function createAgent<
   Stage,
@@ -245,10 +238,9 @@ export function createAgent<
 >(
   config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
     DomainRequired<D, R> & {
-      readonly snapshotEvery: number;
       readonly compaction: CompactionPolicy<R, Msg>;
     },
-): AgentKnob<Stage, P, O, R, TC, true, true, D>;
+): AgentKnob<Stage, P, O, R, TC, true, D>;
 export function createAgent<
   Stage,
   P extends string,
@@ -260,40 +252,9 @@ export function createAgent<
 >(
   config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
     DomainRequired<D, R> & {
-      readonly snapshotEvery: number;
       readonly compaction?: never;
     },
-): AgentKnob<Stage, P, O, R, TC, true, false, D>;
-export function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
-    DomainRequired<D, R> & {
-      readonly snapshotEvery?: never;
-      readonly compaction: CompactionPolicy<R, Msg>;
-    },
-): AgentKnob<Stage, P, O, R, TC, false, true, D>;
-export function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
-    DomainRequired<D, R> & {
-      readonly snapshotEvery?: never;
-      readonly compaction?: never;
-    },
-): AgentKnob<Stage, P, O, R, TC, false, false, D>;
+): AgentKnob<Stage, P, O, R, TC, false, D>;
 export function createAgent<
   Stage,
   P extends string,
@@ -304,17 +265,14 @@ export function createAgent<
   D = never,
 >(
   config: AgentConfig<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R>,
-): AgentKnob<Stage, P, O, R, TC, boolean, boolean, D> {
+): AgentKnob<Stage, P, O, R, TC, boolean, D> {
   const rng = config.rng ?? Math.random;
   // ---- The three composed sub-knobs --------------------------------------
 
-  const run = createMonitoredRun<Stage, unknown>({
+  const run = createMonitoredRun<Stage>({
     ...(config.stages !== undefined ? { stages: config.stages } : {}),
     ...(config.deadlineMs !== undefined
       ? { deadlineMs: config.deadlineMs }
-      : {}),
-    ...(config.snapshotEvery !== undefined
-      ? { snapshotEvery: config.snapshotEvery }
       : {}),
   });
 
@@ -697,7 +655,7 @@ export function createAgent<
       awaiting: { kind: "tools", batchTurn: withTurn.turns.length - 1 },
     };
     // An advance of the loop is progress — bump the monitored-run watchdog.
-    const [runSlice] = run.progress(s.run, undefined, at);
+    const [runSlice] = run.progress(s.run, at);
     const [toolResilience, launchCmds, launched] = armLaunch(
       s,
       [],
@@ -736,12 +694,7 @@ export function createAgent<
     terminatingTurn: AgentTurn,
     at: number,
   ): readonly [State, readonly AgentCmd<P, TC>[]] {
-    const [runSlice, runCmds] = run.advance(
-      s.run,
-      undefined,
-      { kind: "ok" },
-      at,
-    );
+    const [runSlice, runCmds] = run.advance(s.run, { kind: "ok" }, at);
     // Pipeline finished (or single-shot done) → no further brain call. The
     // terminating turn is the run's output; record it before clearing the
     // conversation so the result survives the retire (the field the deleted
@@ -942,7 +895,7 @@ export function createAgent<
 
     // Batch still draining → record + keep launching the next queued tool.
     if (!fan.isComplete(tools)) {
-      const [runSlice] = run.progress(s.run, undefined, at);
+      const [runSlice] = run.progress(s.run, at);
       return [
         { ...s, run: runSlice, tools, conversation: foldedConv },
         launchCmds,
@@ -974,7 +927,7 @@ export function createAgent<
     };
     const compacting = maybeCompact(drained, at);
     if (compacting !== null) return compacting;
-    const [runSlice] = run.progress(drained.run, undefined, at);
+    const [runSlice] = run.progress(drained.run, at);
     const [fired, llmCmds] = fireBrainCall({ ...drained, run: runSlice }, at);
     return [fired, [...launchCmds, ...llmCmds]];
   }
@@ -1018,7 +971,7 @@ export function createAgent<
     };
     // Compaction is forward progress (liveness) — bump the watchdog, NOT the
     // turn count (decision C: it is not model reasoning, must not trip maxTurns).
-    const [runSlice] = run.progress(s.run, undefined, at);
+    const [runSlice] = run.progress(s.run, at);
     const input = compactionCall(conv, folding);
     // The `compact` adapter re-keys the composed `resilient_run` Cmd(s) to the
     // dedicated `compact_run` discriminant so they route to the compaction
@@ -1514,28 +1467,16 @@ export function createAgent<
     readonly tools?: ToolRouter<T>;
     /**
      * The consumer's interpret for the non-brain Cmds — the per-tool effect
-     * `TC`, plus (ONLY when checkpointing is configured) the monitored-run
-     * `snapshot_write` checkpoint cell. The brain `resilient_run` cell the agent
-     * owns is merged in below, so the consumer supplies only the rest of the
-     * config-derived `AgentCmd<P, TC, Snap>` union.
-     *
-     * The snapshot obligation is CONFIG-DERIVED (#55): `SnapshotInterpret`
-     * resolves to a REQUIRED `snapshot_write` cell when `config.snapshotEvery`
-     * is set (a real checkpoint write MUST be wired — never a silent no-op), and
-     * to `{ snapshot_write?: never }` (the cell is FORBIDDEN — it can never fire)
-     * when checkpointing is off. There is no default no-op: a non-checkpointing
-     * consumer cannot even mention `snapshot_write`, and a checkpointing one must.
+     * `TC`, plus (ONLY when compaction is configured) the `compact_run` cell.
+     * The brain `resilient_run` cell the agent owns is merged in below, so the
+     * consumer supplies only the rest of the config-derived
+     * `AgentCmd<P, TC, Compact>` union.
      */
     readonly toolInterpret?: Interpret<
       AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
       Exclude<TC, WiredToolCmd<T>>,
       Ctx
     > &
-      SnapshotInterpret<
-        AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-        boolean,
-        Ctx
-      > &
       CompactInterpret<
         AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
         boolean,
@@ -1545,13 +1486,13 @@ export function createAgent<
     readonly machine: Machine<
       State,
       AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-      AgentCmd<P, TC, boolean, boolean>,
+      AgentCmd<P, TC, boolean>,
       deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
     readonly interpret: Interpret<
       AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-      AgentCmd<P, TC, boolean, boolean>,
+      AgentCmd<P, TC, boolean>,
       Ctx & ToolsCtx<T>
     >;
     readonly subscribe: Subscribe<
@@ -1562,39 +1503,31 @@ export function createAgent<
   } {
     type M = AgentMachineMsg<P, O, R> | WiredToolMsg<T>;
     const tools = opts?.tools;
-    // The implementation is typed at `Snap = boolean` — the SUPERSET that
-    // always includes the monitored-run checkpoint Cmd; the public OVERLOADS
-    // narrow it to `true` / `false` and hand the consumer the precise obligation
-    // (#55). `NonBrainCmd` is the consumer's per-tool `TC` plus that checkpoint
-    // Cmd, and `ACmd` unions it with the brain Cmd — fully concrete (no pending
-    // conditional), union-equal to `AgentCmd<P, TC, boolean>`, and built from the
-    // SAME pieces `mergeInterpret` joins so the merge result is syntactically
+    // The implementation is typed at `Compact = boolean` — the SUPERSET; the
+    // public OVERLOADS narrow it to `true` / `false` and hand the consumer the
+    // precise obligation (#55). `ACmd` unions `NonBrainCmd` with the brain Cmd —
+    // fully concrete (no pending conditional) and built from the SAME pieces
+    // `mergeInterpret` joins, so the merge result is syntactically
     // `Interpret<M, ACmd, Ctx>` with no `Exclude`/conditional TS refuses to reduce.
     // `NonBrainCmd` is the consumer's half of the merged interpret — the per-tool
-    // `TC`, the monitored-run checkpoint Cmd, AND the compaction `compact_run`
+    // `TC` AND the compaction `compact_run`
     // Cmd (#85). The consumer owns the `compact_run` cell (the summarize I/O,
     // returning `compact_ok` / `compact_err` for re-entry), exactly as it owns the
     // tool cells; the agent owns only the retry ORCHESTRATION (the slice verbs).
     // At `boolean` this is the SUPERSET; the overloads config-derive `compact_run`
     // IN (policy) or OUT (`{ compact_run?: never }`) of the obligation (#55 reuse).
-    type NonBrainCmd = TC | MonitoredRunCmd<unknown> | AgentCompactRunCmd;
+    type NonBrainCmd = TC | AgentCompactRunCmd;
     type ACmd = AgentLlmRunCmd<P> | NonBrainCmd;
     // The FIXED brain handler returns an outcome; the engine mints the
     // `resilient_run_ok` / `resilient_run_err` Msg from it and dispatches that
     // into `update` (the `resilient_run_*` arms below). It is PRECISELY an `Interpret` over the brain Cmd
     // (`AgentLlmRunCmd<P>`); the consumer's `toolInterpret` is PRECISELY an
     // `Interpret` over the rest of the config-derived union (`TC`, and
-    // `snapshot_write` only when snapshotting). `mergeInterpret` joins the two
+    // `compact_run` only when compacting). `mergeInterpret` joins the two
     // disjoint halves into the full `Interpret<M, ACmd, Ctx>` — each key maps
-    // precisely (`resilient_run` → the brain cell, `TC["_tag"]` / `snapshot_write`
+    // precisely (`resilient_run` → the brain cell, `TC["_tag"]` / `compact_run`
     // → the consumer's cells), with the one sound mapped-type identity isolated in
     // the helper rather than laundered through `as unknown as` here.
-    //
-    // No no-op `snapshot_write` default: with checkpointing off `SnapCmd` is
-    // `never`, so the Cmd is config-derived OUT of `ACmd`, the consumer never
-    // wires it, and the monitored-run slice never emits it — the
-    // `snapshot_write: async () => undefined` ceremony (and the type lie it
-    // masked) is gone (#55).
     //
     // The router's cells (#56) sit under the consumer's: the router owns the
     // tool Cmds' keys (`Exclude<TC, WiredToolCmd<T>>` took them off the consumer's
@@ -1626,12 +1559,11 @@ export function createAgent<
     // and the Reducer-form overload of `defineMachine` matches cleanly (the
     // agent State is not a discriminated union, so the Transitions overload's
     // `update` field collapses to `never` and would otherwise mask inference).
-    // The verbs return `AgentCmd<P, TC>` — the `Snap = true` superset, because
-    // they FORWARD whatever monitored-run emits and the verbs are not themselves
-    // config-typed. The machine declares the config-derived `ACmd`; the one
-    // narrowing (`update` below) is SOUND because a non-snapshotting run's
-    // monitored-run slice provably never emits a `snapshot_write` Cmd, so the
-    // forwarded array never carries the variant `ACmd` excludes.
+    // The verbs return `AgentCmd<P, TC>` — the `Compact = true` superset,
+    // because the verbs are not themselves config-typed. The machine declares
+    // the config-derived `ACmd`; the one narrowing (`update` below) is SOUND
+    // because a run without a compaction policy never emits `compact_run`, so
+    // the emitted array never carries the variant `ACmd` excludes.
     //
     // The router's settled Msgs (#56) fold exactly as `agent_tool_ok` /
     // `agent_tool_err` do — one cell per `<name>_ok` / `<name>_err`, read off
@@ -1709,9 +1641,9 @@ export function createAgent<
     //
     // The machine's Cmd type is the config-derived `ACmd`. `update` is the
     // `AgentCmd<P, TC>` superset reducer; narrowing it to `Reducer<State, M,
-    // ACmd>` is the SINGLE sound assertion of the snapshot derivation — a
-    // non-snapshotting run never emits the `MonitoredRunCmd` variant `ACmd`
-    // drops, so the reducer's emitted arrays provably stay within `ACmd[]`. This
+    // ACmd>` is the SINGLE sound assertion of the compaction derivation — a
+    // run without a policy never emits the `compact_run` variant `ACmd` drops,
+    // so the reducer's emitted arrays provably stay within `ACmd[]`. This
     // is the same shape as `mergeInterpret`'s one sound mapped-type identity: the
     // soundness lives in a documented seam, not smuggled at every verb.
     const machine: Omit<
@@ -1856,7 +1788,6 @@ export function createAgent<
 
 export type {
   EndedRun,
-  MonitoredRunCmd,
   RunFailure,
 } from "../internal/flow/monitored-run";
 export type {

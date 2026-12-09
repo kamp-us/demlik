@@ -288,7 +288,7 @@ export interface AgentHost<
  * type S = AgentState<Stage, Purpose, Outputs, ClientResult>;
  *
  * // From `createAgent(...)`, and the interpret for its tool Cmd.
- * declare const agent: AgentKnob<Stage, Purpose, Outputs, ClientResult, ToolCmd, false, false>;
+ * declare const agent: AgentKnob<Stage, Purpose, Outputs, ClientResult, ToolCmd, false>;
  * declare const toolInterpret: Interpret<AgentMachineMsg<Purpose, Outputs, ClientResult>, ToolCmd, Ctx>;
  * declare const storage: DurableObjectStorage;
  * declare const parse: (raw: unknown) => Migrated<S>;

@@ -236,8 +236,6 @@ tool("tool_rejected", spec, noop);
 tool("compact_run", spec, noop);
 // @ts-expect-error `resilient_run` is the brain cell
 tool("resilient_run", spec, noop);
-// @ts-expect-error `snapshot_write` is the checkpoint cell
-tool("snapshot_write", spec, noop);
 
 // A name beside the reserved ones still compiles, and keeps its literal.
 const compactor = tool("compactor", spec, noop);

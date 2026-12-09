@@ -15,7 +15,6 @@ import {
   createAgent,
   type LlmErr,
   type LlmRunCmd,
-  type MonitoredRunCmd,
   PLAIN_MODEL_MISROUTE_REASON,
   type Schema,
   status,
@@ -687,13 +686,8 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
     // `ToolCmd` `toolOf` produces) counts the execution and routes the result
     // back into the loop as a follow-up Msg (re-entry). The closed `ToolCmd`
     // type means `cmd.callId` is reachable with NO cast — the precise `TC` param
-    // flows the discriminated shape straight into the cell. (No `snapshot_write`
-    // here: this agent sets no `snapshotEvery`, so that Cmd is never emitted.)
-    const toolInterpret: Interpret<
-      M,
-      MonitoredRunCmd<unknown> | ToolCmd,
-      object
-    > = {
+    // flows the discriminated shape straight into the cell.
+    const toolInterpret: Interpret<M, ToolCmd, object> = {
       run_tool: async (cmd) => {
         execCount.set(cmd.callId, (execCount.get(cmd.callId) ?? 0) + 1);
         // Re-enter: settle the tool back into the loop as a FOLLOW-UP Msg
@@ -706,7 +700,6 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
           at: 0,
         };
       },
-      snapshot_write: async () => {},
     };
 
     const { machine, interpret, subscribe } = agent.toMachine<object>({
@@ -761,18 +754,13 @@ describe("createAgent — plain-function model drives the wired machine", () => 
     plan_turn: agentTurnSchema,
     act_turn: agentTurnSchema,
   } as const;
-  const toolInterpret: Interpret<
-    M,
-    MonitoredRunCmd<unknown> | ToolCmd,
-    object
-  > = {
+  const toolInterpret: Interpret<M, ToolCmd, object> = {
     run_tool: async (cmd) => ({
       _tag: "agent_tool_ok",
       callId: cmd.callId,
       result: `done:${cmd.callId}`,
       at: 0,
     }),
-    snapshot_write: async () => {},
   };
 
   async function drive(

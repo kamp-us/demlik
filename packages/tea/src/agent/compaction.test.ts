@@ -19,7 +19,6 @@ import {
   type LlmErr,
   type LlmOk,
   type LlmRunCmd,
-  type MonitoredRunCmd,
   type Schema,
   status,
   type ToolCall,
@@ -560,8 +559,7 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
   const agent = makeCompactingAgent(0, {
     policy: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
   });
-  // The consumer's compact_run cell returns a fixed summary; the snapshot is OFF
-  // (no snapshotEvery), so no snapshot_write cell.
+  // The consumer's compact_run cell returns a fixed summary.
   type M = AgentMachineMsg<Purpose, Outputs, string>;
   const compactInterpret: Interpret<M, AgentCompactRunCmd, object> = {
     compact_run: async () => compactOk("SUM"),
@@ -763,7 +761,3 @@ void _ok;
 // Touch CompactionSummary directly.
 const _sum: CompactionSummary = { summary: "s" };
 void _sum;
-
-// Touch MonitoredRunCmd so a snapshotting consumer's import path is type-checked
-// elsewhere; here we only assert the type name resolves.
-type _Snap = MonitoredRunCmd<unknown>;

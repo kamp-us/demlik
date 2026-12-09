@@ -464,28 +464,9 @@ export interface Conversation<R> {
 // ===========================================================================
 
 /**
- * The snapshotting discriminant. Checkpointing is either OFF — in which
- * case `snapshotEvery` is structurally absent and the monitored-run slice never
- * emits a `snapshot_write` Cmd — or ON, in which case `snapshotEvery` is a
- * `number`. A `{ snapshotEvery?: never }` member (rather than a bare optional)
- * makes the OFF case load-bearing: it forbids passing `snapshotEvery` at all, so
- * `toMachine` can config-derive whether the `snapshot_write` interpret handler
- * is REQUIRED (ON) or FORBIDDEN (OFF) instead of defaulting it to a silent
- * no-op.
- *
- * This is what kills the type lie: with checkpointing off, `snapshot_write` is
- * absent from the consumer's interpret contract entirely — never a
- * `snapshot_write: async () => undefined` ceremony that masks a real wiring bug.
- */
-export type AgentSnapshotConfig =
-  | { readonly snapshotEvery?: never }
-  | { readonly snapshotEvery: number };
-
-/**
- * The core (non-snapshot, non-compaction) agent configuration. The full `AgentConfig`
- * intersects this with the `AgentSnapshotConfig` + `AgentCompactionConfig`
- * discriminants — see those types for why the cadence / policy are discriminated
- * unions rather than bare optionals.
+ * The core (non-compaction) agent configuration. The full `AgentConfig`
+ * intersects this with the `AgentCompactionConfig` discriminant — see that type
+ * for why the policy is a discriminated union rather than a bare optional.
  *
  * Type parameters:
  *   - `Stage`   — the consumer's pipeline stage id (any JSON value).
@@ -669,11 +650,9 @@ export interface AgentConfigCore<
 }
 
 /**
- * The agent configuration — the core seams intersected with the snapshotting discriminant
- * (`AgentSnapshotConfig`). Type parameters are documented on `AgentConfigCore`;
- * the only addition here is that `snapshotEvery` is the discriminant that drives
- * whether `toMachine` requires (or forbids) the `snapshot_write` interpret
- * handler.
+ * The agent configuration — the core seams intersected with the compaction
+ * discriminant (`AgentCompactionConfig`). Type parameters are documented on
+ * `AgentConfigCore`.
  */
 export type AgentConfig<
   Stage,
@@ -683,9 +662,7 @@ export type AgentConfig<
   TC extends Cmd = Cmd,
   Msg = unknown,
   D = never,
-> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
-  AgentSnapshotConfig &
-  AgentCompactionConfig<R, Msg>;
+> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> & AgentCompactionConfig<R, Msg>;
 
 // ===========================================================================
 // Slice — the Model field this configuration owns. Three composed slices + the loop's

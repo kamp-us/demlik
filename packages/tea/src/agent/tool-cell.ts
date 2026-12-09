@@ -41,7 +41,6 @@ type SettlePrefixOf<T extends string> = T extends
   : never;
 
 export const REJECTED_TYPE = "tool_rejected";
-const SNAPSHOT_WRITE_TYPE = "snapshot_write";
 
 /**
  * A tool name `tool()` and `agentTool()` refuse. A tool's name is its Cmd `_tag` — so
@@ -54,15 +53,13 @@ const SNAPSHOT_WRITE_TYPE = "snapshot_write";
  * before `_run` in the brain Cmd `resilient_run` — not as a settle prefix: its
  * `resilient_ok` / `resilient_err` name nothing the agent settles. Both halves
  * derive from `MsgType`: a new entry there
- * reserves its name and its prefix with no second edit. The two names outside
- * the protocol are the router's own `tool_rejected` and the checkpoint handler
- * `snapshot_write`, which `toMachine` merges under the consumer's key.
+ * reserves its name and its prefix with no second edit. The one name outside
+ * the protocol is the router's own `tool_rejected`.
  */
 export type ReservedToolName =
   | MsgTypeValue
   | SettlePrefixOf<MsgTypeValue>
-  | typeof REJECTED_TYPE
-  | typeof SNAPSHOT_WRITE_TYPE;
+  | typeof REJECTED_TYPE;
 
 const SETTLE_SUFFIX = /_(?:ok|err|run)$/;
 
@@ -74,7 +71,6 @@ const reservedToolNames: ReadonlySet<string> = new Set<string>([
     return suffix === null ? [] : [t.slice(0, suffix.index)];
   }),
   REJECTED_TYPE,
-  SNAPSHOT_WRITE_TYPE,
 ]);
 
 /** Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. */

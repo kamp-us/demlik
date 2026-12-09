@@ -1,8 +1,7 @@
 /**
  * internal/flow/monitored-run — a long-running operation that is BOTH staged and
  * watched: an ordered stage pipeline whose POSITION survives eviction, wrapped
- * by a no-progress safety deadline and (optionally) a periodic durable
- * checkpoint.
+ * by a no-progress safety deadline.
  *
  * This is the merge of two field-guide concerns the audit-agent machine
  * hand-wired together (`seed/audit-agent-machine`): the OUTER pipeline position
@@ -11,9 +10,8 @@
  * alarm (`subs.ts`, keyed on `progressSeq` so every progress event retires the
  * old alarm and arms a fresh one). `monitored-run` lifts both into one config-
  * driven knob of plain functions (ADR 0022): `init()`, the verbs (`start` /
- * `advance` / `progress` / `onDeadline` / `boot` / `confirmSnapshot`),
- * `deadlines(state)` / `timer(state)`, and the checkpoint Cmd def
- * (`checkpoint`).
+ * `advance` / `progress` / `onDeadline` / `boot`) and `deadlines(state)` /
+ * `timer(state)`.
  *
  *   - It is **staged, optionally**. Omit `stages` and the run is single-shot:
  *     `start` enters `running`, `advance` finishes it to `done`. Provide
@@ -29,11 +27,6 @@
  *     alarm and arms a new one — a self-rearming watchdog. If the alarm fires
  *     (`onDeadline`) the run goes `failed` with a deadline reason. Omit
  *     `deadlineMs` → no watchdog (the `stale` phase is never reachable).
- *   - It **checkpoints, optionally**. Provide `snapshotEvery` and every
- *     progress unit is accounted to a `../snapshot` slice; once the cadence is
- *     reached a `snapshot_write` Cmd is emitted (its handler is yours), so a
- *     crashed run restarts from the last durable checkpoint rather than from
- *     zero. Omit it → no checkpointing.
  *
  * ## Why the run lifecycle is INLINE (run-tracker not extracted)
  *
@@ -43,8 +36,8 @@
  * slice rather than behind a `run-tracker` sub-knob.
  * Extraction earns its keep when two independent axes vary; here the lifecycle
  * has exactly one anchoring axis (this run), so a separate module would be a
- * premature seam. The two genuinely independent axes — the safety DEADLINE and
- * the periodic SNAPSHOT — ARE extracted (`../deadline`, `../snapshot`), and the
+ * premature seam. The genuinely independent axis — the safety DEADLINE — IS
+ * extracted (`../deadline`), and the
  * stage list is a `../work-queue` slice (`QueueItem<Stage>[]`) whose every
  * status flip is DELEGATED to the blessed `../work-queue/ops` (`enqueueOp` /
  * `claimNextOp` / `markDoneOp`) — never re-rolled here. The lifecycle is the
@@ -53,52 +46,31 @@
  * ## The two non-negotiables (canon)
  *
  *   - **Durable** — the slice is plain data (the stage queue is a
- *     JSON-serializable `QueueItem<Stage>[]`, the snapshot slice is plain
- *     numbers), so it survives DO eviction / reload.
+ *     JSON-serializable `QueueItem<Stage>[]`), so it survives DO eviction /
+ *     reload.
  *   - **Replayable** — every transition is a pure verb returning new state +
  *     Cmds; nothing here reads the clock or RNG. Time arrives as an `at` / `atMs`
  *     parameter. The knob ships no I/O.
  *
  * ## Typical wiring
  *
- *   const run = createMonitoredRun<MyStage, MyState>({
+ *   const run = createMonitoredRun<MyStage>({
  *     stages: ["plan", "test", "report"],
  *     deadlineMs: 10 * 60_000,
- *     snapshotEvery: 25,
  *   });
  *
- *   cmds: [run.checkpoint],
  *   init: (loaded) => loaded ? [loaded, []] : [{ run: run.init() }, []],
  *   update: {
  *     begin:    (s, m) => lift(s, run.start(s.run, m.runId, m.at)),
- *     advance:  (s, m) => lift(s, run.advance(s.run, checkpoint(s), m.result, m.at)),
- *     progress: (s, m) => lift(s, run.progress(s.run, checkpoint(s), m.at)),
+ *     advance:  (s, m) => lift(s, run.advance(s.run, m.result, m.at)),
+ *     progress: (s, m) => lift(s, run.progress(s.run, m.at)),
  *     deadline_exceeded: (s, m) => lift(s, run.onDeadline(s.run, m)),
  *     boot:     (s, m) => lift(s, run.boot(s.run, m.at)),
- *     snapshot_write_ok: (s, m) => [{ ...s, run: run.confirmSnapshot(s.run, m) }, []],
- *     snapshot_write_err: (s) => [s, []],
  *   },
  *   subs: [{ _tag: "timer", deps: (s) => run.timer(s.run) }],
- *
- *   // and where it runs — the checkpoint write is the handler you write (the
- *   // engine's `run` imported under another name, since `run` is the knob):
- *   runMachine(machine, {
- *     interpret: {
- *       snapshot_write: async (cmd, { ok, err }) => {
- *         try { await r2.put(cmd.key, cmd.payload); return ok(undefined); }
- *         catch (cause) { return err({ _tag: "snapshot_write_failed", cause }); }
- *       },
- *     },
- *   });
  */
 
 import type { Cmd, TimerDeps } from "../../../index";
-import {
-  createSnapshot,
-  type SnapshotSavedMsg,
-  type SnapshotState,
-  type SnapshotWriteCmd,
-} from "../../persistence/snapshot";
 import {
   type deadline,
   deadlineSub,
@@ -115,9 +87,8 @@ import { queueAdapter } from "../../work-queue/adapter";
  * The monitored-run knob. EVERY field is optional:
  *   - omit `stages`       → single-shot run (no pipeline; one `advance` finishes).
  *   - omit `deadlineMs`   → no no-progress watchdog (the run is never auto-failed).
- *   - omit `snapshotEvery`→ no periodic checkpoint (no `snapshot_write` Cmds).
  *
- * An empty config `{}` is a valid single-shot, unwatched, uncheckpointed run.
+ * An empty config `{}` is a valid single-shot, unwatched run.
  *
  * `Stage` is the consumer's stage identifier — any JSON-serializable value
  * (a string id, a `{ kind, ... }` record). It rides through the stage queue
@@ -137,18 +108,6 @@ export interface MonitoredRunConfig<Stage> {
    * for no watchdog.
    */
   readonly deadlineMs?: number;
-  /**
-   * Checkpoint cadence — write a durable snapshot once this many progress
-   * units have accumulated. Threaded straight into `../snapshot`'s `every`.
-   * Omit for no checkpointing.
-   */
-  readonly snapshotEvery?: number;
-  /**
-   * Store key the rolling checkpoint is written under. Forwarded to
-   * `../snapshot`'s `key`; defaults to that module's `@@snapshot`. Ignored
-   * when `snapshotEvery` is omitted.
-   */
-  readonly snapshotKey?: string;
 }
 
 // ===========================================================================
@@ -199,16 +158,12 @@ export type RunFailure<Stage> =
  *   - `progressSeq`    — monotonic progress counter; keys the safety alarm Sub
  *                        id so every bump retires the old alarm and arms a new
  *                        one (the audit subs' `safety:{progressSeq}` discipline).
- *   - `snapshot`       — the `../snapshot` slice (cadence counter + durable
- *                        watermark). Always present (uniform shape); the gate
- *                        is simply never driven when `snapshotEvery` is omitted.
  */
 interface RunCore<Stage> {
   readonly stepStates: readonly QueueItem<Stage>[];
   readonly startedAt: number;
   readonly lastProgressAt: number;
   readonly progressSeq: number;
-  readonly snapshot: SnapshotState;
 }
 
 /**
@@ -302,9 +257,6 @@ export type StageResult =
 // Cmd + Msg — re-exported from the composed bricks so consumers wire one import.
 // ===========================================================================
 
-/** The checkpoint-write Cmd, generic over the consumer's checkpoint value `V`. */
-export type MonitoredRunCmd<V> = SnapshotWriteCmd<V>;
-
 /** The deadline Msg the safety alarm dispatches when the watchdog fires. */
 export type MonitoredRunTimerMsg = deadline.Exceeded;
 
@@ -324,14 +276,13 @@ function safetyTimerId(runId: string, progressSeq: number): string {
 
 /**
  * Build a monitored-run knob from `config`. `Stage` is the consumer's stage
- * identifier type; `V` is the consumer's checkpoint value type (what
- * `snapshotEvery` checkpoints). Returns the uniform L2 knob contract.
+ * identifier type. Returns the uniform L2 knob contract.
  *
  * No `rng` parameter: unlike `resilient-call`, nothing here jitters — the only
  * external inputs are time (an `at` / `atMs` parameter) and the consumer's
  * stage outcomes.
  */
-export function createMonitoredRun<Stage, V = unknown>(
+export function createMonitoredRun<Stage>(
   config: MonitoredRunConfig<Stage> = {},
 ) {
   const stages = config.stages ?? [];
@@ -342,27 +293,6 @@ export function createMonitoredRun<Stage, V = unknown>(
   // `QueueItem<Stage>` shape stays insulated behind them.
   const wq = queueAdapter<Stage>();
 
-  // The snapshot sub-knob is built only when `snapshotEvery` is configured;
-  // absence is `null` so the progress gate short-circuits to "no checkpoint".
-  // When present, the slice still carries a default SnapshotState so the shape
-  // is uniform across configs — the gate simply never records into it.
-  const snap =
-    config.snapshotEvery !== undefined
-      ? createSnapshot<V>({
-          every: config.snapshotEvery,
-          ...(config.snapshotKey !== undefined
-            ? { key: config.snapshotKey }
-            : {}),
-        })
-      : null;
-
-  // The snapshot knob to actually drive: `snap` when configured, else a single
-  // inert default (`every: 1`) bound ONCE here. Its `record` is never invoked
-  // (the progress gate short-circuits when `snap` is null), so the cadence value
-  // is immaterial — one shared stateless knob of pure functions stands in for
-  // the disabled-checkpoint case across init/boot/handlers.
-  const activeSnap = snap ?? createSnapshot<V>({ every: 1 });
-
   /** The starting slice for a never-started run: the `idle` phase, no `runId`. */
   function init(): MonitoredRunState<Stage> {
     return {
@@ -371,10 +301,6 @@ export function createMonitoredRun<Stage, V = unknown>(
       startedAt: 0,
       lastProgressAt: 0,
       progressSeq: 0,
-      // A default snapshot slice even without the brick → uniform shape. When
-      // `snap` is null the inert `activeSnap` default supplies the slice; its
-      // `record` is never called, so the cadence value is immaterial.
-      snapshot: activeSnap.init(),
     };
   }
 
@@ -414,11 +340,10 @@ export function createMonitoredRun<Stage, V = unknown>(
     s: MonitoredRunState<Stage>,
     runId: string,
     at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     // Build the `running` arm explicitly rather than spreading `...s`: a restart
     // from `failed` must NOT carry the old `failure` field forward (the `running`
-    // arm has none), and a start from `idle` has no `runId` to preserve. Only the
-    // snapshot slice threads through.
+    // arm has none), and a start from `idle` has no `runId` to preserve.
     const next: MonitoredRunState<Stage> = {
       phase: "running",
       runId,
@@ -426,7 +351,6 @@ export function createMonitoredRun<Stage, V = unknown>(
       startedAt: at,
       lastProgressAt: at,
       progressSeq: 0,
-      snapshot: s.snapshot,
     };
     return [next, []];
   }
@@ -440,45 +364,24 @@ export function createMonitoredRun<Stage, V = unknown>(
     return { ...s, lastProgressAt: at, progressSeq: s.progressSeq + 1 };
   }
 
-  /**
-   * Account one progress unit to the snapshot slice (when the brick is
-   * configured), returning the new slice + any checkpoint Cmd. `payload` is the
-   * consumer's checkpoint value to persist. PURE — `snap.record` is pure, the
-   * write is realized only when the runtime performs the emitted Cmd.
-   */
-  function recordSnapshot(
-    s: MonitoredRunState<Stage>,
-    payload: V,
-    at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
-    if (snap === null) return [s, []];
-    const [snapshot, cmds] = snap.record(s.snapshot, payload, at);
-    // `snap.record` only ever emits `SnapshotWriteCmd<V>` (its sole Cmd), but
-    // its signature widens to `readonly Cmd[]`. Narrow back to this knob's
-    // precise Cmd union so a consumer's host Cmd type can stay exact.
-    return [{ ...s, snapshot }, cmds as readonly MonitoredRunCmd<V>[]];
-  }
-
   // === Verb: progress ======================================================
 
   /**
    * Record forward progress: bump the watchdog (re-arming the safety alarm),
-   * clear any `stale` mark back to `running`, and account a snapshot unit
-   * (emitting a checkpoint Cmd on a cadence hit). A no-op unless the run is live
+   * and clear any `stale` mark back to `running`. A no-op unless the run is live
    * (`running` / `stale`) — a late progress event on a settled (`done` /
    * `failed`) or never-started (`idle`) run is ignored. PURE.
    */
   function progress(
     s: MonitoredRunState<Stage>,
-    payload: V,
     at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     if (s.phase !== "running" && s.phase !== "stale") return [s, []];
     const bumped: MonitoredRunState<Stage> = {
       ...bumpProgress(s, at),
       phase: "running",
     };
-    return recordSnapshot(bumped, payload, at);
+    return [bumped, []];
   }
 
   // === Verb: markStale =====================================================
@@ -493,7 +396,7 @@ export function createMonitoredRun<Stage, V = unknown>(
    */
   function markStale(
     s: MonitoredRunState<Stage>,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     if (s.phase !== "running") return [s, []];
     return [{ ...s, phase: "stale" }, []];
   }
@@ -520,7 +423,7 @@ export function createMonitoredRun<Stage, V = unknown>(
   function cancel(
     s: MonitoredRunState<Stage>,
     at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     if (s.phase !== "idle" && s.phase !== "running" && s.phase !== "stale") {
       return [s, []];
     }
@@ -532,7 +435,6 @@ export function createMonitoredRun<Stage, V = unknown>(
       startedAt: s.startedAt,
       lastProgressAt: s.lastProgressAt,
       progressSeq: s.progressSeq,
-      snapshot: s.snapshot,
     };
     return [next, []];
   }
@@ -545,24 +447,21 @@ export function createMonitoredRun<Stage, V = unknown>(
    *   - `result.kind === "fail"` → terminate `failed { reason: "stage" }`,
    *     carrying the failing stage index + error. No further stages run.
    *   - `result.kind === "ok"`:
-   *       - single-shot run → finish to `done` (and force a final checkpoint
-   *         when checkpointing, so the last durable snapshot is the terminal
-   *         state).
+   *       - single-shot run → finish to `done`.
    *       - pipeline → retire the current stage (`markDoneOp`) and claim the
    *         next (`claimNextOp`). If none remain, finish to `done`. The new
    *         position survives eviction.
    *
    * An advance is itself a progress event, so it bumps the watchdog (re-arming
-   * the alarm at the new stage) and accounts a snapshot unit. A no-op on a
+   * the alarm at the new stage). A no-op on a
    * settled (`done` / `failed` / `cancelled`) or never-started (`idle`) run. PURE — `at` is the
    * only clock, ids are positional.
    */
   function advance(
     s: MonitoredRunState<Stage>,
-    payload: V,
     result: StageResult,
     at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     if (s.phase !== "running" && s.phase !== "stale") return [s, []];
 
     // Stage failure → hard terminal. Carry the failing stage VALUE (stable),
@@ -586,10 +485,7 @@ export function createMonitoredRun<Stage, V = unknown>(
 
     // Single-shot: one advance finishes the run.
     if (!isPipeline) {
-      const done: MonitoredRunState<Stage> = { ...bumped, phase: "done" };
-      // Force a terminal checkpoint so the last durable snapshot is `done`,
-      // not whatever the cadence happened to land on.
-      return finishWithSnapshot(done, payload, at);
+      return [{ ...bumped, phase: "done" }, []];
     }
 
     // Pipeline: retire the running stage, claim the next.
@@ -607,7 +503,7 @@ export function createMonitoredRun<Stage, V = unknown>(
         phase: "done",
         stepStates: afterDone,
       };
-      return finishWithSnapshot(done, payload, at);
+      return [done, []];
     }
 
     // Advance to the next stage — POSITION now points at the claimed item.
@@ -615,23 +511,7 @@ export function createMonitoredRun<Stage, V = unknown>(
       ...bumped,
       stepStates: claimed.next,
     };
-    return recordSnapshot(moved, payload, at);
-  }
-
-  /**
-   * Finish helper: force a terminal checkpoint when checkpointing is enabled
-   * (so the durable snapshot is the terminal state), else just settle. Shared
-   * by single-shot finish and pipeline completion. PURE.
-   */
-  function finishWithSnapshot(
-    s: MonitoredRunState<Stage>,
-    payload: V,
-    at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
-    if (snap === null) return [s, []];
-    const [snapshot, cmds] = snap.force(s.snapshot, payload, at);
-    // Same narrowing as `recordSnapshot`: `snap.force` emits only the write Cmd.
-    return [{ ...s, snapshot }, cmds as readonly MonitoredRunCmd<V>[]];
+    return [moved, []];
   }
 
   // === Verb: onDeadline ====================================================
@@ -653,7 +533,7 @@ export function createMonitoredRun<Stage, V = unknown>(
   function onDeadline(
     s: MonitoredRunState<Stage>,
     msg: MonitoredRunTimerMsg,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     // Only a live (`running` / `stale`) run is watched. A settled (`done` /
     // `failed`) run's alarm was reconciled away, and a never-started (`idle`) run
     // — which has no host-minted `runId` and armed nothing — must not be
@@ -678,9 +558,7 @@ export function createMonitoredRun<Stage, V = unknown>(
    * the safety alarm re-arms from NOW (the pre-crash `lastProgressAt` would
    * immediately fire a deadline that already elapsed during downtime — a cold
    * wake is not a no-progress wedge). Bumps `progressSeq` so the alarm gets a
-   * fresh id, and resets the snapshot cadence counter (un-checkpointed
-   * pre-crash progress is moot — recovery resumes from the last durable
-   * checkpoint). The pipeline POSITION (`stepStates`) is preserved untouched —
+   * fresh id. The pipeline POSITION (`stepStates`) is preserved untouched —
    * that is the whole point of staging: resume at the same stage.
    *
    * A no-op on a settled (`done` / `failed` / `cancelled`) or never-started (`idle`) run. Emits
@@ -691,19 +569,13 @@ export function createMonitoredRun<Stage, V = unknown>(
   function boot(
     s: MonitoredRunState<Stage>,
     at: number,
-  ): readonly [MonitoredRunState<Stage>, readonly MonitoredRunCmd<V>[]] {
+  ): readonly [MonitoredRunState<Stage>, readonly never[]] {
     if (s.phase !== "running" && s.phase !== "stale") return [s, []];
-    // `snap.boot` returns the reducer-cell shape `[SnapshotState, Cmd[]]`
-    // (uniform across every sibling knob); a boot emits no Cmd, so take only the
-    // slice. Assigning the tuple itself would put an ARRAY where a SnapshotState
-    // belongs — a type error AND a non-round-trippable slice.
-    const [bootedSnapshot] = activeSnap.boot(s.snapshot);
     const reseeded: MonitoredRunState<Stage> = {
       ...s,
       phase: "running",
       lastProgressAt: at,
       progressSeq: s.progressSeq + 1,
-      snapshot: bootedSnapshot,
       // Any stage left `running` mid-flight stays the running position; the
       // queue is already correct (a single in-flight stage). resetRunningOp is
       // NOT applied — unlike a work pool, a monitored run has exactly one
@@ -753,27 +625,7 @@ export function createMonitoredRun<Stage, V = unknown>(
     return nextTimer(deadlines(s), s.lastProgressAt);
   }
 
-  /**
-   * Fold a confirmed checkpoint write into the slice — advances the snapshot
-   * watermark (forward-only). A no-op pass-through when checkpointing is
-   * disabled. PURE. Fold the `snapshot_write_ok` Msg here.
-   */
-  function confirmSnapshot(
-    s: MonitoredRunState<Stage>,
-    msg: SnapshotSavedMsg<V>,
-  ): MonitoredRunState<Stage> {
-    if (snap === null) return s;
-    // `snap.confirm` returns the reducer-cell shape `[SnapshotState, Cmd[]]`
-    // (an ack emits nothing). Take only the slice — folding the whole tuple into
-    // `snapshot` would store an ARRAY where a SnapshotState belongs (a type error
-    // and a non-round-trippable slice).
-    const [confirmed] = snap.confirm(s.snapshot, msg);
-    return { ...s, snapshot: confirmed };
-  }
-
   return {
-    /** The `snapshot_write` Cmd def — list it in `cmds` when checkpointing. */
-    checkpoint: activeSnap.write,
     init,
     start,
     progress,
@@ -782,7 +634,6 @@ export function createMonitoredRun<Stage, V = unknown>(
     advance,
     onDeadline,
     boot,
-    confirmSnapshot,
     deadlines,
     timer,
   };
@@ -804,5 +655,3 @@ export function liftRun<
 ): readonly [S, readonly C[]] {
   return [{ ...state, run: slice }, cmds];
 }
-
-export type { SnapshotSavedMsg, SnapshotWriteCmd };

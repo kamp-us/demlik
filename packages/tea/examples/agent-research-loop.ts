@@ -19,8 +19,7 @@
  * Run it:  node packages/tea/examples/agent-research-loop.ts   (Node 23 strips types)
  */
 
-import { type Interpret } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import type { Interpret } from "@demlik/tea";
 import {
   type AgentMachineMsg,
   type AgentTurn,
@@ -28,6 +27,7 @@ import {
   type Schema,
   type ToolCall,
 } from "@demlik/tea/agent";
+import { run } from "@demlik/tea/promise";
 
 // ===========================================================================
 // The domain seams the consumer supplies — stages, the brain output, the tool.
@@ -243,8 +243,6 @@ const toolInterpret: Interpret<Msg, RunTool, Ctx> = {
       at: ctx.now(),
     };
   },
-  // No `snapshotEvery` is set, so the `snapshot_write` checkpoint cell is
-  // config-derived OUT of this obligation — wiring one would not compile.
 };
 
 // ===========================================================================

@@ -9,7 +9,6 @@
  */
 
 import type { Cmd, Interpret, Machine, Subscribe } from "../index";
-import type { MonitoredRunCmd } from "../internal/flow/monitored-run";
 import type {
   LlmCall,
   LlmFailMsg,
@@ -59,71 +58,32 @@ export type AgentLlmRunCmd<P extends string> = LlmRunCmd<P>;
  *
  *   - `AgentLlmRunCmd<P>`     — the brain-call run Cmd (`resilient_run`), folded
  *                              by the wired `brainHandlers` handler.
- *   - `MonitoredRunCmd<unknown>` — the durable checkpoint write the monitored-run
- *                              slice emits, present in the union ONLY when
- *                              checkpointing is on (`Snap = true`). With
- *                              checkpointing off the monitored-run slice never
- *                              emits a `snapshot_write` Cmd, so it is config-derived
- *                              OUT of the emitted set — the consumer is never asked
- *                              to interpret a Cmd that can never fire.
  *   - `TC`                    — the consumer's per-tool effect, mapped to the
  *                              consumer's own tool interpret handler.
- *
- * `Snap` defaults to `true` so the verb-internal usage (which forwards whatever
- * monitored-run emits) and the published type stay a safe superset; the wired
- * machine `toMachine` returns is parametrized on the overload-fixed `Snap` so its
- * Cmd set is exact (`MonitoredRunCmd` present only when checkpointing is on).
  */
 export type AgentCmd<
   P extends string,
   TC extends Cmd = Cmd,
-  Snap extends boolean = true,
   Compact extends boolean = true,
 > =
   | AgentLlmRunCmd<P>
-  | (Snap extends true ? MonitoredRunCmd<unknown> : never)
   | (Compact extends true ? AgentCompactRunCmd : never)
   | TC;
-
-/**
- * The CONFIG-DERIVED snapshot obligation on `toMachine`'s `toolInterpret`.
- * Resolves on the `Snap` discriminant the snapshotting overload of `createAgent`
- * fixes (`true` checkpointing-on / `false` off):
- *
- *   - checkpointing ON  → a REQUIRED `snapshot_write` handler
- *     (`Interpret<M, MonitoredRunCmd<unknown>, Ctx>`). A real checkpoint write
- *     MUST be wired — the agent never defaults it to a no-op.
- *   - checkpointing OFF → `{ snapshot_write?: never }`. The handler is FORBIDDEN:
- *     the Cmd is config-derived out of the emitted set, so wiring it would be
- *     dead code. The consumer cannot even mention `snapshot_write`.
- *
- * This is the type that kills the `snapshot_write: async () => undefined`
- * ceremony: the obligation is present in the contract EXACTLY when the Cmd can
- * fire, never as a silent gap the agent backfills.
- */
-export type SnapshotInterpret<
-  M extends { _tag: string },
-  Snap extends boolean,
-  Ctx,
-> = Snap extends true
-  ? Interpret<M, MonitoredRunCmd<unknown>, Ctx>
-  : { readonly snapshot_write?: never };
 
 /**
  * The `toMachine` signature. It returns a `Wired`: the machine and, beside it,
  * the merged `interpret` table and the `deadline` runner its one Sub needs — a
  * machine carries no handlers (#278, #279), so it is run as
- * `run(wired.machine, { ...wired, ctx })`. Parametrized on the `Snap` + `Compact` discriminants
- * so the snapshotting / compaction overloads of `createAgent` hand back the right
- * obligations. The `toolInterpret` requires (ON) or forbids (OFF) the
- * `snapshot_write` handler via {@link SnapshotInterpret} and the `compact_run` handler
- * via {@link CompactInterpret}, and the machine's Cmd type is the config-derived
- * `AgentCmd<P, TC, Snap, Compact>`.
+ * `run(wired.machine, { ...wired, ctx })`. Parametrized on the `Compact`
+ * discriminant so the compaction overloads of `createAgent` hand back the right
+ * obligation. The `toolInterpret` requires (ON) or forbids (OFF) the
+ * `compact_run` handler via {@link CompactInterpret}, and the machine's Cmd type
+ * is the config-derived `AgentCmd<P, TC, Compact>`.
  *
  * `tools` is a `toolRouter`: its handlers are merged in, its settled
  * `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into the
  * conversation, and its Cmds leave the `toolInterpret` obligation — a consumer
- * whose `toolOf` is the router's supplies only the snapshot / compaction handlers.
+ * whose `toolOf` is the router's supplies only the compaction handler.
  * With no router (`T = never`) every type here reads exactly as before.
  */
 export type AgentToMachine<
@@ -132,7 +92,6 @@ export type AgentToMachine<
   O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
-  Snap extends boolean,
   Compact extends boolean,
   D = never,
 > = <Ctx = object, T extends AnyToolDef = never>(opts?: {
@@ -142,19 +101,18 @@ export type AgentToMachine<
     Exclude<TC, WiredToolCmd<T>>,
     Ctx
   > &
-    SnapshotInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Snap, Ctx> &
     CompactInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Compact, Ctx>;
 }) => {
   readonly machine: Machine<
     AgentStateOf<Stage, P, O, R, D>,
     AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-    AgentCmd<P, TC, Snap, Compact>,
+    AgentCmd<P, TC, Compact>,
     deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
   readonly interpret: Interpret<
     AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-    AgentCmd<P, TC, Snap, Compact>,
+    AgentCmd<P, TC, Compact>,
     Ctx & ToolsCtx<T>
   >;
   readonly subscribe: Subscribe<
@@ -167,9 +125,7 @@ export type AgentToMachine<
 /**
  * The agent handle `createAgent` returns — the uniform verb contract every tea
  * composition exposes, plus the wired `toMachine` and `brainInterpret`, the
- * brain call's handler for a consumer wiring the verbs by hand. `Snap` flows
- * ONLY into `toMachine`'s `toolInterpret` obligation
- * (the snapshot derivation); every verb is snapshot-agnostic. The model
+ * brain call's handler for a consumer wiring the verbs by hand. The model
  * message shape `Msg` does not appear on the handle's surface (it is internal to the
  * brain call's loader), so it is not a type parameter here — only `createAgent`
  * carries it, to thread the config's `loadMessages` / `model` ports.
@@ -180,7 +136,6 @@ export interface AgentKnob<
   O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
-  Snap extends boolean,
   Compact extends boolean,
   D = never,
 > {
@@ -286,7 +241,7 @@ export interface AgentKnob<
   readonly subs: (
     s: AgentStateOf<Stage, P, O, R, D>,
   ) => readonly deadline.Sub[];
-  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Snap, Compact, D>;
+  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Compact, D>;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
    * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
@@ -808,7 +763,7 @@ function projectOwn<P extends string, O extends Record<P, AgentTurn>, R>(
 /**
  * Join two `Interpret` dictionaries over DISJOINT Cmd subsets `A` and `B` (over
  * the same Msg union `M` and Ctx) into the full `Interpret<M, A | B, Ctx>`. The
- * agent uses it to merge the consumer's per-tool / snapshot interpret (`A`) with
+ * agent uses it to merge the consumer's per-tool interpret (`A`) with
  * the agent-owned brain-call handler (`B = AgentLlmRunCmd`) into the wired
  * machine's single interpret table.
  *

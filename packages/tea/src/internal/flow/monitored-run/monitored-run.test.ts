@@ -3,33 +3,15 @@ import { describe, expect, it } from "vitest";
 import { defineMachine, type Reducer, subIdOf } from "../../../index";
 import { run as runMachine } from "../../../promise";
 import { bindMachine } from "../../../testing";
-import {
-  type SnapshotFailedMsg,
-  snapshotWriteDef,
-} from "../../persistence/snapshot";
 import { deadlineSub } from "../../resilience/deadline";
 import {
   createMonitoredRun,
   type MonitoredRunState,
   type MonitoredRunTimerMsg,
-  type SnapshotSavedMsg,
-  type SnapshotWriteCmd,
 } from "./index";
 
-// A stage is just a string id here; the checkpoint value is a tiny run-state
-// stand-in so the payload threading is observable in the emitted write Cmd.
+// A stage is just a string id here.
 type Stage = "plan" | "test" | "report";
-type Checkpoint = { readonly step: number };
-
-// The engine-minted ack for the write that decided checkpoint `seq` at `at`.
-const writeDef = snapshotWriteDef<Checkpoint>();
-function snapshotSaved(seq: number, at: number): SnapshotSavedMsg<Checkpoint> {
-  return writeDef.ok(
-    writeDef({ key: "@@snapshot", seq, at, payload: { step: 0 } }),
-    undefined,
-    at,
-  );
-}
 
 const STAGES: readonly Stage[] = ["plan", "test", "report"];
 
@@ -58,7 +40,7 @@ function deepFreeze<T>(value: T): T {
 
 describe("createMonitoredRun — init", () => {
   it("starts idle with no runId or failure, empty stages, primed counters", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     const s = run.init();
     // A never-started run is its OWN `idle` phase, not `running` with an empty
     // runId. `runId` and `failure` are unrepresentable on `idle` by construction.
@@ -69,13 +51,6 @@ describe("createMonitoredRun — init", () => {
     expect(s.startedAt).toBe(0);
     expect(s.lastProgressAt).toBe(0);
     expect(s.progressSeq).toBe(0);
-    // The snapshot slice is always present (uniform shape) even with no brick.
-    expect(s.snapshot).toEqual({
-      sinceLast: 0,
-      seq: 0,
-      lastSavedSeq: null,
-      lastSavedAt: null,
-    });
   });
 
   it("an empty config is a valid single-shot, unwatched, uncheckpointed run", () => {
@@ -95,7 +70,7 @@ describe("createMonitoredRun — init", () => {
 
 describe("createMonitoredRun — start", () => {
   it("single-shot: enters running with no stage queue", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     const [s] = run.start(run.init(), "run-1", 500);
     expect(s.runId).toBe("run-1");
     expect(s.startedAt).toBe(500);
@@ -104,7 +79,7 @@ describe("createMonitoredRun — start", () => {
   });
 
   it("pipeline: seeds every stage and claims the first as the position", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     const [s] = run.start(run.init(), "run-1", 0);
     // Three stages enqueued; the first claimed running, rest pending.
     expect(s.stepStates).toHaveLength(3);
@@ -115,9 +90,9 @@ describe("createMonitoredRun — start", () => {
   });
 
   it("start clears a prior failure and resets the progress seq", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     let [s] = run.start(run.init(), "run-1", 0);
-    [s] = run.advance(s, { step: 0 }, { kind: "fail", error: "boom" }, 1);
+    [s] = run.advance(s, { kind: "fail", error: "boom" }, 1);
     expect(s.phase).toBe("failed");
     // Restart wipes the slate.
     const [restarted] = run.start(s, "run-2", 10);
@@ -136,9 +111,9 @@ describe("createMonitoredRun — start", () => {
 
 describe("createMonitoredRun — advance", () => {
   it("single-shot: one ok advance finishes the run to done", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     let [s] = run.start(run.init(), "r", 0);
-    const [done, cmds] = run.advance(s, { step: 1 }, { kind: "ok" }, 5);
+    const [done, cmds] = run.advance(s, { kind: "ok" }, 5);
     s = done;
     expect(s.phase).toBe("done");
     expect(s.lastProgressAt).toBe(5); // advance is a progress event
@@ -146,30 +121,30 @@ describe("createMonitoredRun — advance", () => {
   });
 
   it("pipeline: each ok advance retires the stage and claims the next, finishing on the last", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     let [s] = run.start(run.init(), "r", 0);
     expect(runningStage(s)).toBe("plan");
 
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1);
+    [s] = run.advance(s, { kind: "ok" }, 1);
     expect(s.phase).toBe("running");
     expect(runningStage(s)).toBe("test");
 
-    [s] = run.advance(s, { step: 2 }, { kind: "ok" }, 2);
+    [s] = run.advance(s, { kind: "ok" }, 2);
     expect(s.phase).toBe("running");
     expect(runningStage(s)).toBe("report");
 
-    [s] = run.advance(s, { step: 3 }, { kind: "ok" }, 3);
+    [s] = run.advance(s, { kind: "ok" }, 3);
     expect(s.phase).toBe("done");
     // Pipeline drained — no running stage remains.
     expect(runningStage(s)).toBeUndefined();
   });
 
   it("a stage failure terminates the run, carrying the failing stage index + error", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // now on "test"
+    [s] = run.advance(s, { kind: "ok" }, 1); // now on "test"
     const boom = new Error("test stage blew up");
-    [s] = run.advance(s, { step: 2 }, { kind: "fail", error: boom }, 2);
+    [s] = run.advance(s, { kind: "fail", error: boom }, 2);
     expect(s.phase).toBe("failed");
     // Carries the failing stage VALUE (stable across the shrinking queue), not
     // a positional index.
@@ -177,25 +152,25 @@ describe("createMonitoredRun — advance", () => {
   });
 
   it("advance on a settled run is a no-op (identity preserved)", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
     const before = s;
-    const [after, cmds] = run.advance(before, { step: 2 }, { kind: "ok" }, 2);
+    const [after, cmds] = run.advance(before, { kind: "ok" }, 2);
     expect(after).toBe(before);
     expect(cmds).toEqual([]);
   });
 
   it("each advance bumps the progress seq (re-arming the watchdog)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 1000,
     });
     let [s] = run.start(run.init(), "r", 0);
     expect(s.progressSeq).toBe(0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 10);
+    [s] = run.advance(s, { kind: "ok" }, 10);
     expect(s.progressSeq).toBe(1);
-    [s] = run.advance(s, { step: 2 }, { kind: "ok" }, 20);
+    [s] = run.advance(s, { kind: "ok" }, 20);
     expect(s.progressSeq).toBe(2);
   });
 });
@@ -206,17 +181,17 @@ describe("createMonitoredRun — advance", () => {
 
 describe("createMonitoredRun — progress / markStale", () => {
   it("progress bumps the watchdog clock + seq without moving the pipeline", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     let [s] = run.start(run.init(), "r", 0);
     const stageBefore = runningStage(s);
-    [s] = run.progress(s, { step: 1 }, 42);
+    [s] = run.progress(s, 42);
     expect(s.lastProgressAt).toBe(42);
     expect(s.progressSeq).toBe(1);
     expect(runningStage(s)).toBe(stageBefore); // pipeline position unchanged
   });
 
   it("markStale flips running → stale; the next progress recovers it", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 1000,
     });
@@ -225,24 +200,24 @@ describe("createMonitoredRun — progress / markStale", () => {
     expect(s.phase).toBe("stale");
     // Stale does not bump the seq — the armed deadline keeps counting.
     expect(s.progressSeq).toBe(0);
-    [s] = run.progress(s, { step: 1 }, 50);
+    [s] = run.progress(s, 50);
     expect(s.phase).toBe("running");
     expect(s.progressSeq).toBe(1);
   });
 
   it("markStale is a no-op unless the run is running", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
     const [after] = run.markStale(s);
     expect(after).toBe(s);
   });
 
   it("progress on a settled run is ignored", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
-    const [after, cmds] = run.progress(s, { step: 9 }, 99);
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    const [after, cmds] = run.progress(s, 99);
     expect(after).toBe(s);
     expect(cmds).toEqual([]);
   });
@@ -254,7 +229,7 @@ describe("createMonitoredRun — progress / markStale", () => {
 
 describe("createMonitoredRun — subs (the watchdog)", () => {
   it("arms a deadline at lastProgressAt + deadlineMs, keyed on runId + progressSeq", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
@@ -265,13 +240,13 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a progress event retires the old alarm id and arms a new one", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
     let [s] = run.start(run.init(), "run-x", 100);
     expect(run.deadlines(s)[0]?.id).toBe("monitored:safety:run-x:0");
-    [s] = run.progress(s, { step: 1 }, 250);
+    [s] = run.progress(s, 250);
     // New id (seq bumped) + new target (lastProgressAt moved).
     expect(run.deadlines(s)).toEqual([
       deadlineSub("monitored:safety:run-x:1", 850),
@@ -279,7 +254,7 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a stale run still arms the watchdog (it is still resumable, still being timed)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
@@ -291,14 +266,14 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a settled run desires no watchdog", () => {
-    const run = createMonitoredRun<never, Checkpoint>({ deadlineMs: 600 });
+    const run = createMonitoredRun<never>({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
     expect(run.deadlines(s)).toEqual([]);
   });
 
   it("omitting deadlineMs arms no watchdog at all", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     const [s] = run.start(run.init(), "r", 0);
     expect(run.deadlines(s)).toEqual([]);
   });
@@ -310,7 +285,7 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
 
 describe("createMonitoredRun — onDeadline", () => {
   it("the live alarm (matching current progressSeq) auto-fails the run", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
@@ -327,12 +302,12 @@ describe("createMonitoredRun — onDeadline", () => {
   });
 
   it("a stale alarm (older seq, progress already re-armed) is a no-op", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
     let [s] = run.start(run.init(), "run-x", 100);
-    [s] = run.progress(s, { step: 1 }, 250); // seq -> 1, retires seq 0's alarm
+    [s] = run.progress(s, 250); // seq -> 1, retires seq 0's alarm
     // The seq-0 alarm fires late, racing the just-armed seq-1 alarm.
     const stale: MonitoredRunTimerMsg = {
       _tag: "deadline_exceeded",
@@ -345,9 +320,9 @@ describe("createMonitoredRun — onDeadline", () => {
   });
 
   it("a deadline fire on a settled run is tolerated as a no-op", () => {
-    const run = createMonitoredRun<never, Checkpoint>({ deadlineMs: 600 });
+    const run = createMonitoredRun<never>({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
     const [after] = run.onDeadline(s, {
       _tag: "deadline_exceeded",
       id: "monitored:safety:r:1",
@@ -363,12 +338,12 @@ describe("createMonitoredRun — onDeadline", () => {
 
 describe("createMonitoredRun — boot", () => {
   it("preserves the pipeline position but re-seeds the watchdog from now", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
     let [s] = run.start(run.init(), "run-x", 100);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 200); // now on "test", seq 1
+    [s] = run.advance(s, { kind: "ok" }, 200); // now on "test", seq 1
     expect(runningStage(s)).toBe("test");
 
     // Cold wake long after the crash.
@@ -384,7 +359,7 @@ describe("createMonitoredRun — boot", () => {
   });
 
   it("boot flips a stale run back to running (a cold wake is not a wedge)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 600,
     });
@@ -394,184 +369,13 @@ describe("createMonitoredRun — boot", () => {
     expect(booted.phase).toBe("running");
   });
 
-  it("boot resets the snapshot cadence counter (un-checkpointed progress is moot)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
-      stages: STAGES,
-      snapshotEvery: 10,
-    });
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.progress(s, { step: 1 }, 1); // sinceLast -> 1
-    expect(s.snapshot.sinceLast).toBe(1);
-    const [booted] = run.boot(s, 5);
-    expect(booted.snapshot.sinceLast).toBe(0);
-  });
-
   it("boot is a no-op on a settled run, emitting no Cmd", () => {
-    const run = createMonitoredRun<never, Checkpoint>();
+    const run = createMonitoredRun<never>();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { step: 1 }, { kind: "ok" }, 1); // done
+    [s] = run.advance(s, { kind: "ok" }, 1); // done
     const [after, cmds] = run.boot(s, 100);
     expect(after).toBe(s);
     expect(cmds).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// snapshot composition — progress accounts a unit, cadence emits a write
-// ---------------------------------------------------------------------------
-
-describe("createMonitoredRun — snapshot composition", () => {
-  it("progress below the cadence emits no write, at the cadence emits one", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
-      stages: STAGES,
-      snapshotEvery: 2,
-      snapshotKey: "run/cp",
-    });
-    let [s] = run.start(run.init(), "r", 0);
-
-    let [next, cmds] = run.progress(s, { step: 1 }, 1);
-    s = next;
-    expect(cmds).toEqual([]); // sinceLast 1 < 2
-
-    [next, cmds] = run.progress(s, { step: 2 }, 2);
-    s = next;
-    expect(cmds).toEqual([
-      {
-        _tag: "snapshot_write",
-        key: "run/cp",
-        seq: 1,
-        at: 2,
-        payload: { step: 2 },
-      },
-    ]);
-  });
-
-  it("finishing forces a terminal checkpoint so the durable snapshot is the final state", () => {
-    const run = createMonitoredRun<never, Checkpoint>({ snapshotEvery: 100 });
-    let [s] = run.start(run.init(), "r", 0);
-    // Far below cadence — only force-on-finish would write.
-    const [done, cmds] = run.advance(s, { step: 7 }, { kind: "ok" }, 9);
-    s = done;
-    expect(s.phase).toBe("done");
-    expect(cmds).toEqual([
-      {
-        _tag: "snapshot_write",
-        key: "@@snapshot",
-        seq: 1,
-        at: 9,
-        payload: { step: 7 },
-      },
-    ]);
-  });
-
-  it("without the snapshot brick, no progress ever emits a write", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
-    let [s] = run.start(run.init(), "r", 0);
-    for (let i = 0; i < 50; i++) {
-      const [next, cmds] = run.progress(s, { step: i }, i);
-      s = next;
-      expect(cmds).toEqual([]);
-    }
-  });
-
-  it("confirmSnapshot advances the durable watermark", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
-      stages: STAGES,
-      snapshotEvery: 1,
-    });
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.progress(s, { step: 1 }, 1); // seq -> 1 write emitted
-    const confirmed = run.confirmSnapshot(s, snapshotSaved(1, 5));
-    expect(confirmed.snapshot.lastSavedSeq).toBe(1);
-    expect(confirmed.snapshot.lastSavedAt).toBe(5);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The checkpoint write — its Cmd def and a host handler driven through `run`
-// ---------------------------------------------------------------------------
-
-describe("createMonitoredRun — the checkpoint Cmd (no handlers, ADR 0021)", () => {
-  type WState = { readonly run: MonitoredRunState<Stage> };
-  type WMsg =
-    | { readonly _tag: "begin"; readonly runId: string; readonly at: number }
-    | { readonly _tag: "tick"; readonly at: number };
-
-  // A host that checkpoints every progress unit, with the write handler it
-  // owns: `put` to `store`, return an outcome, let the engine mint the ack.
-  function wired(put: (key: string, value: Checkpoint) => Promise<void>) {
-    const run = createMonitoredRun<Stage, Checkpoint>({
-      stages: STAGES,
-      snapshotEvery: 1,
-      snapshotKey: "run/cp",
-    });
-    const machine = defineMachine({
-      types: { model: {} as WState, msg: {} as WMsg, ctx: undefined },
-      cmds: [run.checkpoint],
-      init: () => [{ run: run.init() }, []],
-      update: {
-        begin: (s, m) => {
-          const [slice, cmds] = run.start(s.run, m.runId, m.at);
-          return [{ run: slice }, cmds];
-        },
-        tick: (s, m) => {
-          const [slice, cmds] = run.progress(
-            s.run,
-            { step: s.run.progressSeq + 1 },
-            m.at,
-          );
-          return [{ run: slice }, cmds];
-        },
-        snapshot_write_ok: (s, m) => [
-          { run: run.confirmSnapshot(s.run, m) },
-          [],
-        ],
-        snapshot_write_err: (s) => [s, []],
-      },
-    });
-    return runMachine(machine, {
-      ctx: undefined,
-      interpret: {
-        snapshot_write: async (cmd, { ok, err }) => {
-          try {
-            await put(cmd.key, cmd.payload);
-            return ok(undefined);
-          } catch (cause) {
-            return err({ _tag: "snapshot_write_failed", cause });
-          }
-        },
-      },
-    });
-  }
-
-  it("exposes the checkpoint Cmd def and ships no handler", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ snapshotEvery: 1 });
-    expect(run.checkpoint.cmdType).toBe("snapshot_write");
-    expect("handlers" in run).toBe(false);
-  });
-
-  it("puts the payload, and the minted snapshot_write_ok advances the watermark", async () => {
-    const puts: { key: string; value: Checkpoint }[] = [];
-    const runtime = await wired(async (key, value) => {
-      puts.push({ key, value });
-    }).ready;
-    await runtime.dispatch({ _tag: "begin", runId: "r", at: 0 });
-    await runtime.dispatch({ _tag: "tick", at: 12 });
-    await runtime.stop();
-    expect(puts).toEqual([{ key: "run/cp", value: { step: 1 } }]);
-    expect(runtime.getState().run.snapshot.lastSavedSeq).toBe(1);
-    expect(runtime.getState().run.snapshot.lastSavedAt).toBe(12);
-  });
-
-  it("a rejecting put settles snapshot_write_err — the watermark stays put", async () => {
-    const runtime = await wired(async () => {
-      throw new Error("R2 down");
-    }).ready;
-    await runtime.dispatch({ _tag: "begin", runId: "r", at: 0 });
-    await runtime.dispatch({ _tag: "tick", at: 1 });
-    await runtime.stop();
-    expect(runtime.getState().run.snapshot.seq).toBe(1);
-    expect(runtime.getState().run.snapshot.lastSavedSeq).toBeNull();
   });
 });
 
@@ -589,29 +393,22 @@ type HostMsg =
     }
   | { readonly _tag: "tick"; readonly at: number }
   | { readonly _tag: "boot"; readonly at: number }
-  | MonitoredRunTimerMsg
-  | SnapshotSavedMsg<Checkpoint>
-  | SnapshotFailedMsg<Checkpoint>;
-type HostCmd = SnapshotWriteCmd<Checkpoint>;
+  | MonitoredRunTimerMsg;
+type HostCmd = never;
 
-function makeMachine(
-  config: Parameters<typeof createMonitoredRun<Stage, Checkpoint>>[0],
-) {
-  const run = createMonitoredRun<Stage, Checkpoint>(config);
-  const checkpoint = (s: HostState): Checkpoint => ({
-    step: s.run.progressSeq,
-  });
+function makeMachine(config: Parameters<typeof createMonitoredRun<Stage>>[0]) {
+  const run = createMonitoredRun<Stage>(config);
   const update: Reducer<HostState, HostMsg, HostCmd> = {
     begin: (s, m) => {
       const [slice, cmds] = run.start(s.run, m.runId, m.at);
       return [{ run: slice }, cmds];
     },
     step: (s, m) => {
-      const [slice, cmds] = run.advance(s.run, checkpoint(s), m.result, m.at);
+      const [slice, cmds] = run.advance(s.run, m.result, m.at);
       return [{ run: slice }, cmds];
     },
     tick: (s, m) => {
-      const [slice, cmds] = run.progress(s.run, checkpoint(s), m.at);
+      const [slice, cmds] = run.progress(s.run, m.at);
       return [{ run: slice }, cmds];
     },
     boot: (s, m) => {
@@ -622,8 +419,6 @@ function makeMachine(
       const [slice, cmds] = run.onDeadline(s.run, m);
       return [{ run: slice }, cmds];
     },
-    snapshot_write_ok: (s, m) => [{ run: run.confirmSnapshot(s.run, m) }, []],
-    snapshot_write_err: (s) => [s, []],
   };
   const machine = defineMachine({
     types: {
@@ -708,26 +503,6 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
     expect(state.run.failure).toEqual({ reason: "deadline", at: 1000 });
   });
 
-  it("a checkpoint write Cmd flows through the cmd stream on a cadence hit", () => {
-    const { machine } = makeMachine({
-      stages: STAGES,
-      snapshotEvery: 1,
-      snapshotKey: "k",
-    });
-    const bound = bindMachine(machine, ctx);
-    bound.expectCmdEmitted(
-      {
-        msgs: [
-          { _tag: "begin", runId: "r", at: 0 },
-          { _tag: "tick", at: 5 },
-        ],
-      },
-      // payload is the checkpoint the consumer hands in — snapshotted from the
-      // PRE-bump state (progressSeq is still 0 when `tick` reads it).
-      { _tag: "snapshot_write", key: "k", seq: 1, at: 5, payload: { step: 0 } },
-    );
-  });
-
   // -------------------------------------------------------------------------
   // BORN-LIVE regression — the systemic wired-machine test.
   //
@@ -803,18 +578,16 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
 
 describe("createMonitoredRun — properties", () => {
   it("verbs never mutate their input slice (immutability, nested)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 1000,
-      snapshotEvery: 3,
     });
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 100_000 }), (at) => {
         // Deep-freeze the input slice: the slice carries NESTED structure — the
-        // `stepStates` stage queue (an array of QueueItem objects) and the
-        // `snapshot` sub-slice. A shallow Object.freeze only locks the top-level
-        // record; a verb that spliced an item in place (`stepStates[i].status =
-        // …`) or reached into `snapshot` would slip past it. A recursive freeze
+        // `stepStates` stage queue (an array of QueueItem objects). A shallow
+        // Object.freeze only locks the top-level record; a verb that spliced an
+        // item in place (`stepStates[i].status = …`) would slip past it. A recursive freeze
         // makes ANY nested write throw in strict mode, and the deep-equal guard
         // below catches a mutation that somehow lands on an unfrozen branch.
         const started = run.start(run.init(), "r", at)[0];
@@ -823,8 +596,8 @@ describe("createMonitoredRun — properties", () => {
         const inputSnapshot: MonitoredRunState<Stage> =
           structuredClone(started);
 
-        const [s1] = run.progress(frozen, { step: 1 }, at + 1);
-        const [s2] = run.advance(frozen, { step: 1 }, { kind: "ok" }, at + 1);
+        const [s1] = run.progress(frozen, at + 1);
+        const [s2] = run.advance(frozen, { kind: "ok" }, at + 1);
         const [s3] = run.markStale(frozen);
         const [s4] = run.boot(frozen, at + 2);
         const [s5] = run.onDeadline(frozen, {
@@ -846,14 +619,13 @@ describe("createMonitoredRun — properties", () => {
         expect(frozen).toEqual(inputSnapshot);
         // The nested stage queue identity is preserved too (no in-place splice).
         expect(frozen.stepStates).toEqual(inputSnapshot.stepStates);
-        expect(frozen.snapshot).toEqual(inputSnapshot.snapshot);
         return true;
       }),
     );
   });
 
   it("progressSeq is monotonically non-decreasing across any verb sequence", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 1000,
     });
@@ -875,10 +647,10 @@ describe("createMonitoredRun — properties", () => {
         for (const a of actions) {
           switch (a.kind) {
             case "progress":
-              [s] = run.progress(s, { step: 0 }, a.at);
+              [s] = run.progress(s, a.at);
               break;
             case "advance":
-              [s] = run.advance(s, { step: 0 }, { kind: "ok" }, a.at);
+              [s] = run.advance(s, { kind: "ok" }, a.at);
               break;
             case "stale":
               [s] = run.markStale(s);
@@ -896,7 +668,7 @@ describe("createMonitoredRun — properties", () => {
   });
 
   it("at most one running stage exists at any point in the pipeline", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({ stages: STAGES });
+    const run = createMonitoredRun<Stage>({ stages: STAGES });
     fc.assert(
       fc.property(fc.array(fc.nat(1000), { maxLength: 20 }), (ats) => {
         let s = run.start(run.init(), "r", 0)[0];
@@ -905,7 +677,7 @@ describe("createMonitoredRun — properties", () => {
         ).length;
         if (running0 > 1) return false;
         for (const at of ats) {
-          [s] = run.advance(s, { step: 0 }, { kind: "ok" }, at);
+          [s] = run.advance(s, { kind: "ok" }, at);
           const running = s.stepStates.filter(
             (i) => i.status === "running",
           ).length;
@@ -922,8 +694,7 @@ describe("createMonitoredRun — properties", () => {
   // reload must resurrect the exact slice that was saved, never a lossy or
   // mutated one. `readonly` fields type-enforce immutability; this property
   // enforces serializability. The slice is plain data end to end — the stage
-  // queue is `QueueItem<Stage>[]` (plain records), the snapshot sub-slice is
-  // plain numbers, and the `failure` reason carries a plain-data `{_tag}`-style
+  // queue is `QueueItem<Stage>[]` (plain records), and the `failure` reason carries a plain-data `{_tag}`-style
   // error sentinel (the canon: errors are data, never `Error` objects whose
   // `JSON.stringify` collapses to `{}`). If any verb ever introduced a Date, a
   // Map, or an Error into the slice, this property fails.
@@ -936,19 +707,16 @@ describe("createMonitoredRun — properties", () => {
   // AND on the final terminal fixpoint.
   // -------------------------------------------------------------------------
   it("every reachable TERMINAL slice round-trips through JSON unchanged (durable)", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 500,
-      snapshotEvery: 2,
-      snapshotKey: "run/cp",
     });
     type Action =
       | { kind: "progress"; at: number }
       | { kind: "advance"; ok: boolean; at: number }
       | { kind: "deadline"; at: number }
       | { kind: "boot"; at: number }
-      | { kind: "stale" }
-      | { kind: "confirm"; seq: number; at: number };
+      | { kind: "stale" };
     // A plain-data error sentinel — the canon shape a consumer hands `advance`.
     const errorArb = fc.record({
       _tag: fc.constant("stage_error" as const),
@@ -964,11 +732,6 @@ describe("createMonitoredRun — properties", () => {
       fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("stale" as const) }),
-      fc.record({
-        kind: fc.constant("confirm" as const),
-        seq: fc.nat(20),
-        at: fc.nat(10_000),
-      }),
     );
     fc.assert(
       fc.property(
@@ -987,12 +750,11 @@ describe("createMonitoredRun — properties", () => {
           for (const a of actions) {
             switch (a.kind) {
               case "progress":
-                [s] = run.progress(s, { step: 0 }, a.at);
+                [s] = run.progress(s, a.at);
                 break;
               case "advance":
                 [s] = run.advance(
                   s,
-                  { step: 0 },
                   a.ok ? { kind: "ok" } : { kind: "fail", error: stageError },
                   a.at,
                 );
@@ -1010,9 +772,6 @@ describe("createMonitoredRun — properties", () => {
               case "stale":
                 [s] = run.markStale(s);
                 break;
-              case "confirm":
-                s = run.confirmSnapshot(s, snapshotSaved(a.seq, a.at));
-                break;
             }
             // Every intermediate slice is a save/reload boundary.
             roundTrips(s);
@@ -1021,7 +780,7 @@ describe("createMonitoredRun — properties", () => {
           // Drain to a genuine terminal: advance-ok until the run finishes.
           for (let guard = 0; guard < 10; guard++) {
             if (s.phase === "done" || s.phase === "failed") break;
-            [s] = run.advance(s, { step: 0 }, { kind: "ok" }, 9_000 + guard);
+            [s] = run.advance(s, { kind: "ok" }, 9_000 + guard);
           }
           // The drained slice IS terminal (the pipeline has at most 3 stages, so
           // 10 ok-advances always finish a live run).
@@ -1035,7 +794,7 @@ describe("createMonitoredRun — properties", () => {
   });
 
   it("once settled (done/failed), no verb un-settles the run", () => {
-    const run = createMonitoredRun<Stage, Checkpoint>({
+    const run = createMonitoredRun<Stage>({
       stages: STAGES,
       deadlineMs: 500,
     });
@@ -1063,12 +822,11 @@ describe("createMonitoredRun — properties", () => {
         for (const a of actions) {
           switch (a.kind) {
             case "progress":
-              [s] = run.progress(s, { step: 0 }, a.at);
+              [s] = run.progress(s, a.at);
               break;
             case "advance":
               [s] = run.advance(
                 s,
-                { step: 0 },
                 a.ok ? { kind: "ok" } : { kind: "fail", error: "e" },
                 a.at,
               );
