@@ -1,18 +1,19 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { Interpret } from "../index";
+import { z } from "zod";
 import { memoryStore } from "../mem";
 import { run } from "../promise";
 import { createAgent } from "./create-agent";
 import {
   AGENT_EVENT_TYPES,
   type AgentEvent,
-  type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentBootMsg,
   agentEvents,
   type Schema,
   type ToolCall,
+  tool,
+  toolRouter,
 } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -21,8 +22,6 @@ import {
 // the run's durable `runId`.
 // ---------------------------------------------------------------------------
 
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<string>;
 type S = AgentState<string>;
 
 const call = (callId: string, name: string): ToolCall => ({
@@ -52,28 +51,34 @@ function scripted(turns: readonly (AgentTurn | Error)[]) {
   });
 }
 
-/** `c1` succeeds; `c2` fails with its own error. */
-const toolInterpret: Interpret<M, ToolCmd, object> = {
-  run_tool: async (cmd) =>
-    cmd.name === "fetch"
-      ? {
-          _tag: "agent_tool_err",
-          callId: cmd.callId,
-          reason: "404",
-          at: 0,
-        }
-      : {
-          _tag: "agent_tool_ok",
-          callId: cmd.callId,
-          result: `ok:${cmd.callId}`,
-          at: 0,
-        },
-};
+/** `search` succeeds; `fetch` fails with its own error. */
+const search = tool(
+  "search",
+  {
+    description: "Look a phrase up.",
+    input: z.object({ q: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ q }, _ctx, { ok }) => ok(`ok:${q}`),
+);
+const fetchPage = tool(
+  "fetch",
+  {
+    description: "Fetch a page.",
+    input: z.object({ q: z.string() }),
+    ok: z.string(),
+    err: ["not_found"],
+  },
+  async (_args, _ctx, { fail }) => fail({ _tag: "not_found" }),
+);
+const router = toolRouter([search, fetchPage]);
+type Tools = typeof search | typeof fetchPage;
 
 function makeAgent(turns: readonly (AgentTurn | Error)[]) {
-  return createAgent<string, ToolCmd>({
+  return createAgent<Tools>({
     model: scripted(turns),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+    tools: router,
     modelId: "test-model",
     rng: () => 0,
   });
@@ -85,9 +90,7 @@ async function recorded(
   loaded?: S,
   onState?: (s: S) => void,
 ) {
-  const { machine, interpret, subscribe } = agent.toMachine<object>({
-    toolInterpret,
-  });
+  const { machine, interpret, subscribe } = agent.toMachine();
   let clock = 100;
   const runtime = await run(machine, {
     ctx: {},
@@ -99,7 +102,7 @@ async function recorded(
     },
     ...(loaded !== undefined ? { store: memoryStore(loaded) } : {}),
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string>(),
+    events: agentEvents<string, Tools>({ tools: router }),
   }).ready;
   const events: AgentEvent<string>[] = [];
   for (const type of AGENT_EVENT_TYPES) {
@@ -150,7 +153,7 @@ describe("#331 — the lifecycle event stream", () => {
       _tag: "ToolFailed",
       callId: "c2",
       name: "fetch",
-      failure: { kind: "error", reason: "404" },
+      failure: { kind: "error", _tag: "not_found", reason: "not_found" },
     });
     expect(events[6]).toMatchObject({ _tag: "BrainStarted", turn: 1 });
     expect(events[8]).toMatchObject({

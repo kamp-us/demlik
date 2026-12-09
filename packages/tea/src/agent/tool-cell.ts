@@ -45,8 +45,8 @@ export const REJECTED_TYPE = "tool_rejected";
  * A tool name `tool()` and `agentTool()` refuse. A tool's name is its Cmd `_tag` — so
  * its interpret key — and the prefix of its settle Msgs, so every string
  * already spoken by the protocol is taken twice over: the settle prefixes
- * (`resilient_run`, `agent_tool`, `compact`) would overwrite the agent's own
- * reducer handlers through `toMachine`'s last-wins spread, and the discriminants
+ * (`resilient_run`, `compact`) would overwrite the agent's own reducer
+ * handlers through `toMachine`'s last-wins spread, and the discriminants
  * themselves (`compact_run`, `resilient_run`, …) would shadow the interpret
  * handler of that name. `resilient` is reserved as a Cmd prefix — the part
  * before `_run` in the brain Cmd `resilient_run` — not as a settle prefix: its

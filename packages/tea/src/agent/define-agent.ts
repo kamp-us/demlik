@@ -4,7 +4,7 @@
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
  * stores the input on the Model, derives the tool handlers from `toolRouter`, renders the prompt off the Model, and absorbs
  * the drive loop through `driveToDone`. It hides wiring, never state (ADR
- * 0015): the Model it runs is the same `AgentState` a hand-wired `createAgent`
+ * 0015): the Model it runs is the same `AgentState` the `createAgent` core
  * produces, under the same keys, and `machine(input)` is the way down to the
  * raw kernel `run`. Each hidden thing is a named helper below.
  */
@@ -49,11 +49,11 @@ import {
   type AnyToolDef,
   type ToolCmd,
   type ToolFailureOf,
+  type ToolMsg,
   type ToolResult,
   type ToolRouter,
   type ToolsCtx,
   toolRouter,
-  type WiredToolMsg,
 } from "./tool";
 import {
   type AgentDomain,
@@ -129,7 +129,7 @@ export interface AgentPrompt<R> {
   readonly conversation: Conversation<R>;
 }
 
-/** The Model a defined agent runs — a hand-wired `createAgent`'s, key for key. */
+/** The Model a defined agent runs — the `createAgent` core's, key for key. */
 export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
   ToolResult<T>,
   D
@@ -160,8 +160,8 @@ export type DefinedAgentCtx<T extends AnyToolDef> = ToolsCtx<T>;
 
 /** The Msg union a defined agent's machine folds. */
 export type DefinedAgentMsg<T extends AnyToolDef> =
-  | AgentMachineMsg<ToolResult<T>>
-  | WiredToolMsg<T>;
+  | AgentMachineMsg
+  | ToolMsg<T>;
 
 /**
  * The Cmd union a defined agent's machine emits — one interpret cell per member.
@@ -568,7 +568,7 @@ export type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<
      *
      * It forwards the runtime's existing semantic stream (`agentEvents()` /
      * `runtime.on`); it mints no vocabulary of its own, so a consumer folds the
-     * same {@link AgentEvent}s a hand-wired `run` would.
+     * same {@link AgentEvent}s `run(machine, { events: agentEvents() })` would.
      *
      * The listener is CONTAINED: a throw is caught and warned, never allowed to
      * take the run down, and never observable in `run`'s resolution. Only
@@ -786,7 +786,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       instructions: config.instructions,
       payloadOf: promptOf,
       loadMessages: messagesOf(tools.partsOf, config.media),
-      toolOf: tools.toolOf,
+      tools,
       // The BRAIN-call ladder (#146). Forwarded only when set, so an omitted
       // lid option leaves `AgentConfigCore.retry` unset and the brain call
       // unbackedoff, byte for byte as before.
@@ -805,7 +805,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       ...(config.domain !== undefined ? { domain: config.domain } : {}),
     };
     const core = fields as LidCoreConfig<T, D>;
-    const agent = createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>({
+    const agent = createAgent<T, AgentMessage, D>({
       ...core,
       ...(config.compaction !== undefined
         ? {
@@ -816,10 +816,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
             ),
           }
         : {}),
-    }).toMachine<DefinedAgentCtx<T>, T>({
-      tools,
-      clock,
-    }) as unknown as DefinedAgentWired<T, D>;
+    }).toMachine({ clock }) as unknown as DefinedAgentWired<T, D>;
     return overlaid(agent, overlays);
   };
   // The public way down carries no chunk sink: `machine(input)` is handed to
@@ -984,8 +981,7 @@ function contained<E>(what: string, listener: (event: E) => void) {
  * policy it adds when the knob is set.
  */
 type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
-  ToolResult<T>,
-  ToolCmd<T>,
+  T,
   AgentMessage,
   D
 >;
@@ -1319,7 +1315,7 @@ function noHost<T extends AnyToolDef>(): DefinedAgentRunOptions<T> {
 function forwardEvents<T extends AnyToolDef, D = never>(
   handle: BootingRuntime<
     DefinedAgentState<T, D>,
-    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
+    DefinedAgentMsg<T>,
     DefinedAgentEvent<T>
   >,
   onEvent: (event: DefinedAgentEvent<T>) => void,

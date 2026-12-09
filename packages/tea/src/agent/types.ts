@@ -1,13 +1,13 @@
 /**
  * @demlik/tea/agent — the domain data model: the tool + turn shapes the consumer
- * supplies, the conversation, the `createAgent` config object, and
- * the durable agent slice + its lifecycle status.
+ * supplies, the conversation, and the durable agent slice + its lifecycle
+ * status.
  *
  * Everything here is plain data (durable + replayable): the composed wrappers'
  * slices, the conversation, and the config are all JSON-serializable. The
  * compaction vocabulary lives in `./compaction`; this module imports its
  * types where the slice / config reference them. The reducer core (the verbs +
- * the wired `toMachine`) lives in `./index`.
+ * the wired `toMachine`) lives in `./create-agent`.
  */
 
 import { absurd, type Tagged } from "../index";

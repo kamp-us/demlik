@@ -69,8 +69,8 @@ export function traced<R>(
 }
 ```
 
-A machine wired with `toMachine({ tools })` settles its tools through the
-router, so pass the same router: `agentEvents({ tools })`. Without it, a tool
+An agent's machine settles its tools through the tool router, so pass the same
+router: `agentEvents({ tools })`. Without it, a tool
 that succeeds never reports `ToolSettled`, and its span stays open until the run
 ends, with no result on it.
 

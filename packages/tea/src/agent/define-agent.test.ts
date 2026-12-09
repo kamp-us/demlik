@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import {
-  type Cmd,
-  DriveFailedError,
-  Refusal,
-  replay,
-  type Store,
-} from "../index";
+import { DriveFailedError, Refusal, replay, type Store } from "../index";
 import { memoryStore } from "../mem";
 import { driveToDone, run } from "../promise";
 import { createAgent } from "./create-agent";
@@ -27,17 +21,17 @@ import {
   type ModelStream,
   renderPrompt,
   status,
+  type ToolMsg,
   type TurnChunk,
   tool,
   toolRouter,
-  type WiredToolMsg,
 } from "./index";
 
 // ---------------------------------------------------------------------------
 // #59 — `defineAgent({ model, tools, instructions })`: the lid. The spike's
 // assertions, ported: the three-line program reaches `done` on `/mem`, the
-// final Model round-trips JSON, and its slice keys equal a hand-wired
-// `createAgent`'s. Then `instructions` as durable state (ADR 0004): present at
+// final Model round-trips JSON, and its slice keys equal the `createAgent`
+// core's. Then `instructions` as durable state (ADR 0004): present at
 // `init`, untouched by a compaction fold, and what a replayed first model call
 // receives.
 // ---------------------------------------------------------------------------
@@ -64,9 +58,7 @@ const search = tool(
 );
 
 /** The Msg union the lid's machine folds — what a journal of its run records. */
-type LidMsg =
-  | AgentMachineMsg<{ snippet: string }>
-  | WiredToolMsg<typeof search>;
+type LidMsg = AgentMachineMsg | ToolMsg<typeof search>;
 
 /**
  * A Store that keeps no State and remembers each Msg the engine saved a State
@@ -122,7 +114,7 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
     expect(JSON.parse(JSON.stringify(final))).toEqual(final);
   });
 
-  it("its slice keys equal a hand-wired createAgent machine's over the same tools", async () => {
+  it("its slice keys equal the createAgent core's over the same tools", async () => {
     const { model } = scripted([ASK, ANSWER]);
     const agent = defineAgent({
       model,
@@ -131,18 +123,13 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
     });
     const final = await agent.run(INPUT, { ctx: { kb } });
 
-    const tools = toolRouter([search]);
-    const handWired = createAgent<
-      { snippet: string },
-      ReturnType<typeof tools.toolOf>,
-      AgentMessage
-    >({
+    const core = createAgent<typeof search, AgentMessage>({
       model,
-      toolOf: tools.toolOf,
+      tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });
     const keys = (s: object) => Object.keys(s).sort();
-    expect(keys(final)).toEqual(keys(handWired.init()));
+    expect(keys(final)).toEqual(keys(core.init()));
     expect(keys(final)).toEqual(
       [
         "run",
@@ -428,20 +415,28 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
     const [fromLid] = lid.machine(INPUT).machine.init(null, { kb });
     expect(fromLid.instructions).toBe(INSTRUCTIONS);
 
-    const bare = createAgent<never, never, AgentMessage>({
+    const bare = createAgent<never, AgentMessage>({
       model,
-      toolOf: () => {
-        throw new Error("no tools");
-      },
+      tools: toolRouter([]),
     });
     expect(bare.init().instructions).toBeNull();
   });
 
   it("is unchanged after a compaction fold — the fold touches only the conversation", () => {
     const { model } = scripted([]);
-    const agent = createAgent<string, Cmd, AgentMessage>({
+    const note = tool(
+      "t",
+      {
+        description: "Note a thing.",
+        input: z.object({}),
+        ok: z.string(),
+        err: [],
+      },
+      async (_args, _ctx, { ok }) => ok("noted"),
+    );
+    const agent = createAgent<typeof note, AgentMessage>({
       model,
-      toolOf: (call) => ({ _tag: "run_tool", callId: call.callId }),
+      tools: toolRouter([note]),
       instructions: INSTRUCTIONS,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
     });
@@ -1910,7 +1905,7 @@ const slow = tool(
 );
 
 /** The Msg union the two-`slow`-calls machine folds — `LidMsg`'s sibling. */
-type SlowMsg = AgentMachineMsg<{ id: string }> | WiredToolMsg<typeof slow>;
+type SlowMsg = AgentMachineMsg | ToolMsg<typeof slow>;
 
 const TWO_SLOW: AgentTurn = {
   content: "both, please",
@@ -2030,7 +2025,7 @@ describe("defineAgent — the toolConcurrency knob (#149, ADR 0018 option (c))",
 });
 
 describe("defineAgent — the knobs leave the durable Model's shape alone (#149)", () => {
-  it("an agent with both set has the same slice keys as a hand-wired createAgent", async () => {
+  it("an agent with both set has the same slice keys as the createAgent core", async () => {
     const brain = compactableModel([ASK, ASK_2, ANSWER]);
     const final = await defineAgent({
       model: brain.model,
@@ -2040,18 +2035,13 @@ describe("defineAgent — the knobs leave the durable Model's shape alone (#149)
       toolConcurrency: 4,
     }).run(INPUT, { ctx: { kb } });
 
-    const tools = toolRouter([search]);
-    const handWired = createAgent<
-      { snippet: string },
-      ReturnType<typeof tools.toolOf>,
-      AgentMessage
-    >({
+    const core = createAgent<typeof search, AgentMessage>({
       model: brain.model,
-      toolOf: tools.toolOf,
+      tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });
     const keys = (s: object) => Object.keys(s).sort();
-    expect(keys(final)).toEqual(keys(handWired.init()));
+    expect(keys(final)).toEqual(keys(core.init()));
     expect(JSON.parse(JSON.stringify(final))).toEqual(final);
   });
 });

@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { agentIsResumable } from "../do/host";
-import type { Interpret } from "../index";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
@@ -9,21 +9,22 @@ import { createAgent } from "./create-agent";
 import {
   type AgentLlmErrMsg,
   type AgentLlmOkMsg,
-  type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
+  tool as declareTool,
   type LlmErr,
   type LlmRunCmd,
   type Schema,
   status,
   type ToolCall,
+  toolRouter,
 } from "./index";
 import { PLAIN_MODEL_MISROUTE_REASON } from "./model";
 
 // ---------------------------------------------------------------------------
 // Fixtures — an agent whose brain call returns an AgentTurn. A fake model
 // factory + structural schemas mirror the seed's brain-only path; the tool
-// effect is a plain `run_tool` Cmd the consumer's own interpret would perform.
+// effect is a `navigate` tool the router folds back into the conversation.
 // rng pinned to 0 so retry backoff collapses to 0.
 // ---------------------------------------------------------------------------
 
@@ -41,11 +42,33 @@ function fakeModel(invoke: () => Promise<unknown>) {
   });
 }
 
-// The per-tool effect, as data — the consumer's own interpret performs it. A
-// CLOSED discriminated Cmd variant (`ToolCmd`) so the agent's `TC` type param
-// stays precise and the wired interpret merge type-checks per key.
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
+// The one tool every call here names. It answers `done:<id>`; `args` carries
+// the id because a handler is handed its args, not the call's id. `onRun` lets
+// a test count what ran.
+const navigateWith = (onRun: (id: string) => void = () => {}) =>
+  declareTool(
+    "navigate",
+    {
+      description: "Go to a page.",
+      input: z.object({ id: z.string() }),
+      ok: z.string(),
+      err: [],
+    },
+    async ({ id }, _ctx, { ok }) => {
+      onRun(id);
+      return ok(`done:${id}`);
+    },
+  );
+const navigate = navigateWith();
+const tools = toolRouter([navigate]);
+
+// The Msg the router's own edge mints when `navigate` settles `ok` / `err`.
+const settledOk = (callId: string, value: string, at: number) => ({
+  _tag: "navigate_ok" as const,
+  cmd: tools.toolOf(tool(callId)) as ReturnType<typeof navigate>,
+  value,
+  at,
+});
 
 // rng pinned to 0 → "full" jitter delay collapses to 0, so retryAtMs == at.
 const rngZero = () => 0;
@@ -61,12 +84,12 @@ const retry = {
 // The standard agent the unit tests reuse. No deadline / turn guard
 // unless a test builds its own with those bricks.
 function makeAgent(
-  over?: Partial<Parameters<typeof createAgent<string, ToolCmd, Message>>[0]>,
+  over?: Partial<Parameters<typeof createAgent<typeof navigate, Message>>[0]>,
 ) {
-  return createAgent<string, ToolCmd, Message>({
+  return createAgent<typeof navigate, Message>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
-    toolOf,
+    tools,
     rng: rngZero,
     ...over,
   });
@@ -80,12 +103,12 @@ const turnWith = (...calls: ToolCall[]): AgentTurn => ({
 const tool = (callId: string, name = "navigate"): ToolCall => ({
   callId,
   name,
-  args: {},
+  args: { id: callId },
 });
 
 // The brain-call run Cmd the agent emits for a given purpose. payloadOf is omitted
 // so payload is null. Typed `LlmRunCmd<Purpose>` (the precise brain Cmd) so the
-// literal flows into the closed `AgentCmd<ToolCmd>` expectations with no
+// literal flows into the closed `AgentCmd<...>` expectations with no
 // widened `_tag: string`.
 const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
@@ -389,7 +412,7 @@ describe("createAgent — turn (tool calls → scatter across fan-out)", () => {
     expect(s.conversation?.turns).toHaveLength(1);
     expect(s.conversation?.awaiting).toEqual({ kind: "tools", batchTurn: 0 });
     // Serial dispatch (concurrency default 1): exactly ONE tool launched.
-    expect(cmds).toEqual([toolOf(tool("c1"))]);
+    expect(cmds).toEqual([tools.toolOf(tool("c1"))]);
     expect(s.tools.running.map((c) => c.callId)).toEqual(["c1"]);
     expect(s.tools.pending.map((c) => c.callId)).toEqual(["c2"]);
   });
@@ -404,9 +427,9 @@ describe("createAgent — turn (tool calls → scatter across fan-out)", () => {
     );
     s = next;
     expect(cmds).toEqual([
-      toolOf(tool("c1")),
-      toolOf(tool("c2")),
-      toolOf(tool("c3")),
+      tools.toolOf(tool("c1")),
+      tools.toolOf(tool("c2")),
+      tools.toolOf(tool("c3")),
     ]);
     expect(s.tools.running).toHaveLength(3);
     expect(s.tools.pending).toHaveLength(0);
@@ -428,7 +451,7 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
     expect(s.conversation?.toolRecords).toEqual([
       { call: tool("c1"), outcome: { kind: "ok", result: "ok-1" }, turn: 0 },
     ]);
-    expect(cmds).toEqual([toolOf(tool("c2"))]);
+    expect(cmds).toEqual([tools.toolOf(tool("c2"))]);
     expect(s.conversation?.awaiting).toEqual({ kind: "tools", batchTurn: 0 });
   });
 
@@ -458,7 +481,12 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
     const agent = makeAgent();
     let [s] = agent.start(agent.init(), "r", 0);
     [s] = agent.turn(s, turnWith(tool("c1")), 10);
-    const [next, cmds] = agent.toolErr(s, "c1", "boom", 20);
+    const [next, cmds] = agent.toolErr(
+      s,
+      "c1",
+      { kind: "error", reason: "boom" },
+      20,
+    );
     s = next;
     expect(s.conversation?.toolRecords).toEqual([
       { call: tool("c1"), outcome: { kind: "error", reason: "boom" }, turn: 0 },
@@ -517,7 +545,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
         // parsed turn (one tool) in ONE Msg.
         ok("act", turnWith(tool("c1"))),
         // The tool resolves.
-        { _tag: "agent_tool_ok", callId: "c1", result: "r1", at: 20 },
+        settledOk("c1", "r1", 20),
       ],
     });
     // After the batch drained the loop re-fired the brain call.
@@ -527,7 +555,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
     // Cmds across the run: brain call, tool launch, next brain call.
     expect(cmds).toEqual([
       brainRunCmd("act"),
-      toolOf(tool("c1")),
+      tools.toolOf(tool("c1")),
       brainRunCmd("act"),
     ]);
   });
@@ -547,8 +575,8 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
 // ---------------------------------------------------------------------------
 // THE WIRED MACHINE — a real `run(...)` runtime driving the full multi-turn
 // loop end to end (the missing test class). The brain handler returns an
-// outcome and the engine mints the settle Msg into the reducer; the consumer's tool interpret
-// dispatches `agent_tool_ok` back. No intermediate Msg is hand-fed past the
+// outcome and the engine mints the settle Msg into the reducer; the router's
+// tool cell settles `navigate_ok` the same way. No intermediate Msg is hand-fed past the
 // initial `agent_start` — the runtime drives llm -> tool -> fold -> llm -> done
 // itself. We assert the END STATE, not the intermediate Msgs.
 //
@@ -559,8 +587,6 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
 // ---------------------------------------------------------------------------
 
 describe("createAgent — WIRED machine drives the full loop to terminal done", () => {
-  type M = AgentMachineMsg<string>;
-
   it("llm -> tool -> fold -> llm -> done: terminal, clean retry slice, each callId once", async () => {
     // Per-callId execution counter — proves no double-execution.
     const execCount = new Map<string, number>();
@@ -578,10 +604,14 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
       return t;
     });
 
-    const agent = createAgent<string, ToolCmd, Message>({
+    // The tool counts each execution by the id its args carry.
+    const counted = toolRouter([
+      navigateWith((id) => execCount.set(id, (execCount.get(id) ?? 0) + 1)),
+    ]);
+    const agent = createAgent<typeof navigate, Message>({
       model,
       retry,
-      toolOf,
+      tools: counted,
       rng: rngZero,
     });
 
@@ -592,29 +622,7 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
       resolveDone = res;
     });
 
-    // The consumer's interpret for the non-brain Cmds. `run_tool` (the precise
-    // `ToolCmd` `toolOf` produces) counts the execution and routes the result
-    // back into the loop as a follow-up Msg (re-entry). The closed `ToolCmd`
-    // type means `cmd.callId` is reachable with NO cast — the precise `TC` param
-    // flows the discriminated shape straight into the cell.
-    const toolInterpret: Interpret<M, ToolCmd, object> = {
-      run_tool: async (cmd) => {
-        execCount.set(cmd.callId, (execCount.get(cmd.callId) ?? 0) + 1);
-        // Re-enter: settle the tool back into the loop as a FOLLOW-UP Msg
-        // (returned, not awaited — awaiting `dispatch` here would deadlock the
-        // serial tail, since the current step holds it).
-        return {
-          _tag: "agent_tool_ok",
-          callId: cmd.callId,
-          result: `done:${cmd.callId}`,
-          at: 0,
-        };
-      },
-    };
-
-    const { machine, interpret, subscribe } = agent.toMachine<object>({
-      toolInterpret,
-    });
+    const { machine, interpret, subscribe } = agent.toMachine();
     const runtime = await run(machine, {
       ctx: {} as object,
       interpret,
@@ -659,22 +667,12 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
 // ---------------------------------------------------------------------------
 
 describe("createAgent — plain-function model drives the wired machine", () => {
-  type M = AgentMachineMsg<string>;
-  const toolInterpret: Interpret<M, ToolCmd, object> = {
-    run_tool: async (cmd) => ({
-      _tag: "agent_tool_ok",
-      callId: cmd.callId,
-      result: `done:${cmd.callId}`,
-      at: 0,
-    }),
-  };
-
   async function drive(
     model: (messages: readonly Message[]) => Promise<AgentTurn>,
   ) {
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate, Message>({
       model,
-      toolOf,
+      tools,
       loadMessages: async (call) => [{ role: "user", text: call.purpose }],
       rng: rngZero,
     });
@@ -682,9 +680,7 @@ describe("createAgent — plain-function model drives the wired machine", () => 
     const reachedDone = new Promise<void>((res) => {
       resolveDone = res;
     });
-    const { machine, interpret, subscribe } = agent.toMachine<object>({
-      toolInterpret,
-    });
+    const { machine, interpret, subscribe } = agent.toMachine();
     const runtime = await run(machine, {
       ctx: {} as object,
       interpret,
@@ -944,7 +940,7 @@ describe("createAgent — boot reconcile", () => {
     [s] = agent.turn(s, turnWith(tool("c1"), tool("c2"), tool("c3")), 10);
     // c1, c2 running; c3 queued.
     const [, cmds] = agent.boot(s, 100);
-    expect(cmds).toEqual([toolOf(tool("c1")), toolOf(tool("c2"))]);
+    expect(cmds).toEqual([tools.toolOf(tool("c1")), tools.toolOf(tool("c2"))]);
   });
 
   it("no conversation (never started) → boot emits no effect", () => {
@@ -1019,10 +1015,10 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
 
 describe("createAgent — payloadOf threads the conversation into the brain call", () => {
   it("the brain call carries the payload built from the durable state", () => {
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       retry,
-      toolOf,
+      tools,
       input: "find it",
       payloadOf: (conv, instructions, input) => ({
         input,
@@ -1153,9 +1149,9 @@ describe("createAgent — properties", () => {
     // No `retry` → the first brain-call failure settles the resilient slice
     // `failed` (terminal) and stamps the agent `llm` failure. deadlineMs +
     // maxTurns make the watchdog and livelock terminals reachable too.
-    const durable = createAgent<string, ToolCmd, Message>({
+    const durable = createAgent<typeof navigate, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      toolOf,
+      tools,
       deadlineMs: 1000,
       maxTurns: 4,
       rng: rngZero,
@@ -1293,9 +1289,9 @@ describe("createAgent — properties", () => {
     // 4) llm — a no-retry agent settles `failed` on the first brain failure and
     // stamps the agent `llm` failure carrying the plain-data error sentinel.
     {
-      const a = createAgent<string, ToolCmd, Message>({
+      const a = createAgent<typeof navigate, Message>({
         model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-        toolOf,
+        tools,
         rng: rngZero,
       });
       let [s] = a.start(a.init(), "r", 0);
@@ -1578,6 +1574,6 @@ describe("createAgent — a Model saved with a tool-resilience slice", () => {
     const [booted, cmds] = agent.boot(saved, 100);
 
     expect("toolResilience" in booted).toBe(false);
-    expect(cmds).toEqual([{ _tag: "run_tool", ...tool("c2") }]);
+    expect(cmds).toEqual([tools.toolOf(tool("c2"))]);
   });
 });

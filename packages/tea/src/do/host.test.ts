@@ -88,7 +88,7 @@ function harness(restore?: CarrierEvent[]): Harness {
     start(callId) {
       // Long deadline so the deadline timer never fires during a test tick.
       const p = carrier.await(callId, () => sent.push(callId), 1_000_000);
-      // The interpret cell maps a rejection to `agent_tool_err`; the test only
+      // The interpret cell maps a rejection to a failure; the test only
       // asserts on the durable ledger, so swallow it here to avoid an unhandled
       // rejection on a `fail`-settled round-trip.
       p.catch(() => {});

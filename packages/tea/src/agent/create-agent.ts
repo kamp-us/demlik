@@ -7,8 +7,9 @@
  * This generalizes a production audit agent: the domain specifics are stripped,
  * and what remains — the loop, the durability, the boot-reconcile crash
  * recovery, the serial-vs-fanned tool dispatch — is yours. The consumer
- * supplies the only things that are genuinely domain: the tools, the prompts
- * (via the llm-call message loader), and the model. `createAgent(config)` returns
+ * supplies the only things that are genuinely domain: the tools (a
+ * `toolRouter`), the prompts (via the llm-call message loader), and the model.
+ * `createAgent(config)` returns
  * `init`, the verbs (each returning `readonly [State, Cmd[]]`), `subs`, and
  * `toMachine`, the wired machine `defineAgent` runs.
  *
@@ -28,8 +29,9 @@
  *     tool cells overlap on the clock while `runInterpret` stays serial — the
  *     fan-out is inside the Cmd handler, and its settles fold in emission
  *     order (ADR 0018). Each
- *     tool is an `of(call)` Cmd the consumer's own interpret performs; results
- *     route back through `toolOk` / `toolErr`. When the batch drains, the agent
+ *     tool is an `of(call)` Cmd its `tool()` handler performs; the router's
+ *     settled `<name>_ok` / `<name>_err` Msgs route back through `toolOk` /
+ *     `toolErr`. When the batch drains, the agent
  *     folds the gathered results back into the conversation and fires the next
  *     brain call (`fold → llm`).
  *
@@ -104,6 +106,7 @@ import {
   type CompactionOutputs,
   type CompactionPurpose,
 } from "./compaction";
+import { fanOutInterpret } from "./fan-out-interpret";
 import {
   dedupeByCallId,
   foldSummary,
@@ -129,13 +132,13 @@ import {
 } from "./model";
 import { createMonitoredRun } from "./run";
 import { isMidRun, isSettled, requireAwaiting } from "./status-table";
-import {
-  type AnyToolDef,
-  fanOutInterpret,
-  type ToolRouter,
-  type ToolsCtx,
-  type WiredToolCmd,
-  type WiredToolMsg,
+import type {
+  AnyToolDef,
+  ToolCmd,
+  ToolMsg,
+  ToolResult,
+  ToolRouter,
+  ToolsCtx,
 } from "./tool";
 import {
   type AgentDomain,
@@ -195,21 +198,19 @@ export interface CompactionPolicy<R, Msg = unknown> {
  * the optional compaction policy.
  *
  * Type parameters:
- *   - `R`       — the consumer's tool-result type (what `toolOk` carries).
- *   - `TC`      — the consumer's per-tool effect Cmd, the discriminated variant
- *                 `toolOf` produces. Kept PRECISE (a closed Cmd variant, not the
- *                 open `Cmd`) so `AgentCmd<TC>` stays a closed discriminated
- *                 union and the wired machine's interpret merge type-checks per
- *                 key — the brain handler maps to `resilient_run`, the tool one to
- *                 `TC["_tag"]` — with no laundering cast. Defaults to `Cmd` for
- *                 the consumer that does not care to name its tool Cmd.
+ *   - `T`       — the tool defs the `tools` router was built from. The tool
+ *                 result type `ToolResult<T>` is what `toolOk` carries, and the
+ *                 per-tool effect Cmd `ToolCmd<T>` is a closed discriminated
+ *                 union, so `AgentCmd<ToolCmd<T>>` stays closed and the wired
+ *                 machine's interpret merge type-checks per key — the brain
+ *                 handler maps to `resilient_run`, each tool to its own `_tag`
+ *                 — with no laundering cast.
  *   - `Msg`     — the model's message shape (threaded through the llm-call loader).
  *   - `D`       — the host's domain slice ({@link AgentDomain}). Defaults to
  *                 `never`: no `domain` key on the Model.
  */
 export interface AgentConfigCore<
-  R,
-  TC extends Cmd = Cmd,
+  T extends AnyToolDef,
   Msg = unknown,
   D = never,
 > {
@@ -246,8 +247,13 @@ export interface AgentConfigCore<
   readonly loadMessages?: MessageLoader<"act", Msg>;
 
   // ---- fan-out seam (the tools) -------------------------------------------
-  /** Map one tool call to the effect Cmd the consumer's interpret performs. */
-  readonly toolOf: (call: ToolCall) => TC;
+  /**
+   * The tool list, as a `toolRouter`. It maps a model's call to the tool's Cmd
+   * (`toolOf`), carries the cells that run it (`interpret`), and reads a settled
+   * Msg back into an outcome (`outcomeOf`). There is no other way to give the
+   * agent a tool.
+   */
+  readonly tools: ToolRouter<T>;
   /**
    * How many of ONE turn's tool calls a transition LAUNCHES at once. At the
    * default `1` a turn's calls go out one at a time; raise it and up to that
@@ -256,12 +262,10 @@ export interface AgentConfigCore<
    * was launched.
    *
    * Above `1` those calls also OVERLAP on the clock, so a turn of two slow
-   * tools costs the slower rather than the sum — but only for the tool cells a
-   * `toolRouter` owns (the `toMachine({ tools })` path, which `defineAgent`
-   * takes). The overlap lives inside those cells, never in the kernel:
-   * `runInterpret` still interprets a transition's Cmds one after another and
-   * never interleaves two handlers (ADR 0018). A hand-wired `toolInterpret`
-   * cell is yours, so it overlaps only if you write it to.
+   * tools costs the slower rather than the sum. The overlap lives inside the
+   * router's tool cells, never in the kernel: `runInterpret` still interprets a
+   * transition's Cmds one after another and never interleaves two handlers
+   * (ADR 0018).
    *
    * Overlapping does NOT reorder the fold. Settle Msgs are dispatched in
    * Cmd-EMISSION order whichever call finishes first, so a replayed log
@@ -278,7 +282,7 @@ export interface AgentConfigCore<
    * the Model's `instructions` and `input` slots. Omit → `null`.
    */
   readonly payloadOf?: (
-    conversation: Conversation<R>,
+    conversation: Conversation<ToolResult<T>>,
     instructions: string | null,
     input: string | null,
   ) => unknown;
@@ -317,7 +321,7 @@ export interface AgentConfigCore<
    * it with the same state and must get the same answer. It is config, not
    * Model: a resumed run consults the predicate the config passed to THIS boot.
    */
-  readonly stopWhen?: (state: AgentStateOf<R, D>) => boolean;
+  readonly stopWhen?: (state: AgentStateOf<ToolResult<T>, D>) => boolean;
   /**
    * Consulted when a turn asks for no tools. `null` lets the run finish;
    * a string keeps it running and is read next turn as a user message.
@@ -328,13 +332,15 @@ export interface AgentConfigCore<
    * get the same answer. It is config, not Model: a resumed run consults the
    * predicate the config passed to THIS boot.
    */
-  readonly continueWhen?: (state: AgentStateOf<R, D>) => string | null;
+  readonly continueWhen?: (
+    state: AgentStateOf<ToolResult<T>, D>,
+  ) => string | null;
   /**
    * The host's own domain state, folded from the transcript events the kernel
    * settles and kept in the Model under `domain`. See {@link AgentDomain}.
    * Omit → the Model has no `domain` key and the reducer is unchanged.
    */
-  readonly domain?: AgentDomain<D, R>;
+  readonly domain?: AgentDomain<D, ToolResult<T>>;
 
   // ---- determinism seam ----------------------------------------------------
   /**
@@ -351,17 +357,16 @@ export interface AgentConfigCore<
  * Type parameters are documented on `AgentConfigCore`.
  */
 export type AgentConfig<
-  R,
-  TC extends Cmd = Cmd,
+  T extends AnyToolDef,
   Msg = unknown,
   D = never,
-> = AgentConfigCore<R, TC, Msg, D> & {
+> = AgentConfigCore<T, Msg, D> & {
   /**
    * Summarize the oldest turns once the transcript grows. The agent runs the
    * summarize call with its own `model`. Omit → the transcript is never
    * compacted.
    */
-  readonly compaction?: CompactionPolicy<R, Msg>;
+  readonly compaction?: CompactionPolicy<ToolResult<T>, Msg>;
 };
 
 // ===========================================================================
@@ -375,53 +380,42 @@ export type AgentConfig<
  * `run(wired.machine, { ...wired, ctx })`. The agent wires its own brain and
  * `compact_run` cells; `clock` stamps the summarize settle (omit → `Date.now`).
  *
- * `tools` is a `toolRouter`: its handlers are merged in, its settled
- * `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into the
- * conversation, and its Cmds leave the `toolInterpret` obligation — a consumer
- * whose `toolOf` is the router's supplies no cell at all.
- * With no router (`T = never`) every type here reads exactly as before.
+ * The config's `tools` router supplies the rest: its handlers are merged in, its
+ * settled `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into
+ * the conversation, and `Ctx` is what its handlers read.
  */
-export type AgentToMachine<R, TC extends Cmd, D = never> = <
-  Ctx = object,
-  T extends AnyToolDef = never,
->(opts?: {
-  readonly tools?: ToolRouter<T>;
-  readonly toolInterpret?: Interpret<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    Exclude<TC, WiredToolCmd<T>>,
-    Ctx
-  >;
+export type AgentToMachine<T extends AnyToolDef, D = never> = (opts?: {
   readonly clock?: () => number;
 }) => {
   readonly machine: Machine<
-    AgentStateOf<R, D>,
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC>,
+    AgentStateOf<ToolResult<T>, D>,
+    AgentMachineMsg | ToolMsg<T>,
+    AgentCmd<ToolCmd<T>>,
     deadline.Subs,
-    Ctx & ToolsCtx<T>
+    ToolsCtx<T>
   >;
   readonly interpret: Interpret<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
-    AgentCmd<TC>,
-    Ctx & ToolsCtx<T>
+    AgentMachineMsg | ToolMsg<T>,
+    AgentCmd<ToolCmd<T>>,
+    ToolsCtx<T>
   >;
   readonly subscribe: Subscribe<
-    AgentMachineMsg<R> | WiredToolMsg<T>,
+    AgentMachineMsg | ToolMsg<T>,
     deadline.Subs,
-    Ctx & ToolsCtx<T>
+    ToolsCtx<T>
   >;
 };
 
 /**
  * The agent handle `createAgent` returns — the uniform verb contract every tea
  * composition exposes, plus the wired `toMachine` and `brainInterpret`, the
- * brain call's handler for a consumer wiring the verbs by hand. The model
- * message shape `Msg` does not appear on the handle's surface (it is internal to the
- * brain call's loader), so it is not a type parameter here — only `createAgent`
- * carries it, to thread the config's `loadMessages` / `model` ports.
+ * brain call's handler. The model message shape `Msg` does not appear on the
+ * handle's surface (it is internal to the brain call's loader), so it is not a
+ * type parameter here — only `createAgent` carries it, to thread the config's
+ * `loadMessages` / `model` ports.
  */
-export interface AgentKnob<R, TC extends Cmd, D = never> {
-  readonly init: () => AgentStateOf<R, D>;
+export interface AgentKnob<T extends AnyToolDef, D = never> {
+  readonly init: () => AgentStateOf<ToolResult<T>, D>;
   /**
    * Start the run `runId`: seed a fresh conversation, zero the
    * run's usage, clear its output and failure, and fire the first brain call.
@@ -430,63 +424,58 @@ export interface AgentKnob<R, TC extends Cmd, D = never> {
    * commands. That is what makes a retried or concurrent start request safe.
    * Only a State with no run, or a different `runId`, starts a run.
    */
-  readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
-  readonly turn: AgentVerb1<R, TC, [result: AgentTurn, at: number], D>;
-  readonly toolOk: AgentVerb1<
-    R,
-    TC,
-    [callId: string, result: R, at: number],
+  readonly start: AgentVerb<T, [runId: string, at: number], D>;
+  readonly turn: AgentVerb<T, [result: AgentTurn, at: number], D>;
+  readonly toolOk: AgentVerb<
+    T,
+    [callId: string, result: ToolResult<T>, at: number],
     D
   >;
   /**
-   * A bare `reason` string still works and settles an untagged failure — the
-   * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
-   * instead to keep the `{ _tag, …payload }` beside that reason, which is what
-   * `onToolError` and any host code discriminating on `_tag` then read (#115).
+   * Settle a call as failed. Hand it the whole `ToolFailure` — the `{ _tag,
+   * …payload }` beside its `reason` — which is what `onToolError` and any host
+   * code discriminating on `_tag` then read (#115).
    */
-  readonly toolErr: AgentVerb1<
-    R,
-    TC,
-    [callId: string, failure: string | ToolFailure, at: number],
+  readonly toolErr: AgentVerb<
+    T,
+    [callId: string, failure: ToolFailure, at: number],
     D
   >;
-  readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
-  readonly fail: AgentVerb1<R, TC, [msg: AgentLlmErrMsg, at: number], D>;
-  readonly compactOk: AgentVerb1<
-    R,
-    TC,
+  readonly succeed: AgentVerb<T, [msg: AgentLlmOkMsg, at: number], D>;
+  readonly fail: AgentVerb<T, [msg: AgentLlmErrMsg, at: number], D>;
+  readonly compactOk: AgentVerb<
+    T,
     [key: string, msg: AgentCompactOkMsg, at: number],
     D
   >;
-  readonly compactErr: AgentVerb1<
-    R,
-    TC,
+  readonly compactErr: AgentVerb<
+    T,
     [key: string, msg: AgentCompactErrMsg, at: number],
     D
   >;
-  readonly onTimer: AgentVerb1<R, TC, [msg: AgentTimerMsg], D>;
-  readonly boot: AgentVerb1<R, TC, [at: number], D>;
+  readonly onTimer: AgentVerb<T, [msg: AgentTimerMsg], D>;
+  readonly boot: AgentVerb<T, [at: number], D>;
   /**
    * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
    * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
    * `terminal`.
    */
-  readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
-  readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
-  readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub[];
-  readonly toMachine: AgentToMachine<R, TC, D>;
+  readonly isSettled: (s: AgentStateOf<ToolResult<T>, D>) => boolean;
+  readonly brainCall: (s: AgentStateOf<ToolResult<T>, D>) => LlmCall<"act">;
+  readonly subs: (s: AgentStateOf<ToolResult<T>, D>) => readonly deadline.Sub[];
+  readonly toMachine: AgentToMachine<T, D>;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
    * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
    * `resilient_run_ok` / `resilient_run_err` Msg that `succeed` / `fail` fold
-   * (ADR 0021). List `AgentKnob`'s brain Cmd def in `cmds` when you hand-wire.
+   * (ADR 0021).
    */
   readonly brainInterpret: () => Interpret<
     AgentLlmOkMsg | AgentLlmErrMsg,
     AgentLlmRunCmd,
     unknown
   >;
-  /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
+  /** The brain call's `Cmd.define`d run Cmd def. */
   readonly brain: resilientCall.RunCmdDef<
     LlmCall<"act">,
     LlmOk<"act", { readonly act: AgentTurn }>
@@ -494,15 +483,14 @@ export interface AgentKnob<R, TC extends Cmd, D = never> {
 }
 
 /** A verb taking the state + `Args`, returning the agent's `[State, Cmd[]]` tuple. */
-type AgentVerb1<
-  R,
-  TC extends Cmd,
+type AgentVerb<
+  T extends AnyToolDef,
   Args extends readonly unknown[],
   D = never,
 > = (
-  s: AgentStateOf<R, D>,
+  s: AgentStateOf<ToolResult<T>, D>,
   ...args: Args
-) => readonly [AgentStateOf<R, D>, readonly AgentCmd<TC>[]];
+) => readonly [AgentStateOf<ToolResult<T>, D>, readonly AgentCmd<ToolCmd<T>>[]];
 
 /**
  * Join two `Interpret` dictionaries over DISJOINT Cmd subsets `A` and `B` (over
@@ -537,20 +525,23 @@ export function mergeInterpret<
 // ===========================================================================
 
 /**
- * Assemble an agent from `config` — the model and how a tool call is turned
- * into a command — and get back its `init`, verbs and `subs`
- * plus a `toMachine()` that wires all of it into one machine you hand to `run`,
- * which is the layer to reach for only once `defineAgent` cannot express the run
- * you want — a newcomer starts there, not here.
+ * Assemble an agent from `config` — the model and the tool router — and get
+ * back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it
+ * into one machine you hand to `run`. It is private to tea: `defineAgent` is the
+ * one public builder and builds on this.
  *
  * Pass `compaction` to have long conversations summarized as they grow; the
  * agent runs the summarize call with its own `model`. `rng` is the determinism
  * seam for the retry backoff — pass a fixed `() => 0` to pin it in tests; omit
  * for `Math.random`.
  */
-export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
-  config: AgentConfig<R, TC, Msg, D> & DomainRequired<D, R>,
-): AgentKnob<R, TC, D> {
+export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
+  config: AgentConfig<T, Msg, D> & DomainRequired<D, ToolResult<T>>,
+): AgentKnob<T, D> {
+  /** The tools' result type — what the conversation carries and `toolOk` folds. */
+  type R = ToolResult<T>;
+  /** The per-tool effect Cmd the router emits. */
+  type TC = ToolCmd<T>;
   const rng = config.rng ?? Math.random;
   // ---- The three composed sub-knobs --------------------------------------
 
@@ -593,7 +584,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
 
   // Tools fan out at `toolConcurrency` (default 1 = the seed's serial dispatch).
   // The fan-out item is the `ToolCall`; its identity is `callId`; each launch is
-  // the consumer's `toolOf(call)` effect. No `join` — the agent reads completion
+  // the router's `toolOf(call)` effect. No `join` — the agent reads completion
   // off `isComplete` at the settle boundary (it must fold + fire the next brain
   // call, not emit a single completion Cmd).
   // `TC` is the fan-out's launch-Cmd type and `never` its join-Cmd type (the
@@ -604,7 +595,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   const fan = createFanOut<ToolCall, ToolOutcome<R>, TC, never>({
     concurrency: config.toolConcurrency ?? 1,
     idOf: (call) => call.callId,
-    of: (call) => config.toolOf(call),
+    of: (call) => config.tools.toolOf(call),
   });
 
   type State = AgentStateOf<R, D>;
@@ -984,16 +975,9 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
   function toolErr(
     s: State,
     callId: string,
-    reported: string | ToolFailure,
+    failure: ToolFailure,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
-    // A bare string is the hand-wired caller's shape and carries no tag — the
-    // one untagged arm `ToolFailure`'s optional `_tag` exists for, beside a
-    // record a pre-0.13 `Store` hands back.
-    const failure: ToolFailure =
-      typeof reported === "string"
-        ? { kind: "error", reason: reported }
-        : reported;
     return settleTool(s, callId, failure, at);
   }
 
@@ -1471,7 +1455,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     const running = resumed.tools.running;
     return [
       noted(resumed, ...toolsStarted(running, at)),
-      running.map((c) => config.toolOf(c)),
+      running.map((c) => config.tools.toolOf(c)),
     ];
   }
 
@@ -1556,56 +1540,19 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
    * turn directly, never settled the brain call, and so `succeed` never ran
    * (stuck `running`, accumulating retry).
    *
-   * The consumer supplies only the per-tool interpret (the agent owns the brain
-   * interpret now; no `ports` to supply — the parsed turn is folded by `succeed`,
-   * not by a consumer-built Msg).
+   * The consumer supplies nothing to interpret: the tool cells are the config's
+   * router's, and the agent owns the brain and `compact_run` cells.
    *
-   * `HostMsg` is fixed to the agent's own verb-driven Msg union so the machine
-   * is self-contained; a consumer needing extra Msgs wires the verbs by hand
-   * instead (the knob contract is the escape hatch).
+   * The Msg union is fixed to the agent's own verb-driven Msgs plus the router's
+   * settled `<name>_ok` / `<name>_err`, so the machine is self-contained.
    */
-  function toMachine<Ctx = object, T extends AnyToolDef = never>(opts?: {
-    /**
-     * A `toolRouter` (#56). Its cells join the interpret table, its defs go on
-     * `Machine.cmds` (so `run`'s edge parses each `_ok` and stamps `at`), and
-     * one reducer cell per settled Msg folds the tool back through `toolOk` /
-     * `toolErr` — the router's `toolOf` is the config's, so the consumer wires
-     * nothing per tool.
-     */
-    readonly tools?: ToolRouter<T>;
-    /**
-     * The consumer's interpret for the per-tool effect `TC`. The brain
-     * `resilient_run` and the `compact_run` cells the agent owns are merged in
-     * below.
-     */
-    readonly toolInterpret?: Interpret<
-      AgentMachineMsg<R> | WiredToolMsg<T>,
-      Exclude<TC, WiredToolCmd<T>>,
-      Ctx
-    >;
+  function toMachine(opts?: {
     /** Stamps the summarize settle's `at`. Omit → `Date.now`. */
     readonly clock?: () => number;
-  }): {
-    readonly machine: Machine<
-      State,
-      AgentMachineMsg<R> | WiredToolMsg<T>,
-      AgentCmd<TC>,
-      deadline.Subs,
-      Ctx & ToolsCtx<T>
-    >;
-    readonly interpret: Interpret<
-      AgentMachineMsg<R> | WiredToolMsg<T>,
-      AgentCmd<TC>,
-      Ctx & ToolsCtx<T>
-    >;
-    readonly subscribe: Subscribe<
-      AgentMachineMsg<R> | WiredToolMsg<T>,
-      deadline.Subs,
-      Ctx & ToolsCtx<T>
-    >;
-  } {
-    type M = AgentMachineMsg<R> | WiredToolMsg<T>;
-    const tools = opts?.tools;
+  }): ReturnType<AgentToMachine<T, D>> {
+    type M = AgentMachineMsg | ToolMsg<T>;
+    type Ctx = ToolsCtx<T>;
+    const { tools } = config;
     // `ACmd` unions `NonBrainCmd` with the brain Cmd — fully concrete (no
     // pending conditional) and built from the SAME pieces `mergeInterpret`
     // joins, so the merge result is syntactically `Interpret<M, ACmd, Ctx>`.
@@ -1617,17 +1564,15 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     type ACmd = AgentLlmRunCmd | NonBrainCmd;
     // The FIXED brain handler returns an outcome; the engine mints the
     // `resilient_run_ok` / `resilient_run_err` Msg from it and dispatches that
-    // into `update` (the `resilient_run_*` arms below). It is PRECISELY an `Interpret` over the brain Cmd
-    // (`AgentLlmRunCmd`); the other half is an `Interpret` over `TC` and
-    // `compact_run`. `mergeInterpret` joins the two disjoint halves into the
-    // full `Interpret<M, ACmd, Ctx>` — each key maps precisely (`resilient_run`
-    // → the brain cell, `TC["_tag"]` → the consumer's cells, `compact_run` →
-    // the agent's summarize cell), with the one sound mapped-type identity isolated in
-    // the helper rather than laundered through `as unknown as` here.
+    // into `update` (the `resilient_run_*` arms below). It is PRECISELY an
+    // `Interpret` over the brain Cmd (`AgentLlmRunCmd`); the other half is an
+    // `Interpret` over `TC` and `compact_run`. `mergeInterpret` joins the two
+    // disjoint halves into the full `Interpret<M, ACmd, Ctx>` — each key maps
+    // precisely (`resilient_run` → the brain cell, `TC["_tag"]` → the router's
+    // cells, `compact_run` → the agent's summarize cell), with the one sound
+    // mapped-type identity isolated in the helper rather than laundered through
+    // `as unknown as` here.
     //
-    // The router's cells (#56) sit under the consumer's: the router owns the
-    // tool Cmds' keys (`Exclude<TC, WiredToolCmd<T>>` took them off the consumer's
-    // obligation), the consumer owns the rest, so the two never share a key.
     // At `toolConcurrency > 1` the router's cells are the FANNING ones (ADR
     // 0018 option (c)): they launch their tool, return, and settle in
     // Cmd-emission order through `run`'s own edge, so a turn's calls overlap on
@@ -1635,11 +1580,9 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     // `toolRouter` built — the knob's own wall-clock promise, and nothing below
     // it changes.
     const toolCellsInterpret =
-      tools === undefined
-        ? undefined
-        : (config.toolConcurrency ?? 1) > 1
-          ? fanOutInterpret<T>(tools.interpret)
-          : tools.interpret;
+      (config.toolConcurrency ?? 1) > 1
+        ? fanOutInterpret<T>(tools.interpret)
+        : tools.interpret;
     const summarize = compactHandler<Msg>(
       {
         model: config.model,
@@ -1647,9 +1590,8 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       },
       opts?.clock ?? Date.now,
     );
-    const consumerInterpret = {
+    const nonBrainInterpret = {
       ...toolCellsInterpret,
-      ...opts?.toolInterpret,
       [MsgType.CompactRun]: summarize,
     } as Interpret<M, NonBrainCmd, Ctx>;
     const interpret: Interpret<M, ACmd, Ctx> = mergeInterpret<
@@ -1657,24 +1599,23 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       NonBrainCmd,
       AgentLlmRunCmd,
       Ctx
-    >(consumerInterpret, brainHandlers<Ctx>());
+    >(nonBrainInterpret, brainHandlers<Ctx>());
 
     // Type the dispatch table explicitly so each cell gets its narrowed Msg
     // and the Reducer-form overload of `defineMachine` matches cleanly (the
     // agent State is not a discriminated union, so the Transitions overload's
     // `update` field collapses to `never` and would otherwise mask inference).
-    // The router's settled Msgs (#56) fold exactly as `agent_tool_ok` /
-    // `agent_tool_err` do — one cell per `<name>_ok` / `<name>_err`, read off
-    // the router's defs, each routed through `outcomeOf` so the `_ok` value and
-    // the `{ _tag }` failure's `reason` are rendered in ONE place. The record is
-    // built per def at runtime, which is why the reducer is assembled as a
-    // record and typed at the `M` union below.
+    // The router's settled Msgs (#56) fold one cell per `<name>_ok` /
+    // `<name>_err`, read off the router's defs, each routed through `outcomeOf`
+    // so the `_ok` value and the `{ _tag }` failure's `reason` are rendered in
+    // ONE place. The record is built per def at runtime, which is why the
+    // reducer is assembled as a record and typed at the `M` union below.
     type ToolCell = (
       s: State,
-      m: WiredToolMsg<T>,
+      m: ToolMsg<T>,
     ) => readonly [State, readonly AgentCmd<TC>[]];
     const foldTool: ToolCell = (s, m) => {
-      const settled = tools?.outcomeOf(m);
+      const settled = tools.outcomeOf(m);
       if (settled === undefined || settled === null) return [s, []];
       // `toolErr` takes the WHOLE failure the router built, so the
       // `{ _tag, …payload }` beside the reason (#115) rides through intact —
@@ -1686,19 +1627,12 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     const toolCell: ToolCell = (s, m) =>
       transition(s, m.at, (entered) => foldTool(entered, m));
     const toolCells: Record<string, ToolCell> = {};
-    for (const def of tools?.defs ?? []) {
+    for (const def of tools.defs) {
       toolCells[def.okType] = toolCell;
       toolCells[def.errType] = toolCell;
     }
-    const ownUpdate: Reducer<State, AgentMachineMsg<R>, AgentCmd<TC>> = {
+    const ownUpdate: Reducer<State, AgentMachineMsg, AgentCmd<TC>> = {
       [MsgType.AgentStart]: (s, m) => entering.start(s, m.runId, m.at),
-      [MsgType.AgentToolOk]: (s, m) =>
-        entering.toolOk(s, m.callId, m.result, m.at),
-      // `agent_tool_err` is `createAgent`'s own raw settle Msg and its wire
-      // shape is a bare `reason` string — a consumer routing their own interpret
-      // through it never declared a tag, so the failure it mints carries none.
-      [MsgType.AgentToolErr]: (s, m) =>
-        entering.toolErr(s, m.callId, m.reason, m.at),
       // The engine-minted brain-call settle Msgs (from `brainHandlers`' outcome):
       // success runs `succeed` (reset retry + fold the turn), failure runs `fail`.
       [MsgType.ResilientOk]: (s, m) => entering.succeed(s, m, m.at),
@@ -1741,7 +1675,7 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the
       // engine mint `resilient_run_ok` / `resilient_run_err` from the brain
       // handler's outcome. The router's defs ride beside it.
-      cmds: [llm.run, ...(tools?.defs ?? [])],
+      cmds: [llm.run, ...tools.defs],
     };
     // The machine carries no handlers (#278, #279): `interpret` and the
     // `deadline` runner ride beside it, for the caller to hand `run`.
@@ -1835,12 +1769,8 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
       transition(s, at, (e) => turn(e, result, at)),
     toolOk: (s: State, callId: string, result: R, at: number) =>
       transition(s, at, (e) => toolOk(e, callId, result, at)),
-    toolErr: (
-      s: State,
-      callId: string,
-      failure: string | ToolFailure,
-      at: number,
-    ) => transition(s, at, (e) => toolErr(e, callId, failure, at)),
+    toolErr: (s: State, callId: string, failure: ToolFailure, at: number) =>
+      transition(s, at, (e) => toolErr(e, callId, failure, at)),
     succeed: (s: State, msg: AgentLlmOkMsg, at: number) =>
       transition(s, at, (e) => succeed(e, msg, at)),
     fail: (s: State, msg: AgentLlmErrMsg, at: number) =>
@@ -1860,8 +1790,6 @@ export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
     isSettled,
     brainCall,
     subs,
-    // `toMachine` is THE wired path; `brainInterpret` / `brain` are the two
-    // pieces a consumer wiring the verbs by hand needs.
     toMachine,
     brainInterpret: brainHandlers,
     brain: llm.run,

@@ -8,7 +8,7 @@
 //      compile error; the settled `_err` arm carries declared + `thrown` +
 //      the kernel's `malformed_result`.
 //   2. `toolOf` / `interpret` are derived — nothing per tool is hand-written,
-//      and `toMachine({ tools })` leaves no tool cell on `toolInterpret`.
+//      and the agent takes the router whole.
 //   3. The ctx a tool's handler annotates is demanded at `run` — a ctx
 //      without it does not compile. The tool's Cmd carries no requirements;
 //      the ctx is a fact about the handler (ADR 0020).
@@ -33,7 +33,6 @@ import {
   defineAgent,
   type ReservedToolName,
   type Schema,
-  type ToolCmd,
   type ToolConstructors,
   type ToolResult,
   tool,
@@ -125,7 +124,7 @@ function snippetOf(msg: Extract<SearchSettled, { _tag: "search_ok" }>): string {
 }
 void snippetOf;
 
-// ── 2. the router derives toolOf + interpret; toMachine takes them whole ────
+// ── 2. the router derives toolOf + interpret; the agent takes them whole ────
 
 const count = tool(
   "count",
@@ -140,29 +139,27 @@ const count = tool(
 
 const tools = toolRouter([search, count]);
 
-// `TC` and `R` for the agent are read off the tool set — nothing named twice.
+// The result and Cmd types for the agent are read off the tool set — nothing
+// named twice.
 type Tool = typeof search | typeof count;
-type R = ToolResult<Tool>;
-const okValues: R[] = [{ snippet: "s" }, 3];
+const okValues: ToolResult<Tool>[] = [{ snippet: "s" }, 3];
 void okValues;
 
-const agent = createAgent<R, ToolCmd<Tool>, unknown>({
+const agent = createAgent<Tool, unknown>({
   model: () => ({
     withStructuredOutput: <T>(_s: Schema<T>) => ({
       invoke: async () => ({ content: "", toolCalls: [] }) as T,
     }),
   }),
-  toolOf: tools.toolOf,
+  tools,
 });
 
-// With the router wired, `toolInterpret` owes nothing: every tool cell is the
-// router's, snapshotting and compaction are off.
-const { machine, interpret, subscribe } = agent.toMachine({ tools });
+// The router is the config's: every tool cell is its, and `toMachine` is
+// handed nothing to add a cell of its own.
+const { machine, interpret, subscribe } = agent.toMachine();
 
-// Without the router, the consumer still owes a cell per tool Cmd — the
-// pre-#56 contract is unchanged.
-// @ts-expect-error `search` / `count` / `tool_rejected` cells are missing
-agent.toMachine({ toolInterpret: {} });
+// @ts-expect-error the router rides the config; `toMachine` has no tools option
+agent.toMachine({ tools });
 
 // A router-settled Msg is on the machine's `M`.
 const settledOnM: Parameters<typeof machine.update.search_ok>[1] = search.ok(
@@ -209,10 +206,8 @@ const noop = async (
   { ok }: ToolConstructors<void, never>,
 ) => ok(undefined);
 
-// The four the reviewer hit: the settle prefixes the agent's reducer owns, and
+// The three the reviewer hit: the settle prefixes the agent's reducer owns, and
 // the router's own rejection def.
-// @ts-expect-error `agent_tool` mints `agent_tool_ok` / `agent_tool_err`
-tool("agent_tool", spec, noop);
 // @ts-expect-error `resilient` is the prefix of the brain Cmd `resilient_run`
 tool("resilient", spec, noop);
 // @ts-expect-error `compact` mints `compact_ok` / `compact_err`
@@ -249,10 +244,7 @@ tool(
   { input: z.object({}), ok: z.void(), err: [] },
   noop,
 );
-const everyPrefix:
-  | "resilient"
-  | "agent_tool"
-  | "compact" extends ReservedToolName
+const everyPrefix: "resilient" | "compact" extends ReservedToolName
   ? true
   : false = true;
 void everyDiscriminant;

@@ -23,9 +23,9 @@
 //
 // This module is BEHAVIOR-PRESERVING: every string is byte-identical to the
 // literal it replaces. It is internal plumbing vocabulary, NOT a public event
-// surface — `resilient_run_ok` / `agent_tool_ok` stay PRIVATE (the agent's
-// `agentEvents` projector is the ONE place they are read; #47). Centralizing
-// the literal here does NOT re-expose them to consumers.
+// surface — `resilient_run_ok` stays PRIVATE (the agent's `agentEvents`
+// projector is the ONE place it is read; #47). Centralizing the literal here
+// does NOT re-expose it to consumers.
 
 /**
  * The closed set of cross-module Msg/Cmd discriminant strings. Declared `as
@@ -48,10 +48,6 @@ export const MsgType = {
   // --- agent: the wired machine's own entry-point Msgs ---------------------
   /** Begin a run. */
   AgentStart: "agent_start",
-  /** PRIVATE tool-fan-out success settle Msg (read only by `agentEvents`, #47). */
-  AgentToolOk: "agent_tool_ok",
-  /** Tool-fan-out failure settle Msg. */
-  AgentToolErr: "agent_tool_err",
   /**
    * Re-fire the one outstanding effect on rehydrate (the do↔agent seam). Fired
    * by `do/host`'s `autoBoot` via the typed `agentBootMsg` constructor, matched

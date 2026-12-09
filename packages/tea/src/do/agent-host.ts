@@ -85,7 +85,7 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
  * an erased `any` here cost consumers all checking on this layer — #278).
  *
  * `M` carries the machine's message union, including registered tools' settle
- * messages. The wired machine must accept `AgentMachineMsg<R> | M`,
+ * messages. The wired machine must accept `AgentMachineMsg | M`,
  * so the host can always send the agent protocol. It defaults to that protocol.
  *
  * `store` is required, and a fenced one needs an `onError` (see
@@ -97,7 +97,7 @@ export type AgentHostConfig<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > = AgentHostWiring<R, Frame, C, U, Ctx, M, D> &
   StoreAndOnError<AgentStateOf<R, D>> & {
@@ -112,7 +112,7 @@ export interface AgentHostWiring<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
@@ -122,7 +122,7 @@ export interface AgentHostWiring<
    */
   readonly run: EngineRun<
     AgentStateOf<R, D>,
-    AgentMachineMsg<R> | NoInfer<M>,
+    AgentMachineMsg | NoInfer<M>,
     C,
     U,
     Ctx,
@@ -132,12 +132,12 @@ export interface AgentHostWiring<
    * Build the wired agent machine and the handlers it runs under — its
    * `interpret` table and `subscribe` runners (a machine carries none — #278,
    * #279). Called once per host build (per activation), AFTER the previous
-   * runtime — if any — was torn down. The consumer wires its per-tool interpret
-   * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
+   * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
+   * returns exactly this.
    */
   readonly buildMachine: () => Wired<
     AgentStateOf<R, D>,
-    AgentMachineMsg<R> | M,
+    AgentMachineMsg | M,
     C,
     U,
     Ctx
@@ -173,7 +173,7 @@ export interface AgentHostWiring<
 export interface AgentHost<
   R,
   Frame,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
@@ -193,7 +193,7 @@ export interface AgentHost<
    * @throws {HostOverlapError} While a `reset()` is still stopping the run.
    */
   runtime(): Promise<
-    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>
+    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg | M, AgentEvent<R>>
   >;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
@@ -295,13 +295,13 @@ export function createAgentHost<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 >(
   config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
 ): AgentHost<R, Frame, M, D> {
   type S = AgentStateOf<R, D>;
-  type Msg = AgentMachineMsg<R> | M;
+  type Msg = AgentMachineMsg | M;
   type E = AgentEvent<R>;
 
   const sse = sseHub<Frame>();

@@ -18,6 +18,7 @@ import {
   type ToolCall,
   type ToolResult,
   tool,
+  toolRouter,
   transcript,
 } from "./index";
 
@@ -487,10 +488,8 @@ describe("an agent's domain slice", () => {
   });
 });
 
-type KnobCmd = { readonly _tag: "run_tool" } & ToolCall;
-
-function knob(domain: AgentDomain<Tally, string>) {
-  return createAgent<string, KnobCmd, string, Tally>({
+function knob(domain: AgentDomain<Tally, R>) {
+  return createAgent<Tools, string, Tally>({
     model: () => ({
       withStructuredOutput<T>(_s: Schema<T>) {
         return {
@@ -501,7 +500,7 @@ function knob(domain: AgentDomain<Tally, string>) {
         };
       },
     }),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+    tools: toolRouter(TOOLS),
     domain,
     rng: () => 0,
   });
@@ -513,7 +512,7 @@ function withoutDomain<T extends object>(s: T): T {
   return copy;
 }
 
-const knobTally: AgentDomain<Tally, string> = {
+const knobTally: AgentDomain<Tally, R> = {
   init: () => TALLY,
   step: (slice, event) =>
     event._tag === "turn" ? { ...slice, turns: slice.turns + 1 } : slice,
@@ -578,11 +577,11 @@ describe("the domain slice across the run's lifecycle", () => {
       { content: "two", toolCalls: [call("p", "tick"), call("q", "tick")] },
       1,
     );
-    const [first] = agent.toolOk(batched, "p", "ok", 2);
+    const [first] = agent.toolOk(batched, "p", { ticked: true }, 2);
     expect(first.domain.seen).toEqual(["p"]);
     expect(first.conversation?.awaiting.kind).toBe("tools");
 
-    const [again] = agent.toolOk(first, "p", "late", 3);
+    const [again] = agent.toolOk(first, "p", { ticked: true }, 3);
 
     expect(again.domain).toBe(first.domain);
     expect(again.conversation?.toolRecords).toHaveLength(1);

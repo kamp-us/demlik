@@ -1,11 +1,9 @@
 /**
  * @demlik/tea/agent — the wired-machine surface.
  *
- * The Cmd / Msg vocabulary the agent speaks, the handle interface `createAgent`
- * returns (`AgentKnob` / `AgentToMachine`), the do↔agent boot port, the
- * semantic lifecycle event stream + its projector (`agentEvents`), and the two
- * pure wiring helpers `mergeInterpret` / `liftAgent`. The reducer core (the
- * `createAgent` factory that implements this surface) lives in `./index`.
+ * The Cmd / Msg vocabulary the agent speaks, the do↔agent boot port, and the
+ * semantic lifecycle event stream + its projector (`agentEvents`). The reducer
+ * core that implements this surface is `createAgent`, in `./create-agent`.
  */
 
 import type { Cmd } from "../index";
@@ -22,7 +20,7 @@ import type {
   AgentCompactRunCmd,
 } from "./compaction";
 import { endedStatus } from "./status-table";
-import type { AnyToolDef, ToolRouter, WiredToolMsg } from "./tool";
+import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
 import type {
   AgentEndedStatus,
   AgentLifecycleNote,
@@ -49,8 +47,8 @@ export type AgentLlmRunCmd = LlmRunCmd<"act">;
  *   - `AgentCompactRunCmd` — the summarize call (`compact_run`), emitted only
  *                              when a compaction policy is set, and run by the
  *                              agent's own cell with its own model.
- *   - `TC`                    — the consumer's per-tool effect, mapped to the
- *                              consumer's own tool interpret handler.
+ *   - `TC`                    — the tools' effect Cmds, mapped to the
+ *                              router's own interpret cells.
  */
 export type AgentCmd<TC extends Cmd = Cmd> =
   | AgentLlmRunCmd
@@ -131,9 +129,9 @@ export function agentCancelMsg(at: number): AgentCancelMsg {
 // ===========================================================================
 
 /**
- * The agent machine's Msg union — one variant per reducer entry point. A
- * consumer using `toMachine` dispatches `agent_start` to begin and `agent_tool_ok`
- * / `agent_tool_err` to route settled tools back; the brain-call settle Msgs
+ * The agent machine's own Msg union — one variant per reducer entry point,
+ * beside the tools' settled `<name>_ok` / `<name>_err` Msgs (`ToolMsg`). A host
+ * dispatches `agent_start` to begin; the brain-call settle Msgs
  * (`resilient_run_ok` / `resilient_run_err`) are minted by the engine from the
  * outcome the FIXED `brainHandlers` returns (ADR 0021), driving `succeed` /
  * `fail`. Time enters via `at` on every variant — the
@@ -145,25 +143,13 @@ export function agentCancelMsg(at: number): AgentCancelMsg {
  * Exposing `agent_turn` as a dispatchable Msg re-opened the stuck-`running` bug:
  * a hand-fed turn folds the conversation without ever settling `resilient_run_ok`,
  * so `succeed` never runs and the resilient slice stays `running`. The
- * `turn` verb remains on the handle for the consumer that wires the verbs by hand
- * (manual wiring), but it is not part of the one wired machine's Msg surface.
+ * `turn` verb remains on the core's handle, but it is not part of the one wired
+ * machine's Msg surface.
  */
-export type AgentMachineMsg<R> =
+export type AgentMachineMsg =
   | {
       readonly _tag: typeof MsgType.AgentStart;
       readonly runId: string;
-      readonly at: number;
-    }
-  | {
-      readonly _tag: typeof MsgType.AgentToolOk;
-      readonly callId: string;
-      readonly result: R;
-      readonly at: number;
-    }
-  | {
-      readonly _tag: typeof MsgType.AgentToolErr;
-      readonly callId: string;
-      readonly reason: string;
       readonly at: number;
     }
   // The brain-call settle Msgs the engine mints from `brainHandlers`' outcome
@@ -198,8 +184,8 @@ export type AgentMachineMsg<R> =
  * The agent's PUBLIC lifecycle events — the semantic stream a consumer
  * subscribes to via `runtime.on(type, …)`. This is the seam that
  * DECOUPLES observability/SSE code from the agent's PRIVATE retry/loop Msg
- * vocabulary: where the old code switched on `resilient_ok` / `agent_tool_ok`
- * (the inherited resilient-call / tool-fan-out plumbing) off the raw `observe`
+ * vocabulary: where the old code switched on `resilient_ok` and the tools'
+ * settle Msgs (the inherited resilient-call / tool-fan-out plumbing) off the raw `observe`
  * firehose, a consumer now folds these named events. The private Msg names live
  * ONLY inside `agentEvents` (the projector) — they appear nowhere in this union
  * or any exported type, so a UI built on `TurnSettled` does not break the day
@@ -293,8 +279,8 @@ export const AGENT_EVENT_TYPES = [
  *
  * Two sources, in this order:
  *
- *   1. The Msg. `resilient_run_ok` → `TurnSettled`, `agent_tool_ok` (or a
- *      router's `<name>_ok`) → `ToolSettled`. This is the ONE place the
+ *   1. The Msg. `resilient_run_ok` → `TurnSettled`, a router's `<name>_ok` →
+ *      `ToolSettled`. This is the ONE place the
  *      agent's PRIVATE Msg names are read; the switch is total over the Msg
  *      union, so a private name never escapes into `AgentEvent`.
  *   2. The transition's lifecycle outbox, `state.lifecycle` — what the reducer
@@ -310,20 +296,17 @@ export const AGENT_EVENT_TYPES = [
  *
  * A `ToolSettled` is gated on `state.refusedCalls` (#145): a call whose public
  * outcome was already a failure never emits a success here, however late a
- * result for it arrives. Both settle arms read the same list, so a
- * router-wired agent and a fan-out-wired one are silent on the same calls.
- * A cancelled run's Msg-shaped events are closed the same way — a tool that
+ * result for it arrives. A cancelled run's Msg-shaped events are closed the same way — a tool that
  * was in flight when the abort landed pushes nothing — while the cancel's own
  * `RunDone` still comes through, because it is noted, not Msg-shaped.
  *
  * A run cancelled before it ever started has no `runId`, and projects nothing.
  *
- * A machine wired with `toMachine({ tools })` settles tools through the
- * router's `<name>_ok` Msgs instead of `agent_tool_ok`; pass the same router
- * here so those settles project to `ToolSettled` too.
+ * The agent settles its tools through the router's `<name>_ok` Msgs, so pass
+ * the same router here: without it those settles project to no `ToolSettled`.
  *
- * Each outbox is projected once per projector (#355). A host that wires the
- * verbs by hand and folds a Msg of its own leaves `state.lifecycle` as the
+ * Each outbox is projected once per projector (#355). A host that folds a Msg
+ * of its own leaves `state.lifecycle` as the
  * previous agent transition left it, and that transition's notes are not
  * projected a second time.
  *
@@ -336,7 +319,7 @@ export const AGENT_EVENT_TYPES = [
 export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   readonly tools?: ToolRouter<T>;
 }): (
-  msg: AgentMachineMsg<R> | WiredToolMsg<T>,
+  msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,
 ) => readonly AgentEvent<R>[] {
   const tools = opts?.tools;
@@ -370,13 +353,13 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
             _tag: "ToolSettled",
             runId,
             // The router claimed it, so it is one of its settled Msgs.
-            at: (msg as WiredToolMsg<T>).at,
+            at: (msg as ToolMsg<T>).at,
             callId: routed.callId,
             result: routed.outcome.result as R,
           });
         }
       } else {
-        projectOwn(msg as AgentMachineMsg<R>, runId, events, refused, nudge);
+        projectOwn(msg as AgentMachineMsg, runId, events, nudge);
       }
     }
     const outbox = state.lifecycle ?? [];
@@ -470,13 +453,12 @@ function inFlightPayload<R>(state: AgentState<R>, key: string): unknown {
 }
 
 // The agent's own Msg union, projected exhaustively. A Msg the router did not
-// claim is one of these: `WiredToolMsg<T>` and `AgentMachineMsg` are disjoint on
+// claim is one of these: `ToolMsg<T>` and `AgentMachineMsg` are disjoint on
 // `_tag`, which the cast at the one call site records.
 function projectOwn<R>(
-  msg: AgentMachineMsg<R>,
+  msg: AgentMachineMsg,
   runId: string,
   events: AgentEvent<R>[],
-  refused: ReadonlySet<string>,
   nudge?: string,
 ): void {
   switch (msg._tag) {
@@ -485,21 +467,7 @@ function projectOwn<R>(
       // `value.output` is the parsed `AgentTurn`.
       events.push(turnSettled(msg.value.output, runId, msg.at, nudge));
       break;
-    case MsgType.AgentToolOk:
-      // The PRIVATE tool-fan-out settle Msg → the public ToolSettled, unless
-      // this `callId` already ended in a failure the model was told about: then
-      // this is the abandoned attempt resolving late, and it is refused (#145).
-      if (!refused.has(msg.callId)) {
-        events.push({
-          _tag: "ToolSettled",
-          runId,
-          at: msg.at,
-          callId: msg.callId,
-          result: msg.result,
-        });
-      }
-      break;
-    // start / boot / cancel / timer / the *_err arms / the compaction settles
+    // start / boot / cancel / timer / the brain failure / the compaction settles
     // carry no Msg-shaped event. What they start, fail or end is noted by the
     // reducer and projected off `state.lifecycle`. (No `default`: the switch is
     // exhaustive over the Msg discriminant, so a new Msg variant forces a
@@ -507,7 +475,6 @@ function projectOwn<R>(
     // not a semantic lifecycle moment a UI folds, so its settles stay silent.
     case MsgType.AgentStart:
     case MsgType.AgentCancel:
-    case MsgType.AgentToolErr:
     case MsgType.ResilientErr:
     case MsgType.CompactOk:
     case MsgType.CompactErr:

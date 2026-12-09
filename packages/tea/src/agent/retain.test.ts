@@ -26,10 +26,10 @@ import {
   type Schema,
   type ToolCall,
   tool,
+  toolRouter,
 } from "./index";
 
 type Purpose = "act";
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 
 /** A tool result whose `screen` the slice takes over. */
 interface Read {
@@ -44,6 +44,17 @@ interface Screen {
 }
 
 const SCREEN: Screen = { screen: null, seen: [] };
+
+const readTool = tool(
+  "read",
+  {
+    description: "Read the screen.",
+    input: z.object({}),
+    ok: z.object({ screen: z.string().nullable(), note: z.string() }),
+    err: [],
+  },
+  async (_input, _ctx, { ok }) => ok({ screen: "S", note: "read S" }),
+);
 
 const call = (callId: string): ToolCall => ({
   callId,
@@ -112,13 +123,13 @@ function makeAgent(opts: { readonly retry?: RetryPolicy } = {}) {
       },
     },
   };
-  const agent = createAgent<Read, ToolCmd, unknown, Screen>({
+  const agent = createAgent<typeof readTool, unknown, Screen>({
     model: () => ({
       withStructuredOutput<T>(_s: Schema<T>) {
         return { invoke: (async () => turnWith(null)) as () => Promise<T> };
       },
     }),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+    tools: toolRouter([readTool]),
     toolConcurrency: 2,
     domain,
     rng: () => 0,
@@ -197,7 +208,7 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     const { agent, projected } = makeAgent();
     const [started] = agent.start(agent.init(), "r", 0);
     const [cancelled] = agent
-      .toMachine<object>()
+      .toMachine()
       .machine.update.agent_cancel(started, { _tag: "agent_cancel", at: 2 });
     const original = turnWith(BIG);
     const [late] = agent.succeed(cancelled, brainOk(original, 3), 3);

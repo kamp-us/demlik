@@ -14,6 +14,7 @@ import {
   status,
   type TurnUsage,
   tool,
+  toolRouter,
 } from "./index";
 import { foldSummary, freshConversation } from "./internal";
 
@@ -240,9 +241,9 @@ describe("state.usage — the run's running total", () => {
   });
 
   it("a finished run clears its transcript but keeps its total", () => {
-    const agent = createAgent<string, { readonly _tag: "noop" }, unknown>({
+    const agent = createAgent<typeof search, unknown>({
       model: async () => ({ content: "", toolCalls: [] }),
-      toolOf: () => ({ _tag: "noop" }),
+      tools: toolRouter([search]),
     });
     let [s] = agent.start(agent.init(), "r", 0);
     [s] = agent.turn(
@@ -454,9 +455,9 @@ describe("the run's total outlives the run (#354)", () => {
   };
 
   function agentOf() {
-    return createAgent<string, { readonly _tag: "noop" }, unknown>({
+    return createAgent<typeof search, unknown>({
       model: async () => ({ content: "", toolCalls: [] }),
-      toolOf: () => ({ _tag: "noop" }),
+      tools: toolRouter([search]),
     });
   }
 
@@ -468,7 +469,7 @@ describe("the run's total outlives the run (#354)", () => {
       s,
       {
         content: "look",
-        toolCalls: [{ callId: "c1", name: "noop", args: {} }],
+        toolCalls: [{ callId: "c1", name: "search", args: { q: "x" } }],
         usage: u0,
       },
       1,
@@ -476,17 +477,17 @@ describe("the run's total outlives the run (#354)", () => {
     // Live: the total is on the run, and the conversation holds no copy of it.
     expect(s.usage).toEqual(u0);
     expect(s.conversation !== null && "usage" in s.conversation).toBe(false);
-    [s] = agent.toolOk(s, "c1", "seen", 2);
+    [s] = agent.toolOk(s, "c1", { snippet: "seen" }, 2);
     [s] = agent.turn(
       s,
       {
         content: "look again",
-        toolCalls: [{ callId: "c2", name: "noop", args: {} }],
+        toolCalls: [{ callId: "c2", name: "search", args: { q: "x" } }],
         usage: u1,
       },
       3,
     );
-    [s] = agent.toolOk(s, "c2", "seen", 3);
+    [s] = agent.toolOk(s, "c2", { snippet: "seen" }, 3);
     // A turn that asks for no tool ends the run.
     const last: AgentTurn = { content: "acted", toolCalls: [], usage: u2 };
     [s] = agent.turn(s, last, 4);

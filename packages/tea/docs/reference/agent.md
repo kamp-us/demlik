@@ -20,7 +20,7 @@ These are the ones to read first:
 | [`ToolOutcome`](#ToolOutcome) | Read what a settled call hands back, whether it succeeded or failed. |
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 
-## Exports (135)
+## Exports (132)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -44,7 +44,7 @@ These are the ones to read first:
 | [`AgentLlmErrMsg`](#AgentLlmErrMsg) | Type | experimental | The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than ending the run. |
 | [`AgentLlmOkMsg`](#AgentLlmOkMsg) | Type | experimental | The brain-call SUCCESS settle Msg, inherited from `../llm-call`. |
 | [`AgentLlmRunCmd`](#AgentLlmRunCmd) | Type | experimental | The brain-call effect Cmd, inherited from `../llm-call`. |
-| [`AgentMachineMsg`](#AgentMachineMsg) | Type | experimental | The agent machine's Msg union — one variant per reducer entry point. |
+| [`AgentMachineMsg`](#AgentMachineMsg) | Type | experimental | The agent machine's own Msg union — one variant per reducer entry point, beside the tools' settled `<name>_ok` / `<name>_err` Msgs (`ToolMsg`). |
 | [`AgentMessage`](#AgentMessage) | Type | experimental | One message a `defineAgent` `model` receives. |
 | [`AgentPrompt`](#AgentPrompt) | Interface | experimental | The brain-call payload `defineAgent` builds from the durable state — everything `messagesOf` renders, so the prompt is a pure function of the Model and the resilient slice carries exactly what was sent. |
 | [`AgentRetention`](#AgentRetention) | Interface | experimental | The pure projections from a settled event to what the agent keeps of it, for a domain slice that already owns part of that event. |
@@ -83,11 +83,10 @@ These are the ones to read first:
 | [`DefinedAgentOverlay`](#DefinedAgentOverlay) | Interface | experimental | What `defineAgent(cfg).with(...)` takes — the one documented wrap point over the machine the lid built. |
 | [`DefinedAgentResolvedState`](#DefinedAgentResolvedState) | Type | experimental | The Model `run` RESOLVES with — DefinedAgentState whose `run` slice is narrowed to the ended phases (EndedRun). |
 | [`DefinedAgentRunOptions`](#DefinedAgentRunOptions) | Type | experimental | Host wiring for one `run`: the store, the ctx the tools need, a runId, a clock. |
-| [`DefinedAgentState`](#DefinedAgentState) | Type | experimental | The Model a defined agent runs — a hand-wired `createAgent`'s, key for key. |
+| [`DefinedAgentState`](#DefinedAgentState) | Type | experimental | The Model a defined agent runs — the `createAgent` core's, key for key. |
 | [`DefinedAgentWired`](#DefinedAgentWired) | Type | experimental | The machine `defineAgent` builds per `input` beside the handlers it runs under — the interpret table and the `deadline` runner (a machine carries none — #278, #279). |
 | [`DomainRequired`](#DomainRequired) | Type | experimental | What an agent config owes for its domain type `D`: nothing when no domain is configured (`D = never`), and the AgentDomain that builds the slice otherwise. |
 | [`EndedRun`](#EndedRun) | Type | experimental | The ENDED phases — a run that finished (`done`) or was stopped from outside (`cancelled`). |
-| [`fanOutInterpret`](#fanOutInterpret) | Function | experimental | Give a router's interpret cells real wall-clock overlap without touching the kernel — pass the table `toolRouter` built, get back one whose cells launch their tool and RETURN, so `runInterpret` reaches the next Cmd of the turn while the first tool is still running. |
 | [`FILE_OMITTED`](#FILE_OMITTED) | Variable | experimental | The text an omitted file stands in as. |
 | [`FilePart`](#FilePart) | Interface | experimental | A document the model reads; `mediaType` is its IANA type, such as `application/pdf`. |
 | [`IMAGE_OMITTED`](#IMAGE_OMITTED) | Variable | experimental | The text an omitted image stands in as. |
@@ -125,7 +124,7 @@ These are the ones to read first:
 | [`TextPart`](#TextPart) | Interface | experimental | A run of text. |
 | [`tool`](#tool) | Function | experimental | Declare one tool the model may call — its name, the schemas for its arguments and result, the failures it may return and the handler that runs it — and get back a `Cmd<T, Ok, E>` definition, whose `Ok` is what `ok` parses and whose `E` is the `err` tag union, that you pass to `toolRouter` or `defineAgent`. |
 | [`ToolCall`](#ToolCall) | Interface | experimental | One tool the model asked to call this turn. |
-| [`ToolCmd`](#ToolCmd) | Type | experimental | The Cmd union a router's `toolOf` produces — `TC` for `createAgent`. |
+| [`ToolCmd`](#ToolCmd) | Type | experimental | The Cmd union a router's `toolOf` produces. |
 | [`ToolConstructors`](#ToolConstructors) | Type | experimental | The two constructors a handler is handed, one per channel — `ok` for the value the `ok` schema parses, `fail` for a declared `{ _tag }`. |
 | [`ToolDef`](#ToolDef) | Type | experimental | What `tool()` returns: the `Cmd.define`d constructor (so `Settled<typeof t>` / `CmdOf<typeof t>` read it like any def) plus the colocated `interpret` handler, the bare `args` schema the router parses a call against, and the `description` a provider adapter declares to the model beside that schema. |
 | [`ToolError`](#ToolError) | Type | experimental | Every failure a router over `T` can settle with — the union `outcomeOf`'s error arm is typed from. |
@@ -136,16 +135,16 @@ These are the ones to read first:
 | [`ToolFailureOf`](#ToolFailureOf) | Type | experimental | The error outcome a router over `T` produces: `{ kind: "error", _tag, …payload, reason }`, discriminable on `_tag` over ToolError. |
 | [`ToolHandler`](#ToolHandler) | Type | experimental | A tool's handler: the parsed `args`, the plain `ctx` the host handed `run`, and the typed `{ ok, fail }`, to an outcome over the declared channels — `Ok` is what the `ok` schema parses, `E` the declared `_tag` union. |
 | [`ToolInput`](#ToolInput) | Type | experimental | The input a tool Cmd carries: the model's `callId` (the fan-out identity the settle folds back on) and the `args` already parsed against the tool's `input` schema — the boundary parses, the handler trusts. |
-| [`ToolMsg`](#ToolMsg) | Type | experimental | The settled Msg union a router's handlers return — folded by `toMachine`. |
+| [`ToolMsg`](#ToolMsg) | Type | experimental | The settled Msg union a router's handlers return — folded by the agent. |
 | [`ToolOk`](#ToolOk) | Type | experimental | The typed success constructor a handler receives: `ok(value)` with `Ok` fixed to what the `ok` schema parses, so a value of the wrong shape is refused where it is written. |
 | [`ToolOutcome`](#ToolOutcome) | Type | experimental | One settled tool outcome the consumer routes back into the loop. |
 | [`ToolPartsOf`](#ToolPartsOf) | Type | experimental | How `renderPrompt` reads the parts a settled call shows the model — a `ToolRouter`'s `partsOf`. |
 | [`ToolRecord`](#ToolRecord) | Interface | experimental | A folded tool record kept on the conversation once a tool settles — the call + its outcome, in settle order. |
 | [`ToolRejectedCmd`](#ToolRejectedCmd) | Type | experimental | The Cmd `tool_rejected` builds — the router-owned variant of `ToolCmd`. |
 | [`ToolRejection`](#ToolRejection) | Type | experimental | A call the router could not hand to a tool: the model named a tool nobody declared, or its `args` failed the tool's `input` schema. |
-| [`ToolResult`](#ToolResult) | Type | experimental | The union of every tool's `ok` value — `R` for `createAgent`. |
-| [`toolRouter`](#toolRouter) | Function | experimental | Fold a set of `tool()`s into one router — pass it the tools, get back the lookup `createAgent` needs, the handlers `toMachine` merges, and a reader that turns a settled message back into a plain outcome. |
-| [`ToolRouter`](#ToolRouter) | Interface | experimental | What `toolRouter()` returns: the derived `toolOf` for `createAgent`'s config, the interpret table `toMachine({ tools })` merges, the defs it puts on `Machine.cmds`, and the one reader that turns a settled Msg back into the conversation's `ToolOutcome`. |
+| [`ToolResult`](#ToolResult) | Type | experimental | The union of every tool's `ok` value — what a conversation's tool records carry. |
+| [`toolRouter`](#toolRouter) | Function | experimental | Fold a set of `tool()`s into one router — pass it the tools, get back the lookup the agent needs, the handlers it merges, and a reader that turns a settled message back into a plain outcome. |
+| [`ToolRouter`](#ToolRouter) | Interface | experimental | What `toolRouter()` returns: the derived `toolOf` the agent maps a model's call with, the interpret table it merges, the defs it puts on `Machine.cmds`, and the one reader that turns a settled Msg back into the conversation's `ToolOutcome`. |
 | [`ToolsCtx`](#ToolsCtx) | Type | experimental | The ctx a tool set's handlers read, intersected — what `run` asks the host for once the tools are wired into a machine. |
 | [`ToolSettlement`](#ToolSettlement) | Type | experimental | One settled tool, read back off a `ToolMsg` by `outcomeOf`. |
 | [`ToolThrown`](#ToolThrown) | Type | experimental | The router-minted failure beside a tool's declared tags: the handler threw (or rejected) with something that is not a declared `{ _tag }`. |
@@ -157,8 +156,6 @@ These are the ones to read first:
 | [`TranscriptToolResult`](#TranscriptToolResult) | Interface | experimental | One tool call the run settled OK, as the transcript keeps it — the `callId` and the result, which is exactly what the `ToolSettled` event carries. |
 | [`TurnChunk`](#TurnChunk) | Interface | experimental | One partial piece of a turn the model is still producing — a token delta, as the provider emitted it. |
 | [`TurnUsage`](#TurnUsage) | Interface | experimental | The token usage a provider reported for one model call, in the provider's own counts. |
-| [`WiredToolCmd`](#WiredToolCmd) | Type | experimental | `ToolCmd<T>` as `toMachine` reads it: `never` for `T = never` — the "no router" reading it defaults to — so the router-owned `tool_rejected` arm does not leak into a machine that wired no router. |
-| [`WiredToolMsg`](#WiredToolMsg) | Type | experimental | `ToolMsg<T>` as `toMachine` / `agentEvents` read it — see `WiredToolCmd`. |
 
 ## Declarations
 
@@ -374,7 +371,7 @@ interface AgentEventHead {
 function agentEvents<R, T extends AnyToolDef = never>(
   opts?: { readonly tools?: ToolRouter<T> },
 ): (
-  msg: AgentMachineMsg<R> | WiredToolMsg<T>,
+  msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,
 ) => readonly AgentEvent<R>[]
 ```
@@ -464,23 +461,11 @@ type AgentLlmRunCmd = LlmRunCmd<"act">
 ### `AgentMachineMsg`
 
 ```ts
-type AgentMachineMsg<R> =
+type AgentMachineMsg =
   | {
     readonly _tag: typeof MsgType.AgentStart;
     readonly at: number;
     readonly runId: string;
-  }
-  | {
-    readonly _tag: typeof MsgType.AgentToolOk;
-    readonly at: number;
-    readonly callId: string;
-    readonly result: R;
-  }
-  | {
-    readonly _tag: typeof MsgType.AgentToolErr;
-    readonly at: number;
-    readonly callId: string;
-    readonly reason: string;
   }
   | AgentLlmOkMsg
   | AgentLlmErrMsg
@@ -1269,7 +1254,7 @@ type DefinedAgentModel = PlainModel<AgentMessage, AgentTurn> | StreamingModel<Ag
 ### `DefinedAgentMsg`
 
 ```ts
-type DefinedAgentMsg<T extends AnyToolDef> = AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>
+type DefinedAgentMsg<T extends AnyToolDef> = AgentMachineMsg | ToolMsg<T>
 ```
 
 <a id="DefinedAgentOverlay"></a>
@@ -1327,7 +1312,7 @@ type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<DefinedAge
    *
    * It forwards the runtime's existing semantic stream (`agentEvents()` /
    * `runtime.on`); it mints no vocabulary of its own, so a consumer folds the
-   * same AgentEvents a hand-wired `run` would.
+   * same AgentEvents `run(machine, { events: agentEvents() })` would.
    *
    * The listener is CONTAINED: a throw is caught and warned, never allowed to
    * take the run down, and never observable in `run`'s resolution. Only
@@ -1397,16 +1382,6 @@ type DomainRequired<D, R> = [D] extends [never] ? unknown : { readonly domain: A
 
 ```ts
 type EndedRun = Extract<MonitoredRunState, { readonly phase: "cancelled" | "done" }>
-```
-
-<a id="fanOutInterpret"></a>
-
-### `fanOutInterpret`
-
-```ts
-function fanOutInterpret<T extends AnyToolDef>(
-  interpret: Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>,
-): Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>
 ```
 
 <a id="FILE_OMITTED"></a>
@@ -2048,7 +2023,7 @@ interface ToolRouter<T extends AnyToolDef> {
    * declared no `content`, and for a call no tool answers. PURE.
    */
   readonly partsOf: (call: ToolCall, outcome: ToolOutcome<unknown>) => readonly ContentPart[] | null;
-  /** The `toolOf` for `createAgent`: total, pure, parses `args` at the edge. */
+  /** Maps a model's call to the tool's Cmd: total, pure, parses `args` at the edge. */
   readonly toolOf: (call: ToolCall) => ToolCmd<T>;
 }
 ```
@@ -2176,20 +2151,4 @@ interface TurnUsage {
   /** Of `outputTokens`, those spent on reasoning — when the provider says. */
   readonly reasoningTokens?: number;
 }
-```
-
-<a id="WiredToolCmd"></a>
-
-### `WiredToolCmd`
-
-```ts
-type WiredToolCmd<T extends AnyToolDef> = [T] extends [never] ? never : ToolCmd<T>
-```
-
-<a id="WiredToolMsg"></a>
-
-### `WiredToolMsg`
-
-```ts
-type WiredToolMsg<T extends AnyToolDef> = [T] extends [never] ? never : ToolMsg<T>
 ```

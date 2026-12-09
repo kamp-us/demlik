@@ -1,47 +1,38 @@
-// Type-level test: the agent wires its own `compact_run` cell, so a consumer's
-// `toolInterpret` names only its tool Cmds, with or without a compaction
-// policy. Compiled by `pnpm typecheck` (tsc over `src/**` includes
+// Type-level test: the agent wires its own `compact_run` cell, with or without
+// a compaction policy, and `toMachine` takes no interpret table a consumer
+// could name it in. Compiled by `pnpm typecheck` (tsc over `src/**` includes
 // `*.test-d.ts`). Every `@ts-expect-error` must sit on a line that fails.
 
-import type { Interpret } from "../index";
+import { z } from "zod";
 import { createAgent } from "./create-agent";
-import type {
-  AgentCompactOkMsg,
-  AgentMachineMsg,
-  AgentTurn,
-  ToolCall,
-} from "./index";
-
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<string>;
+import { type AgentTurn, tool, toolRouter } from "./index";
 
 declare const model: (messages: readonly string[]) => Promise<AgentTurn>;
-declare const runTool: Interpret<M, ToolCmd, object>["run_tool"];
-declare const compactOk: AgentCompactOkMsg;
 
-const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
+const lookup = tool(
+  "lookup",
+  {
+    description: "Look a thing up.",
+    input: z.object({ q: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ q }, _ctx, { ok }) => ok(q),
+);
+const tools = toolRouter([lookup]);
 
-const compacting = createAgent<string, ToolCmd, string>({
+const compacting = createAgent<typeof lookup, string>({
   model,
-  toolOf,
+  tools,
   compaction: { planCompaction: () => 0 },
 });
-const plain = createAgent<string, ToolCmd, string>({ model, toolOf });
+const plain = createAgent<typeof lookup, string>({ model, tools });
 
-// Both agents wire the same way: the tool cell and nothing else.
-compacting.toMachine<object>({ toolInterpret: { run_tool: runTool } });
-plain.toMachine<object>({ toolInterpret: { run_tool: runTool } });
-
-compacting.toMachine<object>({
-  toolInterpret: {
-    run_tool: runTool,
-    // @ts-expect-error — the agent wires compact_run itself.
-    compact_run: async () => compactOk,
-  },
-});
+// `toMachine` takes a clock and nothing else.
+compacting.toMachine({ clock: () => 0 });
+// @ts-expect-error — the agent wires compact_run itself; there is no table to name it in.
+compacting.toMachine({ interpret: {} });
 
 // The wired table carries the cell either way.
-const wired: Interpret<M, never, object> & {
-  readonly compact_run: unknown;
-} = plain.toMachine<object>().interpret;
+const wired: { readonly compact_run: unknown } = plain.toMachine().interpret;
 void wired;

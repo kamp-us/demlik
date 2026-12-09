@@ -484,7 +484,7 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
 // sseFromAgentEvents — drive an SseHub off the SEMANTIC AgentEvent stream.
 //
 // The pre-#47 host fanned SSE frames off `runtime.observe` by hand-matching the
-// agent's PRIVATE Msg names (`resilient_ok` / `agent_tool_ok`) — coupling the
+// agent's PRIVATE Msg names (`resilient_ok` and the tools' settle Msgs) — coupling the
 // transport to the retry/loop plumbing. This wires the hub to `runtime.on`
 // instead: the runtime (built with `events: agentEvents()`) projects the public
 // `AgentEvent` union, and this helper subscribes ONE `on(type, …)` per event

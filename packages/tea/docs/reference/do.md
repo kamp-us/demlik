@@ -119,7 +119,7 @@ function acceptDurableCommandSocket(ctx: HibernatableCtx): Response
 ### `AgentHost`
 
 ```ts
-interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg<R>, D = never> {
+interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg, D = never> {
   /**
    * The SSE hub — the route (`host.sse.open()`) AND the test seam
    * (`host.sse.register(sink)`). The host drives `hub.emit` off the semantic
@@ -164,7 +164,7 @@ interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg<R>, D = never> 
    * it would deadlock. Read how far the run got from `getState()`, `subscribe` or
    * `status()`.
    */
-  runtime(): Promise<BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>>;
+  runtime(): Promise<BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg | M, AgentEvent<R>>>;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
    * instead of re-deriving `run.phase` / `awaiting` by hand. Ensures the runtime
@@ -188,7 +188,7 @@ type AgentHostConfig<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > = AgentHostWiring<R, Frame, C, U, Ctx, M, D> & StoreAndOnError<AgentStateOf<R, D>> & {
   /** The durable `Store` for the agent slice (typically `doStore(storage, parse)`). */
@@ -207,17 +207,17 @@ interface AgentHostWiring<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
    * Build the wired agent machine and the handlers it runs under — its
    * `interpret` table and `subscribe` runners (a machine carries none — #278,
    * #279). Called once per host build (per activation), AFTER the previous
-   * runtime — if any — was torn down. The consumer wires its per-tool interpret
-   * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
+   * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
+   * returns exactly this.
    */
-  readonly buildMachine: () => Wired<AgentStateOf<R, D>, M | AgentMachineMsg<R>, C, U, Ctx>;
+  readonly buildMachine: () => Wired<AgentStateOf<R, D>, AgentMachineMsg | M, C, U, Ctx>;
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /** Clock injected for `autoBoot` (the host's only boot clock read). */
@@ -227,7 +227,7 @@ interface AgentHostWiring<
    * host imports no engine; it boots the machine through this. `NoInfer` keeps
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
-  readonly run: EngineRun<AgentStateOf<R, D>, AgentMachineMsg<R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
+  readonly run: EngineRun<AgentStateOf<R, D>, AgentMachineMsg | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
    * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
@@ -268,7 +268,7 @@ interface AlarmStorage {
 
 ```ts
 function autoBoot<R, E extends { _tag: string } = never>(
-  booting: RunHandle<AgentState<R>, AgentMachineMsg<R>, E>,
+  booting: RunHandle<AgentState<R>, AgentMachineMsg, E>,
   now?: () => number,
 ): Promise<void>
 ```
@@ -375,7 +375,7 @@ function createAgentHost<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 >(
   config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,

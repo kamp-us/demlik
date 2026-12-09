@@ -11,16 +11,14 @@ import { z } from "zod";
 import { createAgent } from "../agent/create-agent";
 import {
   type AgentEvent,
-  type AgentMachineMsg,
   type AgentMessage,
   type AgentTurn,
   agentEvents,
   defineAgent,
   type Schema,
-  type ToolCall,
   tool,
+  toolRouter,
 } from "../agent/index";
-import type { Interpret } from "../index";
 import { run } from "../promise";
 import {
   type AgentEventSource,
@@ -36,9 +34,6 @@ import { sha256Hex } from "./sha256";
 // #331 — `traceAgent` against an in-memory OTel exporter: the span tree, the
 // GenAI + Langfuse attributes, the error status and the masking.
 // ---------------------------------------------------------------------------
-
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<string>;
 
 const SCREENSHOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
 const STRIPPED = "[base64 data URI stripped before export]";
@@ -69,17 +64,28 @@ function scripted(turns: readonly (AgentTurn | Error)[]) {
 }
 
 /** `screenshot` returns an image as a data URI; `fetch` fails. */
-const toolInterpret: Interpret<M, ToolCmd, object> = {
-  run_tool: async (cmd) =>
-    cmd.name === "fetch"
-      ? { _tag: "agent_tool_err", callId: cmd.callId, reason: "404", at: 0 }
-      : {
-          _tag: "agent_tool_ok",
-          callId: cmd.callId,
-          result: `captured ${SCREENSHOT}`,
-          at: 0,
-        },
-};
+const screenshot = tool(
+  "screenshot",
+  {
+    description: "Capture a page.",
+    input: z.object({ url: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async (_args, _ctx, { ok }) => ok(`captured ${SCREENSHOT}`),
+);
+const fetchPage = tool(
+  "fetch",
+  {
+    description: "Fetch a page.",
+    input: z.object({ url: z.string() }),
+    ok: z.string(),
+    err: ["404"],
+  },
+  async (_args, _ctx, { fail }) => fail({ _tag: "404" }),
+);
+const router = toolRouter([screenshot, fetchPage]);
+type Tools = typeof screenshot | typeof fetchPage;
 
 function exporterAndTracer() {
   const exporter = new InMemorySpanExporter();
@@ -101,16 +107,14 @@ async function traced(
   opts: Omit<TraceAgentOptions, "tracer"> = {},
 ) {
   const { exporter, tracer } = exporterAndTracer();
-  const agent = createAgent<string, ToolCmd>({
+  const agent = createAgent<Tools>({
     model: scripted(turns),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+    tools: router,
     modelId: "claude-test",
     payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
     rng: () => 0,
   });
-  const { machine, interpret, subscribe } = agent.toMachine<object>({
-    toolInterpret,
-  });
+  const { machine, interpret, subscribe } = agent.toMachine();
   let clock = START;
   const runtime = await run(machine, {
     ctx: {},
@@ -121,7 +125,7 @@ async function traced(
       return clock;
     },
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string>(),
+    events: agentEvents<string, Tools>({ tools: router }),
   }).ready;
   const stop = traceAgent(runtime, { tracer, ...opts });
   await runtime.dispatch({ _tag: "agent_start", runId: "run-1", at: START });
@@ -234,7 +238,8 @@ describe("traceAgent — one run as one span tree", () => {
       message: "404",
     });
     expect(fetch.attributes).toMatchObject({
-      "error.type": "tool_error",
+      // The tag the tool failed with.
+      "error.type": "404",
       "langfuse.observation.level": "ERROR",
       "langfuse.observation.status_message": "404",
     });
@@ -331,6 +336,22 @@ describe("agentSpans — the listener form", () => {
     expect(one(done, "execute_tool screenshot").startTime).toEqual([
       0, 3_000_000,
     ]);
+  });
+
+  it("a failure with no tag — one a pre-0.13 Store hands back — reads as `tool_error`", () => {
+    const { exporter, tracer } = exporterAndTracer();
+    const spans = agentSpans<string>({ tracer });
+    for (const e of events) spans.onEvent(e);
+    spans.onEvent({
+      ...head(4),
+      _tag: "ToolFailed",
+      callId: "c1",
+      name: "screenshot",
+      failure: { kind: "error", reason: "404" },
+    });
+    expect(
+      one(exporter.getFinishedSpans(), "execute_tool screenshot").attributes,
+    ).toMatchObject({ "error.type": "tool_error" });
   });
 
   it("a cancelled run closes its open spans as warnings, not errors", () => {

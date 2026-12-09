@@ -155,11 +155,9 @@ Why:
 
 ## lid
 
-`defineAgent` from `@demlik/tea/agent`: the short form that builds an agent
-from a model, tools and instructions. `createAgent`, in the same subpath, is
-the longer form underneath it.
-Reference: [`defineAgent`](./reference/agent.md#defineAgent) and
-[`createAgent`](./reference/agent.md#createAgent). Why:
+`defineAgent` from `@demlik/tea/agent`: the one function that builds an agent
+from a model, tools and instructions.
+Reference: [`defineAgent`](./reference/agent.md#defineAgent). Why:
 [ADR 0015](https://github.com/kamp-us/demlik/blob/main/.decisions/0015-hide-the-wiring-never-the-state.md).
 
 ## machine

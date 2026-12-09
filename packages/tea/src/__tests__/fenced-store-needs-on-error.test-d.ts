@@ -173,7 +173,7 @@ export function Component() {
 // ── createAgentHost ──────────────────────────────────────────────────────────
 
 type HostState = AgentState<unknown>;
-type HostMsg = AgentMachineMsg<unknown>;
+type HostMsg = AgentMachineMsg;
 type HostConfig = AgentHostConfig<unknown, never>;
 
 declare const hostRun: HostConfig["run"];
