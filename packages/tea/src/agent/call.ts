@@ -2,18 +2,19 @@
  * @demlik/tea/agent — the model call.
  *
  * What the agent sends the model (`LlmCall`), what it takes back (`LlmOk` /
- * `LlmErr`), the run Cmd the brain handler answers, and the one slice that
- * tracks a call from `running` through its retries to `succeeded` or `failed`.
- * Two calls use the slice, each on its own field of the Model so one's backoff
- * never touches the other's: the brain call (key `act`) and the summarize call
- * (key `$compact`). Both are keyed by their `purpose`.
+ * `LlmErr`), and the run Cmd the brain handler answers. The slice that tracks a
+ * call from `running` through its retries to `succeeded` or `failed` is
+ * `internal/call-slice`, shared with the Jev ask. The agent keeps two of them,
+ * each on its own field of the Model so one's backoff never touches the other's:
+ * the brain call (key `act`) and the summarize call (key `$compact`). Both are
+ * keyed by their `purpose`.
  *
  * Everything here is pure data in, pure data out. The slice's verbs emit no Cmd:
  * the caller builds the one it wants (`brainRun` for the brain, `compact_run`
- * for the summarize call) from the `key` and `input` the verb hands back. Time
- * arrives as an `at` argument. The retry's jitter is drawn from the run id, the
- * call's key and the attempt number, never from `Math.random`, so replaying a
- * log computes the same `retryAtMs` the run did.
+ * for the summarize call) from the `key` and `input` the verb hands back. The
+ * retry's jitter is drawn from the run id, the call's key and the attempt
+ * number, never from `Math.random`, so replaying a log computes the same
+ * `retryAtMs` the run did.
  */
 
 import { describeError } from "../describe-error";
@@ -23,19 +24,8 @@ import {
   type MalformedResult,
   type TaggedError,
 } from "../index";
-import { type deadline, deadlineSub } from "../internal/resilience/deadline";
 import { unchecked } from "../internal/schema";
 import { MsgType } from "../protocol";
-import { without } from "../pure/core";
-import {
-  asRng,
-  initRetry,
-  nextDelayMs,
-  type RetryPolicy,
-  type RetryState,
-  recordFailure,
-  shouldRetry,
-} from "../retry-backoff";
 import type { AgentTurn } from "./types";
 
 // ===========================================================================
@@ -189,167 +179,4 @@ export function errOf<P extends string>(msg: LlmFailMsg<P>): LlmErr<P> {
     reason: typeof written === "string" ? written : describeError(cause),
     error: cause,
   };
-}
-
-// ===========================================================================
-// The slice — every call this Model has out, by key.
-// ===========================================================================
-
-/**
- * One call's phase, discriminated on `phase` so each carries only its own data:
- *
- *   - `running`       — the run Cmd is out; awaiting its settle. Carries the
- *                       `input` so a retry or a boot can re-issue it.
- *   - `waiting_retry` — a failure backed off; the retry timer is armed for
- *                       `retryAtMs`. Carries `input` for the re-attempt.
- *   - `succeeded`     — settled OK. `result` is what the model produced.
- *   - `failed`        — settled Err: out of retries, or none configured. `error`
- *                       carries the last failure.
- */
-export type CallPhase<I, R> =
-  | { readonly phase: "running"; readonly input: I }
-  | {
-      readonly phase: "waiting_retry";
-      readonly input: I;
-      readonly retryAtMs: number;
-    }
-  | { readonly phase: "succeeded"; readonly result: R }
-  | { readonly phase: "failed"; readonly error: unknown };
-
-/**
- * The slice: each call's phase by key, and each key's backoff counter. Plain
- * data, so the whole slice serializes into a `Store<S>` and survives eviction.
- * A success drops the key's counter, so only an unbroken run of failures climbs
- * the ladder.
- */
-export interface CallSlice<I, R> {
-  /** Per-key backoff counter: failures so far, and when the streak began. */
-  readonly retry: Readonly<Record<string, RetryState>>;
-  readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
-}
-
-/** The starting slice: nothing in flight. */
-export function initCalls<I, R>(): CallSlice<I, R> {
-  return { retry: {}, calls: {} };
-}
-
-function setCall<I, R>(
-  s: CallSlice<I, R>,
-  key: string,
-  phase: CallPhase<I, R>,
-): CallSlice<I, R> {
-  return { ...s, calls: { ...s.calls, [key]: phase } };
-}
-
-/**
- * Mark the call for `key` running with `input`. The caller emits the run Cmd.
- * Re-issuing a live key (the boot path's move) just re-marks it. PURE.
- */
-export function attempt<I, R>(
-  s: CallSlice<I, R>,
-  key: string,
-  input: I,
-): CallSlice<I, R> {
-  return setCall(s, key, { phase: "running", input });
-}
-
-/** Record a success: settle `succeeded` and end the key's retry run. PURE. */
-export function settleOk<I, R>(
-  s: CallSlice<I, R>,
-  key: string,
-  result: R,
-): CallSlice<I, R> {
-  return {
-    ...setCall(s, key, { phase: "succeeded", result }),
-    retry: without(s.retry, key),
-  };
-}
-
-/**
- * Record a failure observed at `at`. With a `policy` that permits another
- * attempt the call enters `waiting_retry`, its timer due at `at` plus the
- * backoff; otherwise it settles `failed`. A failure for a key that is not
- * `running` (a late settle) has nothing to re-issue and settles `failed`. PURE.
- *
- * The backoff's jitter is {@link jitterOf} `seed`, the key and the attempt, so
- * the same failure replayed waits the same. Pass the run's id as `seed`: runs
- * then spread out from each other, which is what jitter is for.
- */
-export function settleErr<I, R>(
-  s: CallSlice<I, R>,
-  key: string,
-  error: unknown,
-  at: number,
-  policy: RetryPolicy | undefined,
-  seed: string,
-): CallSlice<I, R> {
-  const call = s.calls[key];
-  if (call?.phase !== "running" || policy === undefined) {
-    return setCall(s, key, { phase: "failed", error });
-  }
-  const retry = recordFailure(s.retry[key] ?? initRetry(), error, at);
-  const withRetry = { ...s, retry: { ...s.retry, [key]: retry } };
-  if (!shouldRetry(retry, policy, at)) {
-    return setCall(withRetry, key, { phase: "failed", error });
-  }
-  const delay = nextDelayMs(
-    retry,
-    policy,
-    asRng(() => jitterOf(`${seed}:${key}:${retry.attempt}`)),
-  );
-  return setCall(withRetry, key, {
-    phase: "waiting_retry",
-    input: call.input,
-    retryAtMs: at + delay,
-  });
-}
-
-/**
- * A number in `[0, 1)` fixed by `seed`: the same seed always gives the same
- * number, and nearby seeds give unrelated ones (FNV-1a, then the murmur3
- * finalizer). It stands where a random draw would, with nothing to record.
- */
-export function jitterOf(seed: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193);
-  }
-  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 0x1_0000_0000;
-}
-
-/** The Sub id of the retry timer for `key`. */
-function retryTimerId(key: string): string {
-  return `resilient:retry:${key}`;
-}
-
-/**
- * A retry timer fired. When it is the timer of a call that is `waiting_retry`,
- * the call goes back to `running` and its `key` and `input` come back to be
- * re-issued; any other fire (a stale one, or another slice's) changes nothing
- * and returns `null`. PURE.
- */
-export function onRetryTimer<I, R>(
-  s: CallSlice<I, R>,
-  id: string,
-): readonly [
-  CallSlice<I, R>,
-  { readonly key: string; readonly input: I } | null,
-] {
-  for (const [key, call] of Object.entries(s.calls)) {
-    if (id !== retryTimerId(key)) continue;
-    if (call.phase !== "waiting_retry") return [s, null];
-    return [attempt(s, key, call.input), { key, input: call.input }];
-  }
-  return [s, null];
-}
-
-/** The retry timers this slice is waiting on, one per `waiting_retry` call. PURE. */
-export function deadlines<I, R>(s: CallSlice<I, R>): readonly deadline.Sub[] {
-  return Object.entries(s.calls).flatMap(([key, call]) =>
-    call.phase === "waiting_retry"
-      ? [deadlineSub(retryTimerId(key), call.retryAtMs)]
-      : [],
-  );
 }

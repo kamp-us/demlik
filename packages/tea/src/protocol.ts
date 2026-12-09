@@ -6,9 +6,9 @@
 // The resilient/agent/auth plumbing speaks a small fixed vocabulary of
 // discriminant strings on `{ _tag: ... }` Msgs and Cmds. Before this module
 // those literals were retyped inline across ~8 modules — `resilient_ok` alone
-// appeared as a hand-written `"resilient_ok"` in resilient-call, a wrapper,
-// llm-call, agent, do/host. Adding a variant or
-// renaming one was shotgun surgery with no compiler to catch a missed site.
+// appeared as a hand-written `"resilient_ok"` in several modules at once.
+// Adding a variant or renaming one was shotgun surgery with no compiler to
+// catch a missed site.
 //
 // `MsgType` is that vocabulary, declared ONCE `as const`. Each entry is BOTH:
 //   - a value — `MsgType.ResilientOk` is the string `"resilient_run_ok"`, used at
@@ -34,15 +34,15 @@
  * fields). The single source of truth for issue #60.
  */
 export const MsgType = {
-  // --- resilient-call: the run Cmd + its two settle Msgs -------------------
-  /** The "run the port for `key`" effect Cmd resilient-call emits. */
+  // --- the model call: the run Cmd + its two settle Msgs --------------------
+  /** The "run the call for `key`" effect Cmd the agent and the Jev ask emit. */
   ResilientRun: "resilient_run",
   /**
    * PRIVATE success settle Msg (read only by `agentEvents`, #47). The engine
    * mints it from the run Cmd's outcome (ADR 0021), so it is `<run>_ok`.
    */
   ResilientOk: "resilient_run_ok",
-  /** Failure settle Msg — routed to `settle` (back off via retry). */
+  /** Failure settle Msg — the call backs off via retry or settles failed. */
   ResilientErr: "resilient_run_err",
 
   // --- agent: the wired machine's own entry-point Msgs ---------------------

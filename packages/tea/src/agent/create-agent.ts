@@ -80,25 +80,22 @@ import {
   type Subscribe,
 } from "../index";
 import {
+  attempt,
+  type CallSlice,
+  deadlines,
+  initCalls,
+  onRetryTimer,
+  settleErr,
+  settleOk,
+} from "../internal/call-slice";
+import {
   type deadline,
   deadlinesSub,
   subscribeDeadline,
 } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
 import type { RetryPolicy } from "../retry-backoff";
-import {
-  attempt,
-  brainRun,
-  type CallSlice,
-  callIdOf,
-  deadlines,
-  errOf,
-  initCalls,
-  type LlmCall,
-  onRetryTimer,
-  settleErr,
-  settleOk,
-} from "./call";
+import { brainRun, callIdOf, errOf, type LlmCall } from "./call";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,

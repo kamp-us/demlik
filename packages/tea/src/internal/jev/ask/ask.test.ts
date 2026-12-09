@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { defineMachine } from "../../../index";
 import { drive } from "../../../testing";
 import { deadlineSub } from "../../resilience/deadline";
-import type { resilientCall } from "../../resilience/resilient-call";
 import {
   type JevAnswers,
   type JevErr,
@@ -17,6 +16,7 @@ import {
   type JevFailMsg,
   type JevHttpReply,
   type JevOk,
+  type JevSlice,
   type JevSucceedMsg,
   type JevTimerMsg,
   jevAskCmdDef,
@@ -67,16 +67,14 @@ function scriptedHttp(script: readonly (readonly [number, unknown])[]) {
   return { http, calls };
 }
 
-// rng pinned to 0 → "full" jitter collapses the backoff delay to 0, so
-// `retryAtMs === at` and every timer target in an assertion is exact.
-const rngZero = () => 0;
-
+// "none" jitter makes the backoff delay the bare ladder step (200 ms, then
+// 400 ms), so every timer target in an assertion is exact.
 const retry = {
   baseMs: 100,
   factor: 2,
   capMs: 10_000,
   maxAttempts: 3,
-  jitter: "full" as const,
+  jitter: "none" as const,
 };
 
 const request: JevRequest<Questions> = {
@@ -92,10 +90,7 @@ const request: JevRequest<Questions> = {
 // ---------------------------------------------------------------------------
 
 interface HostState {
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  readonly resilience: JevSlice<Questions>;
 }
 type HostMsg =
   | { _tag: "ask"; key: string; content: string; at: number }
@@ -106,8 +101,9 @@ type Ask = ReturnType<typeof createJevAsk<Questions>>;
 
 function hostMachine(ask: Ask) {
   // The machine is typed with `types.cmd` and gets `cmds` spread on after:
-  // the verbs emit `JevAskCmd` (resilient-call's `resilientCall.RunCmd`, whose `Ok` phantom
-  // is `unknown`), which the `cmds`-derived `C` (`Ok` = `JevOk`) refuses.
+  // the verbs emit `JevAskCmd`, whose `Ok` phantom is `JevOk`, and the settle
+  // Msgs carry the run Cmd with an `unknown` one, which the `cmds`-derived `C`
+  // refuses.
   const machine = defineMachine({
     types: {
       model: {} as HostState,
@@ -196,10 +192,10 @@ async function settle(
 
 // ---------------------------------------------------------------------------
 
-describe("createJevAsk — the slice and verbs are resilient-call's", () => {
-  const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+describe("createJevAsk — the call slice and its verbs", () => {
+  const ask = createJevAsk<Questions>({ questions, retry });
 
-  it("exposes plain functions and the run Cmd, and inherits the resilient slice", () => {
+  it("exposes plain functions and the run Cmd, and keeps a plain-data slice", () => {
     expect(Object.keys(ask).sort()).toEqual([
       "attempt",
       "deadlines",
@@ -214,10 +210,9 @@ describe("createJevAsk — the slice and verbs are resilient-call's", () => {
       "succeed",
       "timer",
     ]);
-    const s = ask.init();
-    expect(s.calls).toEqual({});
-    expect(s.circuit).toEqual({ phase: "closed", failures: 0 });
-    expect(s.retry).toEqual({});
+    // Nothing in flight, no backoff counted, and no instant seen yet: the
+    // whole slice, with no breaker, bucket or cache beside it.
+    expect(ask.init()).toEqual({ calls: {}, retry: {}, clockMs: 0 });
   });
 
   it("attempt emits the declared resilient_run Cmd carrying the plain request", () => {
@@ -233,11 +228,10 @@ describe("createJevAsk — the slice and verbs are resilient-call's", () => {
     expect(s.calls.k).toEqual({
       phase: "running",
       input: { state: "a receipt", model: "jev-latest", questions },
-      budget: { remainingMs: 0, chargingSinceMs: 0 },
     });
   });
 
-  it("succeed / onTimer / deadlines / timer are resilient-call's verbs, not a second loop", () => {
+  it("succeed / onTimer / deadlines / timer settle, re-issue and arm without a second retry loop", () => {
     const result: JevOk<Questions> = {
       answers: okBody.answers as unknown as JevAnswers<Questions>,
       model: "jev-1",
@@ -252,7 +246,7 @@ describe("createJevAsk — the slice and verbs are resilient-call's", () => {
     expect(ask.deadlines(s)).toEqual([]);
     expect(ask.timer(s)).toBeNull();
 
-    // A transient failure arms the inherited retry timer; onTimer re-issues it.
+    // A transient failure arms the retry timer; onTimer re-issues it.
     let t = ask.init();
     [t] = ask.attempt(t, "k", "x", 0);
     [t] = ask.fail(
@@ -263,15 +257,16 @@ describe("createJevAsk — the slice and verbs are resilient-call's", () => {
         0,
       ),
     );
-    expect(ask.deadlines(t)).toEqual([deadlineSub("resilient:retry:k", 0)]);
+    // The first retry waits one ladder step (200 ms) from the failure at 0.
+    expect(ask.deadlines(t)).toEqual([deadlineSub("resilient:retry:k", 200)]);
     expect(ask.timer(t)).toEqual({
-      ms: 0,
-      msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 0 },
+      ms: 200,
+      msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 200 },
     });
     const [, cmds] = ask.onTimer(t, {
       _tag: "deadline_exceeded",
       id: "resilient:retry:k",
-      atMs: 0,
+      atMs: 200,
     });
     expect(cmds).toHaveLength(1);
   });
@@ -294,13 +289,48 @@ describe("createJevAsk — the slice and verbs are resilient-call's", () => {
   });
 });
 
+describe("createJevAsk — a slice saved before the breaker, bucket and cache were cut", () => {
+  it("loads, re-issues a waiting call at its saved time, and sheds the retired fields on its next step", () => {
+    const ask = createJevAsk<Questions>({ questions, retry });
+    const saved = {
+      circuit: { phase: "closed", failures: 0 },
+      bucket: { tokens: 1, capacity: 1, refillPerSec: 1, updatedAtMs: 0 },
+      retry: { k: { attempt: 1, lastError: "x", firstFailureAtMs: 0 } },
+      cache: { entries: {} },
+      calls: {
+        k: {
+          phase: "waiting_retry",
+          input: request,
+          retryAtMs: 200,
+          budget: { remainingMs: 0, chargingSinceMs: 0 },
+        },
+      },
+      clockMs: 0,
+    };
+    const loaded = JSON.parse(JSON.stringify(saved)) as JevSlice<Questions>;
+
+    expect(ask.timer(loaded)).toEqual({
+      ms: 200,
+      msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 200 },
+    });
+    const [running, cmds] = ask.onTimer(loaded, {
+      _tag: "deadline_exceeded",
+      id: "resilient:retry:k",
+      atMs: 200,
+    });
+    expect(cmds).toEqual([{ _tag: "resilient_run", key: "k", input: request }]);
+    expect(running.calls.k).toEqual({ phase: "running", input: request });
+    expect(Object.keys(running).sort()).toEqual(["calls", "clockMs", "retry"]);
+  });
+});
+
 describe("createJevAsk — driven through the engine edge against a scripted HTTP call", () => {
   it("[429, 200] settles resilient_run_ok once, after one backoff, with typed answers", async () => {
     const { http, calls } = scriptedHttp([
       [429, { detail: "slow down" }],
       [200, okBody],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -322,7 +352,7 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
 
   it("[401] settles resilient_run_err carrying a JevAskErr and calls once", async () => {
     const { http, calls } = scriptedHttp([[401, { detail: "bad key" }]]);
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -332,15 +362,15 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
     // Terminal means terminal: a retry policy is configured and still nothing
     // re-issued the request.
     expect(calls).toEqual([401]);
-    // A bad key is not a health signal — the breaker stays closed.
-    expect(state.resilience.circuit).toEqual({ phase: "closed", failures: 0 });
+    // A bad key is not worth a second attempt: no failure was counted.
+    expect(state.resilience.retry).toEqual({});
   });
 
   it("a 200 with a malformed body settles the protocol child's parse error", async () => {
     const { http, calls } = scriptedHttp([
       [200, { model: "jev-1", answers: {}, usage: okBody.usage }],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -353,7 +383,7 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
 
   it("a body that is not an object settles malformed_body and nothing throws out", async () => {
     const { http } = scriptedHttp([[200, "not json at all"]]);
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -369,7 +399,7 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
       if (n === 1) throw new Error("ECONNRESET");
       return { status: 200, body: okBody };
     };
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
     expect(callOf(state).phase).toBe("succeeded");
     expect(n).toBe(2);
@@ -381,17 +411,14 @@ describe("createJevAsk — the fallback", () => {
 
   it("with no key and a fallback, it settles from the fallback and makes no HTTP call", async () => {
     const seen: string[] = [];
-    const ask = createJevAsk<Questions>(
-      {
-        questions,
-        retry,
-        fallback: (req) => {
-          seen.push(String(req.state));
-          return answers;
-        },
+    const ask = createJevAsk<Questions>({
+      questions,
+      retry,
+      fallback: (req) => {
+        seen.push(String(req.state));
+        return answers;
       },
-      rngZero,
-    );
+    });
     const state = await settle(ask, "k", "a receipt");
 
     const call = callOf(state);
@@ -407,7 +434,7 @@ describe("createJevAsk — the fallback", () => {
   });
 
   it("with neither a key nor a fallback, it settles resilient_run_err", async () => {
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt");
 
     const call = callOf(state);
@@ -418,10 +445,11 @@ describe("createJevAsk — the fallback", () => {
 
   it("a fallback that refuses settles its JevErr", async () => {
     const refusal: JevErr = { _tag: "malformed_body", reason: "offline" };
-    const ask = createJevAsk<Questions>(
-      { questions, retry, fallback: () => refusal },
-      rngZero,
-    );
+    const ask = createJevAsk<Questions>({
+      questions,
+      retry,
+      fallback: () => refusal,
+    });
     const state = await settle(ask, "k", "a receipt");
 
     const call = callOf(state);
@@ -436,10 +464,11 @@ describe("createJevAsk — the fallback", () => {
       [429, {}],
       [429, {}],
     ]);
-    const ask = createJevAsk<Questions>(
-      { questions, retry, fallback: () => answers },
-      rngZero,
-    );
+    const ask = createJevAsk<Questions>({
+      questions,
+      retry,
+      fallback: () => answers,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     // Three attempts is the whole budget; the fallback answers rather than the
@@ -457,7 +486,7 @@ describe("createJevAsk — the fallback", () => {
       [429, {}],
       [429, {}],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const state = await settle(ask, "k", "a receipt", http);
 
     expect(calls).toHaveLength(3);
@@ -472,7 +501,7 @@ describe("createJevAsk — a named knob", () => {
   const answers = okBody.answers as unknown as JevAnswers<Questions>;
 
   it("names its run Cmd, both settle Msgs and its timer Msg after `name`", () => {
-    const ask = createJevAsk({ questions, name: "judge", retry }, rngZero);
+    const ask = createJevAsk({ questions, name: "judge", retry });
     expect(ask.name).toBe("judge");
     expect(ask.run.cmdType).toBe("judge_run");
     expect(jevAskCmdDef<Questions, "judge">("judge").cmdType).toBe("judge_run");
@@ -497,8 +526,8 @@ describe("createJevAsk — a named knob", () => {
 
     const [waiting] = ask.fail(running, failed);
     expect(ask.timer(waiting)).toEqual({
-      ms: 0,
-      msg: { _tag: "judge_deadline", id: "judge:retry:k", atMs: 0 },
+      ms: 200,
+      msg: { _tag: "judge_deadline", id: "judge:retry:k", atMs: 200 },
     });
   });
 
@@ -508,15 +537,14 @@ describe("createJevAsk — a named knob", () => {
       [429, {}],
       [429, {}],
     ]);
-    const ask = createJevAsk(
-      { questions, name: "judge", retry, fallback: () => answers },
-      rngZero,
-    );
+    const ask = createJevAsk({
+      questions,
+      name: "judge",
+      retry,
+      fallback: () => answers,
+    });
     interface JudgeState {
-      readonly judge: resilientCall.State<
-        JevRequest<Questions>,
-        JevOk<Questions>
-      >;
+      readonly judge: JevSlice<Questions>;
     }
     type JudgeMsg = { _tag: "ask"; content: string } | JevTimerMsg<"judge">;
     const machine = defineMachine({
@@ -595,7 +623,7 @@ describe("createJevAsk — a named knob", () => {
 
 describe("createJevAsk — the outcome builders a handler returns", () => {
   it("decode turns a 200 into the parsed JevOk, and the edge stamps `at`", async () => {
-    const ask = createJevAsk<Questions>({ questions, retry }, rngZero);
+    const ask = createJevAsk<Questions>({ questions, retry });
     const outcome = decodeJevReply(request, { status: 200, body: okBody });
     expect(outcome._tag).toBe("Ok");
     if (outcome._tag !== "Ok") return;
@@ -673,10 +701,11 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
   } as unknown as JevAnswers<TagQuestions>;
 
   it("settles a successful fallback ok rather than as a JevErr", () => {
-    const ask = createJevAsk<TagQuestions>(
-      { questions: tagQuestions, retry, fallback: () => tagAnswers },
-      rngZero,
-    );
+    const ask = createJevAsk<TagQuestions>({
+      questions: tagQuestions,
+      retry,
+      fallback: () => tagAnswers,
+    });
     const [s1, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);
     const emitted = cmds[0];
     if (emitted === undefined) throw new Error("expected one ask Cmd");
@@ -698,10 +727,11 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
 
   it("still settles a refusing fallback as its JevErr", () => {
     const refusal: JevErr = { _tag: "malformed_body", reason: "offline" };
-    const ask = createJevAsk<TagQuestions>(
-      { questions: tagQuestions, retry, fallback: () => refusal },
-      rngZero,
-    );
+    const ask = createJevAsk<TagQuestions>({
+      questions: tagQuestions,
+      retry,
+      fallback: () => refusal,
+    });
     const [s1, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);
     const emitted = cmds[0];
     if (emitted === undefined) throw new Error("expected one ask Cmd");

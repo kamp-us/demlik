@@ -66,7 +66,6 @@
     "src/pure/import-graph.test.ts",
     "src/react/react.test.tsx",
     "src/internal/persistence/recorder/index.test.ts",
-    "src/internal/resilience/resilient-call/resilient-call.test.ts",
     "src/run-discard.test.ts",
     "src/run-errors.test.ts",
     "src/internal/persistence/snapshot/snapshot.test.ts",

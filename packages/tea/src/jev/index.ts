@@ -12,10 +12,12 @@
  *   (`parseAnswers`, `classifyStatus`) and no I/O. A `choice` question's
  *   `criteria` keys ARE its answer's `choice` domain, so writing the rubric
  *   once buys the narrowing at the call site.
- * - `ask` — one `Cmd.define`d Cmd over `internal/resilience/resilient-call`,
- *   the pure functions that turn Jev's HTTP reply into that Cmd's outcome, and
- *   a pure `JevFallback` behind it. The HTTP call is the handler you write; the
- *   subpath owns no key, no clock, no I/O and no retry loop of its own.
+ * - `ask` — one `Cmd.define`d Cmd over the call slice the agent's model call
+ *   also keeps (`internal/call-slice`), the pure functions that turn Jev's HTTP
+ *   reply into that Cmd's outcome, and a pure `JevFallback` behind it. The HTTP
+ *   call is the handler you write; the subpath owns no key, no clock, no I/O
+ *   and no retry loop of its own. A retry's jitter is drawn from the knob's
+ *   name, the call's key and the attempt, so a replay waits as the run did.
  * - `classify-batch` — a stream of items turned into Jev calls by wiring
  *   `flow/batch-window`, `flow/fan-out` and `resilience/cache` around `ask`.
  *   It writes no chunker, cache, limiter or retry; it is the wiring.

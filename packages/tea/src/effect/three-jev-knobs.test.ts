@@ -57,23 +57,16 @@ const retry = {
   factor: 2,
   capMs: 10_000,
   maxAttempts: 3,
-  jitter: "full" as const,
+  jitter: "none" as const,
 };
-// rng pinned to 0 collapses the backoff delay to 0, so `retryAtMs` is exact.
-const rngZero = () => 0;
 
-const judge = createJevAsk(
-  { questions: judgeQuestions, name: "judge", retry },
-  rngZero,
-);
-const sort = createJevAsk(
-  { questions: sortQuestions, name: "sort", retry },
-  rngZero,
-);
-const size = createJevAsk(
-  { questions: sizeQuestions, name: "size", retry },
-  rngZero,
-);
+const judge = createJevAsk({
+  questions: judgeQuestions,
+  name: "judge",
+  retry,
+});
+const sort = createJevAsk({ questions: sortQuestions, name: "sort", retry });
+const size = createJevAsk({ questions: sizeQuestions, name: "size", retry });
 
 interface State {
   readonly judge: JevSlice<JudgeQuestions>;

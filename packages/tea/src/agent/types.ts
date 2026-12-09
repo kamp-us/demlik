@@ -11,7 +11,8 @@
  */
 
 import { absurd, type Tagged } from "../index";
-import type { CallSlice, LlmCall, LlmOk, Schema } from "./call";
+import type { CallSlice } from "../internal/call-slice";
+import type { LlmCall, LlmOk, Schema } from "./call";
 import type { CompactionOutputs, CompactionPurpose } from "./compaction";
 import { NO_USAGE } from "./internal";
 import type { ToolLedger } from "./ledger";
