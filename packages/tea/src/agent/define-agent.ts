@@ -411,18 +411,6 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    */
   readonly compaction?: DefineAgentCompaction;
   /**
-   * Retain images from the newest tool results in a stepwise window. Both
-   * numbers must be positive integers, with `floor < ceiling`.
-   * With ceiling 8 and floor 4, 1..13 image-bearing results show
-   * 1,2,3,4,5,6,7,4,5,6,7,4,5 results' images. Between drops the
-   * existing prompt prefix stays stable. Text and files always survive.
-   * Compaction image thresholds count only these visible image parts.
-   * Omit to render and count every projected image.
-   */
-  readonly media?: {
-    readonly retain: { readonly ceiling: number; readonly floor: number };
-  };
-  /**
    * How many of ONE turn's tool calls a transition launches at once. At the
    * default `1` a turn's calls go out one at a time, each waiting for the last
    * to settle; raise it and up to that many are launched together, so they are
@@ -700,18 +688,6 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
 export function defineAgent<T extends AnyToolDef, D = never>(
   config: DefineAgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
 ): DefinedAgent<T, D> {
-  const retain = config.media?.retain;
-  if (
-    retain !== undefined &&
-    (!Number.isInteger(retain.ceiling) ||
-      !Number.isInteger(retain.floor) ||
-      retain.floor <= 0 ||
-      retain.floor >= retain.ceiling)
-  ) {
-    throw new Error(
-      "defineAgent media.retain requires positive integers with floor < ceiling",
-    );
-  }
   const router = toolRouter(config.tools);
   const { onToolError } = config;
   // No hook → the router is the plain one, so an omitted `onToolError` leaves
@@ -751,7 +727,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
         config.model(messages),
       instructions: config.instructions,
       payloadOf: promptOf,
-      loadMessages: messagesOf(tools.partsOf, config.media),
+      loadMessages: messagesOf(tools.partsOf),
       tools,
       // The BRAIN-call ladder (#146). Forwarded only when set, so an omitted
       // lid option leaves `AgentConfigCore.retry` unset and the brain call
@@ -778,7 +754,6 @@ function definedAgent<T extends AnyToolDef, D = never>(
             compaction: compactionPolicyOf<ToolResult<T>>(
               config.compaction,
               tools.partsOf,
-              config.media,
             ),
           }
         : {}),
@@ -924,41 +899,29 @@ const SUMMARIZE_INSTRUCTION =
 function compactionPolicyOf<R>(
   knob: DefineAgentCompaction,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
 ): CompactionPolicy<R, AgentMessage> {
   const keep = knob.keepTurns ?? 0;
   return {
     planCompaction: (conversation) =>
-      isCompactionDue(knob, compactionFactsOf(conversation, partsOf, media))
+      isCompactionDue(knob, compactionFactsOf(conversation, partsOf))
         ? Math.max(0, conversation.turns.length - keep)
         : 0,
-    payloadOf: (conversation, folding): AgentPrompt<R> | AgentMessage[] => {
-      const prompt: AgentPrompt<R> = {
-        instructions: SUMMARIZE_INSTRUCTION,
-        input: null,
-        conversation: {
-          ...conversation,
-          turns: conversation.turns.slice(0, folding),
-          toolRecords: conversation.toolRecords.filter((r) => r.turn < folding),
-          nudges: conversation.nudges.filter((n) => n.turn < folding),
-        },
-      };
-      // Preserve the durable summarize payload for agents without a media window.
-      if (media === undefined) return prompt;
-      return renderProjectedPrompt(
-        prompt,
-        visibleToolRecords(conversation, partsOf, media).filter(
-          ({ record }) => record.turn < folding,
-        ),
-      );
-    },
-    // The messages the summarize call sends: the payload above, rendered when
-    // it is still a prompt, with media stripped — a summary is text.
+    payloadOf: (conversation, folding): AgentPrompt<R> => ({
+      instructions: SUMMARIZE_INSTRUCTION,
+      input: null,
+      conversation: {
+        ...conversation,
+        turns: conversation.turns.slice(0, folding),
+        toolRecords: conversation.toolRecords.filter((r) => r.turn < folding),
+        nudges: conversation.nudges.filter((n) => n.turn < folding),
+      },
+    }),
+    // The messages the summarize call sends: the payload above, rendered, with
+    // media stripped — a summary is text.
     loadMessages: async (call) =>
-      (media === undefined
-        ? renderPrompt(call.payload as AgentPrompt<unknown>, partsOf)
-        : (call.payload as readonly AgentMessage[])
-      ).map(withoutMedia),
+      renderPrompt(call.payload as AgentPrompt<unknown>, partsOf).map(
+        withoutMedia,
+      ),
   };
 }
 
@@ -1003,9 +966,8 @@ function isCompactionDue(
 function compactionFactsOf<R>(
   conversation: Conversation<R>,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
 ): CompactionFacts {
-  const parts = visibleToolRecords(conversation, partsOf, media).flatMap(
+  const parts = projectToolRecords(conversation, partsOf).flatMap(
     (record) => record.parts ?? [],
   );
   return {
@@ -1072,12 +1034,9 @@ function promptOf<R>(
  * The payload is what `promptOf` built for this same agent, so the narrowing is
  * an identity — the one place the `unknown` payload is read back typed.
  */
-function messagesOf(
-  partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
-): MessageLoader<"act", AgentMessage> {
+function messagesOf(partsOf: ToolPartsOf): MessageLoader<"act", AgentMessage> {
   return async (call: LlmCall<"act">) =>
-    renderPrompt(call.payload as AgentPrompt<unknown>, partsOf, media);
+    renderPrompt(call.payload as AgentPrompt<unknown>, partsOf);
 }
 
 /**
@@ -1089,24 +1048,8 @@ function messagesOf(
 export function renderPrompt(
   prompt: AgentPrompt<unknown>,
   partsOf: ToolPartsOf = noParts,
-  media?: DefineAgentConfig<AnyToolDef>["media"],
 ): AgentMessage[] {
-  return renderProjectedPrompt(
-    prompt,
-    visibleToolRecords(prompt.conversation, partsOf, media),
-  );
-}
-
-interface ProjectedToolRecord<R> {
-  readonly record: ToolRecord<R>;
-  readonly parts: readonly ContentPart[] | null;
-}
-
-/** Render each projected occurrence beside its producing turn. PURE. */
-function renderProjectedPrompt(
-  prompt: AgentPrompt<unknown>,
-  records: readonly ProjectedToolRecord<unknown>[],
-): AgentMessage[] {
+  const records = projectToolRecords(prompt.conversation, partsOf);
   const head: AgentMessage[] = [];
   if (prompt.instructions !== null) {
     head.push({ role: "system", content: prompt.instructions });
@@ -1135,13 +1078,17 @@ function renderProjectedPrompt(
   return [...head, ...transcript];
 }
 
-/** Project once in prompt order; the same window feeds rendering and facts. PURE. */
-function visibleToolRecords<R>(
+interface ProjectedToolRecord<R> {
+  readonly record: ToolRecord<R>;
+  readonly parts: readonly ContentPart[] | null;
+}
+
+/** Each tool record in prompt order with the parts its call shows the model. PURE. */
+function projectToolRecords<R>(
   conversation: Conversation<R>,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
 ): readonly ProjectedToolRecord<R>[] {
-  const projected = conversation.turns.flatMap((_, turn) =>
+  return conversation.turns.flatMap((_, turn) =>
     conversation.toolRecords
       .filter((record) => record.turn === turn)
       .map((record) => ({
@@ -1149,20 +1096,6 @@ function visibleToolRecords<R>(
         parts: partsOf(record.call, record.outcome),
       })),
   );
-  if (media === undefined) return projected;
-  const imageIndices = projected.flatMap(({ parts }, index) =>
-    parts?.some((p) => p.type === "image") ? [index] : [],
-  );
-  const { ceiling, floor } = media.retain;
-  const n = imageIndices.length;
-  const visible = n < ceiling ? n : floor + ((n - ceiling) % (ceiling - floor));
-  const lastHidden = imageIndices[n - visible - 1] ?? -1;
-  return projected.map((entry, index) => {
-    if (index > lastHidden || !entry.parts?.some((p) => p.type === "image"))
-      return entry;
-    const parts = entry.parts.filter((p) => p.type !== "image");
-    return { ...entry, parts: parts.length === 0 ? null : parts };
-  });
 }
 
 /** The `partsOf` a render with no router gets: no call shows the model parts. PURE. */

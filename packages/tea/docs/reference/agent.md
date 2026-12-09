@@ -929,21 +929,6 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    */
   readonly maxTurns?: number;
   /**
-   * Retain images from the newest tool results in a stepwise window. Both
-   * numbers must be positive integers, with `floor < ceiling`.
-   * With ceiling 8 and floor 4, 1..13 image-bearing results show
-   * 1,2,3,4,5,6,7,4,5,6,7,4,5 results' images. Between drops the
-   * existing prompt prefix stays stable. Text and files always survive.
-   * Compaction image thresholds count only these visible image parts.
-   * Omit to render and count every projected image.
-   */
-  readonly media?: {
-    readonly retain: {
-      readonly ceiling: number;
-      readonly floor: number;
-    };
-  };
-  /**
    * The brain: `async (messages) => turn`. The turn it resolves is what the
    * reducer folds, and it is validated as an `AgentTurn` first, so a malformed
    * turn is the run's `llm` failure, not a throw.
@@ -1472,12 +1457,6 @@ type PlainModel<Msg, T = unknown> = (messages: readonly Msg[]) => Promise<T>
 function renderPrompt(
   prompt: AgentPrompt<unknown>,
   partsOf?: ToolPartsOf,
-  media?: {
-    readonly retain: {
-      readonly ceiling: number;
-      readonly floor: number;
-    };
-  },
 ): AgentMessage[]
 ```
 

@@ -1410,7 +1410,7 @@ function compactableModel(turns: readonly AgentTurn[]) {
 }
 
 describe("defineAgent — the compaction knob (#149)", () => {
-  it("without media preserves the AgentPrompt summarize payload bytes", async () => {
+  it("the summarize call carries the folding turns as an AgentPrompt", async () => {
     const brain = compactableModel([ASK, ASK_2, ASK_3, ANSWER]);
     const payloads: unknown[] = [];
     await defineAgent({
