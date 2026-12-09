@@ -3,13 +3,13 @@ import { z } from "zod";
 import type { Store } from "../index";
 import { memoryStore } from "../mem";
 import {
+  type AgentEvent,
   type AgentMessage,
   type AgentTurn,
   type DefinedAgentState,
   defineAgent,
   renderPrompt,
   tool,
-  transcript,
 } from "./index";
 
 const tick = tool(
@@ -39,6 +39,35 @@ function scripted() {
   return { model, seen };
 }
 
+/**
+ * The feedback a run issued, indexed by the empty turn it answers, read off
+ * `onEvent`. Seed it with the live conversation of a resumed Model, because a
+ * resumed process emits only the events of its own leg.
+ */
+function nudgeLog(seed?: {
+  readonly conversation: {
+    readonly turns: readonly unknown[];
+    readonly nudges: readonly {
+      readonly turn: number;
+      readonly text: string;
+    }[];
+  } | null;
+}) {
+  let turns = seed?.conversation?.turns.length ?? 0;
+  const nudges = [...(seed?.conversation?.nudges ?? [])];
+  return {
+    onEvent: (event: AgentEvent<unknown>) => {
+      if (event._tag !== "TurnSettled") return;
+      turns += 1;
+      if (event.nudge !== undefined) {
+        nudges.push({ turn: turns - 1, text: event.nudge });
+      }
+    },
+    nudges: () => [...nudges],
+    turns: () => turns,
+  };
+}
+
 const continueWhen = (state: {
   readonly conversation: {
     readonly toolRecords: readonly {
@@ -57,7 +86,7 @@ describe("continueWhen", () => {
   it("refuses premature finishes until five ticks settle and feeds each nudge back after its empty turn", async () => {
     const { model, seen } = scripted();
     const ticks: unknown[] = [];
-    const collected = transcript();
+    const collected = nudgeLog();
     const agent = defineAgent({
       model,
       tools: [tick],
@@ -74,7 +103,7 @@ describe("continueWhen", () => {
     expect(ticks).toHaveLength(5);
     expect(final.output).toEqual({ content: "turn 10", toolCalls: [] });
     expect(seen).toHaveLength(10);
-    expect(collected.read().nudges).toEqual([
+    expect(collected.nudges()).toEqual([
       { turn: 1, text: "tick more: 4 left" },
       { turn: 3, text: "tick more: 3 left" },
       { turn: 5, text: "tick more: 2 left" },
@@ -119,7 +148,7 @@ describe("continueWhen", () => {
 
   it("consults stopWhen at a refused finish before calling the model again", async () => {
     const { model, seen } = scripted();
-    const collected = transcript();
+    const collected = nudgeLog();
     const final = await defineAgent({
       model,
       tools: [tick],
@@ -130,8 +159,8 @@ describe("continueWhen", () => {
     expect(final.run.phase).toBe("cancelled");
     expect(final.conversation?.turnCount).toBe(2);
     expect(seen).toHaveLength(2);
-    expect(collected.read().nudges).toEqual([{ turn: 1, text: "no" }]);
-    expect(collected.read().turns).toHaveLength(2);
+    expect(collected.nudges()).toEqual([{ turn: 1, text: "no" }]);
+    expect(collected.turns()).toBe(2);
   });
 
   it("resumes the saved Model immediately after a nudge with identical inputs and outcome", async () => {
@@ -161,7 +190,7 @@ describe("continueWhen", () => {
       ]);
       expect(parked?.conversation?.awaiting).toEqual({ kind: "llm" });
       const second = scripted();
-      const collected = transcript(parked);
+      const collected = nudgeLog(parked);
       const resumed = await defineAgent({ ...config, model: second.model }).run(
         "go",
         { store: memoryStore(parked), onEvent: collected.onEvent },
@@ -174,7 +203,7 @@ describe("continueWhen", () => {
         run: { ...resumed.run, progressSeq: uninterrupted.run.progressSeq },
       }).toEqual(uninterrupted);
       expect(second.seen).toEqual(first.seen.slice(2));
-      expect(collected.read().nudges).toEqual([
+      expect(collected.nudges()).toEqual([
         { turn: 1, text: "tick more: 4 left" },
         { turn: 3, text: "tick more: 3 left" },
         { turn: 5, text: "tick more: 2 left" },

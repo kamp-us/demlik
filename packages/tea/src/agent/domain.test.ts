@@ -19,7 +19,6 @@ import {
   type ToolResult,
   tool,
   toolRouter,
-  transcript,
 } from "./index";
 
 const tick = tool(
@@ -397,7 +396,8 @@ describe("an agent's domain slice", () => {
 
   it("hands continueWhen the slice the just-settled turn produced", async () => {
     const seen: (readonly AgentMessage[])[] = [];
-    const collected = transcript();
+    const nudges: { turn: number; text: string }[] = [];
+    let settledTurns = 0;
     const final = await defineAgent({
       model: async (messages: readonly AgentMessage[]) => {
         seen.push(messages);
@@ -409,10 +409,18 @@ describe("an agent's domain slice", () => {
       maxTurns: 5,
       continueWhen: (state) =>
         state.domain.turns < 3 ? `turns seen: ${state.domain.turns}` : null,
-    }).run("go", { onEvent: collected.onEvent });
+    }).run("go", {
+      onEvent: (event) => {
+        if (event._tag !== "TurnSettled") return;
+        settledTurns += 1;
+        if (event.nudge !== undefined) {
+          nudges.push({ turn: settledTurns - 1, text: event.nudge });
+        }
+      },
+    });
     expect(final.run.phase).toBe("done");
     expect(seen).toHaveLength(3);
-    expect(collected.read().nudges).toEqual([
+    expect(nudges).toEqual([
       { turn: 0, text: "turns seen: 1" },
       { turn: 1, text: "turns seen: 2" },
     ]);

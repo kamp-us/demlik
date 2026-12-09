@@ -20,7 +20,7 @@ These are the ones to read first:
 | [`ToolOutcome`](#ToolOutcome) | Read what a settled call hands back, whether it succeeded or failed. |
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 
-## Exports (122)
+## Exports (116)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -139,12 +139,6 @@ These are the ones to read first:
 | [`ToolRouter`](#ToolRouter) | Interface | experimental | What `toolRouter()` returns: the derived `toolOf` the agent maps a model's call with, the interpret table it merges, the defs it puts on `Machine.cmds`, and the one reader that turns a settled Msg back into the conversation's `ToolOutcome`. |
 | [`ToolsCtx`](#ToolsCtx) | Type | experimental | The ctx a tool set's handlers read, intersected — what `run` asks the host for once the tools are wired into a machine. |
 | [`ToolSettlement`](#ToolSettlement) | Type | experimental | One settled tool, read back off a `ToolMsg` by `outcomeOf`. |
-| [`transcript`](#transcript) | Function | experimental | Open a transcript collector over an agent run's event stream. |
-| [`Transcript`](#Transcript) | Interface | experimental | A live transcript: the listener you wire, and the read you take off it. |
-| [`TranscriptOutcome`](#TranscriptOutcome) | Type | experimental | Whether the run has ended, and how: `running` until `RunDone`, then the ending it carried — `done` with the terminal turn, `failed` with the failure, or `cancelled`. |
-| [`TranscriptSeed`](#TranscriptSeed) | Interface | experimental | The Model a resumed collector starts from — structural on purpose, so any agent state (`DefinedAgentState<T>`, `AgentState<…>`) satisfies it without this module importing the lid, and a bare `{ conversation }` object works in a test. |
-| [`TranscriptSnapshot`](#TranscriptSnapshot) | Interface | experimental | What a collector holds right now — a plain, immutable read. |
-| [`TranscriptToolResult`](#TranscriptToolResult) | Interface | experimental | One tool call the run settled OK, as the transcript keeps it — the `callId` and the result, which is exactly what the `ToolSettled` event carries. |
 | [`TurnUsage`](#TurnUsage) | Interface | experimental | The token usage a provider reported for one model call, in the provider's own counts. |
 
 ## Declarations
@@ -1889,73 +1883,6 @@ type ToolsCtx<T extends AnyToolDef> = UnionToIntersection<KnownToolCtx<ToolCtxBo
 type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;
   readonly outcome: { readonly kind: "ok"; readonly result: R } | TaggedFailure<E>;
-}
-```
-
-<a id="transcript"></a>
-
-### `transcript`
-
-```ts
-function transcript<R>(seed?: TranscriptSeed<R>): Transcript<R>
-```
-
-<a id="Transcript"></a>
-
-### `Transcript`
-
-```ts
-interface Transcript<R> {
-  /** Wire this to `run`'s `onEvent`. */
-  readonly onEvent: (event: AgentEvent<R>) => void;
-  /** The transcript as of now. Each call returns a fresh immutable snapshot. */
-  readonly read: () => TranscriptSnapshot<R>;
-}
-```
-
-<a id="TranscriptOutcome"></a>
-
-### `TranscriptOutcome`
-
-```ts
-type TranscriptOutcome = { readonly kind: "running" } | AgentEndedStatus
-```
-
-<a id="TranscriptSeed"></a>
-
-### `TranscriptSeed`
-
-```ts
-interface TranscriptSeed<R> {
-  readonly conversation: Conversation<R> | null;
-}
-```
-
-<a id="TranscriptSnapshot"></a>
-
-### `TranscriptSnapshot`
-
-```ts
-interface TranscriptSnapshot<R> {
-  /** Caller feedback, indexed by the empty turn it answers in this transcript. */
-  readonly nudges: readonly Nudge[];
-  /** Whether `RunDone` has been seen, and how the run ended if so. */
-  readonly outcome: TranscriptOutcome;
-  /** Every tool call that settled OK, in settle order. */
-  readonly tools: readonly TranscriptToolResult<R>[];
-  /** Every model turn the transcript holds, in order. */
-  readonly turns: readonly AgentTurn[];
-}
-```
-
-<a id="TranscriptToolResult"></a>
-
-### `TranscriptToolResult`
-
-```ts
-interface TranscriptToolResult<R> {
-  readonly callId: string;
-  readonly result: R;
 }
 ```
 

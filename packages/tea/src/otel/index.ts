@@ -6,7 +6,7 @@
  * events and writes one span tree per run: a run span, a brain-call span per
  * turn and a tool span per tool call, the brain and tool spans children of the
  * run. Nothing here touches the reducer: the spans are a projection of the
- * `AgentEvent` stream, the way `transcript` is.
+ * `AgentEvent` stream.
  *
  * The attributes follow the OpenTelemetry GenAI semantic conventions
  * (`gen_ai.*`), plus Langfuse's observation attributes (`langfuse.*`), so

@@ -301,8 +301,9 @@ as a completed round-trip and checks the same stop conditions as a tool batch.
 
 This example counts records in the active conversation. Compaction drops old
 records, so choose evidence your rule can still read after a fold when enabling
-compaction. `transcript().read().nudges` retains the feedback for a completed
-run; the final Model clears its conversation as usual.
+compaction. The feedback is on each `TurnSettled` event's `nudge`, so keep it
+from `onEvent` if you need it after the run ends; the final Model clears its
+conversation as usual.
 
 ## See also
 
