@@ -226,3 +226,24 @@ export function logUpdates<S, M extends { _tag: string }, C>(
         seq <= (range?.toSeq ?? Number.POSITIVE_INFINITY),
     );
 }
+
+/**
+ * The State a stored run stands for now, read in one call without waking it.
+ *
+ * It makes the read a wake makes: the newest checkpoint, then the messages applied after it,
+ * run through the machine's `update` (ADR 0049). So it costs the same on a log of ten steps and
+ * of ten thousand, and a message from before the checkpoint is never run. A store that is not
+ * `eventSourcedStore` reads its whole log. Messages admitted but not yet applied are not
+ * folded. A log with no birth, one nothing has written to, has no State and answers `null`.
+ */
+export async function logState<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
+  store: LoggedStore<S, M, C>,
+): Promise<S | null> {
+  const recovered = await viewOf(store).recover();
+  if (!recovered.birth) return null;
+  return recovered.replay.reduce(
+    (state, { msg }) => applyCell(machine, state, msg)[0],
+    recovered.state,
+  );
+}

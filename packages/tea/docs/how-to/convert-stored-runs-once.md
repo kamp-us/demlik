@@ -46,8 +46,9 @@ For each object, check three things before you delete the exported history:
 1. `convertDoLog` answered `converted` or `none`, never `refused`, and the
    old cells are gone.
 2. The State a woken run starts from is the State the exported history ends
-   with. `eventSourcedStore(...).readLog().snapshot?.state` is the State of the
-   newest checkpoint, and the converter stores the old run's last State there.
+   with. `logState(machine, eventSourcedStore(doJournal(storage), options))`
+   reads it without waking the run: the converter stores the old run's last
+   State as the newest checkpoint, and that read starts there.
 3. A run that stopped in a tool call or a model call resumes with the same
    outstanding call. Wake it as your host does, and compare the call it issues
    with the one the exported history ends on. The converter confirms every old

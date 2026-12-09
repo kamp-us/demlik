@@ -1,7 +1,7 @@
 /** The State a log projection stands for (ADR 0049): its latest State point, then the messages after it. */
 import { applyCell, type CellTable } from "../../pure/core";
 import type { LoggedStore } from "../../runtime-types";
-import { viewOf } from "./durable-log/format";
+import { logState } from "./durable-log/format";
 
 export function stateOf<S, M extends { _tag: string }>(
   machine: CellTable<S, M>,
@@ -21,7 +21,7 @@ export async function wokenState<S, M extends { _tag: string }, C>(
   machine: CellTable<S, M>,
   store: LoggedStore<S, M, C>,
 ): Promise<S> {
-  const recovered = await viewOf(store).recover();
-  if (!recovered.birth) throw new Error("The log has no birth");
-  return stateOf(machine, recovered);
+  const state = await logState(machine, store);
+  if (state === null) throw new Error("The log has no birth");
+  return state;
 }

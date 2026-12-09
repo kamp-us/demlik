@@ -13,6 +13,7 @@ import {
   applyCell,
   defineMachine,
   foldMsgs,
+  logState,
   logUpdates,
   type Transitions,
 } from "../index";
@@ -308,6 +309,10 @@ describe("convertDoLog — a recording across a restart", () => {
     expect(diverging.length).toBeGreaterThan(30);
     expect(checkpointSeqs(sql)).toEqual([1 + 49 * 2]);
 
+    // A read of the current State gives the same answer, without waking the run.
+    expect(await logState(changed, openNew(storage))).toEqual(
+      foldMsgs(counter, fresh, msgs),
+    );
     // A run on today's code boots where the old store stopped, not where today's update would.
     const rt = await run(changed, {
       store: openNew(storage),
@@ -341,6 +346,10 @@ describe("convertDoLog — a recording across a restart", () => {
       steps: 49,
     });
 
+    // The current State reads where the old store stopped, though `update` refuses every old Msg.
+    expect(await logState(refusing, openNew(storage))).toEqual(
+      foldMsgs(counter, fresh, msgs),
+    );
     const rt = await run(refusing, {
       store: openNew(storage),
       onError: (error) => {

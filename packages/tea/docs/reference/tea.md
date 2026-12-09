@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (207)
+## Exports (208)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -126,6 +126,7 @@ import { … } from "@demlik/tea";
 | [`LogMessage`](#LogMessage) | Interface | stable | A canonical admitted message, saved before reduction. |
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
+| [`logState`](#logState) | Function | stable | The State a stored run stands for now, read in one call without waking it. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
 | [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it and the Cmds that step started. |
 | [`Machine`](#Machine) | Type | stable | A machine as plain data: `init`, `update`, and optionally `subs`, `cmds` and `identity`. |
@@ -1930,6 +1931,17 @@ type LogRecord<S, M, C> =
     readonly _tag: "confirmed";
     readonly event: EffectConfirmed;
   }
+```
+
+<a id="logState"></a>
+
+### `logState`
+
+```ts
+function logState<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
+  store: LoggedStore<S, M, C>,
+): Promise<S | null>
 ```
 
 <a id="LogStep"></a>
