@@ -1,11 +1,8 @@
 /**
- * @demlik/tea/agent — the one construction every tool definition goes through.
+ * @demlik/tea/agent — the construction every tool definition goes through.
  *
- * NOT part of the public `./agent` barrel. `tool()` and `agentTool()` are two
- * constructors of the same `ToolDef`: `tool()` hands its handler the parsed `args`,
- * and `agentTool()` needs the whole Cmd — `callId` included — because the call's
- * identity is what keys the child run. Both are built here, so the reserved-name
- * refusal and the `thrown` channel have one definition.
+ * NOT part of the public `./agent` barrel. `tool()` builds its `ToolDef` here,
+ * so the reserved-name refusal and the `thrown` channel have one definition.
  */
 
 import type { StandardSchemaV1 } from "@standard-schema/spec";
@@ -42,7 +39,7 @@ type SettlePrefixOf<T extends string> = T extends
 export const REJECTED_TYPE = "tool_rejected";
 
 /**
- * A tool name `tool()` and `agentTool()` refuse. A tool's name is its Cmd `_tag` — so
+ * A tool name `tool()` refuses. A tool's name is its Cmd `_tag` — so
  * its interpret key — and the prefix of its settle Msgs, so every string
  * already spoken by the protocol is taken twice over: the settle prefixes
  * (`resilient_run`, `compact`) would overwrite the agent's own reducer
@@ -108,7 +105,6 @@ export function definedTool<
   E extends Tagged,
   Ctx,
 >(
-  builder: string,
   name: Name,
   spec: ToolSpec<Args, Ok>,
   declaredTags: readonly string[],
@@ -119,7 +115,7 @@ export function definedTool<
 ): ToolDef<Name, Args, Ok, E, Ctx> {
   if (isReservedToolName(name)) {
     throw new Error(
-      `${builder}: "${name}" is reserved — it is an agent-owned Msg prefix`,
+      `tool: "${name}" is reserved — it is an agent-owned Msg prefix`,
     );
   }
   // The router parses `args` against `spec.input` before it builds the Cmd,

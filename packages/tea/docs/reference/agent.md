@@ -20,7 +20,7 @@ These are the ones to read first:
 | [`ToolOutcome`](#ToolOutcome) | Read what a settled call hands back, whether it succeeded or failed. |
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 
-## Exports (127)
+## Exports (122)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -53,14 +53,10 @@ These are the ones to read first:
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
 | [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are both `deadline.Exceeded`). |
-| [`agentTool`](#agentTool) | Function | experimental | Wrap a child `defineAgent` as a tool a parent `defineAgent` calls and awaits — pass it the child, how to phrase its input and how to read its answer, and get back a tool definition the parent's `tools` accepts like any `tool()`. |
-| [`AgentToolError`](#AgentToolError) | Type | experimental | The failures an agent tool settles with beside `thrown`. |
-| [`AgentToolSpec`](#AgentToolSpec) | Type | experimental | What `agentTool` takes. |
 | [`AgentTurn`](#AgentTurn) | Interface | experimental | One model turn: the narration `content` the model produced and the `toolCalls` it asked us to run. |
 | [`agentTurnSchema`](#agentTurnSchema) | Variable | experimental | The `Schema<AgentTurn>` for tea's own turn type — the parse target a brain call binds when the agentic purpose's output is a bare `AgentTurn` (the common case). |
 | [`AnyToolDef`](#AnyToolDef) | Type | experimental | The declaration-erased view the router reads. |
 | [`Awaiting`](#Awaiting) | Type | experimental | Whether the loop is waiting on the model (`llm`), on tools (`tools`), or on a compaction round-trip (`compacting`). |
-| [`ChildFailureReason`](#ChildFailureReason) | Type | experimental | Why a child run ended `failed` — the reason `status()` reports for it. |
 | [`COMPACTION_PURPOSE`](#COMPACTION_PURPOSE) | Variable | experimental | The reserved compaction purpose's value — the single in-flight summarize call's key. |
 | [`CompactionOutputs`](#CompactionOutputs) | Interface | experimental | The purpose→output map for the compaction LLM call — the single reserved `$compact` purpose mapping to a CompactionSummary. |
 | [`CompactionPurpose`](#CompactionPurpose) | Type | experimental | The reserved purpose the compaction round-trip runs under. |
@@ -109,7 +105,7 @@ These are the ones to read first:
 | [`omitMedia`](#omitMedia) | Function | experimental | The parts with every image and file replaced by a text placeholder — what a summarizer is handed, since the summary is text and cannot carry the pixels forward. |
 | [`PlainModel`](#PlainModel) | Type | experimental | The plain-function model port — the common path. |
 | [`renderPrompt`](#renderPrompt) | Function | experimental | The prompt as messages: the head, then each turn with its tool outcomes and caller feedback. |
-| [`ReservedToolName`](#ReservedToolName) | Type | experimental | A tool name `tool()` and `agentTool()` refuse. |
+| [`ReservedToolName`](#ReservedToolName) | Type | experimental | A tool name `tool()` refuses. |
 | [`ResolvedContentPart`](#ResolvedContentPart) | Type | experimental | Provider-ready content whose sources contain no unresolved blob keys. |
 | [`ResolvedMediaSource`](#ResolvedMediaSource) | Type | experimental | Bytes or a URL a model adapter can send to its provider. |
 | [`resolveMediaParts`](#resolveMediaParts) | Function | experimental | Resolve references at the model boundary using the host's blob reader. |
@@ -143,7 +139,6 @@ These are the ones to read first:
 | [`ToolRouter`](#ToolRouter) | Interface | experimental | What `toolRouter()` returns: the derived `toolOf` the agent maps a model's call with, the interpret table it merges, the defs it puts on `Machine.cmds`, and the one reader that turns a settled Msg back into the conversation's `ToolOutcome`. |
 | [`ToolsCtx`](#ToolsCtx) | Type | experimental | The ctx a tool set's handlers read, intersected — what `run` asks the host for once the tools are wired into a machine. |
 | [`ToolSettlement`](#ToolSettlement) | Type | experimental | One settled tool, read back off a `ToolMsg` by `outcomeOf`. |
-| [`ToolThrown`](#ToolThrown) | Type | experimental | The router-minted failure beside a tool's declared tags: the handler threw (or rejected) with something that is not a declared `{ _tag }`. |
 | [`transcript`](#transcript) | Function | experimental | Open a transcript collector over an agent run's event stream. |
 | [`Transcript`](#Transcript) | Interface | experimental | A live transcript: the listener you wire, and the read you take off it. |
 | [`TranscriptOutcome`](#TranscriptOutcome) | Type | experimental | Whether the run has ended, and how: `running` until `RunDone`, then the ending it carried — `done` with the terminal turn, `failed` with the failure, or `cancelled`. |
@@ -668,78 +663,6 @@ type AgentTerminalFailure = AgentFailure | RunFailure
 type AgentTimerMsg = LlmTimerMsg
 ```
 
-<a id="agentTool"></a>
-
-### `agentTool`
-
-```ts
-function agentTool<
-  const Name extends string,
-  Args,
-  Ok,
-  CT extends AnyToolDef,
-  Ctx = unknown,
->(
-  name: Name & NotReserved<Name>,
-  spec: AgentToolSpec<Args, Ok, CT, Ctx>,
-): ToolDef<Name, Args, Ok, ToolThrown | AgentToolError, Ctx>
-```
-
-<a id="AgentToolError"></a>
-
-### `AgentToolError`
-
-```ts
-type AgentToolError =
-  | {
-    readonly _tag: "child_failed";
-    readonly childRunId: string;
-    readonly failure: ChildFailureReason;
-  }
-  | {
-    readonly _tag: "child_cancelled";
-    readonly childRunId: string;
-  }
-```
-
-<a id="AgentToolSpec"></a>
-
-### `AgentToolSpec`
-
-```ts
-type AgentToolSpec<Args, Ok, CT extends AnyToolDef, Ctx> = {
-  /**
-   * The child. Its bounds (`maxTurns`, `maxElapsedMs`, `stopWhen`), its tools
-   * and its instructions are all its own definition's; the helper adds none.
-   */
-  readonly agent: DefinedAgent<CT>;
-  /** The model-facing sentence — the same field `tool()` declares. */
-  readonly description: string;
-  /** Parses the parent model's `args`. */
-  readonly input: StandardSchemaV1<unknown, Args>;
-  /**
-   * The namespace the child run's key sits under, read off the parent's ctx —
-   * the parent run's id, a tenant, whatever keeps two parents' calls apart.
-   * The key is `<namespace>/<callId>`.
-   */
-  readonly namespace: (ctx: HandlerCtx<Ctx>) => string;
-  /** Parses what `result` returns, at the edge, like any tool's `ok`. */
-  readonly ok: StandardSchemaV1<unknown, Ok>;
-  /**
-   * What the child run's failures with no caller to reject at reach. See
-   * `run`'s `onError`.
-   */
-  readonly onError?: OnError;
-  /**
-   * The child's whole input, derived from the call's args. It is the only thing
-   * the child is told: the parent's conversation never reaches it.
-   */
-  readonly prompt: (args: Args) => string;
-  /** The value the parent call settles with, read off the child's final turn. */
-  readonly result: (output: AgentTurn) => Ok;
-} & ChildCtxOption<CT, Ctx> & ChildStoreOption<CT, Ctx>
-```
-
 <a id="AgentTurn"></a>
 
 ### `AgentTurn`
@@ -793,14 +716,6 @@ type Awaiting =
     readonly folding: number;
     readonly kind: "compacting";
   }
-```
-
-<a id="ChildFailureReason"></a>
-
-### `ChildFailureReason`
-
-```ts
-type ChildFailureReason = AgentTerminalFailure["reason"]
 ```
 
 <a id="COMPACTION_PURPOSE"></a>
@@ -1974,17 +1889,6 @@ type ToolsCtx<T extends AnyToolDef> = UnionToIntersection<KnownToolCtx<ToolCtxBo
 type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;
   readonly outcome: { readonly kind: "ok"; readonly result: R } | TaggedFailure<E>;
-}
-```
-
-<a id="ToolThrown"></a>
-
-### `ToolThrown`
-
-```ts
-type ToolThrown = {
-  readonly _tag: "thrown";
-  readonly message: string;
 }
 ```
 

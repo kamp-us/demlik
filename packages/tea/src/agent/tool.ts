@@ -56,13 +56,6 @@ export type ToolInput<Args> = {
 };
 
 /**
- * The router-minted failure beside a tool's declared tags: the handler threw
- * (or rejected) with something that is not a declared `{ _tag }`. Plain data
- * the model sees as a reason, never a rejection out of the interpret handler.
- */
-export type ToolThrown = { readonly _tag: "thrown"; readonly message: string };
-
-/**
  * The typed success constructor a handler receives: `ok(value)` with `Ok`
  * fixed to what the `ok` schema parses, so a value of the wrong shape is
  * refused where it is written.
@@ -170,6 +163,8 @@ export type AnyToolDef = AnyCmdDef & {
  * A `ReservedToolName` does not compile as `name`, and one that reaches here
  * as a widened `string` throws — the same declaration-bug refusal
  * `toolRouter` gives a name declared twice.
+ *
+ * To hand a job to another agent, call its `run(input)` inside the handler.
  */
 export function tool<
   const Name extends string,
@@ -202,7 +197,6 @@ export function tool<
     fail: Outcome.err,
   };
   return definedTool<Name, Args, Ok, TaggedError<Tags[number] | "thrown">, Ctx>(
-    "tool",
     name,
     spec,
     spec.err,
