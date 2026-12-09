@@ -511,6 +511,77 @@ describe("the saved slice is small", () => {
   });
 });
 
+describe("a settle for a batch that is no longer running changes nothing", () => {
+  // A batch is running while its id is in `running`: from the flush that
+  // launched it to the first settle that answers it. After that its Cmd has
+  // been answered, and anything else that arrives for it is a copy or late.
+
+  it("a repeat of an answer does not keep the answers longer", () => {
+    const k = knob({ maxItems: 2, ttlMs: 10 });
+    const [s1, cmds] = addAll(k, k.init(), txns(2), 0);
+    const [s2] = k.onBatchOk(s1, okFor(only(cmds), 0));
+
+    // The Cmd's handler ran twice, and the second run answered later.
+    const [s3, more] = k.onBatchOk(s2, okFor(only(cmds), 8));
+
+    expect(more).toEqual([]);
+    expect(s3).toEqual(s2);
+    expect(k.answerFor(s3, "m0", 12).status).toBe("absent");
+  });
+
+  it("an answer that comes after the refusal leaves the refusal standing", () => {
+    const k = knob({ maxItems: 2 });
+    const [s1, cmds] = addAll(k, k.init(), txns(2), 0);
+    const [s2] = k.onBatchErr(s1, errFor(only(cmds), 10));
+
+    const [s3, more] = k.onBatchOk(s2, okFor(only(cmds), 20));
+
+    expect(more).toEqual([]);
+    expect(s3).toEqual(s2);
+    expect(s3.answers).toEqual({});
+    expect(k.answerFor(s3, "m0", 20).status).toBe("failed");
+  });
+
+  it("an old batch's answer does not answer a key that a newer batch is still asking", () => {
+    const k = knob({ maxItems: 2 });
+    const items = txns(2);
+    const [s1, first] = addAll(k, k.init(), items, 0);
+    const [s2] = k.onBatchErr(s1, errFor(only(first), 10));
+    // The host asks again for one of the two keys; its batch is `["m0"]`.
+    const [s3] = k.add(s2, items[0] as Txn, 20);
+    const [s4, second] = k.onWindow(s3, 30);
+    expect(s4.running.map((b) => b.id)).toEqual(["m0"]);
+
+    const [s5, more] = k.onBatchOk(s4, okFor(only(first), 40));
+
+    expect(more).toEqual([]);
+    expect(s5).toEqual(s4);
+    expect(k.answerFor(s5, "m0", 40)).toEqual({ status: "pending" });
+    expect(k.answerFor(s5, "m1", 40).status).toBe("failed");
+    // The newer batch's own answer still lands.
+    const [s6] = k.onBatchOk(s5, okFor(only(second), 50));
+    expect(k.answerFor(s6, "m0", 50).status).toBe("answered");
+    expect(k.answerFor(s6, "m1", 50).status).toBe("failed");
+  });
+
+  it("a repeated refusal, and a refusal after the answer, change nothing either", () => {
+    const k = knob({ maxItems: 2 });
+    const [s1, cmds] = addAll(k, k.init(), txns(4), 0);
+    const [answered] = k.onBatchOk(s1, okFor(only(cmds), 10));
+    expect(k.onBatchErr(answered, errFor(only(cmds), 20))).toEqual([
+      answered,
+      [],
+    ]);
+
+    const [s2, second] = addAll(k, k.init(), txns(2), 0);
+    const [refused] = k.onBatchErr(s2, errFor(only(second), 10));
+    expect(k.onBatchErr(refused, errFor(only(second), 20))).toEqual([
+      refused,
+      [],
+    ]);
+  });
+});
+
 describe("the slice is plain data", () => {
   it("survives a JSON round-trip with every verb still working", () => {
     const k = knob({ maxItems: 4 });

@@ -17,7 +17,9 @@
  *     `{ transactions }` envelope of any kind.
  *   - Every settled answer is written to `answers` with the instant it expires.
  *     A key whose batch failed is marked in `failed`; a failure is not an
- *     answer, so nothing is cached and the key stays re-addable.
+ *     answer, so nothing is cached and the key stays re-addable. A settle for a
+ *     batch that is no longer running, a copy or a reply that came after the
+ *     batch was refused, changes nothing.
  *
  * ## The slice is plain data, and time arrives as `at`
  *
@@ -359,16 +361,26 @@ export function createClassifyBatch<I, C extends string>(
   }
 
   /**
-   * A batch has settled: take it out of `running` and backfill the freed slot.
-   * An id that is not running (a duplicate or a late settle) leaves the batches
-   * alone. PURE.
+   * The batch whose settle `id` is, or `undefined` when none is running.
+   *
+   * A batch is running from the flush that launched its Cmd until the first
+   * settle that answers it; a batch still waiting for a slot has no Cmd out, so
+   * it is not running either. Past that, a settle for the id is a copy of one
+   * already taken in, or a reply that came after the batch was given up on, and
+   * it is no news. PURE.
    */
-  function settle(state: State, id: string): readonly [State, Cmds] {
-    const at = state.running.findIndex((batch) => batch.id === id);
-    if (at < 0) return [state, []];
+  function runningBatch(state: State, id: string): Batch<I> | undefined {
+    return state.running.find((batch) => batch.id === id);
+  }
+
+  /**
+   * A batch has settled: take it out of `running` and backfill the freed slot.
+   * The caller found the batch in `running` with {@link runningBatch}. PURE.
+   */
+  function settle(state: State, batch: Batch<I>): readonly [State, Cmds] {
     return launch({
       ...state,
-      running: [...state.running.slice(0, at), ...state.running.slice(at + 1)],
+      running: state.running.filter((b) => b !== batch),
     });
   }
 
@@ -422,6 +434,11 @@ export function createClassifyBatch<I, C extends string>(
    * standing failure mark, and the freed slot is backfilled — so the returned
    * Cmds are the next batches' asks.
    *
+   * A settle for a batch that is not running changes nothing: it is a second
+   * copy of an answer already taken (which would keep the answers longer), or
+   * an answer that came after the batch was refused (which would overturn the
+   * refusal), or one for keys that a newer batch is asking now.
+   *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
    * request `state` array and the answers map.
@@ -430,13 +447,15 @@ export function createClassifyBatch<I, C extends string>(
     state: State,
     msg: ClassifyBatchOkMsg<C>,
   ): readonly [State, Cmds] {
+    const batch = runningBatch(state, msg.cmd.key);
+    if (batch === undefined) return [state, []];
     const answers = { ...state.answers };
     const failed: Record<string, JevAskErr> = { ...state.failed };
     for (const [key, answer] of Object.entries(msg.value.answers)) {
       answers[key] = { answer, expiresAtMs: msg.at + config.ttlMs };
       delete failed[key];
     }
-    return settle({ ...state, answers, failed }, msg.cmd.key);
+    return settle({ ...state, answers, failed }, batch);
   }
 
   /**
@@ -446,19 +465,19 @@ export function createClassifyBatch<I, C extends string>(
    * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
    * key stays re-addable, because it is neither answered nor in flight once the
-   * batch has left `running`.
+   * batch has left `running`. A settle for a batch that is not running changes
+   * nothing, as for {@link onBatchOk}.
    */
   function onBatchErr(
     state: State,
     msg: ClassifyBatchErrMsg,
   ): readonly [State, Cmds] {
-    const batch = state.running.find((b) => b.id === msg.cmd.key);
+    const batch = runningBatch(state, msg.cmd.key);
+    if (batch === undefined) return [state, []];
     const error = jevAskErrOf(msg.error);
     const failed: Record<string, JevAskErr> = { ...state.failed };
-    if (batch !== undefined) {
-      for (const item of batch.items) failed[config.keyOf(item)] = error;
-    }
-    return settle({ ...state, failed }, msg.cmd.key);
+    for (const item of batch.items) failed[config.keyOf(item)] = error;
+    return settle({ ...state, failed }, batch);
   }
 
   /** The eviction tick fired: drop every answer expired at `at`. PURE. */

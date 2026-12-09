@@ -263,7 +263,8 @@ function createClassifyBatch<I, C extends string>(
    * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
    * key stays re-addable, because it is neither answered nor in flight once the
-   * batch has left `running`.
+   * batch has left `running`. A settle for a batch that is not running changes
+   * nothing, as for onBatchOk.
    */
   onBatchErr: (state: State, msg: ClassifyBatchErrMsg) => readonly [State, Cmds];
   /**
@@ -272,6 +273,11 @@ function createClassifyBatch<I, C extends string>(
    * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
    * standing failure mark, and the freed slot is backfilled — so the returned
    * Cmds are the next batches' asks.
+   *
+   * A settle for a batch that is not running changes nothing: it is a second
+   * copy of an answer already taken (which would keep the answers longer), or
+   * an answer that came after the batch was refused (which would overturn the
+   * refusal), or one for keys that a newer batch is asking now.
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the

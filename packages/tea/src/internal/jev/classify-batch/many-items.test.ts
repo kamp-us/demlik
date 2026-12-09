@@ -69,16 +69,8 @@ const choiceOf = (key: string): Line =>
 
 const POISONED = [keyOf(13), keyOf(41)];
 
-function reply(
-  request: JevRequest<ItemQuestions<Line>>,
-  refused: Set<string>,
-): JevHttpReply {
-  const keys = Object.keys(request.questions);
-  const poison = keys.find((k) => POISONED.includes(k) && !refused.has(k));
-  if (poison !== undefined) {
-    refused.add(poison);
-    return { status: 401, body: {} };
-  }
+/** Jev answering every question it is asked. */
+function answered(keys: readonly string[]): JevHttpReply {
   return {
     status: 200,
     body: {
@@ -105,6 +97,19 @@ function reply(
   };
 }
 
+function reply(
+  request: JevRequest<ItemQuestions<Line>>,
+  refused: Set<string>,
+): JevHttpReply {
+  const keys = Object.keys(request.questions);
+  const poison = keys.find((k) => POISONED.includes(k) && !refused.has(k));
+  if (poison !== undefined) {
+    refused.add(poison);
+    return { status: 401, body: {} };
+  }
+  return answered(keys);
+}
+
 // ---------------------------------------------------------------------------
 // A host: the verbs wired the way the knob's docblock wires them, with the Cmds
 // it has emitted and not yet seen settle held outside the State (what a durable
@@ -120,6 +125,7 @@ function host(options: { restartAfterSettles?: number } = {}) {
   let knob: Knob = makeKnob();
   let state: State = knob.init();
   let outstanding: Cmd[] = [];
+  const settledCmds: Cmd[] = [];
   let now = 0;
   let settles = 0;
   let restarts = 0;
@@ -146,6 +152,7 @@ function host(options: { restartAfterSettles?: number } = {}) {
   function settleOne() {
     const cmd = outstanding.shift();
     if (cmd === undefined) throw new Error("nothing in flight");
+    settledCmds.push(cmd);
     calls.push({ keys: Object.keys(cmd.input.questions), at: now });
     const outcome = knob.decode(cmd.input, reply(cmd.input, refused));
     if (outcome._tag === "Ok") {
@@ -209,6 +216,28 @@ function host(options: { restartAfterSettles?: number } = {}) {
     evict() {
       take(knob.onEvict(state, now));
     },
+    /**
+     * Every call that has settled answers again, as the handler of a re-fired
+     * Cmd would: later, and this time with an answer, the calls Jev refused
+     * included.
+     */
+    echo() {
+      for (const cmd of settledCmds) {
+        const outcome = knob.decode(
+          cmd.input,
+          answered(Object.keys(cmd.input.questions)),
+        );
+        if (outcome._tag !== "Ok") throw new Error("the echo is an answer");
+        take(
+          knob.onBatchOk(state, {
+            _tag: MsgType.ResilientOk,
+            cmd,
+            value: outcome.value,
+            at: now,
+          }),
+        );
+      }
+    },
   };
 }
 
@@ -224,6 +253,8 @@ function askedPerKey(calls: readonly Call[]) {
 function story(options: {
   restartAfterSettles?: number;
   restartWithOpenWindow?: boolean;
+  /** Every settled call answers again, twice: once early, once late. */
+  echoes?: boolean;
 }) {
   const h = host(options);
 
@@ -240,6 +271,11 @@ function story(options: {
     ),
   };
 
+  if (options.echoes) {
+    h.at(100);
+    h.echo();
+  }
+
   // --- Phase B, t=200: everything again. Answered keys are not re-asked; the
   // twenty whose batch failed are asked once more, and now succeed.
   h.at(200);
@@ -251,6 +287,11 @@ function story(options: {
       range(0, 70).map((n) => [keyOf(n), h.answerFor(keyOf(n))]),
     ),
   };
+
+  if (options.echoes) {
+    h.at(4_000);
+    h.echo();
+  }
 
   // --- Phase C, t=6000: every answer has expired. Sweep, then ask fifteen.
   h.at(6_000);
@@ -371,6 +412,24 @@ describe("createClassifyBatch — seventy items, two refused batches, repeats an
     expect(restarted.h.calls).toEqual(straight.h.calls);
     expect(restarted.fired).toBe(true);
     expect(restarted.end).toEqual(straight.end);
+  });
+
+  it("a repeat or late answer of every settled call changes nothing", () => {
+    const straight = story({});
+    const echoed = story({ echoes: true });
+    const restarted = story({ echoes: true, restartAfterSettles: 2 });
+
+    for (const run of [echoed, restarted]) {
+      // The two refused batches are still refused after their late answers,
+      // so the second pass asks for them as before.
+      expect(run.h.calls).toEqual(straight.h.calls);
+      expect(run.afterA).toEqual(straight.afterA);
+      expect(run.afterB).toEqual(straight.afterB);
+      // The repeats did not keep any answer past its TTL.
+      expect(run.swept).toEqual(Array(70).fill("absent"));
+      expect(run.end).toEqual(straight.end);
+      expect(run.h.maxInFlight).toBe(CONCURRENCY);
+    }
   });
 
   it("a stale answer for a batch that is no longer in flight asks nothing and starts nothing", () => {
