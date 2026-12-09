@@ -17,9 +17,22 @@
  *     `{ transactions }` envelope of any kind.
  *   - Every settled answer is written to `answers` with the instant it expires.
  *     A key whose batch failed is marked in `failed`; a failure is not an
- *     answer, so nothing is cached and the key stays re-addable. A settle for a
- *     batch that is no longer running, a copy or a reply that came after the
- *     batch was refused, changes nothing.
+ *     answer, so nothing is cached and the key stays re-addable. A settle that
+ *     does not name a running launch (a copy, or a reply that came after the
+ *     batch was refused or asked again) changes nothing.
+ *
+ * ## A launch and a window each have a number
+ *
+ * A batch's `id` is its keys, so asking the keys of a refused batch again makes
+ * a batch with the same `id`. What tells the two apart is its launch: every
+ * flushed batch is numbered from `launches` in the State, and the number is part
+ * of the Cmd's `key`, which the settle Msg carries back. A settle is taken only
+ * for the running launch it names.
+ *
+ * A window's timer is armed when its first item arrives, and a window that fills
+ * flushes on size with its timer still on its way. Every window is numbered too,
+ * and the number is part of its deadline's `id`, which the fired Msg carries
+ * back. `onWindow` flushes only the window its timer names.
  *
  * ## The slice is plain data, and time arrives as `at`
  *
@@ -49,7 +62,7 @@
  *   cmds: [classify.ask],
  *   update: {
  *     classify_add: (s, m) => lift(s, classify.add(s.classify, m.item, m.at)),
- *     deadline_exceeded: (s, m) => lift(s, classify.onWindow(s.classify, m.atMs)),
+ *     deadline_exceeded: (s, m) => lift(s, classify.onWindow(s.classify, m)),
  *     resilient_run_ok: (s, m) => lift(s, classify.onBatchOk(s.classify, m)),
  *     resilient_run_err: (s, m) => lift(s, classify.onBatchErr(s.classify, m)),
  *     cache_evict: (s, m) => lift(s, classify.onEvict(s.classify, nowFromMsg)),
@@ -132,17 +145,26 @@ export type ItemAnswer<C extends string> = JevAnswerFor<ItemQuestion<C>>;
 // ===========================================================================
 
 /**
- * One flushed batch, as plain data: the items and the id its settle Msg
- * addresses it by. `id` is a pure function of the batch's item keys (they are
- * joined with a separator no sanitized key contains), which is what lets a
- * settle Msg — whose `key` is that id — find its batch again after a rehydrate.
+ * One flushed batch, as plain data: the items, the id that is a function of
+ * their keys, and the number of its launch. `id` is a pure function of the
+ * batch's item keys (they are joined with a separator no sanitized key
+ * contains), so asking the keys of a refused batch again makes a batch with the
+ * same `id`. `launch` is what tells the two apart: it is numbered from the
+ * State's `launches` when the batch flushes, and it and the `id` together are
+ * the `key` of the Cmd that asks it, which is what lets a settle Msg find its
+ * batch again after a rehydrate, and only its own.
  */
 export interface Batch<I> {
   readonly id: string;
+  readonly launch: number;
   readonly items: readonly I[];
 }
 
-/** The Cmd a flushed batch becomes — `../ask`'s, carrying the native request. */
+/**
+ * The Cmd a flushed batch becomes — `../ask`'s, carrying the native request. Its
+ * `key` names the batch's launch as well as its keys, so a relaunch of the same
+ * keys is a different Cmd.
+ */
 export type ClassifyBatchCmd<C extends string> = JevAskCmd<ItemQuestions<C>>;
 
 /** The success settle Msg — `../ask`'s, with the batch's answers. */
@@ -196,11 +218,19 @@ export interface ClassifyBatchConfig<I, C extends string> {
  * flight, the answers kept and the keys whose batch failed. All plain data.
  */
 export interface ClassifyBatchState<I, C extends string> {
-  /** The open window: items buffered, and the instant the first one arrived (`null` when closed). */
+  /**
+   * The open window: items buffered, the instant the first one arrived (`null`
+   * when closed), and its `number`. A window takes the number after the last one
+   * when its first item arrives, and keeps it until the next window opens, so a
+   * closed window still holds the number of the one that closed.
+   */
   readonly window: {
     readonly buffer: readonly I[];
     readonly openedAt: number | null;
+    readonly number: number;
   };
+  /** How many batches have been flushed, so the next one is launch `launches + 1`. */
+  readonly launches: number;
   /** Flushed batches waiting for a free slot, oldest first. */
   readonly pending: readonly Batch<I>[];
   /** Batches whose ask Cmd is out; never more than `concurrency`. */
@@ -247,6 +277,24 @@ interface EvictMsg {
 const evictionSubscribe = fromInterval(
   (sub: EvictionSub): EvictMsg => ({ _tag: "cache_evict", id: sub.deps.name }),
 );
+
+// ===========================================================================
+// A window's deadline names the window.
+// ===========================================================================
+
+/** The `id` of window `number`'s deadline: the knob's id, then the window. */
+function windowIdOf(id: string, number: number): string {
+  return `${id}:window:${number}`;
+}
+
+/** How a Cmd's `key` begins when it names a launch: the launch number, then a colon. */
+const LAUNCH_KEY = /^\d+:/;
+
+/** The window a fired deadline's `id` names, or `undefined` when it names none. */
+function windowNamedBy(id: string): number | undefined {
+  const match = /:window:(\d+)$/.exec(id);
+  return match?.[1] === undefined ? undefined : Number(match[1]);
+}
 
 // ===========================================================================
 // The knob factory.
@@ -302,7 +350,8 @@ export function createClassifyBatch<I, C extends string>(
   /** The starting slice: an empty window, nothing in flight, nothing answered. */
   function init(): State {
     return {
-      window: { buffer: [], openedAt: null },
+      window: { buffer: [], openedAt: null, number: 0 },
+      launches: 0,
       pending: [],
       running: [],
       answers: {},
@@ -342,35 +391,55 @@ export function createClassifyBatch<I, C extends string>(
         running: [...state.running, ...launched],
       },
       launched.map((batch) =>
-        askCmd({ key: batch.id, input: requestFor(batch) }),
+        askCmd({ key: cmdKeyOf(batch), input: requestFor(batch) }),
       ),
     ];
   }
 
-  /** Close the window around `items` as one batch, and launch what the slots allow. */
+  /** The `key` of the Cmd that asks `batch`: its launch and its keys. PURE. */
+  function cmdKeyOf(batch: Batch<I>): string {
+    return `${batch.launch}:${batch.id}`;
+  }
+
+  /**
+   * Close the window around `items` as one batch, number its launch, and launch
+   * what the slots allow. The window keeps its number until the next one opens.
+   */
   function flush(state: State, items: readonly I[]): readonly [State, Cmds] {
     const batch: Batch<I> = {
       id: items.map(config.keyOf).join("\u0000"),
+      launch: state.launches + 1,
       items,
     };
     return launch({
       ...state,
-      window: { buffer: [], openedAt: null },
+      launches: batch.launch,
+      window: { ...state.window, buffer: [], openedAt: null },
       pending: [...state.pending, batch],
     });
   }
 
   /**
-   * The batch whose settle `id` is, or `undefined` when none is running.
+   * The running batch a settle's Cmd `key` names, or `undefined` when it names
+   * none.
    *
    * A batch is running from the flush that launched its Cmd until the first
    * settle that answers it; a batch still waiting for a slot has no Cmd out, so
-   * it is not running either. Past that, a settle for the id is a copy of one
+   * it is not running either. The key names a launch, not only its keys, so a
+   * copy of an earlier launch's settle does not find a relaunch of the same
+   * keys. Past that, a settle for a launch that is not running is a copy of one
    * already taken in, or a reply that came after the batch was given up on, and
-   * it is no news. PURE.
+   * it is no news.
+   *
+   * A Cmd logged before launches were numbered has the batch's keys alone as its
+   * `key`; it names the running batch of those keys, as it did. A key that
+   * begins like a launch's (`<number>:`) is never read that way, so a settle for
+   * a launch cannot be taken for a batch whose own keys look like one. PURE.
    */
-  function runningBatch(state: State, id: string): Batch<I> | undefined {
-    return state.running.find((batch) => batch.id === id);
+  function runningBatch(state: State, key: string): Batch<I> | undefined {
+    const launched = state.running.find((batch) => cmdKeyOf(batch) === key);
+    if (launched !== undefined || LAUNCH_KEY.test(key)) return launched;
+    return state.running.find((batch) => batch.id === key);
   }
 
   /**
@@ -406,23 +475,42 @@ export function createClassifyBatch<I, C extends string>(
     const failed: Record<string, JevAskErr> = { ...state.failed };
     delete failed[key];
     const buffer = [...state.window.buffer, item];
-    // A full window ships now; otherwise the window opens at THIS item's `at`,
-    // or keeps the instant its first item opened it (the latency clock).
-    if (buffer.length >= maxItems) return flush({ ...state, failed }, buffer);
-    return [
-      {
-        ...state,
-        failed,
-        window: { buffer, openedAt: state.window.openedAt ?? at },
-      },
-      [],
-    ];
+    // The window opens at THIS item's `at` and takes the next number, or keeps
+    // the instant and number its first item gave it (the latency clock).
+    const window = {
+      buffer,
+      openedAt: state.window.openedAt ?? at,
+      number:
+        state.window.openedAt === null
+          ? state.window.number + 1
+          : state.window.number,
+    };
+    // A full window ships now.
+    if (buffer.length >= maxItems) {
+      return flush({ ...state, failed, window }, buffer);
+    }
+    return [{ ...state, failed, window }, []];
   }
 
-  /** The time window closed: flush whatever is buffered. PURE. */
-  function onWindow(state: State, _at: number): readonly [State, Cmds] {
-    // An empty buffer means a full window already flushed: a stale timer Msg
-    // must not ship an empty batch.
+  /**
+   * A window's timer fired: flush whatever is buffered, if the open window is
+   * the one the timer was armed for. PURE.
+   *
+   * `fired` is the Msg the timer sent, whose `id` names its window. A timer that
+   * names another window changes nothing: it is the timer of a window that
+   * already flushed on size, or a second copy of one that flushed on its timer,
+   * and flushing now would send the next window's items before their own timer
+   * ran out. A timer that is not for a window at all, logged before windows were
+   * numbered, flushes as it did.
+   */
+  function onWindow(
+    state: State,
+    fired: { readonly id: string },
+  ): readonly [State, Cmds] {
+    const named = windowNamedBy(fired.id);
+    if (named !== undefined && named !== state.window.number)
+      return [state, []];
+    // An empty buffer means the window it names already flushed.
     if (state.window.buffer.length === 0) return [state, []];
     return flush(state, state.window.buffer);
   }
@@ -434,10 +522,11 @@ export function createClassifyBatch<I, C extends string>(
    * standing failure mark, and the freed slot is backfilled — so the returned
    * Cmds are the next batches' asks.
    *
-   * A settle for a batch that is not running changes nothing: it is a second
+   * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or
    * an answer that came after the batch was refused (which would overturn the
-   * refusal), or one for keys that a newer batch is asking now.
+   * refusal), or one for keys that a relaunch is asking now (which would take
+   * the relaunch's place, and leave its own answer to be dropped as a repeat).
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
@@ -465,7 +554,7 @@ export function createClassifyBatch<I, C extends string>(
    * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
    * key stays re-addable, because it is neither answered nor in flight once the
-   * batch has left `running`. A settle for a batch that is not running changes
+   * batch has left `running`. A settle for a launch that is not running changes
    * nothing, as for {@link onBatchOk}.
    */
   function onBatchErr(
@@ -547,14 +636,17 @@ export function createClassifyBatch<I, C extends string>(
 
   /**
    * The window's flush deadline while a window is open. Nothing else here
-   * lists one. PURE.
+   * lists one. Its `id` names the window, so the Msg it fires says which window
+   * it is for. PURE.
    */
   function subs(
     state: State,
     id = "jev-classify-batch",
   ): readonly deadline.Sub[] {
-    const { openedAt } = state.window;
-    return openedAt === null ? [] : [deadlineSub(id, openedAt + config.maxMs)];
+    const { openedAt, number } = state.window;
+    return openedAt === null
+      ? []
+      : [deadlineSub(windowIdOf(id, number), openedAt + config.maxMs)];
   }
 
   /** The window's built-in `timer` deps: its flush deadline, or `null` while closed. */
@@ -562,11 +654,11 @@ export function createClassifyBatch<I, C extends string>(
     state: State,
     id = "jev-classify-batch",
   ): { readonly ms: number; readonly msg: deadline.Exceeded } | null {
-    const { openedAt } = state.window;
+    const { openedAt, number } = state.window;
     if (openedAt === null) return null;
     return {
       ms: config.maxMs,
-      msg: deadlineExceeded(id, openedAt + config.maxMs),
+      msg: deadlineExceeded(windowIdOf(id, number), openedAt + config.maxMs),
     };
   }
 

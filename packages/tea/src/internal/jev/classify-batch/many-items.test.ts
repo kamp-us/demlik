@@ -205,12 +205,12 @@ function host(options: { restartAfterSettles?: number } = {}) {
       const model = { classify: state };
       const [entry] = knob.subEntries((m: typeof model) => m.classify);
       const timer = entry?.deps(model) as
-        | { ms: number; msg: { atMs: number } }
+        | { ms: number; msg: { id: string; atMs: number } }
         | null
         | undefined;
       if (timer === null || timer === undefined) return false;
       now += timer.ms;
-      take(knob.onWindow(state, timer.msg.atMs));
+      take(knob.onWindow(state, timer.msg));
       return true;
     },
     evict() {
@@ -459,5 +459,366 @@ describe("createClassifyBatch — seventy items, two refused batches, repeats an
     for (const n of range(0, 10)) {
       expect(k.answerFor(again, keyOf(n), 5).status).toBe("answered");
     }
+  });
+});
+
+// ===========================================================================
+// The same knob while launches of the same keys overlap, and timers outlive
+// their windows.
+//
+// A batch's id is its keys, so asking the keys of a refused batch again makes a
+// batch with the same id; and a window's timer is armed when its first item
+// arrives, so a window that fills still has a timer on its way. What a copy of
+// an old settle or an old timer must not do is act on the launch or window that
+// replaced it.
+// ===========================================================================
+
+type Timer = { readonly id: string; readonly atMs: number };
+
+/** Which outstanding call settles next: the order replies come back in. */
+type Order = "oldest" | "newest" | "alternating";
+
+function overlapHost(options: { order?: Order } = {}): {
+  readonly emitted: readonly Cmd[];
+  readonly settled: readonly Cmd[];
+  readonly state: State;
+  readonly maxInFlight: number;
+  /** Every step at which the State and the calls actually out disagreed. */
+  readonly breaches: readonly string[];
+  at(t: number): void;
+  restart(): void;
+  add(batch: readonly Txn[]): void;
+  settleAll(): void;
+  timer(): Timer | null;
+  fire(timer: Timer): void;
+  replacedLaunches(): readonly Cmd[];
+  lateSuccessOf(cmd: Cmd): void;
+  repeatRefusalOf(cmd: Cmd): void;
+  statusOf(key: string): ReturnType<Knob["answerFor"]>;
+} {
+  let knob: Knob = makeKnob();
+  let state: State = knob.init();
+  let outstanding: Cmd[] = [];
+  const emitted: Cmd[] = [];
+  const settled: Cmd[] = [];
+  const refused = new Set<string>();
+  const breaches: string[] = [];
+  let now = 0;
+  let settles = 0;
+  let maxInFlight = 0;
+  const order = options.order ?? "alternating";
+
+  const keysOf = (cmd: Cmd) => Object.keys(cmd.input.questions);
+
+  /** Take a transition's State and Cmds, and hold the invariants every step keeps. */
+  const take = (next: readonly [State, readonly Cmd[]]) => {
+    state = next[0];
+    emitted.push(...next[1]);
+    outstanding.push(...next[1]);
+    maxInFlight = Math.max(maxInFlight, outstanding.length);
+    // No more calls out than the cap, and the State agrees with what is out.
+    // Recorded, not thrown, so one breach does not hide the next.
+    if (outstanding.length > CONCURRENCY) {
+      breaches.push(
+        `${outstanding.length} calls out at call ${emitted.length}, the cap is ${CONCURRENCY}`,
+      );
+    }
+    if (state.running.length !== outstanding.length) {
+      breaches.push(
+        `the State has ${state.running.length} running at call ${emitted.length}, ${outstanding.length} are out`,
+      );
+    }
+  };
+
+  const ok = (cmd: Cmd): ClassifyBatchOkMsg<Line> => {
+    const outcome = knob.decode(cmd.input, answered(keysOf(cmd)));
+    if (outcome._tag !== "Ok") throw new Error("an answer decodes");
+    return { _tag: MsgType.ResilientOk, cmd, value: outcome.value, at: now };
+  };
+
+  const refusal = (cmd: Cmd): ClassifyBatchErrMsg => {
+    const outcome = knob.decode(cmd.input, { status: 401, body: {} });
+    if (outcome._tag !== "Err") throw new Error("a 401 is a refusal");
+    return { _tag: MsgType.ResilientErr, cmd, error: outcome.error, at: now };
+  };
+
+  function settleOne() {
+    const index =
+      order === "oldest"
+        ? 0
+        : order === "newest"
+          ? outstanding.length - 1
+          : settles % 2 === 0
+            ? 0
+            : outstanding.length - 1;
+    const [cmd] = outstanding.splice(index, 1);
+    if (cmd === undefined) throw new Error("nothing in flight");
+    settled.push(cmd);
+    settles += 1;
+    const outcome = knob.decode(cmd.input, reply(cmd.input, refused));
+    take(
+      outcome._tag === "Ok"
+        ? knob.onBatchOk(state, {
+            _tag: MsgType.ResilientOk,
+            cmd,
+            value: outcome.value,
+            at: now,
+          })
+        : knob.onBatchErr(state, {
+            _tag: MsgType.ResilientErr,
+            cmd,
+            error: outcome.error,
+            at: now,
+          }),
+    );
+  }
+
+  return {
+    emitted,
+    settled,
+    get state() {
+      return state;
+    },
+    get maxInFlight() {
+      return maxInFlight;
+    },
+    breaches,
+    at(t) {
+      now = t;
+    },
+    /** A new process: a new knob, and only the saved State and the held Cmds kept. */
+    restart() {
+      knob = makeKnob();
+      state = JSON.parse(JSON.stringify(state)) as State;
+      outstanding = JSON.parse(JSON.stringify(outstanding)) as Cmd[];
+    },
+    add(batch) {
+      for (const item of batch) take(knob.add(state, item, now));
+    },
+    settleAll() {
+      while (outstanding.length > 0) settleOne();
+    },
+    /** The timer the State has armed for its open window, as its Sub declares it. */
+    timer() {
+      const model = { classify: state };
+      const [entry] = knob.subEntries((m: typeof model) => m.classify);
+      const deps = entry?.deps(model) as { msg: Timer } | null | undefined;
+      return deps?.msg ?? null;
+    },
+    fire(timer) {
+      take(knob.onWindow(state, timer));
+    },
+    /** Settled calls whose keys are asked again by a call that is out now. */
+    replacedLaunches() {
+      return settled.filter((cmd) =>
+        outstanding.some(
+          (out) => out !== cmd && keysOf(out).join() === keysOf(cmd).join(),
+        ),
+      );
+    },
+    /** A copy of the answer a handler's re-run produced for an old launch. */
+    lateSuccessOf(cmd) {
+      take(knob.onBatchOk(state, ok(cmd)));
+    },
+    /** A second copy of an old launch's refusal. */
+    repeatRefusalOf(cmd) {
+      take(knob.onBatchErr(state, refusal(cmd)));
+    },
+    statusOf(key) {
+      return knob.answerFor(state, key, now);
+    },
+  };
+}
+
+/** 117 items over four phases: the first ask, relaunches, windows, and everything again. */
+function overlapStory(options: { order?: Order; restart?: boolean } = {}) {
+  const h = overlapHost(options);
+  const all = items(range(0, 117));
+  const failedFirst = items([...range(10, 20), ...range(40, 50)]);
+
+  // --- Phase 1, t=0: 70 items in seven batches. Two are refused.
+  h.at(0);
+  h.add(items(range(0, 70)));
+  h.settleAll();
+  const afterFirst = Object.fromEntries(
+    range(0, 70).map((n) => [keyOf(n), h.statusOf(keyOf(n)).status]),
+  );
+
+  // --- Phase 2, t=100: the twenty refused keys are asked again, beside thirty
+  // new ones. Every old launch of those keys sends its reply again, late.
+  h.at(100);
+  h.add(failedFirst);
+  h.add(items(range(70, 100)));
+  const replaced = h.replacedLaunches();
+  for (const cmd of replaced) {
+    h.lateSuccessOf(cmd);
+    h.repeatRefusalOf(cmd);
+  }
+  const stateAfterLate = JSON.stringify(h.state);
+  if (options.restart) h.restart();
+  for (const cmd of replaced) h.repeatRefusalOf(cmd);
+  const unchangedByLate = JSON.stringify(h.state) === stateAfterLate;
+  h.at(150);
+  h.settleAll();
+  // The relaunches have answered; the old launches reply once more.
+  for (const cmd of replaced) {
+    h.lateSuccessOf(cmd);
+    h.repeatRefusalOf(cmd);
+  }
+  const afterSecond = h.emitted.length;
+
+  // --- Phase 3, t=200: three windows. The first fills and ships on size; its
+  // timer fires while the second is open. The second gets two more items and
+  // its own timer, which a second copy of then reaches the third.
+  h.at(200);
+  h.add(items(range(100, 103)));
+  const firstTimer = h.timer();
+  h.add(items(range(103, 110)));
+  h.add(items(range(110, 113)));
+  const secondTimer = h.timer();
+  const beforeStale = h.emitted.length;
+  const stateBeforeStale = JSON.stringify(h.state);
+  if (firstTimer !== null) h.fire(firstTimer);
+  const staleChangedNothing =
+    h.emitted.length === beforeStale &&
+    JSON.stringify(h.state) === stateBeforeStale;
+  h.add(items(range(113, 115)));
+  h.at(1_200);
+  if (secondTimer !== null) h.fire(secondTimer);
+  h.add(items(range(115, 117)));
+  const thirdTimer = h.timer();
+  const beforeDuplicate = h.emitted.length;
+  if (secondTimer !== null) h.fire(secondTimer);
+  const duplicateChangedNothing = h.emitted.length === beforeDuplicate;
+  if (thirdTimer !== null) h.fire(thirdTimer);
+  h.settleAll();
+  const timersSeen = {
+    first: firstTimer !== null,
+    second: secondTimer !== null,
+    third: thirdTimer !== null,
+    differ:
+      new Set([firstTimer?.id, secondTimer?.id, thirdTimer?.id]).size === 3,
+  };
+
+  // --- Phase 4, t=1300: every item again, and every call that ever settled
+  // answers once more. Nothing is asked; nothing changes.
+  h.at(1_300);
+  const callsBefore = h.emitted.length;
+  h.add(all);
+  const stateBeforeEcho = JSON.stringify(h.state);
+  for (const cmd of h.settled) h.lateSuccessOf(cmd);
+  const echoChangedNothing = JSON.stringify(h.state) === stateBeforeEcho;
+  const reasked = h.emitted.length - callsBefore;
+
+  const end = Object.fromEntries(
+    range(0, 117).map((n) => [keyOf(n), h.statusOf(keyOf(n))]),
+  );
+  return {
+    h,
+    afterFirst,
+    afterSecond,
+    unchangedByLate,
+    staleChangedNothing,
+    duplicateChangedNothing,
+    timersSeen,
+    reasked,
+    echoChangedNothing,
+    end,
+  };
+}
+
+const EXPECTED_ANSWER = (key: string) => ({
+  status: "answered",
+  answer: {
+    type: "choice",
+    choice: choiceOf(key),
+    confidence: 0.9,
+    probabilities: {
+      groceries: choiceOf(key) === "groceries" ? 0.9 : 0.1,
+      dining: choiceOf(key) === "dining" ? 0.9 : 0.1,
+    },
+  },
+});
+
+describe("createClassifyBatch — 117 items, relaunches that overlap their first launch, and timers that outlive their windows", () => {
+  it("asks each key exactly as often as it needs, and every answer is the right one", () => {
+    const run = overlapStory();
+
+    // Seven batches of ten at first; two were refused.
+    expect(
+      Object.entries(run.afterFirst)
+        .filter(([, status]) => status === "failed")
+        .map(([key]) => key),
+    ).toEqual(FAILED_KEYS);
+
+    // The twenty refused keys and thirty new ones: five more calls, however
+    // many old launches replied again while they were out.
+    expect(run.afterSecond).toBe(12);
+
+    // Three windows made three calls: the full one, the second's five, the third's two.
+    expect(
+      run.h.emitted.map((cmd) => Object.keys(cmd.input.questions).length),
+    ).toEqual([10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 5, 2]);
+    expect(run.h.emitted).toHaveLength(15);
+    expect(run.reasked).toBe(0);
+
+    // Every key was asked as often as it needed: once, twice if refused.
+    const asked: Record<string, number> = {};
+    for (const cmd of run.h.emitted) {
+      for (const key of Object.keys(cmd.input.questions)) {
+        asked[key] = (asked[key] ?? 0) + 1;
+      }
+    }
+    for (const n of range(0, 117)) {
+      expect(asked[keyOf(n)]).toBe(FAILED_KEYS.includes(keyOf(n)) ? 2 : 1);
+    }
+
+    // Nothing was lost: every key is answered, and with its own answer.
+    for (const n of range(0, 117)) {
+      expect(run.end[keyOf(n)]).toEqual(EXPECTED_ANSWER(keyOf(n)));
+    }
+    // The State always agreed with the calls actually out, and never more than
+    // the cap were.
+    expect(run.h.breaches).toEqual([]);
+    expect(run.h.maxInFlight).toBe(CONCURRENCY);
+  });
+
+  it("a copy of an old launch's reply changes nothing, and neither does a timer of an old window", () => {
+    const run = overlapStory();
+
+    expect(run.h.breaches).toEqual([]);
+    expect(run.unchangedByLate).toBe(true);
+    expect(run.timersSeen).toEqual({
+      first: true,
+      second: true,
+      third: true,
+      differ: true,
+    });
+    expect(run.staleChangedNothing).toBe(true);
+    expect(run.duplicateChangedNothing).toBe(true);
+    expect(run.echoChangedNothing).toBe(true);
+  });
+
+  it("the order replies come back in changes no ask and no answer", () => {
+    const straight = overlapStory({ order: "oldest" });
+    for (const order of ["newest", "alternating"] as const) {
+      const run = overlapStory({ order });
+      expect(run.h.emitted.map((c) => Object.keys(c.input.questions))).toEqual(
+        straight.h.emitted.map((c) => Object.keys(c.input.questions)),
+      );
+      expect(run.end).toEqual(straight.end);
+    }
+  });
+
+  it("a restart with relaunches in flight changes nothing", () => {
+    const straight = overlapStory();
+    const restarted = overlapStory({ restart: true });
+
+    expect(restarted.h.emitted).toHaveLength(15);
+    expect(
+      restarted.h.emitted.map((c) => Object.keys(c.input.questions)),
+    ).toEqual(straight.h.emitted.map((c) => Object.keys(c.input.questions)));
+    expect(restarted.end).toEqual(straight.end);
+    expect(restarted.unchangedByLate).toBe(true);
   });
 });

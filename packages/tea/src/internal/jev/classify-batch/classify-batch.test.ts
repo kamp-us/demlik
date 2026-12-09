@@ -149,6 +149,35 @@ const questionsOf = (cmd: ClassifyBatchCmd<Line>): ItemQuestions<Line> =>
 const stateOf = (cmd: ClassifyBatchCmd<Line>): readonly Txn[] =>
   (cmd.input as { state: readonly Txn[] }).state;
 
+/**
+ * The Msg the window's `timer` Sub is armed to send while a window is open, as
+ * the machine declares it, or `null` while no window is open. A host hands this
+ * Msg to `onWindow` when the timer fires, so a test that wants a timer to fire
+ * reads it off the State it was armed for.
+ */
+function windowTimerOf(
+  k: ReturnType<typeof make>,
+  state: ClassifyBatchState<Txn, Line>,
+): { readonly id: string; readonly atMs: number } | null {
+  const model = { classify: state };
+  const [entry] = k.subEntries((m: typeof model) => m.classify);
+  const deps = entry?.deps(model) as
+    | { readonly msg: { readonly id: string; readonly atMs: number } }
+    | null
+    | undefined;
+  return deps?.msg ?? null;
+}
+
+/** {@link windowTimerOf}, for a State a test knows has an open window. */
+function armedTimer(
+  k: ReturnType<typeof make>,
+  state: ClassifyBatchState<Txn, Line>,
+): { readonly id: string; readonly atMs: number } {
+  const timer = windowTimerOf(k, state);
+  if (timer === null) throw new Error("expected an open window with a timer");
+  return timer;
+}
+
 // ---------------------------------------------------------------------------
 
 describe("createClassifyBatch — time is a Msg", () => {
@@ -166,7 +195,7 @@ describe("cold cache — the native batch form, one choice per item", () => {
     const k = knob();
     const items = txns(60);
     const [afterAdds, addCmds] = addAll(k, k.init(), items, 1_000);
-    const [, windowCmds] = k.onWindow(afterAdds, 2_000);
+    const [, windowCmds] = k.onWindow(afterAdds, armedTimer(k, afterAdds));
     const cmds = [...addCmds, ...windowCmds];
 
     expect(cmds).toHaveLength(3);
@@ -203,7 +232,10 @@ describe("answered — an answered key never enters a batch", () => {
     const k = knob();
     const items = txns(60);
     const [afterAdds, addCmds] = addAll(k, k.init(), items, 1_000);
-    const [afterWindow, windowCmds] = k.onWindow(afterAdds, 2_000);
+    const [afterWindow, windowCmds] = k.onWindow(
+      afterAdds,
+      armedTimer(k, afterAdds),
+    );
 
     // Settle all three batches.
     let state = afterWindow;
@@ -286,7 +318,7 @@ describe("failure — marked in the slice, never written to the cache", () => {
     expect(k.answerFor(s3, "m1", 20).status).toBe("failed");
 
     // It stays pending for the whole of the new call — through the flush …
-    const [s4, flushed] = k.onWindow(s3, 30);
+    const [s4, flushed] = k.onWindow(s3, armedTimer(k, s3));
     expect(flushed).toHaveLength(1);
     expect(k.answerFor(s4, "m0", 30)).toEqual({ status: "pending" });
 
@@ -343,8 +375,12 @@ describe("the limits read sensibly at the edge", () => {
 
   it("a window timer for a window that already flushed ships nothing", () => {
     const k = knob({ maxItems: 2 });
-    const [s1] = addAll(k, k.init(), txns(2), 0);
-    expect(k.onWindow(s1, 5_000)).toEqual([s1, []]);
+    const [opened] = k.add(k.init(), txns(2)[0] as Txn, 0);
+    const timer = armedTimer(k, opened);
+    // The second item fills the window, which flushes on size.
+    const [s1] = k.add(opened, txns(2)[1] as Txn, 0);
+    expect(s1.window.buffer).toEqual([]);
+    expect(k.onWindow(s1, timer)).toEqual([s1, []]);
   });
 });
 
@@ -365,7 +401,7 @@ describe("eviction is a Msg", () => {
     const k = knob({ maxItems: 10, maxMs: 500 });
     const [s1] = addAll(k, k.init(), txns(1), 1_000);
     expect(k.subs(s1)).toEqual([
-      { id: "jev-classify-batch", _tag: "deadline", atMs: 1_500 },
+      { id: "jev-classify-batch:window:1", _tag: "deadline", atMs: 1_500 },
     ]);
   });
 
@@ -381,7 +417,7 @@ describe("eviction is a Msg", () => {
           ms: 500,
           msg: {
             _tag: "deadline_exceeded",
-            id: "jev-classify-batch",
+            id: "jev-classify-batch:window:1",
             atMs: 1_500,
           },
         },
@@ -405,7 +441,10 @@ describe("property — every key in exactly one batch", () => {
           }));
           const k = make({ maxItems, concurrency: items.length + 1 });
           const [afterAdds, addCmds] = addAll(k, k.init(), items, 0);
-          const [, windowCmds] = k.onWindow(afterAdds, 1);
+          // A window is open when the last batch is short of `maxItems`.
+          const timer = windowTimerOf(k, afterAdds);
+          const windowCmds =
+            timer === null ? [] : k.onWindow(afterAdds, timer)[1];
           const cmds = [...addCmds, ...windowCmds];
 
           const unique = new Set(merchants);
@@ -486,14 +525,18 @@ describe("the saved slice is small", () => {
     expect(Object.keys(s).sort()).toEqual([
       "answers",
       "failed",
+      "launches",
       "pending",
       "running",
       "window",
     ]);
+    // The two counters are all it keeps of the batches that settled: how many
+    // were launched, and the number of the last window.
+    expect(s.launches).toBe(3);
     expect(s.pending).toEqual([]);
     expect(s.running).toEqual([]);
     expect(Object.keys(s.answers)).toHaveLength(9);
-    expect(s.window).toEqual({ buffer: [], openedAt: null });
+    expect(s.window).toEqual({ buffer: [], openedAt: null, number: 3 });
   });
 
   it("a settle for a batch that is not in flight changes no batch and starts none", () => {
@@ -549,7 +592,7 @@ describe("a settle for a batch that is no longer running changes nothing", () =>
     const [s2] = k.onBatchErr(s1, errFor(only(first), 10));
     // The host asks again for one of the two keys; its batch is `["m0"]`.
     const [s3] = k.add(s2, items[0] as Txn, 20);
-    const [s4, second] = k.onWindow(s3, 30);
+    const [s4, second] = k.onWindow(s3, armedTimer(k, s3));
     expect(s4.running.map((b) => b.id)).toEqual(["m0"]);
 
     const [s5, more] = k.onBatchOk(s4, okFor(only(first), 40));
@@ -579,6 +622,244 @@ describe("a settle for a batch that is no longer running changes nothing", () =>
       refused,
       [],
     ]);
+  });
+});
+
+describe("a launch is told from the relaunch of its keys", () => {
+  // A refused batch's keys are re-addable, and asking them again makes a batch
+  // with the same keys. What tells the two launches apart is the Cmd each was
+  // launched with, so a settle for the first can never be taken for the second.
+
+  /** m0 and m1 asked and refused, then asked again: the first and second launch. */
+  function refusedAndRelaunched(
+    over: Partial<Parameters<typeof make>[0]> = {},
+  ) {
+    const k = knob({ maxItems: 2, ...over });
+    const items = txns(2);
+    const [s1, firstCmds] = addAll(k, k.init(), items, 0);
+    const first = only(firstCmds);
+    const [s2] = k.onBatchErr(s1, errFor(first, 10));
+    const [s3, secondCmds] = addAll(k, s2, items, 20);
+    const second = only(secondCmds);
+    return { k, items, first, second, s3 };
+  }
+
+  it("takes the relaunch's own success after the first launch's late one, and asks nothing again", () => {
+    const { k, items, first, second, s3 } = refusedAndRelaunched();
+
+    // The first launch's handler ran again and answered, late.
+    const [s4, late] = k.onBatchOk(s3, okFor(first, 30, "dining"));
+    expect(late).toEqual([]);
+    expect(s4).toEqual(s3);
+    expect(k.answerFor(s4, "m0", 30)).toEqual({ status: "pending" });
+
+    // The relaunch's own answer is not a repeat: it lands, and it is the one kept.
+    const [s5, own] = k.onBatchOk(s4, okFor(second, 40, "groceries"));
+    expect(own).toEqual([]);
+    expect(s5.running).toEqual([]);
+    for (const key of ["m0", "m1"]) {
+      expect(k.answerFor(s5, key, 40)).toEqual({
+        status: "answered",
+        answer: answerOf("groceries"),
+      });
+    }
+    // Nothing is left to ask: the keys are answered and none is in flight.
+    expect(addAll(k, s5, items, 50)[1]).toEqual([]);
+  });
+
+  it("takes the relaunch's success, and drops the first launch's late one after it", () => {
+    const { k, first, second, s3 } = refusedAndRelaunched({ ttlMs: 100 });
+
+    const [s4] = k.onBatchOk(s3, okFor(second, 40, "groceries"));
+    const [s5, late] = k.onBatchOk(s4, okFor(first, 90, "dining"));
+
+    expect(late).toEqual([]);
+    expect(s5).toEqual(s4);
+    // The late copy neither replaced the answer nor kept it past its own TTL.
+    expect(k.answerFor(s5, "m0", 139)).toEqual({
+      status: "answered",
+      answer: answerOf("groceries"),
+    });
+    expect(k.answerFor(s5, "m0", 140).status).toBe("absent");
+  });
+
+  it("leaves the relaunch running when a second copy of the first launch's refusal comes", () => {
+    // `concurrency: 1` with a batch waiting: a refusal taken for the relaunch's
+    // would free its slot and launch the waiting batch beside a call still out.
+    const {
+      k,
+      first,
+      second,
+      s3: relaunched,
+    } = refusedAndRelaunched({
+      concurrency: 1,
+    });
+    const [s3, waiting] = addAll(k, relaunched, txns(2, "w"), 25);
+    expect(waiting).toEqual([]);
+    expect(s3.pending).toHaveLength(1);
+
+    const [s4, more] = k.onBatchErr(s3, errFor(first, 28));
+    expect(more).toEqual([]);
+    expect(s4).toEqual(s3);
+    expect(k.answerFor(s4, "m0", 28)).toEqual({ status: "pending" });
+
+    // The relaunch's own success is still taken, and it answers rather than fails.
+    const [s5, next] = k.onBatchOk(s4, okFor(second, 30, "groceries"));
+    expect(k.answerFor(s5, "m0", 30)).toEqual({
+      status: "answered",
+      answer: answerOf("groceries"),
+    });
+    expect(next).toHaveLength(1);
+  });
+
+  it("holds across a restart: the launches are told apart after a JSON round-trip", () => {
+    const { k, first, second, s3 } = refusedAndRelaunched();
+    const restarted: ClassifyBatchState<Txn, Line> = JSON.parse(
+      JSON.stringify(s3),
+    );
+
+    const [s4] = k.onBatchOk(restarted, okFor(first, 30, "dining"));
+    expect(s4).toEqual(restarted);
+    const [s5] = k.onBatchOk(s4, okFor(second, 40, "groceries"));
+    expect(k.answerFor(s5, "m1", 40)).toEqual({
+      status: "answered",
+      answer: answerOf("groceries"),
+    });
+  });
+
+  it("gives every launch its own Cmd, however often the same keys are asked", () => {
+    const k = knob({ maxItems: 2 });
+    const items = txns(2);
+    let state = k.init();
+    const cmds: ClassifyBatchCmd<Line>[] = [];
+    for (let round = 0; round < 4; round += 1) {
+      const [added, emitted] = addAll(k, state, items, round * 10);
+      cmds.push(only(emitted));
+      [state] = k.onBatchErr(added, errFor(only(emitted), round * 10 + 5));
+    }
+    expect(new Set(cmds.map((cmd) => JSON.stringify(cmd))).size).toBe(4);
+  });
+
+  it("does not take a settle for a launch as one for a batch whose own key looks like a launch's", () => {
+    // Launch 1 asks `eleven`, so its Cmd is keyed `1:eleven`. A later batch asks
+    // for an item whose key is `1:eleven`.
+    const k = knob({ maxItems: 1 });
+    const [s1, firstCmds] = k.add(
+      k.init(),
+      { merchant: "eleven", cents: 1 },
+      0,
+    );
+    const first = only(firstCmds);
+    const [s2] = k.onBatchErr(s1, errFor(first, 10));
+    const [s3] = k.add(s2, { merchant: "1:eleven", cents: 2 }, 20);
+    expect(s3.running.map((batch) => batch.id)).toEqual(["1:eleven"]);
+
+    // The first launch's late copy is not the running batch's settle.
+    expect(k.onBatchOk(s3, okFor(first, 30))).toEqual([s3, []]);
+    expect(k.onBatchErr(s3, errFor(first, 30))).toEqual([s3, []]);
+  });
+
+  it("takes a settle logged before launches were numbered, by its keys, once", () => {
+    // A log from an earlier release names a batch by its keys alone, and a run
+    // replayed from it has to settle the same batches it did.
+    const k = knob({ maxItems: 2 });
+    const [s1, cmds] = addAll(k, k.init(), txns(2), 0);
+    const legacy = { ...only(cmds), key: only(s1.running).id };
+
+    const [s2] = k.onBatchOk(s1, okFor(legacy, 10));
+    expect(k.answerFor(s2, "m0", 10).status).toBe("answered");
+    expect(s2.running).toEqual([]);
+    expect(k.onBatchOk(s2, okFor(legacy, 20))).toEqual([s2, []]);
+  });
+});
+
+describe("a window timer names its window", () => {
+  // A window's timer is armed when its first item arrives. A window that fills
+  // flushes on size and its timer is still on its way, so a timer reaching
+  // `onWindow` has to say which window it belongs to.
+
+  const at = (t: number) => t;
+
+  it("a timer left over from a window that flushed on size flushes nothing from the next one", () => {
+    const k = knob({ maxItems: 4, maxMs: 1_000 });
+    const items = txns(7);
+
+    const [w1] = k.add(k.init(), items[0] as Txn, at(0));
+    const stale = armedTimer(k, w1);
+    // Three more fill the window, which ships on size and launches one batch.
+    const [flushed, onSize] = addAll(k, w1, items.slice(1, 4), at(100));
+    expect(onSize).toHaveLength(1);
+    // The next window opens later, with two items.
+    const [w2] = addAll(k, flushed, items.slice(4, 6), at(200));
+    const own = armedTimer(k, w2);
+    expect(own).not.toEqual(stale);
+
+    // The first window's timer fires: nothing is flushed.
+    expect(k.onWindow(w2, stale)).toEqual([w2, []]);
+
+    // A third item joins the open window, and its own timer ships all three.
+    const [w2c, joined] = addAll(k, w2, items.slice(6), at(300));
+    expect(joined).toEqual([]);
+    expect(armedTimer(k, w2c)).toEqual(own);
+    const [, cmds] = k.onWindow(w2c, own);
+    expect(cmds.map((cmd) => stateOf(cmd).map((t) => t.merchant))).toEqual([
+      ["m4", "m5", "m6"],
+    ]);
+  });
+
+  it("tells windows opened at the same instant apart", () => {
+    const k = knob({ maxItems: 2, maxMs: 1_000 });
+    const items = txns(3);
+
+    const [w1] = k.add(k.init(), items[0] as Txn, at(0));
+    const stale = armedTimer(k, w1);
+    const [flushed] = k.add(w1, items[1] as Txn, at(0));
+    const [w2] = k.add(flushed, items[2] as Txn, at(0));
+
+    // Same `at`, so the same deadline instant — and still not the same window.
+    expect(armedTimer(k, w2)).not.toEqual(stale);
+    expect(k.onWindow(w2, stale)).toEqual([w2, []]);
+  });
+
+  it("a second copy of a timer that already flushed its window flushes nothing from the next one", () => {
+    const k = knob({ maxItems: 5, maxMs: 1_000 });
+    const items = txns(4);
+
+    const [w1] = addAll(k, k.init(), items.slice(0, 2), at(0));
+    const first = armedTimer(k, w1);
+    const [afterFirst, cmds] = k.onWindow(w1, first);
+    expect(cmds).toHaveLength(1);
+
+    const [w2] = addAll(k, afterFirst, items.slice(2), at(2_000));
+    expect(k.onWindow(w2, first)).toEqual([w2, []]);
+    expect(w2.window.buffer).toHaveLength(2);
+  });
+
+  it("numbers a window that opens and flushes on its one item", () => {
+    // maxItems 1: every item is its own window, opened and flushed at once. No
+    // timer is ever armed for it, and the numbers still count the windows.
+    const k = knob({ maxItems: 1, maxMs: 1_000 });
+    const [s1] = k.add(k.init(), txns(2)[0] as Txn, at(0));
+    const [s2] = k.add(s1, txns(2)[1] as Txn, at(0));
+    expect(windowTimerOf(k, s1)).toBeNull();
+    expect(windowTimerOf(k, s2)).toBeNull();
+    expect(s2.window.number).toBe(2);
+  });
+
+  it("flushes a timer logged before windows were numbered, as it did", () => {
+    // A log from an earlier release carries the deadline without a window, and
+    // a run replayed from it has to flush where it did.
+    const k = knob({ maxItems: 5, maxMs: 1_000 });
+    const [s1] = addAll(k, k.init(), txns(2), at(0));
+    const legacy = {
+      _tag: "deadline_exceeded",
+      id: "jev-classify-batch",
+      atMs: 1_000,
+    };
+
+    const [s2, cmds] = k.onWindow(s1, legacy);
+    expect(cmds).toHaveLength(1);
+    expect(s2.window.buffer).toEqual([]);
   });
 });
 

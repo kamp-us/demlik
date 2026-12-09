@@ -12,7 +12,7 @@ import { … } from "@demlik/tea/jev";
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items and the id its settle Msg addresses it by. |
+| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items, the id that is a function of their keys, and the number of its launch. |
 | [`ClassifyBatchCmd`](#ClassifyBatchCmd) | Type | battery | The Cmd a flushed batch becomes — `../ask`'s, carrying the native request. |
 | [`ClassifyBatchConfig`](#ClassifyBatchConfig) | Interface | battery | The knob. |
 | [`ClassifyBatchErrMsg`](#ClassifyBatchErrMsg) | Type | battery | The failure settle Msg — `../ask`'s, with the typed JevAskErr. |
@@ -85,6 +85,7 @@ import { … } from "@demlik/tea/jev";
 interface Batch<I> {
   readonly id: string;
   readonly items: readonly I[];
+  readonly launch: number;
 }
 ```
 
@@ -169,13 +170,21 @@ interface ClassifyBatchState<I, C extends string> {
   }>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
+  /** How many batches have been flushed, so the next one is launch `launches + 1`. */
+  readonly launches: number;
   /** Flushed batches waiting for a free slot, oldest first. */
   readonly pending: readonly Batch<I>[];
   /** Batches whose ask Cmd is out; never more than `concurrency`. */
   readonly running: readonly Batch<I>[];
-  /** The open window: items buffered, and the instant the first one arrived (`null` when closed). */
+  /**
+   * The open window: items buffered, the instant the first one arrived (`null`
+   * when closed), and its `number`. A window takes the number after the last one
+   * when its first item arrives, and keeps it until the next window opens, so a
+   * closed window still holds the number of the one that closed.
+   */
   readonly window: {
     readonly buffer: readonly I[];
+    readonly number: number;
     readonly openedAt: number | null;
   };
 }
@@ -263,7 +272,7 @@ function createClassifyBatch<I, C extends string>(
    * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
    * key stays re-addable, because it is neither answered nor in flight once the
-   * batch has left `running`. A settle for a batch that is not running changes
+   * batch has left `running`. A settle for a launch that is not running changes
    * nothing, as for onBatchOk.
    */
   onBatchErr: (state: State, msg: ClassifyBatchErrMsg) => readonly [State, Cmds];
@@ -274,10 +283,11 @@ function createClassifyBatch<I, C extends string>(
    * standing failure mark, and the freed slot is backfilled — so the returned
    * Cmds are the next batches' asks.
    *
-   * A settle for a batch that is not running changes nothing: it is a second
+   * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or
    * an answer that came after the batch was refused (which would overturn the
-   * refusal), or one for keys that a newer batch is asking now.
+   * refusal), or one for keys that a relaunch is asking now (which would take
+   * the relaunch's place, and leave its own answer to be dropped as a repeat).
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
@@ -286,8 +296,18 @@ function createClassifyBatch<I, C extends string>(
   onBatchOk: (state: State, msg: ClassifyBatchOkMsg<C>) => readonly [State, Cmds];
   /** The eviction tick fired: drop every answer expired at `at`. PURE. */
   onEvict: (state: State, at: number) => readonly [State, Cmds];
-  /** The time window closed: flush whatever is buffered. PURE. */
-  onWindow: (state: State, _at: number) => readonly [State, Cmds];
+  /**
+   * A window's timer fired: flush whatever is buffered, if the open window is
+   * the one the timer was armed for. PURE.
+   *
+   * `fired` is the Msg the timer sent, whose `id` names its window. A timer that
+   * names another window changes nothing: it is the timer of a window that
+   * already flushed on size, or a second copy of one that flushed on its timer,
+   * and flushing now would send the next window's items before their own timer
+   * ran out. A timer that is not for a window at all, logged before windows were
+   * numbered, flushes as it did.
+   */
+  onWindow: (state: State, fired: { readonly id: string }) => readonly [State, Cmds];
   /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /**
@@ -301,7 +321,8 @@ function createClassifyBatch<I, C extends string>(
   ) => readonly DepKeyedSub<Model, EvictionSub | TimerSub<deadline.Exceeded<undefined>>>[];
   /**
    * The window's flush deadline while a window is open. Nothing else here
-   * lists one. PURE.
+   * lists one. Its `id` names the window, so the Msg it fires says which window
+   * it is for. PURE.
    */
   subs: (state: State, id?: string) => readonly deadline.Sub<undefined>[];
   /**
