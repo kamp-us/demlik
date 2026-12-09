@@ -205,12 +205,7 @@ async function wakeThrice(
     expect(replayed(fold, seen), `wake ${wake} state`).toEqual(
       replayed(fold, full),
     );
-    for (const field of [
-      "version",
-      "pending",
-      "owed",
-      "high",
-    ] as const)
+    for (const field of ["version", "pending", "owed", "high"] as const)
       expect(seen[field], `wake ${wake} ${field}`).toEqual(full[field]);
     expect(woken.getState().count).toBe(limit);
     await woken.stop();
