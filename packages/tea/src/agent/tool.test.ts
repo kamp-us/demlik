@@ -333,7 +333,6 @@ async function drive(turns: Turns) {
     model: fakeModel(turns),
     tools,
     toolConcurrency: 8,
-    rng: () => 0,
   });
   const { machine, interpret, subscribe } = agent.toMachine();
   const events: AgentEvent<{ snippet: string } | number>[] = [];
@@ -474,7 +473,6 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
     const agent = createAgent<typeof search | typeof count>({
       model: fakeModel([]),
       tools,
-      rng: () => 0,
     });
     const { machine } = agent.toMachine();
 

@@ -4,17 +4,13 @@
  * NOT part of the public `./agent` barrel: these are the reducer core's pure
  * conversation / state operations, factored OUT of the `createAgent` closure so
  * the factory module holds only the verbs that genuinely close over the composed
- * bricks (`run` / `llm` / `fan` / `compactRc` / `config`). Each function here is
+ * bricks (`run` / `config`). Each function here is
  * pure and generic over the same `R` param the closure fixes,
  * so the call sites inside `createAgent` read identically (TS infers the params
  * from the state argument). The barrel `index.ts` never re-exports this file, so
  * everything stays internal.
  */
 
-import type { LlmRunCmd } from "../internal/llm-call";
-import { MsgType } from "../protocol";
-import type { AgentCompactRunCmd, CompactionPurpose } from "./compaction";
-import { COMPACTION_PURPOSE } from "./compaction";
 import type {
   AgentState,
   AgentTurn,
@@ -116,13 +112,17 @@ type PersistedSlice = {
 };
 
 /**
- * A resilient slice, or a lifecycle note, as a Model persisted before the model
- * id was removed may hold it: an in-flight call's input and a `brain_started`
- * note both carried a `model` field. It was always `null` under `defineAgent`.
+ * A call slice as a Model persisted before the agent owned its call slice may
+ * hold it. Its calls carried the resilient-call's unused bricks (`circuit`,
+ * `bucket`, `cache`, `clockMs` on the slice, `budget` on a running or waiting
+ * call), and an in-flight call's input carried a `model` field that was always
+ * `null` under `defineAgent`.
  */
 type PersistedCalls = {
   readonly calls?: Readonly<Record<string, object | undefined>>;
 };
+
+const RETIRED_SLICE_KEYS = ["circuit", "bucket", "cache", "clockMs"] as const;
 
 /** The call's input when it has one: only a running or waiting call does. */
 function inputOf(call: object | undefined): object | null {
@@ -130,25 +130,75 @@ function inputOf(call: object | undefined): object | null {
   return typeof input === "object" ? input : null;
 }
 
-function holdsModelId(slice: PersistedCalls | undefined): boolean {
-  return Object.values(slice?.calls ?? {}).some((call) => {
-    const input = inputOf(call);
-    return input !== null && "model" in input;
-  });
+function holdsOldCall(call: object | undefined): boolean {
+  const input = inputOf(call);
+  return (
+    (call !== undefined && "budget" in call) ||
+    (input !== null && "model" in input)
+  );
 }
 
-/** The slice with the `model` field dropped from every in-flight call's input. PURE. */
-function dropModelId<S extends PersistedCalls>(slice: S): S {
-  if (!holdsModelId(slice)) return slice;
-  const calls = Object.fromEntries(
-    Object.entries(slice.calls ?? {}).map(([key, call]) => {
-      const input = inputOf(call);
-      if (input === null || !("model" in input)) return [key, call];
-      const { model: _model, ...rest } = input as { model?: unknown };
-      return [key, { ...call, input: rest }];
-    }),
+function holdsOldSlice(slice: PersistedCalls | undefined): boolean {
+  return (
+    slice !== undefined &&
+    (RETIRED_SLICE_KEYS.some((key) => key in slice) ||
+      Object.values(slice.calls ?? {}).some(holdsOldCall))
   );
-  return { ...slice, calls };
+}
+
+/** The call without its `budget`, and its input without the `model` id. PURE. */
+function currentCall(call: object | undefined): object | undefined {
+  if (call === undefined || !holdsOldCall(call)) return call;
+  const { budget: _budget, ...rest } = call as { budget?: unknown };
+  const input = inputOf(rest);
+  if (input === null || !("model" in input)) return rest;
+  const { model: _model, ...kept } = input as { model?: unknown };
+  return { ...rest, input: kept };
+}
+
+/** The slice with the retired bricks and the `model` id dropped. PURE. */
+function currentSlice<S extends PersistedCalls>(slice: S): S {
+  if (!holdsOldSlice(slice)) return slice;
+  const {
+    circuit: _circuit,
+    bucket: _bucket,
+    cache: _cache,
+    clockMs: _clock,
+    ...kept
+  } = slice as S & Record<(typeof RETIRED_SLICE_KEYS)[number], unknown>;
+  return {
+    ...kept,
+    calls: Object.fromEntries(
+      Object.entries(slice.calls ?? {}).map(([key, call]) => [
+        key,
+        currentCall(call),
+      ]),
+    ),
+  } as unknown as S;
+}
+
+/**
+ * The tool ledger as a Model persisted before the agent owned it may hold it:
+ * with the work-queue records and the wave bookkeeping of the fan-out it was
+ * built on, none of which a one-batch ledger reads.
+ */
+const RETIRED_LEDGER_KEYS = [
+  "items",
+  "waveDoneFrom",
+  "waveFailedFrom",
+  "joined",
+] as const;
+
+function holdsOldLedger(ledger: object): boolean {
+  return RETIRED_LEDGER_KEYS.some((key) => key in ledger);
+}
+
+/** The ledger without its retired keys. PURE. */
+function currentLedger<L extends object>(ledger: L): L {
+  if (!holdsOldLedger(ledger)) return ledger;
+  const kept = { ...ledger } as Record<string, unknown>;
+  for (const key of RETIRED_LEDGER_KEYS) delete kept[key];
+  return kept as L;
 }
 
 function noteHoldsModelId(note: object): boolean {
@@ -191,8 +241,9 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   const current =
     !("toolResilience" in s) &&
     !("refusedCalls" in s) &&
-    !holdsModelId(s.resilience) &&
-    !holdsModelId(s.compaction) &&
+    !holdsOldSlice(s.resilience) &&
+    !holdsOldSlice(s.compaction) &&
+    !holdsOldLedger(s.tools) &&
     !((s as S & PersistedSlice).lifecycle ?? []).some(noteHoldsModelId) &&
     persisted.input !== undefined &&
     persisted.usage !== undefined &&
@@ -219,8 +270,9 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   } = s as S & PersistedSlice;
   return {
     ...(slice as S),
-    resilience: dropModelId(s.resilience),
-    compaction: dropModelId(s.compaction),
+    resilience: currentSlice(s.resilience),
+    compaction: currentSlice(s.compaction),
+    tools: currentLedger(s.tools),
     ...(slice.lifecycle === undefined
       ? {}
       : { lifecycle: slice.lifecycle.map(dropNoteModelId) }),
@@ -233,7 +285,7 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
 
 /**
  * Collapse a turn's tool calls to one per `callId` (first occurrence wins).
- * `callId` is the fan-out identity (`idOf`); duplicates in one batch are a
+ * `callId` is the ledger's identity for a call; duplicates in one batch are a
  * model defect that, un-deduped, would double-execute the tool and wedge the
  * batch (one settle Msg cannot close two same-id `running` entries). PURE —
  * preserves order, allocates no Error.
@@ -289,16 +341,5 @@ export function foldSummary<R>(
       .map((n) => ({ ...n, turn: n.turn - shift })),
     awaiting: { kind: "llm" },
     contextTokens: null,
-  };
-}
-
-/** Re-key a composed compaction `resilient_run` Cmd to the dedicated `compact_run`. */
-export function toCompactRunCmd(
-  cmd: LlmRunCmd<CompactionPurpose>,
-): AgentCompactRunCmd {
-  return {
-    _tag: MsgType.CompactRun,
-    key: COMPACTION_PURPOSE,
-    input: cmd.input,
   };
 }

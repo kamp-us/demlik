@@ -9,8 +9,8 @@
  */
 
 import type { Cmd } from "../index";
-import type { LlmCall, LlmErr, LlmOk, Schema } from "../internal/llm-call";
 import type { MsgType } from "../protocol";
+import type { LlmCall, LlmErr, LlmOk, Schema } from "./call";
 import { schemaFromGuard } from "./schema";
 
 /**
@@ -51,7 +51,7 @@ export function isCompactionSummary(
 /**
  * The `Schema<CompactionSummary>` the compaction call binds — tea's own parse
  * target for the summarize round-trip (it OWNS the `$compact` purpose's output).
- * Throws on a non-summary (the zod-style `parse` contract the llm-call handler
+ * Throws on a non-summary (the zod-style `parse` contract the brain handler
  * relies on), so a malformed summary is a `compact_err` (errors are data), never
  * a corrupt fold-back.
  */

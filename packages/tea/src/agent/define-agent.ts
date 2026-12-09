@@ -10,7 +10,6 @@
  */
 
 import type { Machine, Subscribe } from "../index";
-import type { LlmCall } from "../internal/llm-call";
 import type { deadline } from "../internal/resilience/deadline";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
@@ -22,6 +21,7 @@ import {
   isLoggedStore,
   type StoreAndOnError,
 } from "../runtime-types";
+import type { LlmCall } from "./call";
 import { COMPACTION_PURPOSE } from "./compaction";
 import {
   type ContentPart,
@@ -413,7 +413,7 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * How many of ONE turn's tool calls a transition launches at once. At the
    * default `1` a turn's calls go out one at a time, each waiting for the last
    * to settle; raise it and up to that many are launched together, so they are
-   * all in flight in the fan-out ledger rather than queued behind each other.
+   * all in flight in the tool ledger rather than queued behind each other.
    * A turn asking for more calls than this runs them in waves.
    *
    * Launched together means overlapping on the clock: a turn of two slow tools
@@ -489,7 +489,7 @@ export interface DefineAgentCompaction {
 
 /**
  * Which call an `onToolError` failure belongs to: the model's `callId` — the
- * fan-out identity the outcome folds back on — and the tool `name` the model
+ * ledger's identity the outcome folds back on — and the tool `name` the model
  * asked for, which for an `unknown_tool` is the name it invented rather than
  * any declared tool.
  */
@@ -719,7 +719,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       // unbackedoff, byte for byte as before.
       ...(config.retry !== undefined ? { retry: config.retry } : {}),
       // Forwarded only when set, for the same reason: an omitted knob leaves
-      // `AgentConfigCore.toolConcurrency` unset and the fan-out at its serial
+      // `AgentConfigCore.toolConcurrency` unset and the tool ledger at its serial
       // default.
       ...(config.toolConcurrency !== undefined
         ? { toolConcurrency: config.toolConcurrency }

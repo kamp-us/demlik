@@ -127,7 +127,6 @@ function makeAgent(opts: { readonly retry?: RetryPolicy } = {}) {
     tools: toolRouter([readTool]),
     toolConcurrency: 2,
     domain,
-    rng: () => 0,
     ...(opts.retry !== undefined ? { retry: opts.retry } : {}),
   });
   return { agent, projected };

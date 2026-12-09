@@ -61,7 +61,6 @@ const settledOk = (callId: string, value: string, at: number) => ({
   at,
 });
 
-const rngZero = () => 0;
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -101,7 +100,6 @@ function makeCompactingAgent(
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
     tools,
-    rng: rngZero,
     compaction: policyFolding(n, over?.policy),
     ...(over?.maxTurns !== undefined ? { maxTurns: over.maxTurns } : {}),
   });
@@ -410,7 +408,6 @@ describe("compaction — off-path emits no compact_run ever (#55 forbidden cell)
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       retry,
       tools,
-      rng: rngZero,
       // no `compaction`
     });
     type Action =
@@ -460,7 +457,6 @@ describe("compaction — compact_err proceeds without compacting", () => {
     const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       tools,
-      rng: rngZero,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
     });
     let [s] = agent.start(agent.init(), "r", 0);
@@ -594,7 +590,6 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
       model,
       retry,
       tools,
-      rng: rngZero,
       compaction: {
         planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0),
       },
@@ -647,7 +642,6 @@ describe("compaction — the agent owns the compact_run cell", () => {
         throw new Error("provider down");
       }),
       tools,
-      rng: rngZero,
       compaction: { planCompaction: () => 2 },
     });
     const { interpret } = agent.toMachine({ clock: () => 77 });

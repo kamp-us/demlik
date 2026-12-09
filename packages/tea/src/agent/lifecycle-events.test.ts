@@ -72,7 +72,6 @@ function makeAgent(turns: readonly (AgentTurn | Error)[]) {
   return createAgent<Tools>({
     model: scripted(turns),
     tools: router,
-    rng: () => 0,
   });
 }
 

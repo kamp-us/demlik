@@ -1,35 +1,25 @@
 /**
  * @demlik/tea/agent — the model port and the brain call's Promise handler.
  *
- * `../internal/llm-call` is pure: it owns the brain call's slice, its
- * `Cmd.define`d run Cmd and the parse that turns a model's answer into that
- * Cmd's outcome, and it ships no engine code (ADR 0021). The agent is a Promise
- * host — `toMachine` hands its caller an `interpret` table and `defineAgent`
- * runs itself — so the one handler that actually invokes the model lives here:
- * {@link brainHandler}, which calls the model and returns the outcome
- * `llm.decode` builds.
+ * `./call` is pure: it owns the brain call's slice and its `Cmd.define`d run
+ * Cmd, and ships no engine code (ADR 0021). The agent is a Promise host —
+ * `toMachine` hands its caller an `interpret` table and `defineAgent` runs
+ * itself — so the one handler that actually invokes the model lives here:
+ * {@link brainHandler}, which calls the model and returns the outcome of
+ * parsing its answer.
  */
 
 import { describeError } from "../describe-error";
-import type { Outcome } from "../index";
-import type {
-  createLlmCall,
-  LlmCall,
-  LlmOk,
-  LlmRejected,
-  LlmRunCmd,
-} from "../internal/llm-call";
+import { Outcome } from "../index";
 import { MsgType } from "../protocol";
+import type { BrainOutputs, LlmCall, LlmOk, LlmRunCmd } from "./call";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
 } from "./compaction";
-import { type AgentTurn, agentTurnSchema } from "./types";
-
-/** The one brain call's output, keyed by its purpose. */
-type BrainOutputs = { readonly act: AgentTurn };
+import { agentTurnSchema } from "./types";
 
 /**
  * The model the user supplies: one async function from the messages the model
@@ -53,25 +43,29 @@ export type AgentModel = (call: LlmCall<string>) => Promise<unknown>;
 
 /**
  * The brain call's `resilient_run` handler: invoke the model with the request
- * and return the outcome `llm.decode` builds from its answer —
- * `llm.rejected(cause)` when anything on the way throws. The engine mints
+ * and return the outcome of parsing its answer as a turn, or a `port_rejected`
+ * carrying the cause when anything on the way throws. The engine mints
  * `resilient_run_ok` / `resilient_run_err` from that outcome (ADR 0021), so the
- * agent's `succeed` / `fail` arms drive the inherited retry loop.
+ * agent's `succeed` / `fail` arms drive the retry loop.
  *
- * `decode` validates the answer against the purpose's schema, so a malformed
- * structured response is a failure, never a corrupt success.
+ * A malformed answer is a failure, never a corrupt success.
  */
 export function brainHandler(
-  llm: ReturnType<typeof createLlmCall<"act", BrainOutputs>>,
   model: AgentModel,
 ): (
   cmd: LlmRunCmd<"act">,
-) => Promise<Outcome<LlmOk<"act", BrainOutputs>, LlmRejected>> {
+) => Promise<
+  Outcome<
+    LlmOk<"act", BrainOutputs>,
+    { readonly _tag: "port_rejected"; readonly cause: unknown }
+  >
+> {
   return async (cmd) => {
     try {
-      return llm.decode(cmd, await model(cmd.input));
+      const output = agentTurnSchema.parse(await model(cmd.input));
+      return Outcome.ok({ key: cmd.key, purpose: "act", output });
     } catch (cause) {
-      return llm.rejected(cause);
+      return Outcome.err({ _tag: "port_rejected", cause });
     }
   };
 }

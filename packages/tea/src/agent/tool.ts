@@ -179,7 +179,7 @@ function isTagged(value: unknown): value is Tagged {
 // ===========================================================================
 
 /**
- * The input a tool Cmd carries: the model's `callId` (the fan-out identity the
+ * The input a tool Cmd carries: the model's `callId` (the ledger's identity the
  * settle folds back on) and the `args` already parsed against the tool's
  * `input` schema — the boundary parses, the handler trusts.
  */

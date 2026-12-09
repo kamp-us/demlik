@@ -607,9 +607,9 @@ export type JevCmd<
  * lives at `state.resilience` — resilient-call's convenience, re-typed for this
  * module's slice so a consumer wires one import. Pure.
  *
- * The record rebuild is `liftSlice` from the root entry (#231), the same helper
- * `liftResilience` is expressed over — this stays as the named, pre-keyed
- * convenience for this module, unchanged in name, signature and subpath.
+ * The record rebuild is `liftSlice` from the root entry (#231) — this stays as
+ * the named, pre-keyed convenience for this module, unchanged in name,
+ * signature and subpath.
  */
 export function liftJevAsk<
   S extends { resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>> },

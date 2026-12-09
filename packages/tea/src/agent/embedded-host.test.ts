@@ -39,7 +39,6 @@ const ASK: AgentTurn = {
 const agent = createAgent<typeof search>({
   model: async () => ASK,
   tools: toolRouter([search]),
-  rng: () => 0,
 });
 
 // The host's Model holds the agent as one slice beside its own state, and its

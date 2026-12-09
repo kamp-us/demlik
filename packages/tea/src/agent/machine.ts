@@ -7,13 +7,9 @@
  */
 
 import type { Cmd } from "../index";
-import type {
-  LlmFailMsg,
-  LlmRunCmd,
-  LlmSucceedMsg,
-  LlmTimerMsg,
-} from "../internal/llm-call";
+import type { deadline } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
+import type { LlmFailMsg, LlmRunCmd, LlmSucceedMsg } from "./call";
 import type {
   AgentCompactErrMsg,
   AgentCompactOkMsg,
@@ -34,7 +30,7 @@ import type {
 // Cmds + Msgs the agent speaks. Generic over the composed wrappers' shapes.
 // ===========================================================================
 
-/** The brain-call effect Cmd, inherited from `../llm-call`. */
+/** The brain-call effect Cmd (`resilient_run`). */
 export type AgentLlmRunCmd = LlmRunCmd<"act">;
 
 /**
@@ -55,24 +51,22 @@ export type AgentCmd<TC extends Cmd = Cmd> =
   | AgentCompactRunCmd
   | TC;
 
-/** The brain-call SUCCESS settle Msg, inherited from `../llm-call`. */
+/** The brain-call SUCCESS settle Msg. */
 export type AgentLlmOkMsg = LlmSucceedMsg<"act", { readonly act: AgentTurn }>;
 /**
- * The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine
- * mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than
- * ending the run.
+ * The brain-call FAILURE settle Msg — the engine mints it from the brain
+ * handler's outcome and it drives the agent's `fail` verb, which backs off via
+ * the retry ladder rather than ending the run.
  */
 export type AgentLlmErrMsg = LlmFailMsg<"act">;
 
 /**
- * The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared
- * shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are
- * both `deadline.Exceeded`). One Msg variant covers both timers; `onTimer`
- * disambiguates by deadline id. This is also the machine Msg the
- * `subscribeDeadline` runner dispatches directly (no wrapping), matching the
- * sibling gold standard.
+ * The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the one shape
+ * both timers fire. One Msg variant covers both; `onTimer` disambiguates by
+ * deadline id. This is also the machine Msg the `subscribeDeadline` runner
+ * dispatches directly (no wrapping).
  */
-export type AgentTimerMsg = LlmTimerMsg;
+export type AgentTimerMsg = deadline.Exceeded;
 
 // ===========================================================================
 // AgentBootPort — the typed do↔agent boot seam.
@@ -154,21 +148,19 @@ export type AgentMachineMsg =
     }
   // The brain-call settle Msgs the engine mints from `brainHandlers`' outcome
   // (ADR 0021) — `resilient_run_ok` runs `succeed` (reset retry + fold the
-  // turn), `resilient_run_err` runs `fail` (back off via retry). This is the
-  // inherited llm-call settle shape.
+  // turn), `resilient_run_err` runs `fail` (back off via retry).
   | AgentLlmOkMsg
   | AgentLlmErrMsg
   // The compaction settle Msgs RE-ENTER from the compaction interpret handler
   // — `compact_ok` folds the summary back (drops the oldest N turns +
   // their tool records, then fires the next brain call), `compact_err` backs off
   // via the compaction slice's retry or — on exhaustion — proceeds without
-  // compacting (errors are data). Dedicated discriminants, re-keyed off the
-  // composed resilient settle at the handler boundary.
+  // compacting (errors are data). Dedicated discriminants, separate from the
+  // brain call's.
   | AgentCompactOkMsg
   | AgentCompactErrMsg
   // The timer Msg is `deadline.Exceeded` itself (not wrapped) so the
-  // `subscribeDeadline` runner dispatches it straight into `update`, exactly as
-  // the resilient-call / llm-call / run gold standards wire it.
+  // `subscribeDeadline` runner dispatches it straight into `update`.
   | AgentTimerMsg
   | AgentBootMsg
   // The outside-in stop. Unlike every other variant here it is dispatched by the
@@ -185,8 +177,7 @@ export type AgentMachineMsg =
  * subscribes to via `runtime.on(type, …)`. This is the seam that
  * DECOUPLES observability/SSE code from the agent's PRIVATE retry/loop Msg
  * vocabulary: where the old code switched on `resilient_ok` and the tools'
- * settle Msgs (the inherited resilient-call / tool-fan-out plumbing) off the raw `observe`
- * firehose, a consumer now folds these named events. The private Msg names live
+ * settle Msgs (the retry and tool plumbing) off the raw `observe` firehose, a consumer now folds these named events. The private Msg names live
  * ONLY inside `agentEvents` (the projector) — they appear nowhere in this union
  * or any exported type, so a UI built on `TurnSettled` does not break the day
  * the retry plumbing is renamed.
@@ -434,7 +425,7 @@ function projectNote<R>(
 // The request `payload` of the brain call in flight under `key` (#354). A
 // `brain_started` note carries no copy of it, because the call is already on
 // `state.resilience`: every verb that notes one ends its transition on the
-// `llm.attempt` that put it there, so the post-transition state the projector
+// `attempt` that put it there, so the post-transition state the projector
 // reads holds it `running` (or `waiting_retry`, which keeps the same input).
 // The `null` arm is unreachable while that holds, and stays silent rather than
 // inventing a request if it ever stops holding.

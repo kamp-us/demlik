@@ -41,9 +41,9 @@ These are the ones to read first:
 | [`agentEvents`](#agentEvents) | Function | experimental | Project one APPLIED agent transition `(msg, state)` to its semantic AgentEvents — the `events` projector a consumer passes to `run(machine, { events: agentEvents() })` to light up `runtime.on(...)`. |
 | [`AgentFailure`](#AgentFailure) | Type | experimental | Why a run terminated as `failed`, beyond the run's own reasons. |
 | [`AgentLifecycleNote`](#AgentLifecycleNote) | Type | experimental | One fact a transition recorded on AgentState.lifecycle — the input the `agentEvents` projector turns into `BrainStarted`, `ToolStarted`, `ToolFailed` and `RunDone`. |
-| [`AgentLlmErrMsg`](#AgentLlmErrMsg) | Type | experimental | The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than ending the run. |
-| [`AgentLlmOkMsg`](#AgentLlmOkMsg) | Type | experimental | The brain-call SUCCESS settle Msg, inherited from `../llm-call`. |
-| [`AgentLlmRunCmd`](#AgentLlmRunCmd) | Type | experimental | The brain-call effect Cmd, inherited from `../llm-call`. |
+| [`AgentLlmErrMsg`](#AgentLlmErrMsg) | Type | experimental | The brain-call FAILURE settle Msg — the engine mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than ending the run. |
+| [`AgentLlmOkMsg`](#AgentLlmOkMsg) | Type | experimental | The brain-call SUCCESS settle Msg. |
+| [`AgentLlmRunCmd`](#AgentLlmRunCmd) | Type | experimental | The brain-call effect Cmd (`resilient_run`). |
 | [`AgentMachineMsg`](#AgentMachineMsg) | Type | experimental | The agent machine's own Msg union — one variant per reducer entry point, beside the tools' settled `<name>_ok` / `<name>_err` Msgs (`ToolMsg`). |
 | [`AgentMessage`](#AgentMessage) | Type | experimental | One message a `defineAgent` `model` receives. |
 | [`AgentPrompt`](#AgentPrompt) | Interface | experimental | The brain-call payload `defineAgent` builds from the durable state — everything `messagesOf` renders, so the prompt is a pure function of the Model and the resilient slice carries exactly what was sent. |
@@ -52,7 +52,7 @@ These are the ones to read first:
 | [`AgentStateOf`](#AgentStateOf) | Type | experimental | The agent's Model with its domain slice: AgentState when no domain is configured (`D = never`), and AgentState plus `domain: D` otherwise. |
 | [`AgentStatus`](#AgentStatus) | Type | experimental | The agent's lifecycle status — THE single typed channel for "what is this run doing?". |
 | [`AgentTerminalFailure`](#AgentTerminalFailure) | Type | experimental | The unified terminal failure the agent settles on. |
-| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared shape of both timers' Msgs (`LlmTimerMsg` and the run's watchdog Msg are both `deadline.Exceeded`). |
+| [`AgentTimerMsg`](#AgentTimerMsg) | Type | experimental | The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the one shape both timers fire. |
 | [`AgentTurn`](#AgentTurn) | Interface | experimental | One model turn: the narration `content` the model produced and the `toolCalls` it asked us to run. |
 | [`agentTurnSchema`](#agentTurnSchema) | Variable | experimental | The `Schema<AgentTurn>` for tea's own turn type — the parse target a brain call binds when the agentic purpose's output is a bare `AgentTurn` (the common case). |
 | [`AnyToolDef`](#AnyToolDef) | Type | experimental | The declaration-erased view the router reads. |
@@ -91,12 +91,12 @@ These are the ones to read first:
 | [`isCompactionSummary`](#isCompactionSummary) | Function | experimental | Narrow an unknown to a CompactionSummary — the runtime witness for the compaction call's structured output. |
 | [`isReservedToolName`](#isReservedToolName) | Function | experimental | Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. |
 | [`isTurnUsage`](#isTurnUsage) | Function | experimental | Narrow an unknown to a TurnUsage — the two required counts present, and each optional one either absent or a count too. |
-| [`LlmCall`](#LlmCall) | Interface | experimental | One LLM call request — the resilient-call `input` for this module, carried on the `resilient_run` Cmd as plain data — no closures, so it survives persistence and replay. |
+| [`LlmCall`](#LlmCall) | Interface | experimental | One model call request, carried on the run Cmd as plain data — no closures, so it survives persistence and replay. |
 | [`LlmErr`](#LlmErr) | Interface | experimental | The typed failure variant — every failure path surfaces this, tagged by purpose. |
-| [`LlmFailMsg`](#LlmFailMsg) | Type | experimental | The failure Msg the engine mints — resilient-call's. |
+| [`LlmFailMsg`](#LlmFailMsg) | Type | experimental | The failure Msg the engine mints. |
 | [`LlmOk`](#LlmOk) | Interface | experimental | The parsed, typed success carried on `resilient_run_ok`, tagged with its purpose. |
-| [`LlmRunCmd`](#LlmRunCmd) | Type | experimental | The effect Cmd this module emits: run the LLM call for `key` with `input`. |
-| [`LlmSucceedMsg`](#LlmSucceedMsg) | Type | experimental | The success Msg the engine mints — resilient-call's, with the parsed `LlmOk`. |
+| [`LlmRunCmd`](#LlmRunCmd) | Type | experimental | The effect Cmd the agent emits for a model call: run it for `key` with `input`. |
+| [`LlmSucceedMsg`](#LlmSucceedMsg) | Type | experimental | The success Msg the engine mints, with the parsed `LlmOk`. |
 | [`MediaReference`](#MediaReference) | Interface | experimental | An opaque host-owned blob key and its decoded byte length, safe to persist. |
 | [`MediaSource`](#MediaSource) | Type | experimental | Inline content, a URL, or a blob the model adapter resolves before sending. |
 | [`MessageContent`](#MessageContent) | Type | experimental | A message's content: a plain string, or a list of parts. |
@@ -110,7 +110,7 @@ These are the ones to read first:
 | [`ResolvedMediaSource`](#ResolvedMediaSource) | Type | experimental | Bytes or a URL a model adapter can send to its provider. |
 | [`resolveMediaParts`](#resolveMediaParts) | Function | experimental | Resolve references at the model boundary using the host's blob reader. |
 | [`RunFailure`](#RunFailure) | Type | experimental | Why a run terminated as `failed`: the no-progress watchdog fired (`onDeadline`). |
-| [`Schema`](#Schema) | Interface | experimental | The minimal structured-output schema contract: `parse(unknown) => T`, the zod-style call `decode` uses to validate the model's output before it settles `resilient_run_ok`. |
+| [`Schema`](#Schema) | Interface | experimental | The minimal structured-output schema contract: `parse(unknown) => T`, the zod-style call the brain handler uses to validate the model's output before it settles `resilient_run_ok`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
 | [`TaggedFailure`](#TaggedFailure) | Type | experimental | The failure arm typed against a KNOWN tag union — `{ kind, reason }` beside each arm of `E`, distributed, so a `switch` on `_tag` narrows the payload and an unhandled tag is a compile error. |
 | [`TextPart`](#TextPart) | Interface | experimental | A run of text. |
@@ -120,13 +120,13 @@ These are the ones to read first:
 | [`ToolConstructors`](#ToolConstructors) | Type | experimental | The two constructors a handler is handed, one per channel — `ok` for the value the `ok` schema parses, `fail` for a declared `{ _tag }`. |
 | [`ToolDef`](#ToolDef) | Type | experimental | What `tool()` returns: the `Cmd.define`d constructor (so `Settled<typeof t>` / `CmdOf<typeof t>` read it like any def) plus the colocated `interpret` handler, the bare `args` schema the router parses a call against, and the `description` a provider adapter declares to the model beside that schema. |
 | [`ToolError`](#ToolError) | Type | experimental | Every failure a router over `T` can settle with — the union `outcomeOf`'s error arm is typed from. |
-| [`ToolErrorContext`](#ToolErrorContext) | Interface | experimental | Which call an `onToolError` failure belongs to: the model's `callId` — the fan-out identity the outcome folds back on — and the tool `name` the model asked for, which for an `unknown_tool` is the name it invented rather than any declared tool. |
+| [`ToolErrorContext`](#ToolErrorContext) | Interface | experimental | Which call an `onToolError` failure belongs to: the model's `callId` — the ledger's identity the outcome folds back on — and the tool `name` the model asked for, which for an `unknown_tool` is the name it invented rather than any declared tool. |
 | [`toolErrorReason`](#toolErrorReason) | Function | experimental | Turn a tool failure into the human-readable reason string the conversation carries — pass the `{ _tag, ...detail }` a tool failed with, get the tag followed by any remaining detail as JSON. |
 | [`ToolFail`](#ToolFail) | Type | experimental | The typed failure constructor a handler receives: `fail({ _tag })` with `E` fixed to the declared tags, so the literal is checked against them where it is written. |
 | [`ToolFailure`](#ToolFailure) | Interface | experimental | A settled tool failure as the conversation keeps it: the `{ _tag, …payload }` the tool failed with, spread beside the `reason` string the model reads. |
 | [`ToolFailureOf`](#ToolFailureOf) | Type | experimental | The error outcome a router over `T` produces: `{ kind: "error", _tag, …payload, reason }`, discriminable on `_tag` over ToolError. |
 | [`ToolHandler`](#ToolHandler) | Type | experimental | A tool's handler: the parsed `args`, the plain `ctx` the host handed `run`, and the typed `{ ok, fail }`, to an outcome over the declared channels — `Ok` is what the `ok` schema parses, `E` the declared `_tag` union. |
-| [`ToolInput`](#ToolInput) | Type | experimental | The input a tool Cmd carries: the model's `callId` (the fan-out identity the settle folds back on) and the `args` already parsed against the tool's `input` schema — the boundary parses, the handler trusts. |
+| [`ToolInput`](#ToolInput) | Type | experimental | The input a tool Cmd carries: the model's `callId` (the ledger's identity the settle folds back on) and the `args` already parsed against the tool's `input` schema — the boundary parses, the handler trusts. |
 | [`ToolMsg`](#ToolMsg) | Type | experimental | The settled Msg union a router's handlers return — folded by the agent. |
 | [`ToolOk`](#ToolOk) | Type | experimental | The typed success constructor a handler receives: `ok(value)` with `Ok` fixed to what the `ok` schema parses, so a value of the wrong shape is refused where it is written. |
 | [`ToolOutcome`](#ToolOutcome) | Type | experimental | One settled tool outcome the consumer routes back into the loop. |
@@ -532,14 +532,14 @@ interface AgentRetention<R> {
 ```ts
 interface AgentState<R> {
   /**
-   * The compaction round-trip's resilient slice (#85, design B1) — a DEDICATED
-   * resilient-call slice for the reserved `$compact` purpose, separate from the
-   * brain `resilience` slice so a compaction retry/backoff never disturbs the
-   * brain call's breaker or retry counter. Always present (empty `calls` when no
-   * compaction is in flight, or when no policy is configured) so the slice stays
-   * a flat plain-data record — durable + replayable like every composed wrapper.
+   * The compaction round-trip's slice (#85, design B1) — a DEDICATED call
+   * slice for the reserved `$compact` purpose, separate from the brain
+   * `resilience` slice so a compaction retry/backoff never disturbs the brain
+   * call's retry counter. Always present (empty `calls` when no compaction is in
+   * flight, or when no policy is configured) so the slice stays a flat
+   * plain-data record, durable and replayable.
    */
-  readonly compaction: resilientCall.State<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
+  readonly compaction: CallSlice<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
   readonly conversation: Conversation<R> | null;
   readonly failure: AgentFailure | null;
   /**
@@ -583,9 +583,9 @@ interface AgentState<R> {
    * `runtime.result()?.output` / `(await runtime.done()).output`.
    */
   readonly output: AgentTurn | null;
-  readonly resilience: resilientCall.State<LlmCall<"act">, LlmOk<"act", { readonly act: AgentTurn }>>;
+  readonly resilience: CallSlice<LlmCall<"act">, LlmOk<"act", { readonly act: AgentTurn }>>;
   readonly run: MonitoredRunState;
-  readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
+  readonly tools: ToolLedger<R>;
   /**
    * The run's running usage total (#332, #354): every brain turn of this RUN
    * that reported usage, summed field by field. It is what the run cost, so it
@@ -652,7 +652,7 @@ type AgentTerminalFailure = AgentFailure | RunFailure
 ### `AgentTimerMsg`
 
 ```ts
-type AgentTimerMsg = LlmTimerMsg
+type AgentTimerMsg = deadline.Exceeded
 ```
 
 <a id="AgentTurn"></a>
@@ -1038,7 +1038,7 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * How many of ONE turn's tool calls a transition launches at once. At the
    * default `1` a turn's calls go out one at a time, each waiting for the last
    * to settle; raise it and up to that many are launched together, so they are
-   * all in flight in the fan-out ledger rather than queued behind each other.
+   * all in flight in the tool ledger rather than queued behind each other.
    * A turn asking for more calls than this runs them in waves.
    *
    * Launched together means overlapping on the clock: a turn of two slow tools
@@ -1361,9 +1361,9 @@ function isTurnUsage(value: unknown): value is TurnUsage
 
 ```ts
 interface LlmCall<P extends string> {
-  /** The per-purpose prompt payload the model reads. Opaque to the knob. */
+  /** The per-purpose prompt payload the model reads. Opaque to the agent. */
   readonly payload: unknown;
-  /** The stage / schema selector — drives both `schemas[purpose]` and message assembly. */
+  /** The stage selector — also the call's key on the slice. */
   readonly purpose: P;
 }
 ```
@@ -1388,7 +1388,12 @@ interface LlmErr<P extends string> {
 ### `LlmFailMsg`
 
 ```ts
-type LlmFailMsg<P extends string> = resilientCall.FailMsg<"resilient", LlmCall<P>>
+type LlmFailMsg<P extends string> = {
+  readonly _tag: typeof MsgType.ResilientErr;
+  readonly at: number;
+  readonly cmd: LlmRunCmd<P>;
+  readonly error: TaggedError<"deadline_exceeded" | "port_rejected"> | MalformedResult;
+}
 ```
 
 <a id="LlmOk"></a>
@@ -1408,7 +1413,7 @@ interface LlmOk<P extends string, O extends Record<P, unknown>> {
 ### `LlmRunCmd`
 
 ```ts
-type LlmRunCmd<P extends string> = resilientCall.RunCmd<LlmCall<P>>
+type LlmRunCmd<P extends string> = CmdOf<ReturnType<typeof runCmdDef>>
 ```
 
 <a id="LlmSucceedMsg"></a>
@@ -1416,7 +1421,12 @@ type LlmRunCmd<P extends string> = resilientCall.RunCmd<LlmCall<P>>
 ### `LlmSucceedMsg`
 
 ```ts
-type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = resilientCall.SucceedMsg<LlmOk<P, O>, "resilient", LlmCall<P>>
+type LlmSucceedMsg<P extends string, O extends Record<P, unknown>> = {
+  readonly _tag: typeof MsgType.ResilientOk;
+  readonly at: number;
+  readonly cmd: LlmRunCmd<P>;
+  readonly value: LlmOk<P, O>;
+}
 ```
 
 <a id="MediaReference"></a>
@@ -1635,7 +1645,7 @@ function tool<
 interface ToolCall {
   /** Args the model emitted, opaque to the agent. */
   readonly args: Readonly<Record<string, unknown>>;
-  /** Stable id the model minted; the fan-out item identity (`idOf`). */
+  /** Stable id the model minted; the tool ledger's identity for the call. */
   readonly callId: string;
   /** The tool to invoke. The consumer's `toolOf` maps it to an effect Cmd. */
   readonly name: string;

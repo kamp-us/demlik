@@ -42,7 +42,6 @@ function fakeModel(invoke: () => Promise<unknown>) {
   return () => invoke();
 }
 
-const rngZero = () => 0;
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -77,7 +76,6 @@ async function wiredRuntime() {
     model,
     retry,
     tools: router,
-    rng: rngZero,
   });
 
   const { machine, interpret, subscribe } = agent.toMachine();
@@ -235,7 +233,6 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
       model,
       retry,
       tools: router,
-      rng: rngZero,
     });
     const { machine, interpret, subscribe } = agent.toMachine();
 

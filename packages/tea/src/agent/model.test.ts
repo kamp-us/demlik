@@ -1,28 +1,20 @@
 import { describe, expect, it } from "vitest";
-import {
-  createLlmCall,
-  type LlmCall,
-  type LlmRunCmd,
-} from "../internal/llm-call";
 import { MsgType } from "../protocol";
+import type { LlmCall, LlmRunCmd } from "./call";
 import {
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
   type CompactionPurpose,
 } from "./compaction";
 import { brainHandler, compactHandler } from "./model";
-import { type AgentTurn, agentTurnSchema } from "./types";
+import type { AgentTurn } from "./types";
 
 // ---------------------------------------------------------------------------
 // The agent's model port and the two Promise handlers that call it.
-// `brainHandler` invokes the model and RETURNS the outcome `llm.decode` builds —
+// `brainHandler` invokes the model and RETURNS the outcome of parsing its answer —
 // the engine mints the settle Msg from it (ADR 0021). `compactHandler` settles
 // the summarize attempt as a `compact_ok` / `compact_err` Msg itself.
 // ---------------------------------------------------------------------------
-
-const llm = createLlmCall<"act", { readonly act: AgentTurn }>({
-  schemas: { act: agentTurnSchema },
-});
 
 const turn = (content: string): AgentTurn => ({ content, toolCalls: [] });
 const NOT_A_TURN = "structured-output parse failed: not an AgentTurn";
@@ -33,7 +25,7 @@ const cmdOf = (input: LlmCall<"act">): LlmRunCmd<"act"> =>
 describe("brainHandler — the model and the structured-output parse", () => {
   it("hands the model the whole request and parses its answer by the turn schema", async () => {
     const seen: LlmCall<string>[] = [];
-    const handle = brainHandler(llm, async (call) => {
+    const handle = brainHandler(async (call) => {
       seen.push(call);
       return turn("ab");
     });
@@ -48,13 +40,13 @@ describe("brainHandler — the model and the structured-output parse", () => {
   });
 
   it("a model that returns a promise without being declared `async` runs", async () => {
-    const handle = brainHandler(llm, (_call) => Promise.resolve(turn("three")));
+    const handle = brainHandler((_call) => Promise.resolve(turn("three")));
     const out = await handle(cmdOf({ purpose: "act", payload: 0 }));
     expect(out._tag === "Ok" && out.value.output).toEqual(turn("three"));
   });
 
   it("an answer the turn schema rejects is a port_rejected Err, never a corrupt success", async () => {
-    const handle = brainHandler(llm, async () => ({ content: 3 }));
+    const handle = brainHandler(async () => ({ content: 3 }));
     const out = await handle(cmdOf({ purpose: "act", payload: 0 }));
     expect(out._tag).toBe("Err");
     if (out._tag === "Err") {
@@ -65,7 +57,7 @@ describe("brainHandler — the model and the structured-output parse", () => {
 
   it("a model throw is a port_rejected Err carrying the throw (so the loop can back off)", async () => {
     const boom = new Error("provider 503");
-    const handle = brainHandler(llm, async () => {
+    const handle = brainHandler(async () => {
       throw boom;
     });
     expect(await handle(cmdOf({ purpose: "act", payload: 0 }))).toEqual({

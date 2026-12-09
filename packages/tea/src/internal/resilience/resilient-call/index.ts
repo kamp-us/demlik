@@ -103,10 +103,10 @@
  *
  *   // in the machine:
  *   update: {
- *     fetch: (s, m) => liftResilience(s, rc.attempt(s.resilience, m.key, m.input, m.at)),
+ *     fetch: (s, m) => liftSlice("resilience", s, rc.attempt(s.resilience, m.key, m.input, m.at)),
  *     resilient_run_ok:  (s, m) => onSettle(s, rc.settle(s.resilience, m)),
  *     resilient_run_err: (s, m) => onSettle(s, rc.settle(s.resilience, m)),
- *     deadline_exceeded: (s, m) => liftResilience(s, rc.onTimer(s.resilience, m)),
+ *     deadline_exceeded: (s, m) => liftSlice("resilience", s, rc.onTimer(s.resilience, m)),
  *   },
  *   subs: [{ _tag: "timer", deps: (s) => rc.timer(s.resilience) }],
  *
@@ -136,7 +136,6 @@
  * drift. Omit `name` and every one of those strings is `resilient*`.
  */
 
-import { liftSlice } from "../../../compose";
 import {
   Cmd,
   type CmdOf,
@@ -145,7 +144,7 @@ import {
   type TimerDeps,
 } from "../../../index";
 import type { MsgType } from "../../../protocol";
-import { type CmdValue, without } from "../../../pure/core";
+import { without } from "../../../pure/core";
 import {
   type AnyRetryPolicy,
   asRng,
@@ -218,25 +217,11 @@ void [_runIsProtocol, _okIsProtocol, _errIsProtocol];
  */
 export function runCmdDef<I, R, N extends string = resilientCall.DefaultName>(
   name: N = DEFAULT_RESILIENT_NAME as N,
-  settledCmd?: (
-    cmd: CmdValue<
-      resilientCall.RunType<N>,
-      { readonly key: string; readonly input: I },
-      R,
-      resilientCall.RunErr
-    >,
-  ) => CmdValue<
-    resilientCall.RunType<N>,
-    { readonly key: string; readonly input: I },
-    R,
-    resilientCall.RunErr
-  >,
 ) {
   return Cmd.define(`${name}_run` as resilientCall.RunType<N>, {
     input: unchecked<{ readonly key: string; readonly input: I }>(),
     ok: unchecked<R>(),
     err: ["port_rejected", "deadline_exceeded"],
-    ...(settledCmd === undefined ? {} : { settledCmd }),
   });
 }
 
@@ -321,24 +306,7 @@ export function createResilientCall<
   I,
   R,
   N extends string = resilientCall.DefaultName,
->(
-  config: resilientCall.Config<N> & {
-    readonly settledCmd?: (
-      cmd: CmdValue<
-        resilientCall.RunType<N>,
-        { readonly key: string; readonly input: I },
-        R,
-        resilientCall.RunErr
-      >,
-    ) => CmdValue<
-      resilientCall.RunType<N>,
-      { readonly key: string; readonly input: I },
-      R,
-      resilientCall.RunErr
-    >;
-  },
-  rng: () => number = Math.random,
-) {
+>(config: resilientCall.Config<N>, rng: () => number = Math.random) {
   const name = config.name ?? (DEFAULT_RESILIENT_NAME as N);
   const cPolicy = circuitPolicy(config);
   // Re-affirm the `[0, 1)` contract at the seam where the injected generator
@@ -346,7 +314,7 @@ export function createResilientCall<
   // public param stays a plain `() => number` so transitive callers are
   // unchanged; `asRng` is the single point it's branded for `nextDelayMs`.
   const rngBranded = asRng(rng);
-  const runCmd = runCmdDef<I, R, N>(name, config.settledCmd);
+  const runCmd = runCmdDef<I, R, N>(name);
   // The name each deadline carries, which is what fixes the Msg tag it
   // dispatches. `undefined` for the DEFAULT family: an unnamed knob must keep
   // dispatching the bare `deadline_exceeded` literal every existing machine is
@@ -929,28 +897,6 @@ export function createResilientCall<
     deadlines,
     timer,
   };
-}
-
-/**
- * Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the
- * slice lives at `state.resilience`. A convenience for the common single-slice
- * host; consumers with a differently-named field spread by hand. Pure — a thin
- * record rebuild, no clock / RNG.
- *
- * The record rebuild itself is `liftSlice` from the root entry (#231) — this
- * stays as the named, pre-keyed convenience for the `state.resilience` field,
- * unchanged in name, signature and subpath.
- */
-export function liftResilience<
-  S extends { resilience: resilientCall.State<I, R> },
-  I,
-  R,
-  C extends Cmd,
->(
-  state: S,
-  result: readonly [resilientCall.State<I, R>, readonly C[]],
-): readonly [S, readonly C[]] {
-  return liftSlice("resilience", state, result);
 }
 
 // ===========================================================================

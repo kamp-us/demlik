@@ -500,7 +500,6 @@ function knob(domain: AgentDomain<Tally, R>) {
     model: async () => ({ content: "unused", toolCalls: [] }),
     tools: toolRouter(TOOLS),
     domain,
-    rng: () => 0,
   });
 }
 

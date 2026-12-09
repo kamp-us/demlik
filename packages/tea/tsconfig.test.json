@@ -62,7 +62,6 @@
     "src/internal/flow/fan-out/fan-out.test.ts",
     "src/fold-msgs.test.ts",
     "src/internal/idempotency/idempotent-intake/idempotent-intake.test.ts",
-    "src/internal/llm-call/llm-call.test.ts",
     "src/onerror-fanout.test.ts",
     "src/pure/import-graph.test.ts",
     "src/react/react.test.tsx",

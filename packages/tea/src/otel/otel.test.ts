@@ -104,7 +104,6 @@ async function traced(
     model: scripted(turns),
     tools: router,
     payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
-    rng: () => 0,
   });
   const { machine, interpret, subscribe } = agent.toMachine();
   let clock = START;

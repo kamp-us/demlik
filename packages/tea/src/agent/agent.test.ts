@@ -2,7 +2,6 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { agentIsResumable } from "../do/host";
-import type { LlmCall } from "../internal/llm-call";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
@@ -24,7 +23,6 @@ import {
 // Fixtures — an agent whose brain call returns an AgentTurn. A fake model
 // mirrors the seed's brain-only path; the tool
 // effect is a `navigate` tool the router folds back into the conversation.
-// rng pinned to 0 so retry backoff collapses to 0.
 // ---------------------------------------------------------------------------
 
 type Purpose = "act";
@@ -63,9 +61,6 @@ const settledOk = (callId: string, value: string, at: number) => ({
   at,
 });
 
-// rng pinned to 0 → "full" jitter delay collapses to 0, so retryAtMs == at.
-const rngZero = () => 0;
-
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -83,7 +78,6 @@ function makeAgent(
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
     tools,
-    rng: rngZero,
     ...over,
   });
 }
@@ -134,17 +128,12 @@ describe("createAgent — init + start", () => {
     // runId until `start`).
     expect(s.run.phase).toBe("idle");
     expect("runId" in s.run).toBe(false);
-    expect(s.resilience.calls).toEqual({});
-    expect(s.resilience.circuit).toEqual({ phase: "closed", failures: 0 });
+    expect(s.resilience).toEqual({ retry: {}, calls: {} });
     expect(s.tools).toEqual({
       pending: [],
       running: [],
       done: [],
       failed: [],
-      items: [],
-      waveDoneFrom: 0,
-      waveFailedFrom: 0,
-      joined: false,
     });
     expect(s.conversation).toBeNull();
     expect(s.failure).toBeNull();
@@ -605,7 +594,6 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
       model,
       retry,
       tools: counted,
-      rng: rngZero,
     });
 
     // A latch that resolves the moment the run reaches a terminal state, so the
@@ -664,7 +652,6 @@ describe("createAgent — the model drives the wired machine", () => {
     const agent = createAgent<typeof navigate>({
       model,
       tools,
-      rng: rngZero,
     });
     let resolveDone: () => void = () => {};
     const reachedDone = new Promise<void>((res) => {
@@ -870,7 +857,7 @@ describe("createAgent — guards", () => {
 // Subs — the merged set across both bricks
 // ---------------------------------------------------------------------------
 
-describe("createAgent — subs (merged across llm-call + the run watchdog)", () => {
+describe("createAgent — subs (merged across the brain call, the summarize call and the run watchdog)", () => {
   it("running with a deadline brick arms ONLY the safety deadline", () => {
     const agent = makeAgent({ deadlineMs: 1000 });
     const [s] = agent.start(agent.init(), "r", 100);
@@ -1009,7 +996,6 @@ describe("createAgent — payloadOf threads the conversation into the brain call
         instructions,
         turnCount: conv.turnCount,
       }),
-      rng: rngZero,
     });
     const [, cmds] = agent.start(agent.init(), "r", 0);
     expect(cmds).toEqual([
@@ -1137,7 +1123,6 @@ describe("createAgent — properties", () => {
       tools,
       deadlineMs: 1000,
       maxTurns: 4,
-      rng: rngZero,
     });
 
     type Action =
@@ -1275,7 +1260,6 @@ describe("createAgent — properties", () => {
       const a = createAgent<typeof navigate>({
         model: fakeModel(async () => ({ content: "", toolCalls: [] })),
         tools,
-        rng: rngZero,
       });
       let [s] = a.start(a.init(), "r", 0);
       [s] = a.fail(s, brainErr("act", llmErr.error, 10), 10);
@@ -1641,5 +1625,102 @@ describe("createAgent — a Model saved with a model id on its calls", () => {
 
     expect(cmds).toEqual([brainRunCmd("act")]);
     expect(JSON.stringify(booted)).not.toContain('"model"');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A Model saved while the call slices were the resilient-call's and the tool
+// ledger was the fan-out's: a breaker, a rate-limit bucket, a cache and a clock
+// on each slice, a budget on each call, and the fan-out's work-queue records
+// and wave bookkeeping on the tools. It must resume with all of it dropped, and
+// carry on from where it was.
+// ---------------------------------------------------------------------------
+
+describe("createAgent — a Model saved with the old call slices and tool ledger", () => {
+  const oldSlice = {
+    circuit: { phase: "closed", failures: 0 },
+    bucket: { tokens: 1, capacity: 1, refillPerSec: 1, lastRefillMs: 0 },
+    cache: { entries: {} },
+    clockMs: 40,
+  };
+  const olded = (s: object) => {
+    const saved = JSON.parse(JSON.stringify(s)) as {
+      resilience: { calls: Record<string, object> };
+      compaction: object;
+      tools: object;
+    };
+    saved.resilience = {
+      ...saved.resilience,
+      ...oldSlice,
+      calls: {
+        act: {
+          phase: "running",
+          input: { purpose: "act", payload: null },
+          budget: { remainingMs: 0, chargingSinceMs: 0 },
+        },
+      },
+    } as typeof saved.resilience;
+    saved.compaction = { ...saved.compaction, ...oldSlice };
+    saved.tools = {
+      ...saved.tools,
+      items: [],
+      waveDoneFrom: 0,
+      waveFailedFrom: 0,
+      joined: false,
+    };
+    return saved as unknown as ReturnType<ReturnType<typeof makeAgent>["init"]>;
+  };
+  const RETIRED = [
+    "circuit",
+    "bucket",
+    "cache",
+    "clockMs",
+    "budget",
+    "items",
+    "waveDoneFrom",
+    "waveFailedFrom",
+    "joined",
+  ];
+  const holdsRetired = (s: object) =>
+    RETIRED.filter((key) => JSON.stringify(s).includes(`"${key}"`));
+
+  it("holds the retired fields on the saved Model, and drops them on the next step", () => {
+    const agent = makeAgent();
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1"), tool("c2")), 10);
+    const saved = olded(s);
+    expect(holdsRetired(saved).sort()).toEqual([...RETIRED].sort());
+
+    const [resumed] = agent.toolOk(saved, "c1", "ok-1", 20);
+
+    expect(holdsRetired(resumed)).toEqual([]);
+    expect(resumed.tools.running.map((c) => c.callId)).toEqual(["c2"]);
+    expect(resumed.tools.done).toHaveLength(1);
+  });
+
+  it("finishes the batch and fires the next brain call as a current Model would", () => {
+    const agent = makeAgent();
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1")), 10);
+    const [current, currentCmds] = agent.toolOk(s, "c1", "ok-1", 20);
+
+    const [resumed, cmds] = agent.toolOk(olded(s), "c1", "ok-1", 20);
+
+    expect(cmds).toEqual(currentCmds);
+    expect(resumed).toEqual(current);
+  });
+
+  it("boot re-fires the in-flight brain call, with the slice carrying nothing retired", () => {
+    const agent = makeAgent();
+    const [started] = agent.start(agent.init(), "r", 0);
+
+    const [booted, cmds] = agent.boot(olded(started), 100);
+
+    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(holdsRetired(booted)).toEqual([]);
+    expect(booted.resilience.calls.act).toEqual({
+      phase: "running",
+      input: { purpose: "act", payload: null },
+    });
   });
 });

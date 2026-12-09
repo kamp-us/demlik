@@ -26,7 +26,7 @@ export type {
   LlmRunCmd,
   LlmSucceedMsg,
   Schema,
-} from "../internal/llm-call";
+} from "./call";
 export * from "./compaction";
 export * from "./content";
 export * from "./define-agent";

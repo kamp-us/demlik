@@ -4,7 +4,7 @@
 // `*.test-d.ts`). Every `@ts-expect-error` must sit on a line that fails.
 
 import { z } from "zod";
-import type { LlmCall } from "../internal/llm-call";
+import type { LlmCall } from "./call";
 import { createAgent } from "./create-agent";
 import { type AgentTurn, tool, toolRouter } from "./index";
 
