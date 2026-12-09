@@ -27,12 +27,14 @@ const turn = (id: number, input = 10, output = 1): AgentTurn => ({
   usage: { inputTokens: input, outputTokens: output, cachedInputTokens: input },
 });
 
+type Facts = Parameters<DefineAgentCompaction["compactWhen"]>[0];
+type When = DefineAgentCompaction["compactWhen"];
+
 async function scenario(
-  compaction: DefineAgentCompaction,
+  compactWhen: When,
   turns: readonly AgentTurn[] = [turn(1), turn(2)],
   batches: readonly (readonly ContentPart[])[] = [[pixel], [pixel]],
-  imageBudget = Number.POSITIVE_INFINITY,
-  checkAtEnd = false,
+  { imageBudget = Number.POSITIVE_INFINITY, atEnd = false, keepTurns = 0 } = {},
 ) {
   let batch = 0;
   const capture = tool(
@@ -62,6 +64,7 @@ async function scenario(
       }),
   );
   const brain: (readonly AgentMessage[])[] = [];
+  const asked: Facts[] = [];
   const summaries: (readonly AgentMessage[])[] = [];
   const model = async (
     messages: readonly AgentMessage[],
@@ -84,43 +87,51 @@ async function scenario(
     model,
     tools: [capture],
     instructions: INSTRUCTIONS,
-    compaction: checkAtEnd
-      ? {
-          get afterImageBytes() {
-            return brain.length >= turns.length
-              ? (compaction.afterImageBytes ?? Infinity)
-              : Infinity;
-          },
-          get afterImageCount() {
-            return brain.length >= turns.length
-              ? (compaction.afterImageCount ?? Infinity)
-              : Infinity;
-          },
-        }
-      : compaction,
+    compaction: {
+      keepTurns,
+      compactWhen: (facts) => {
+        asked.push(facts);
+        // Arm only at the final transcript, so earlier turns cannot fold.
+        return (!atEnd || brain.length >= turns.length) && compactWhen(facts);
+      },
+    },
   });
   const result = await agent.run("inspect", { ctx: { task: "inspect" } });
   expect(result.output?.content).toBe("done");
-  return { brain, summaries };
+  return { brain, summaries, asked };
 }
 
-const BELOW = {
-  afterTurns: 100,
-  afterContextTokens: 1_000,
-  afterInputTokens: 1_000,
-  afterImageBytes: 1_000,
-  afterImageCount: 100,
-};
+const NEVER: When = () => false;
 
-describe("independent compaction thresholds through defineAgent.run", () => {
+describe("compactWhen through defineAgent.run", () => {
+  it("is asked once before each brain call that follows a turn, with the facts the transcript holds", async () => {
+    const { asked } = await scenario(NEVER);
+    expect(asked).toEqual([
+      {
+        turns: 1,
+        contextTokens: 11,
+        inputTokens: 10,
+        imageBytes: 1,
+        imageCount: 1,
+      },
+      {
+        turns: 2,
+        contextTokens: 11,
+        inputTokens: 10,
+        imageBytes: 2,
+        imageCount: 2,
+      },
+    ]);
+  });
+
   it.each([
-    ["turns", { afterTurns: 2 }],
-    ["context", { afterContextTokens: 11 }],
-    ["input including cached input", { afterInputTokens: 9 }],
-    ["image bytes", { afterImageBytes: 1 }],
-    ["image count equality", { afterImageCount: 2 }],
-  ] as const)("%s fires while every other configured row is false", async (_name, trigger) => {
-    const { brain, summaries } = await scenario({ ...BELOW, ...trigger });
+    ["turns", (f: Facts) => f.turns >= 2],
+    ["context", (f: Facts) => f.contextTokens >= 11],
+    ["input including cached input", (f: Facts) => f.inputTokens > 9],
+    ["image bytes", (f: Facts) => f.imageBytes > 1],
+    ["image count equality", (f: Facts) => f.imageCount >= 2],
+  ])("%s fires alone", async (_name, compactWhen) => {
+    const { brain, summaries } = await scenario(compactWhen);
     expect(summaries).toHaveLength(1);
     expect(
       brain[2]?.filter((m) => m.role === "assistant").map((m) => m.content),
@@ -129,30 +140,27 @@ describe("independent compaction thresholds through defineAgent.run", () => {
   });
 
   it.each([
-    ["all false", BELOW, [turn(1), turn(2)]],
+    ["false", NEVER, [turn(1), turn(2)]],
     [
       "strict input equality and output-only growth",
-      { afterInputTokens: 10 },
+      (f: Facts) => f.inputTokens > 10,
       [turn(1, 10, 5_000), turn(2, 10, 9_000)],
     ],
-    ["strict byte equality", { afterImageBytes: 2 }, [turn(1), turn(2)]],
-  ] as const)("%s leaves the transcript intact", async (_name, knob, turns) => {
-    const { brain, summaries } = await scenario(knob, turns);
+    [
+      "strict byte equality",
+      (f: Facts) => f.imageBytes > 2,
+      [turn(1), turn(2)],
+    ],
+  ])("%s leaves the transcript intact", async (_name, compactWhen, turns) => {
+    const { brain, summaries } = await scenario(compactWhen, turns);
     expect(summaries).toHaveLength(0);
     expect(brain[2]?.filter((m) => m.role === "tool")).toHaveLength(2);
   });
 
-  it("two true thresholds request exactly one summary", async () => {
-    const { summaries } = await scenario({ afterTurns: 2, afterImageCount: 2 });
-    expect(summaries).toHaveLength(1);
-  });
-
-  it.each([
-    { afterInputTokens: 9 },
-    { afterImageBytes: 1 },
-    { afterImageCount: 2 },
-  ])("works alone: %j", async (knob) => {
-    const { summaries } = await scenario(knob);
+  it("a predicate true on two facts requests exactly one summary", async () => {
+    const { summaries } = await scenario(
+      (f) => f.turns >= 2 && f.imageCount >= 2,
+    );
     expect(summaries).toHaveLength(1);
   });
 
@@ -172,17 +180,17 @@ describe("independent compaction thresholds through defineAgent.run", () => {
       url,
     ];
     // Each result holds five image occurrences and six decoded bytes.
-    const equal = await scenario({ afterImageBytes: 12 }, undefined, [
+    const equal = await scenario((f) => f.imageBytes > 12, undefined, [
       parts,
       parts,
     ]);
     expect(equal.summaries).toHaveLength(0);
-    const crossed = await scenario({ afterImageBytes: 11 }, undefined, [
+    const crossed = await scenario((f) => f.imageBytes > 11, undefined, [
       parts,
       parts,
     ]);
     expect(crossed.summaries).toHaveLength(1);
-    const counted = await scenario({ afterImageCount: 10 }, undefined, [
+    const counted = await scenario((f) => f.imageCount >= 10, undefined, [
       parts,
       parts,
     ]);
@@ -195,16 +203,24 @@ describe("independent compaction thresholds through defineAgent.run", () => {
   });
 
   it.each([
-    { knob: { afterImageBytes: 2 }, summaries: 0 },
-    { knob: { afterImageBytes: 1 }, summaries: 1 },
-    { knob: { afterImageCount: 2 }, summaries: 1 },
-  ])("counts reference images without resolving their bytes: $knob", async ({
-    knob,
+    {
+      name: "bytes strictly above 2",
+      when: (f: Facts) => f.imageBytes > 2,
+      summaries: 0,
+    },
+    {
+      name: "bytes strictly above 1",
+      when: (f: Facts) => f.imageBytes > 1,
+      summaries: 1,
+    },
+    { name: "count at 2", when: (f: Facts) => f.imageCount >= 2, summaries: 1 },
+  ])("counts reference images without resolving their bytes: $name", async ({
+    when,
     summaries,
   }) => {
     const reference = image({ type: "reference", key: "pixel", byteLength: 1 });
-    const inline = await scenario({ ...BELOW, ...knob });
-    const external = await scenario({ ...BELOW, ...knob }, undefined, [
+    const inline = await scenario(when);
+    const external = await scenario(when, undefined, [
       [reference],
       [reference],
     ]);
@@ -219,13 +235,13 @@ describe("independent compaction thresholds through defineAgent.run", () => {
       provider: { image: pixel },
     }));
     const bytes = await scenario(
-      { afterImageBytes: 0, afterInputTokens: 0 },
+      (f) => f.imageBytes > 0 || f.inputTokens > 0,
       noUsage,
       [[url], [url]],
     );
     expect(bytes.summaries).toHaveLength(0);
     const count = await scenario(
-      { afterImageCount: 2, afterInputTokens: 0 },
+      (f) => f.imageCount >= 2 || f.inputTokens > 0,
       noUsage,
       [[url], [url]],
     );
@@ -234,10 +250,10 @@ describe("independent compaction thresholds through defineAgent.run", () => {
 
   it("recounts retained images and folds a crossing batch before a budgeted brain request", async () => {
     const { brain, summaries } = await scenario(
-      { afterImageCount: 3, keepTurns: 1 },
+      (f) => f.imageCount >= 3,
       [turn(1), turn(2), turn(3), turn(4), turn(5)],
       [[pixel], [pixel], [pixel], [pixel], [pixel]],
-      2,
+      { imageBudget: 2, keepTurns: 1 },
     );
     expect(summaries).toHaveLength(2);
     expect(brain[3]?.filter((m) => m.role === "tool")).toHaveLength(1);
@@ -246,18 +262,19 @@ describe("independent compaction thresholds through defineAgent.run", () => {
   });
 
   it("missing usage clears an earlier input reading", async () => {
-    const { summaries } = await scenario({ afterInputTokens: 10 }, [
-      turn(1, 20),
-      { content: "no usage", toolCalls: [call(2)] },
-    ]);
+    const { summaries } = await scenario(
+      (f) => f.inputTokens > 10,
+      [turn(1, 20), { content: "no usage", toolCalls: [call(2)] }],
+    );
     expect(summaries).toHaveLength(0);
   });
 
   it("retained pre-fold input usage waits for a fresh brain reading", async () => {
     const { brain, summaries } = await scenario(
-      { afterInputTokens: 10, keepTurns: 2 },
+      (f) => f.inputTokens > 10,
       [turn(1, 1), turn(2, 1), turn(3, 1), turn(4, 20), turn(5, 1)],
       [],
+      { keepTurns: 2 },
     );
     expect(summaries).toHaveLength(1);
     expect(brain[4]?.filter((m) => m.role === "assistant")).toHaveLength(3);
@@ -282,7 +299,7 @@ describe("image compaction facts", () => {
         url,
       ]),
     ];
-    const baseline = await scenario(BELOW, turns, batches);
+    const baseline = await scenario(NEVER, turns, batches);
     const parts =
       baseline.brain
         .at(-1)
@@ -293,23 +310,25 @@ describe("image compaction facts", () => {
         sum + (p.source.type === "bytes" ? p.source.data.byteLength : 0),
       0,
     );
-    // Arm only at the final transcript, so earlier turns cannot fold.
-    for (const [knob, expected] of [
-      [{ afterImageCount: images.length + 1 }, 0],
-      [{ afterImageCount: images.length }, 1],
-      [{ afterImageBytes: bytes }, 0],
-      ...(bytes > 0 ? [[{ afterImageBytes: bytes - 1 }, 1] as const] : []),
+    for (const [when, expected] of [
+      [(f: Facts) => f.imageCount >= images.length + 1, 0],
+      [(f: Facts) => f.imageCount >= images.length, 1],
+      [(f: Facts) => f.imageBytes > bytes, 0],
+      ...(bytes > 0
+        ? [[(f: Facts) => f.imageBytes > bytes - 1, 1] as const]
+        : []),
     ] as const) {
-      const result = await scenario(knob, turns, batches, Infinity, true);
+      const result = await scenario(when, turns, batches, { atEnd: true });
       expect(result.summaries).toHaveLength(expected);
     }
   });
 
   it("strips the folded turns' images from the summary and keeps the retained tail's", async () => {
     const result = await scenario(
-      { afterTurns: 8, keepTurns: 4 },
+      (f) => f.turns >= 8,
       Array.from({ length: 8 }, (_, i) => turn(i)),
       Array.from({ length: 8 }, () => [pixel]),
+      { keepTurns: 4 },
     );
     expect(result.summaries).toHaveLength(1);
     const foldedTools = result.summaries[0]?.filter((m) => m.role === "tool");

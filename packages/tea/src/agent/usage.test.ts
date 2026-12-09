@@ -21,7 +21,7 @@ import { foldSummary, freshConversation } from "./internal";
 // ---------------------------------------------------------------------------
 // #332 — provider-reported token usage. A turn carries what the provider said
 // the call cost; the run sums it into its running total (`state.usage`, #354)
-// and the conversation keeps the latest context size; `compaction.afterContextTokens` folds on that size and
+// and the conversation keeps the latest context size; `compaction.compactWhen` folds on `contextTokens` and
 // `stopWhen` reads the total as a budget. Nothing here estimates a token.
 // ---------------------------------------------------------------------------
 
@@ -213,7 +213,7 @@ describe("state.usage — the run's running total", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
       stopWhen: afterTurns(3),
     }).run(INPUT);
 
@@ -529,7 +529,7 @@ describe("the run's total outlives the run (#354)", () => {
   });
 });
 
-describe("compaction.afterContextTokens — fold on the reported context size", () => {
+describe("compactWhen on contextTokens — fold on the reported context size", () => {
   it("folds once the latest context size reaches the threshold, and not twice off one reading", async () => {
     const brain = metered([
       { inputTokens: 100, outputTokens: 10 }, // 110 — under
@@ -541,7 +541,7 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 250 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 250 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
@@ -565,7 +565,7 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 250 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 250 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
@@ -582,20 +582,22 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 1 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 1 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
     expect(brain.summaries()).toBe(0);
   });
 
-  it("beside afterTurns, whichever is reached first folds", async () => {
+  it("a turns and a tokens test in one predicate: whichever is reached first folds", async () => {
     const brain = metered([]);
     await defineAgent({
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2, afterContextTokens: 1_000_000 },
+      compaction: {
+        compactWhen: (f) => f.turns >= 2 || f.contextTokens >= 1_000_000,
+      },
       stopWhen: afterTurns(3),
     }).run(INPUT);
 

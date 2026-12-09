@@ -1416,7 +1416,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     })
       .with({
         interpret: {
@@ -1462,7 +1462,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
@@ -1501,7 +1501,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 5 },
+      compaction: { compactWhen: (f) => f.turns >= 5 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
@@ -1515,7 +1515,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(brain.summaries()).toBe(1);
@@ -1544,7 +1544,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       tools: [search],
       instructions: INSTRUCTIONS,
       // Two turns, one kept → one turn to fold, which cannot shrink anything.
-      compaction: { afterTurns: 2, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 2, keepTurns: 1 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(brain.summaries()).toBe(0);
@@ -1576,7 +1576,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2, keepTurns: 0 },
+      compaction: { compactWhen: (f) => f.turns >= 2, keepTurns: 0 },
     }).run(INPUT, {
       ctx: { kb },
       store,
@@ -1600,7 +1600,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     }).machine(INPUT);
     const wall = vi.spyOn(Date, "now").mockReturnValue(4242);
     try {
@@ -1782,7 +1782,7 @@ describe("defineAgent — the knobs leave the durable Model's shape alone (#149)
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
       toolConcurrency: 4,
     }).run(INPUT, { ctx: { kb } });
 

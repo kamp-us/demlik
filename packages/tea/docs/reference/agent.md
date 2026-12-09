@@ -66,7 +66,7 @@ These are the ones to read first:
 | [`contentParts`](#contentParts) | Function | experimental | A message's content as parts — a string reads as one text part, so an adapter maps one shape whichever it was handed. |
 | [`Conversation`](#Conversation) | Interface | experimental | The conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
 | [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself. |
-| [`DefineAgentCompaction`](#DefineAgentCompaction) | Type | experimental | The lid's compaction budget: when a transcript is too long, and how much of it survives the fold. |
+| [`DefineAgentCompaction`](#DefineAgentCompaction) | Interface | experimental | The lid's compaction budget: one predicate that says when a transcript is too long, and how much of it survives the fold. |
 | [`DefineAgentConfig`](#DefineAgentConfig) | Interface | experimental | What `defineAgent` takes: the model, the tools and the instructions, plus the four optional guards that stop a run — `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff ladder, and `continueWhen`, the caller's rule for refusing an early finish. |
 | [`DefinedAgent`](#DefinedAgent) | Interface | experimental | What `defineAgent` returns. |
 | [`DefinedAgentCmd`](#DefinedAgentCmd) | Type | experimental | The Cmd union a defined agent's machine emits — one interpret cell per member. |
@@ -784,7 +784,7 @@ interface Conversation<R> {
    * brain turn — how much of the context window the transcript now fills.
    * `null` when that turn reported no usage, when a compaction fold has run
    * since (the pre-fold size describes a transcript that no longer exists), and
-   * at the start of the run. `compaction.afterContextTokens` reads it.
+   * at the start of the run. `compactWhen` reads it as `contextTokens`.
    */
   readonly contextTokens: number | null;
   /** Feedback answering empty model turns, in conversation order. */
@@ -813,7 +813,51 @@ function defineAgent<T extends AnyToolDef, D = never>(
 ### `DefineAgentCompaction`
 
 ```ts
-type DefineAgentCompaction = { [K in CompactionTriggerTag]: CompactionTriggers & Required<Pick<CompactionTriggers, K>> }[CompactionTriggerTag]
+interface DefineAgentCompaction {
+  /**
+   * `true` requests one fold, asked BEFORE the brain call about to fire, with
+   * five plain numbers the agent measures from the transcript that call would
+   * send.
+   */
+  readonly compactWhen: (
+    facts: {
+      /**
+       * `inputTokens + outputTokens` the provider reported for the most recent
+       * brain turn. `0` when that turn reported no usage, and after a fold until a
+       * brain turn reports again, so a reading drives at most one fold.
+       */
+      readonly contextTokens: number;
+      /**
+       * Decoded bytes of the image parts the tool results hold now. URLs count
+       * zero bytes, without fetching; files and text do not count.
+       */
+      readonly imageBytes: number;
+      /**
+       * How many image parts the tool results hold now, repeated images and URL
+       * images included. Recomputed from the surviving records after a fold.
+       */
+      readonly imageCount: number;
+      /**
+       * The most recent brain turn's provider-reported `inputTokens`, cached input
+       * included; output tokens and cumulative spend do not count. `0` exactly
+       * when `contextTokens` has no reading.
+       */
+      readonly inputTokens: number;
+      /** Turns the conversation holds now; a fold's summary counts as one. */
+      readonly turns: number;
+    },
+  ) => boolean;
+  /**
+   * How many of the NEWEST turns survive the fold intact, beside the summary.
+   * Everything older becomes the summary's one synthetic head turn. Omit → `0`:
+   * the whole transcript folds into the summary.
+   *
+   * A fold worth fewer than two turns is skipped by the agent itself — one turn
+   * replaced by one summary shrinks nothing — so a `keepTurns` within one of
+   * the turn count `compactWhen` waits for is a policy that never fires.
+   */
+  readonly keepTurns?: number;
+}
 ```
 
 <a id="DefineAgentConfig"></a>
@@ -828,20 +872,18 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * before the next brain call, so a long run's prompt stops growing instead of
    * climbing until the provider rejects it.
    *
-   * The knob is a THRESHOLD, not a policy function — see
-   * DefineAgentCompaction. `compaction` is what a run tolerates, and the
-   * summarize round-trip that enforces it is wiring, so the lid takes the
-   * former and supplies the latter from the `model` it already has.
+   * `compactWhen` is ONE predicate over a few plain facts the agent measures
+   * before each brain call — see DefineAgentCompaction. It says only WHEN to
+   * fold; the summarize round-trip that carries the fold out is wiring, so the
+   * lid supplies it from the `model` it already has.
    *
-   * `afterTurns: 20` folds once the conversation holds twenty turns.
-   * `afterContextTokens: 8_000` folds once the last brain turn's reported
-   * `inputTokens + outputTokens` reaches eight thousand; the number is yours,
-   * because tea knows no model's window size. `afterInputTokens` folds when
-   * provider-reported input (cached tokens included) strictly exceeds its limit.
-   * `afterImageBytes` folds above its held payload byte limit; `afterImageCount`
-   * folds at its held image count. Each works alone; configured triggers use OR.
-   * `keepTurns` is how many of the newest turns survive the fold intact.
-   * It is not a guard: nothing fails, and the run goes on.
+   * `compactWhen: (f) => f.turns >= 20` folds once the conversation holds
+   * twenty turns. `(f) => f.contextTokens >= 8_000` folds once the last brain
+   * turn's reported `inputTokens + outputTokens` reaches eight thousand; the
+   * number is yours, because tea knows no model's window size. Combine facts
+   * with `||` and `&&` as you like. `keepTurns` is how many of the newest turns
+   * survive the fold intact. It is not a guard: nothing fails, and the run goes
+   * on.
    *
    * Omit → NO compaction, exactly as before: the transcript grows for as long
    * as the model keeps asking for tools. Nothing is defaulted on your behalf —

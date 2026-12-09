@@ -301,7 +301,7 @@ export interface Conversation<R> {
    * brain turn — how much of the context window the transcript now fills.
    * `null` when that turn reported no usage, when a compaction fold has run
    * since (the pre-fold size describes a transcript that no longer exists), and
-   * at the start of the run. `compaction.afterContextTokens` reads it.
+   * at the start of the run. `compactWhen` reads it as `contextTokens`.
    */
   readonly contextTokens: number | null;
 }

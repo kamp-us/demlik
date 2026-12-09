@@ -79,7 +79,7 @@ function inertAgent() {
     model: scripted(),
     tools: [tick],
     instructions: "Tick, then finish.",
-    compaction: { afterTurns: 3, keepTurns: 0 },
+    compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 0 },
     continueWhen: (state) =>
       state.conversation?.turnCount === 1 ? "keep going" : null,
   });
@@ -123,7 +123,7 @@ function domainAgent(step: Step) {
     model: scripted(),
     tools: [tick],
     instructions: "Tick, then finish.",
-    compaction: { afterTurns: 3, keepTurns: 0 },
+    compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 0 },
     domain: { init: () => SEEN, step },
     continueWhen: (state) => (state.domain.nudges === 0 ? "keep going" : null),
   });

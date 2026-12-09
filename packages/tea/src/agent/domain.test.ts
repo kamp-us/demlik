@@ -215,7 +215,7 @@ function scriptedAgent(model: ReturnType<typeof stepper>["model"]) {
     tools: TOOLS,
     instructions: "Work the script.",
     domain: tally,
-    compaction: { afterTurns: 4, keepTurns: 0 },
+    compaction: { compactWhen: (f) => f.turns >= 4, keepTurns: 0 },
     continueWhen: (state) =>
       state.domain.nudges.length === 0
         ? `nudged after ${state.domain.turns} turns`
@@ -365,7 +365,7 @@ describe("an agent's domain slice", () => {
       tools: TOOLS,
       instructions: "Work the script.",
       domain: recording(log, ats),
-      compaction: { afterTurns: 4, keepTurns: 0 },
+      compaction: { compactWhen: (f) => f.turns >= 4, keepTurns: 0 },
       continueWhen: (state) =>
         state.domain.nudges.length === 0
           ? `nudged after ${state.domain.turns} turns`

@@ -120,12 +120,11 @@ token-triggered fold.
 The agent keeps two readings. `state.usage` is the run's running total, every
 turn's report summed. `conversation.contextTokens` is the last turn's
 `inputTokens + outputTokens`: the last brain turn's reported size. A token budget
-is a `stopWhen` over the first, and a size-based fold is
-`compaction.afterContextTokens` over the second. `afterInputTokens` instead
-reads only the latest brain turn's provider-reported input, cached tokens
-included, and fires strictly above its limit. It does not read cumulative spend
-or subtract cached tokens. Both token readings become unavailable after a fold
-or a brain turn without usage.
+is a `stopWhen` over the first, and a size-based fold is a `compaction.compactWhen`
+over the second, as `f.contextTokens`. `f.inputTokens` instead reads only the
+latest brain turn's provider-reported input, cached tokens included. It does not
+read cumulative spend or subtract cached tokens. Both token readings are `0`
+after a fold or a brain turn without usage.
 
 In the example's budgeted run, eleven brain turns went out and the eleventh took
 the total past 60k, so the run ended `cancelled` there, like any `stopWhen`.

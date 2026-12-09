@@ -391,20 +391,18 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * before the next brain call, so a long run's prompt stops growing instead of
    * climbing until the provider rejects it.
    *
-   * The knob is a THRESHOLD, not a policy function — see
-   * {@link DefineAgentCompaction}. `compaction` is what a run tolerates, and the
-   * summarize round-trip that enforces it is wiring, so the lid takes the
-   * former and supplies the latter from the `model` it already has.
+   * `compactWhen` is ONE predicate over a few plain facts the agent measures
+   * before each brain call — see {@link DefineAgentCompaction}. It says only WHEN to
+   * fold; the summarize round-trip that carries the fold out is wiring, so the
+   * lid supplies it from the `model` it already has.
    *
-   * `afterTurns: 20` folds once the conversation holds twenty turns.
-   * `afterContextTokens: 8_000` folds once the last brain turn's reported
-   * `inputTokens + outputTokens` reaches eight thousand; the number is yours,
-   * because tea knows no model's window size. `afterInputTokens` folds when
-   * provider-reported input (cached tokens included) strictly exceeds its limit.
-   * `afterImageBytes` folds above its held payload byte limit; `afterImageCount`
-   * folds at its held image count. Each works alone; configured triggers use OR.
-   * `keepTurns` is how many of the newest turns survive the fold intact.
-   * It is not a guard: nothing fails, and the run goes on.
+   * `compactWhen: (f) => f.turns >= 20` folds once the conversation holds
+   * twenty turns. `(f) => f.contextTokens >= 8_000` folds once the last brain
+   * turn's reported `inputTokens + outputTokens` reaches eight thousand; the
+   * number is yours, because tea knows no model's window size. Combine facts
+   * with `||` and `&&` as you like. `keepTurns` is how many of the newest turns
+   * survive the fold intact. It is not a guard: nothing fails, and the run goes
+   * on.
    *
    * Omit → NO compaction, exactly as before: the transcript grows for as long
    * as the model keeps asking for tools. Nothing is defaulted on your behalf —
@@ -432,70 +430,59 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
 }
 
 /**
- * The lid's compaction budget: when a transcript is too long, and how much of
- * it survives the fold. Turn count, last-turn context or input tokens, and
- * held image bytes or count are independent triggers: whichever is reached
- * first requests one fold. At least one trigger is required.
+ * The lid's compaction budget: one predicate that says when a transcript is too
+ * long, and how much of it survives the fold.
  *
- * All triggers read durable facts through pure projections, so replay re-decides
- * identically. Token readings come from the provider, with no clock, token
- * estimate or model window registry (ADR 0004).
+ * `compactWhen` reads five facts, which come from durable data
+ * through pure projections, so a replay re-decides identically. Keep it pure:
+ * no clock, no counter, no I/O, and no throwing. Token readings come from the
+ * provider, with no token estimate or model window registry (ADR 0004).
  *
- * This is deliberately a threshold rather than a policy function: a policy
- * function is a second place an agent would have to learn the conversation
- * shape, and `defineAgent` hides wiring, never state (ADR 0015).
+ * This is deliberately a predicate over facts rather than a policy function over
+ * the conversation: a policy function is a second place an agent would have to
+ * learn the conversation shape, and `defineAgent` hides wiring, never state
+ * (ADR 0015).
  */
-export type DefineAgentCompaction = {
-  [K in CompactionTriggerTag]: CompactionTriggers &
-    Required<Pick<CompactionTriggers, K>>;
-}[CompactionTriggerTag];
-
-type CompactionTriggerTag = Exclude<keyof CompactionTriggers, "keepTurns">;
-
-/** Independent thresholds and the retained tail of {@link DefineAgentCompaction}. */
-interface CompactionTriggers {
+export interface DefineAgentCompaction {
   /**
-   * Fold once the conversation holds at least this many turns, counted BEFORE
-   * the brain call about to fire. Must be at least `1`.
+   * `true` requests one fold, asked BEFORE the brain call about to fire, with
+   * five plain numbers the agent measures from the transcript that call would
+   * send.
    */
-  readonly afterTurns?: number;
-  /**
-   * Fold once the latest context size — `inputTokens + outputTokens` the
-   * provider reported for the most recent brain turn — reaches this many
-   * tokens, checked BEFORE the brain call about to fire (#332). The number is
-   * yours: tea keeps no per-model window registry.
-   *
-   * A turn that reported no usage never fires it, and a fold clears the
-   * reading, so one reading folds at most once: the next fold waits for a turn
-   * to report what the shrunk transcript costs. It needs a `model` whose turns
-   * carry `usage`; with one that never reports it, this trigger never fires.
-   */
-  readonly afterContextTokens?: number;
-  /**
-   * Fold when the latest brain turn's provider-reported `usage.inputTokens`
-   * strictly exceeds this number, including cached input. Output tokens and
-   * cumulative spend do not count. Missing usage and a fold clear the reading.
-   */
-  readonly afterInputTokens?: number;
-  /**
-   * Fold when held image payload bytes strictly exceed this number. Counts
-   * projected tool image parts: decoded base64 and byte views' byteLength.
-   * URLs contribute zero bytes, without fetching; files and text do not count.
-   */
-  readonly afterImageBytes?: number;
-  /**
-   * Fold when held projected tool image occurrences reach this number, including
-   * URL images and repeated images. Recomputed from surviving records after a fold.
-   */
-  readonly afterImageCount?: number;
+  readonly compactWhen: (facts: {
+    /** Turns the conversation holds now; a fold's summary counts as one. */
+    readonly turns: number;
+    /**
+     * `inputTokens + outputTokens` the provider reported for the most recent
+     * brain turn. `0` when that turn reported no usage, and after a fold until a
+     * brain turn reports again, so a reading drives at most one fold.
+     */
+    readonly contextTokens: number;
+    /**
+     * The most recent brain turn's provider-reported `inputTokens`, cached input
+     * included; output tokens and cumulative spend do not count. `0` exactly
+     * when `contextTokens` has no reading.
+     */
+    readonly inputTokens: number;
+    /**
+     * Decoded bytes of the image parts the tool results hold now. URLs count
+     * zero bytes, without fetching; files and text do not count.
+     */
+    readonly imageBytes: number;
+    /**
+     * How many image parts the tool results hold now, repeated images and URL
+     * images included. Recomputed from the surviving records after a fold.
+     */
+    readonly imageCount: number;
+  }) => boolean;
   /**
    * How many of the NEWEST turns survive the fold intact, beside the summary.
    * Everything older becomes the summary's one synthetic head turn. Omit → `0`:
    * the whole transcript folds into the summary.
    *
    * A fold worth fewer than two turns is skipped by the agent itself — one turn
-   * replaced by one summary shrinks nothing — so `keepTurns` within one of
-   * `afterTurns` is a policy that never fires.
+   * replaced by one summary shrinks nothing — so a `keepTurns` within one of
+   * the turn count `compactWhen` waits for is a policy that never fires.
    */
   readonly keepTurns?: number;
 }
@@ -875,13 +862,13 @@ const SUMMARIZE_INSTRUCTION =
   "summary as your message content and request no tools.";
 
 /**
- * The core `CompactionPolicy` the lid's threshold knob builds — the whole of the
- * translation from "how long a transcript I tolerate" to "how many of the oldest
+ * The core `CompactionPolicy` the lid's `compactWhen` knob builds — the whole of
+ * the translation from "when I tolerate no more" to "how many of the oldest
  * turns to fold now".
  *
  * `planCompaction` is PURE and reads held turns, fresh provider usage and
  * projected image payloads, so a replay re-decides identically (design D).
- * Below every threshold it returns `0` and the agent fires
+ * While `compactWhen` is false it returns `0` and the agent fires
  * the brain call it was going to fire, which is what makes an unconfigured — and
  * an under-budget — run byte for byte the run it was before.
  *
@@ -897,7 +884,7 @@ function compactionPolicyOf<R>(
   const keep = knob.keepTurns ?? 0;
   return {
     planCompaction: (conversation) =>
-      isCompactionDue(knob, compactionFactsOf(conversation, partsOf))
+      knob.compactWhen(compactionFactsOf(conversation, partsOf))
         ? Math.max(0, conversation.turns.length - keep)
         : 0,
     payloadOf: (conversation, folding): AgentPrompt<R> => ({
@@ -913,42 +900,8 @@ function compactionPolicyOf<R>(
   };
 }
 
-interface CompactionFacts {
-  readonly turns: number;
-  readonly contextTokens: number | null;
-  readonly inputTokens: number | null;
-  readonly imageBytes: number;
-  readonly imageCount: number;
-}
-
-const COMPACTION_TRIGGER_RULES = {
-  afterTurns: (facts, n) => facts.turns >= n,
-  afterContextTokens: (facts, n) =>
-    facts.contextTokens !== null && facts.contextTokens >= n,
-  afterInputTokens: (facts, n) =>
-    facts.inputTokens !== null && facts.inputTokens > n,
-  afterImageBytes: (facts, n) => facts.imageBytes > n,
-  afterImageCount: (facts, n) => facts.imageCount >= n,
-} satisfies Record<
-  CompactionTriggerTag,
-  (facts: CompactionFacts, threshold: number) => boolean
->;
-
-/** Enabled rows request one fold; the planner owns how many turns. PURE. */
-function isCompactionDue(
-  knob: DefineAgentCompaction,
-  facts: CompactionFacts,
-): boolean {
-  return (Object.keys(COMPACTION_TRIGGER_RULES) as CompactionTriggerTag[]).some(
-    (tag) => {
-      const threshold = knob[tag];
-      return (
-        threshold !== undefined &&
-        COMPACTION_TRIGGER_RULES[tag](facts, threshold)
-      );
-    },
-  );
-}
+/** The facts `compactWhen` reads, named where the planner builds them. */
+type CompactionFacts = Parameters<DefineAgentCompaction["compactWhen"]>[0];
 
 /** Read only live prompt parts and usage fresh since the last fold. PURE. */
 function compactionFactsOf<R>(
@@ -960,11 +913,11 @@ function compactionFactsOf<R>(
   );
   return {
     turns: conversation.turns.length,
-    contextTokens: conversation.contextTokens,
+    contextTokens: conversation.contextTokens ?? 0,
     inputTokens:
       conversation.contextTokens === null
-        ? null
-        : (conversation.turns.at(-1)?.usage?.inputTokens ?? null),
+        ? 0
+        : (conversation.turns.at(-1)?.usage?.inputTokens ?? 0),
     ...imageUsageOf(parts),
   };
 }

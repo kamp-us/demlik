@@ -341,7 +341,7 @@ describe("compaction folds images and files to placeholders (#330)", () => {
       model,
       tools: [screenshot],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
     }).run(INPUT, { ctx: page() });
 
     expect(final.run.phase).toBe("done");

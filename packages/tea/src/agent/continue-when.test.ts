@@ -283,7 +283,7 @@ describe("continueWhen", () => {
       },
       tools: [tick],
       instructions: "Tick.",
-      compaction: { afterTurns: 4, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 4, keepTurns: 1 },
       continueWhen: (state) => {
         const c = state.conversation;
         return c?.toolRecords.length

@@ -153,8 +153,9 @@ the provider reported for each call. The tutorial's Anthropic adapter
 [maps them](../tutorial/build-a-durable-agent.md#give-the-agent-a-brain).
 
 Write the budget as a `stopWhen` over `state.usage`, the run's running total.
-Set `compaction.afterContextTokens` to fold the oldest turns into a summary once
-the last call's size reaches it, and `keepTurns` to how many of the newest turns
+Set `compaction.compactWhen` to a predicate that is true once the transcript is
+too big: `(f) => f.contextTokens >= 8_000` folds the oldest turns into a summary
+once the last call's size reaches 8k. `keepTurns` is how many of the newest turns
 to keep as they are.
 
 ```ts
@@ -162,7 +163,7 @@ const budgeted = defineAgent({
   model: modelReporting(),
   tools: [tick],
   instructions: "You tick.",
-  compaction: { afterContextTokens: 8_000, keepTurns: 1 },
+  compaction: { compactWhen: (f) => f.contextTokens >= 8_000, keepTurns: 1 },
   stopWhen: ({ usage }) => usage.inputTokens + usage.outputTokens >= 60_000,
 });
 ```
@@ -177,11 +178,19 @@ Set the budget below your real limit by one turn's worth: the run spent 68k
 against a 60k budget. When the run ends, read what it spent off `state.usage`,
 or off `status(state).usage` when `status(state).kind === "done"`.
 
-Each threshold works independently; combinations use OR, so whichever is
-reached first requests one fold. `afterTurns` and `afterContextTokens` fire at
-or above their limits. `afterInputTokens` fires strictly above the latest brain
-turn's provider-reported input tokens, including cached input, without counting
-output tokens or cumulative spend.
+`compactWhen` reads five plain numbers, measured before each brain call:
+
+| Fact | What it is |
+|---|---|
+| `turns` | Turns the conversation holds now. A fold's summary counts as one. |
+| `contextTokens` | The latest brain turn's provider-reported `inputTokens + outputTokens`. |
+| `inputTokens` | The latest brain turn's provider-reported input, cached tokens included. Output and cumulative spend do not count. |
+| `imageBytes` | Decoded bytes of the images the tool results hold now. |
+| `imageCount` | How many images the tool results hold now, repeats and URL images included. |
+
+Combine them with `||` and `&&`; the comparisons are yours. Keep the predicate
+pure, because a replay asks it again. The two token facts are `0` after a fold
+and after a brain turn that reported no usage, so one reading folds at most once.
 
 For image tools that report no token usage, pass this image-only budget as
 `defineAgent`'s `compaction` beside your model and image-producing tools:
@@ -190,20 +199,18 @@ For image tools that report no token usage, pass this image-only budget as
 import type { DefineAgentCompaction } from "@demlik/tea/agent";
 
 const imageBudget = {
-  afterImageBytes: 4_000_000,
-  afterImageCount: 8,
+  compactWhen: (f) => f.imageBytes > 4_000_000 || f.imageCount >= 8,
   keepTurns: 1,
 } satisfies DefineAgentCompaction;
 ```
 
-`afterImageBytes` fires strictly above the decoded held image payload bytes;
-`afterImageCount` fires at or above the held image-part count. Only tool content
-projections count, including repeated images. URL images count as one image and
-zero held bytes, without fetching. Files and text do not count. This recipe
-needs no token usage. See the [compaction reference](../reference/agent.md#DefineAgentCompaction)
-for the complete contract.
+Only tool content projections count, including repeated images. URL images
+count as one image and zero held bytes, without fetching. Files and text do not
+count. This recipe needs no token usage. See the
+[compaction reference](../reference/agent.md#DefineAgentCompaction) for the
+complete contract.
 
-To fold by turn count instead, set `compaction: { afterTurns: 20 }`.
+To fold by turn count instead, set `compaction: { compactWhen: (f) => f.turns >= 20 }`.
 A fold of fewer than two turns is skipped. The images in the kept turns can
 still exceed a provider limit, and a failed summary proceeds with the existing
 transcript.
