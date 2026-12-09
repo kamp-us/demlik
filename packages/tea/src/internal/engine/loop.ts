@@ -68,7 +68,6 @@ import type {
   OnError,
   RuntimeErrorContext,
   RuntimeErrorPhase,
-  SaveBoundary,
   Store,
 } from "../../runtime-types";
 import {
@@ -1371,13 +1370,12 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     cmds: readonly C[],
     // The State is the store's own (a restored boot): nothing to write.
     saved = false,
-    boundary: SaveBoundary = { _tag: "step", cmds },
   ): Promise<void> {
     state = next;
     saveStatus = { _tag: saved ? "saved" : "pending" };
     if (store && gate !== "abandoned" && !saved) {
       try {
-        await store.save(next, msg, boundary);
+        await store.save(next, msg);
         persisted = next;
         saveStatus = { _tag: "saved" };
       } catch (error) {
@@ -1497,7 +1495,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       undefined,
       started,
       wake && Object.is(initial, loaded),
-      { _tag: "init", cmds: started },
     );
   }
 
@@ -1706,7 +1703,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       bootError === null
     ) {
       try {
-        await store.save(state, undefined, { _tag: "stop" });
+        await store.save(state);
       } catch (error) {
         report(error, "stop-save");
       }

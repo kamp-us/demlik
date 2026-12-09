@@ -639,42 +639,12 @@ export function definePort<T>(name: string): Port<T> {
  * A store that keeps only the State can ignore it. The boot save and the final
  * flush at `stop()` carry no Msg, and a transition that folds to `null` is not
  * saved at all.
- *
- * The third argument, {@link SaveBoundary}, says which boundary the save is:
- * the State `init` produced and the Cmds it starts, an applied Msg's
- * transition and its Cmds, or the flush at `stop()`. A recording store keeps
- * the evidence it carries; others ignore it.
  */
 export interface Store<S> {
   load(): Promise<unknown>;
-  save(state: S, msg?: unknown, boundary?: SaveBoundary): Promise<void>;
+  save(state: S, msg?: unknown): Promise<void>;
   migrate(raw: unknown): Migrated<S>;
 }
-
-/**
- * Which boundary a {@link Store.save} records. `init` is the State `init`
- * produced at boot, with the Cmds the engine starts for it (`[]` when it
- * starts none). `step` is an applied Msg's transition, with the Cmds it
- * starts. `stop` is the final flush.
- *
- * An `init` boundary may carry `skipped`: how many transitions the run applied
- * before this State, when the State is a moved anchor rather than the State a
- * boot produced. `writeTrace` passes a windowed trace's `Trace.skipped` here.
- * The engine never sets it. A store that numbers its frames stores a moved
- * anchor at sequence `skipped + 1` of an empty log, so each later step keeps
- * the number the live run gave it, and refuses a `skipped` that is negative,
- * not an integer, or given to a log that already has frames. Absent and `0`
- * both mean the State is the run's own boot. A store that does not number its
- * frames ignores it.
- */
-export type SaveBoundary =
-  | {
-      readonly _tag: "init";
-      readonly cmds: readonly unknown[];
-      readonly skipped?: number;
-    }
-  | { readonly _tag: "step"; readonly cmds: readonly unknown[] }
-  | { readonly _tag: "stop" };
 
 /**
  * What `Store.migrate` answers: the parsed `S`, `null` when nothing was saved,
