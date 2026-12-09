@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { applyHandPlan } from "../src/move/apply.js";
 import { moduleLiterals, relativeSpecifierOf } from "../src/move/specifier.js";
 import { readWorkspace } from "../src/move/workspace.js";
-import { gitIn, repo } from "./helpers.js";
+import { gitIn, lockfileOnly, repo } from "./helpers.js";
 
 const TSC = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
@@ -55,7 +55,7 @@ function workspace(
     ),
     ...files,
   });
-  pnpm(root, "install", "--lockfile-only");
+  lockfileOnly(root);
   gitIn(root, "add", "-A");
   gitIn(root, "commit", "-q", "-m", "lockfile");
   return root;
@@ -716,7 +716,7 @@ describe("a workspace member at packages/test or packages/tests", () => {
         'import { one } from "../../a/src/one.js";\n\nexport const t = one;\n',
       [`packages/${dir}/src/leaves.ts`]: "export const leaves = 3;\n",
     });
-    pnpm(root, "install", "--lockfile-only");
+    lockfileOnly(root);
     gitIn(root, "add", "-A");
     gitIn(root, "commit", "-q", "-m", "lockfile");
 
@@ -766,7 +766,7 @@ describe("a workspace member at packages/test or packages/tests", () => {
       "packages/test/src/uses.ts":
         'import { one } from "@fixture/a/one";\n\nexport const t = one;\n',
     });
-    pnpm(root, "install", "--lockfile-only");
+    lockfileOnly(root);
     gitIn(root, "add", "-A");
     gitIn(root, "commit", "-q", "-m", "lockfile");
 

@@ -308,7 +308,9 @@ describe("machine integration", () => {
 // are unique strings (ids are the strings), so each settle addresses a real
 // distinct item. The model interleaves OK and error settles arbitrarily.
 
-describe("fan-out invariants (property)", () => {
+// A property suite of 1,000 runs per test: well inside the 5s default alone, and past it when the
+// whole workspace shares the CPU, so it takes its budget on its `describe` (#575).
+describe("fan-out invariants (property)", { timeout: 60_000 }, () => {
   const uniqueItems = fc
     .uniqueArray(fc.string({ minLength: 1, maxLength: 8 }), {
       minLength: 1,

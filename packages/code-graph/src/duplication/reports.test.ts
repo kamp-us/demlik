@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCheapProject } from "../extract/project.js";
 import { nodeField } from "../syntax/file.js";
+import { cliArgs } from "../test-cli/args.js";
 import {
   BRANCH_FILES,
   BUILDER_FILES,
@@ -20,7 +21,6 @@ import { argumentValues } from "./values.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 const roots: string[] = [];
 
 function fixture(files: Readonly<Record<string, string>>): string {
@@ -34,7 +34,7 @@ function fixture(files: Readonly<Record<string, string>>): string {
 }
 
 function run(root: string, ...flags: string[]) {
-  return spawnSync(process.execPath, ["--import", "tsx", CLI, root, ...flags], {
+  return spawnSync(process.execPath, cliArgs(root, ...flags), {
     cwd: PACKAGE_DIR,
     encoding: "utf8",
     timeout: 20_000,

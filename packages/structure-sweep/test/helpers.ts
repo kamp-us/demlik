@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type {
   JevChoiceAnswer,
   JevOk,
@@ -121,4 +128,49 @@ export function stubJev<Q extends JevQuestionMap>(
     };
   };
   return Object.assign(client, { asked });
+}
+
+const INPUTS = new Set([
+  "package.json",
+  "pnpm-workspace.yaml",
+  ".npmrc",
+  "pnpm-lock.yaml",
+]);
+const lockfiles = new Map<string, string>();
+
+/** What `pnpm install --lockfile-only` reads in `root`: every manifest, workspace file and rc, by path. */
+function lockfileInputs(root: string): string {
+  const found: [string, string][] = [];
+  for (const entry of readdirSync(root, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    const path = join(entry.parentPath, entry.name);
+    const parts = path.slice(root.length + 1).split("/");
+    if (!entry.isFile() || !INPUTS.has(basename(path))) continue;
+    if (parts.includes("node_modules") || parts.includes(".git")) continue;
+    found.push([parts.join("/"), readFileSync(path, "utf8")]);
+  }
+  return JSON.stringify(found.sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * `pnpm install --lockfile-only` in `root`, once per set of manifests in this process. The
+ * lockfile pnpm writes follows from the workspace's manifests alone, and a test file builds the
+ * same few workspaces again and again, so a workspace whose manifests were seen before is handed
+ * the lockfile pnpm wrote the first time instead of starting pnpm (~0.7s) for it.
+ */
+export function lockfileOnly(root: string): void {
+  const key = lockfileInputs(root);
+  const file = join(root, "pnpm-lock.yaml");
+  const known = lockfiles.get(key);
+  if (known !== undefined) {
+    writeFileSync(file, known);
+    return;
+  }
+  execFileSync("pnpm", ["install", "--lockfile-only"], {
+    cwd: root,
+    stdio: "pipe",
+  });
+  if (existsSync(file)) lockfiles.set(key, readFileSync(file, "utf8"));
 }

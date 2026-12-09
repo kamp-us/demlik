@@ -731,12 +731,14 @@ export async function collectReferenceStrays(
 /**
  * Write every generated page to disk (creates directories as needed), then
  * remove whatever else `root` holds: the directory is the generator's output and
- * nothing more.
+ * nothing more. `rendered` is a doc set already generated, so a caller that holds
+ * one does not run typedoc again.
  */
 export async function writeReferenceDocs(
   root: string = REFERENCE_DIR,
+  rendered?: ReadonlyMap<string, string>,
 ): Promise<void> {
-  const docs = await generateReferenceDocs();
+  const docs = rendered ?? (await generateReferenceDocs());
   await mkdir(root, { recursive: true });
   for (const [rel, content] of docs) {
     const target = join(root, rel);
@@ -760,13 +762,16 @@ export async function defaultReadOnDisk(path: string): Promise<string | null> {
 /**
  * The drift guard: regenerate in-memory and diff against disk. Returns the
  * sorted list of relative paths whose committed content differs from freshly
- * generated content — empty means the committed docs are in sync.
+ * generated content — empty means the committed docs are in sync. `rendered` is
+ * a doc set already generated, so a caller that holds one does not run typedoc
+ * again.
  */
 export async function collectReferenceDrift(
   root: string = REFERENCE_DIR,
   readOnDisk: (path: string) => Promise<string | null> = defaultReadOnDisk,
+  rendered?: ReadonlyMap<string, string>,
 ): Promise<string[]> {
-  const docs = await generateReferenceDocs();
+  const docs = rendered ?? (await generateReferenceDocs());
   const drifted: string[] = [];
   for (const [rel, content] of docs) {
     const onDisk = await readOnDisk(join(root, rel));

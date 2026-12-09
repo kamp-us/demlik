@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { cliArgs } from "../../test-cli/args.js";
 import { boundaryRepo } from "../../test-helpers/boundary-repo.js";
 import {
   entryLines,
@@ -21,7 +22,6 @@ import type { DeployableCensus } from "./census.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 const API = "services/api/src";
 const MAIN = `${API}/main.ts`;
@@ -118,7 +118,7 @@ describe(
       try {
         const stdout = execFileSync(
           process.execPath,
-          ["--import", "tsx", CLI, fs.realpathSync(repo.root), "--cross-runtime", "--json"],
+          cliArgs(fs.realpathSync(repo.root), "--cross-runtime", "--json"),
           {
             cwd: PACKAGE_DIR,
             encoding: "utf8",

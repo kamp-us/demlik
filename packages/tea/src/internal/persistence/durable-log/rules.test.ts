@@ -28,7 +28,9 @@ function checkPure<P, O, R>(verb: (p: P, op: O) => R, p: P, op: O): R {
   return first;
 }
 
-describe("durable-log recovery properties", { timeout: 30_000 }, () => {
+// A property over 200 generated runs: about 4s alone, and past 30s when the whole workspace
+// shares the CPU.
+describe("durable-log recovery properties", { timeout: 120_000 }, () => {
   test("purity, whole projection replay, and cold cache equals incremental cache after every generated action", async () => {
     const decide = operations.decide;
     const fold = projection.fold;
@@ -409,10 +411,14 @@ async function projectionAfter(n: number) {
 }
 
 // A wake replays the messages since the last checkpoint (ADR 0049), so the cadence bounds them.
-test("the projection is bounded by unfinished work and the messages since the last checkpoint", async () => {
-  const small = JSON.stringify(await projectionAfter(16)).length;
-  const large = JSON.stringify(await projectionAfter(16_000)).length;
-  expect(large).toBeLessThan(small + 64);
+// It commits 16,000 messages: about 4s alone, and past the 5s default when the workspace shares
+// the CPU, so its suite takes the budget on its `describe` (#575).
+describe("the projection's size", { timeout: 120_000 }, () => {
+  test("is bounded by unfinished work and the messages since the last checkpoint", async () => {
+    const small = JSON.stringify(await projectionAfter(16)).length;
+    const large = JSON.stringify(await projectionAfter(16_000)).length;
+    expect(large).toBeLessThan(small + 64);
+  });
 });
 
 const frame = (seq: number, record: unknown, snapshot: unknown = null) =>

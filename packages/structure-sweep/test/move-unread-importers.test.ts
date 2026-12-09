@@ -1,10 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyHandPlan, applyManifest } from "../src/move/apply.js";
 import type { Manifest } from "../src/move/manifest.js";
-import { commit, gitIn, repo, write } from "./helpers.js";
+import { commit, gitIn, lockfileOnly, repo, write } from "./helpers.js";
 
 const TSCONFIG = JSON.stringify({
   compilerOptions: {
@@ -36,10 +35,7 @@ function workspace(files: Readonly<Record<string, string>>) {
     ),
     ...files,
   });
-  execFileSync("pnpm", ["install", "--lockfile-only"], {
-    cwd: root,
-    stdio: "pipe",
-  });
+  lockfileOnly(root);
   commit(root, "lockfile");
   return root;
 }

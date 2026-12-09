@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cliArgs } from "../test-cli/args.js";
 import { API_LEDGER_FILENAME } from "./ledger/names.js";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 // A workspace of the layout npm and yarn install: every dependency in the root `node_modules`, and
 // no package with a `node_modules` of its own. Everything runs through the real CLI.
@@ -84,11 +84,11 @@ function commitAll(message: string): string {
 // The temp folder of the run lives under `tmp`, so a leftover one shows there. A warning prints on
 // a run that exits 0, so stderr is read whatever the exit.
 const cli = (dir: string, ...args: string[]) => {
-  const run = spawnSync(
-    process.execPath,
-    ["--import", "tsx", CLI, path.join(top, dir), "--api", mapFile, ...args],
-    { cwd: PACKAGE_DIR, encoding: "utf8", env: { ...process.env, TMPDIR: tmp } },
-  );
+  const run = spawnSync(process.execPath, cliArgs(path.join(top, dir), "--api", mapFile, ...args), {
+    cwd: PACKAGE_DIR,
+    encoding: "utf8",
+    env: { ...process.env, TMPDIR: tmp },
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 };
 
