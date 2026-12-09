@@ -2,8 +2,7 @@
  * @demlik/tea/agent — `defineAgent`, the convenience layer over `createAgent`.
  *
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
- * defaults the single-stage wiring (`stages`, `turnOf`, `schemas`), derives the
- * tool handlers from `toolRouter`, renders the prompt off the Model, and absorbs
+ * stores the input on the Model, derives the tool handlers from `toolRouter`, renders the prompt off the Model, and absorbs
  * the drive loop through `driveToDone`. It hides wiring, never state (ADR
  * 0015): the Model it runs is the same `AgentState` a hand-wired `createAgent`
  * produces, under the same keys, and `machine(input)` is the way down to the
@@ -64,7 +63,6 @@ import {
   type AgentState,
   type AgentStateOf,
   type AgentTurn,
-  agentTurnSchema,
   type Conversation,
   type DomainRequired,
   isStreamingModel,
@@ -134,15 +132,8 @@ export interface AgentPrompt<R> {
   readonly conversation: Conversation<R>;
 }
 
-/** The one purpose a `defineAgent` agent runs. */
-export type LidPurpose = "act";
-type LidOutputs = { readonly [K in LidPurpose]: AgentTurn };
-
 /** The Model a defined agent runs — a hand-wired `createAgent`'s, key for key. */
 export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
-  string,
-  LidPurpose,
-  LidOutputs,
   ToolResult<T>,
   D
 >;
@@ -165,14 +156,14 @@ export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
 export type DefinedAgentResolvedState<T extends AnyToolDef, D = never> = Omit<
   DefinedAgentState<T, D>,
   "run"
-> & { readonly run: EndedRun<string> };
+> & { readonly run: EndedRun };
 
 /** The ctx the tools' handlers read, intersected — what `run` asks for. */
 export type DefinedAgentCtx<T extends AnyToolDef> = ToolsCtx<T>;
 
 /** The Msg union a defined agent's machine folds. */
 export type DefinedAgentMsg<T extends AnyToolDef> =
-  | AgentMachineMsg<LidPurpose, LidOutputs, ToolResult<T>>
+  | AgentMachineMsg<ToolResult<T>>
   | WiredToolMsg<T>;
 
 /**
@@ -186,11 +177,7 @@ export type DefinedAgentMsg<T extends AnyToolDef> =
  * it is why `with` may wrap `compact_run` on a compacting agent and gets
  * `overlaid`'s "this machine has none of that cell" throw on one without.
  */
-export type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<
-  LidPurpose,
-  ToolCmd<T>,
-  true
->;
+export type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>, true>;
 
 /**
  * The interpret table of the machine `defineAgent` wired: one cell per
@@ -357,9 +344,9 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    */
   readonly stopWhen?: (state: DefinedAgentState<T, D>) => boolean;
   /**
-   * Consulted when a turn asks for no tools. `null` lets the stage retire;
+   * Consulted when a turn asks for no tools. `null` lets the run finish;
    * a string keeps it running and is read next turn as a user message.
-   * Omit → the stage retires on its first turn without tools.
+   * Omit → the run finishes on its first turn without tools.
    *
    * It must be PURE and total over the state it is handed — the reducer calls
    * it, so a replay of the same Msg log calls it with the same state and must
@@ -749,13 +736,12 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
 /**
  * Define an agent from a model, the tools it may call and its instructions, and
  * get back `run(input)` — a promise of the finished state — plus `machine(input)`
- * for driving the same run yourself, which is the entry point a newcomer picks,
- * `createAgent` being the layer underneath that you drop to only to walk a stage
- * pipeline of your own.
+ * for driving the same run yourself. A pipeline is several agents run one after
+ * another, each one's answer the next one's input.
  *
  * Add `maxTurns`, `deadlineMs`, `maxElapsedMs` or `stopWhen` to bound the run;
- * all four are described on `DefineAgentConfig`. The run's `input` is its single stage, so it is durable
- * beside `instructions`, and the prompt is rendered from those two and the
+ * all four are described on `DefineAgentConfig`. The run's `input` is kept on
+ * the Model, so it is durable beside `instructions`, and the prompt is rendered from those two and the
  * conversation on every model call.
  *
  * One unusual requirement does not cost you the lid: `.with({ interpret })`
@@ -821,9 +807,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
     // the two `createAgent` calls are provably the same agent apart from the
     // compaction discriminant.
     const fields: LidCoreFields<T, D> = {
-      stages: [input],
-      turnOf: () => "act" as const,
-      schemas: { act: agentTurnSchema },
+      input,
       model: brain,
       instructions: config.instructions,
       payloadOf: promptOf,
@@ -869,15 +853,9 @@ function definedAgent<T extends AnyToolDef, D = never>(
           // superset type, and it holds no `compact_run` cell — the Cmd it would
           // serve never fires, and `overlaid` reads the table's own keys, so an
           // overlay naming that cell still gets the "has none" throw.
-          (createAgent<
-            string,
-            LidPurpose,
-            LidOutputs,
-            ToolResult<T>,
-            ToolCmd<T>,
-            AgentMessage,
-            D
-          >(core).toMachine<DefinedAgentCtx<T>, T>({
+          (createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>(
+            core,
+          ).toMachine<DefinedAgentCtx<T>, T>({
             tools,
           }) as unknown as DefinedAgentWired<T, D>)
         : compactingMachine(
@@ -917,7 +895,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       events:
         onEvent === undefined
           ? undefined
-          : agentEvents<string, LidPurpose, LidOutputs, ToolResult<T>, T>({
+          : agentEvents<ToolResult<T>, T>({
               tools,
             }),
     } as unknown as RunOptionsOf<T, D>);
@@ -1054,9 +1032,6 @@ function contained<E>(what: string, listener: (event: E) => void) {
  * and provably differ in that field alone.
  */
 type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
-  string,
-  LidPurpose,
-  LidOutputs,
   ToolResult<T>,
   ToolCmd<T>,
   AgentMessage,
@@ -1086,15 +1061,7 @@ function compactingMachine<T extends AnyToolDef, D = never>(
   media: DefineAgentConfig<T, D>["media"],
   clock: () => number,
 ): DefinedAgentWired<T, D> {
-  const agent = createAgent<
-    string,
-    LidPurpose,
-    LidOutputs,
-    ToolResult<T>,
-    ToolCmd<T>,
-    AgentMessage,
-    D
-  >({
+  const agent = createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>({
     ...core,
     compaction: compactionPolicyOf<ToolResult<T>>(knob, tools.partsOf, media),
   });
@@ -1312,11 +1279,11 @@ function summarizeWith(
 
 /** `payloadOf`: the prompt is the durable state, nothing else. PURE. */
 function promptOf<R>(
-  stage: string | undefined,
   conversation: Conversation<R>,
   instructions: string | null,
+  input: string | null,
 ): AgentPrompt<R> {
-  return { instructions, input: stage ?? null, conversation };
+  return { instructions, input, conversation };
 }
 
 /**
@@ -1327,8 +1294,8 @@ function promptOf<R>(
 function messagesOf(
   partsOf: ToolPartsOf,
   media: DefineAgentConfig<AnyToolDef>["media"],
-): MessageLoader<LidPurpose, AgentMessage> {
-  return async (call: LlmCall<LidPurpose>) =>
+): MessageLoader<"act", AgentMessage> {
+  return async (call: LlmCall<"act">) =>
     renderPrompt(call.payload as AgentPrompt<unknown>, partsOf, media);
 }
 
@@ -1474,7 +1441,7 @@ function noHost<T extends AnyToolDef>(): DefinedAgentRunOptions<T> {
 function forwardEvents<T extends AnyToolDef, D = never>(
   handle: BootingRuntime<
     DefinedAgentState<T, D>,
-    AgentMachineMsg<LidPurpose, LidOutputs, ToolResult<T>> | WiredToolMsg<T>,
+    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
     DefinedAgentEvent<T>
   >,
   onEvent: (event: DefinedAgentEvent<T>) => void,
@@ -1511,7 +1478,7 @@ function forwardEvents<T extends AnyToolDef, D = never>(
 function forwardLadderErrors<T extends AnyToolDef, D = never>(
   handle: BootingRuntime<
     DefinedAgentState<T, D>,
-    AgentMachineMsg<LidPurpose, LidOutputs, ToolResult<T>> | WiredToolMsg<T>,
+    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
     DefinedAgentEvent<T>
   >,
   router: ToolRouter<T>,
@@ -1656,6 +1623,6 @@ function ended<T extends AnyToolDef, D = never>(
 }
 
 /** The drive's failure predicate — either failure channel, via `status`. PURE. */
-function isFailed(s: AgentState<string, LidPurpose, LidOutputs, unknown>) {
+function isFailed(s: AgentState<unknown>) {
   return status(s).kind === "failed";
 }

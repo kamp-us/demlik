@@ -1,15 +1,14 @@
 /**
  * @packageDocumentation
  * @demlik/tea/agent — THE headline Level-3 machine: a durable, crash-recoverable
- * AI agent that runs an ordered stage pipeline, and inside the agentic stage
- * drives the classic loop `llm → tools → fold → llm` until the model stops
- * asking for tools.
+ * AI agent that drives the classic loop `llm → tools → fold → llm` until the
+ * model stops asking for tools.
  *
  * This generalizes a production audit agent: the domain specifics are stripped,
  * and what remains — the loop, the durability, the boot-reconcile crash
  * recovery, the serial-vs-fanned tool dispatch — is yours. The consumer
  * supplies the only things that are genuinely domain: the tools, the prompts
- * (via the llm-call message loader), the schemas, and the model. `createAgent(config)` returns the uniform handle contract every
+ * (via the llm-call message loader), and the model. `createAgent(config)` returns the uniform handle contract every
  * composition exposes (`init` / verbs returning `readonly [State, Cmd[]]` /
  * `subs`) AND a ready-to-`run` `defineMachine` (`toMachine`) — THE one wired
  * path. (`brainInterpret` and `brain` are the pieces a consumer wiring the
@@ -17,11 +16,10 @@
  *
  * ## The composition (three siblings wired into ONE machine)
  *
- *   - `../monitored-run` — the OUTER pipeline + lifecycle + safety watchdog.
- *     The agent's stages (`plan → act → report`, say) are its stages; the
- *     position survives eviction, the no-progress deadline auto-fails a wedged
- *     run, and `boot` resumes mid-pipeline. The agent slice OWNS this slice and
- *     delegates `start` / `advance` / `progress` / `onDeadline` / `boot` to it.
+ *   - `../monitored-run` — the lifecycle + safety watchdog. The no-progress
+ *     deadline auto-fails a wedged run, and `boot` re-arms it on a cold wake.
+ *     The agent slice OWNS this slice and delegates `start` / `finish` /
+ *     `progress` / `onDeadline` / `boot` to it.
  *   - `../llm-call` — every brain call. One
  *     `LlmCall` per turn, structured-output parsed, retry composed in. The agent
  *     delegates the resilient slice + verbs, and owns the one Promise handler
@@ -39,11 +37,9 @@
  *
  * ## The flow loop, as TEA
  *
- *   1. `start` enters the pipeline; the consumer wires the per-stage outstanding
- *      effect (often a `call_llm` for the agentic stage) off the current stage.
+ *   1. `start` seeds a fresh conversation and fires the first brain call.
  *   2. `turn(msg)` folds one model turn:
- *        - no tool calls → the loop is done for this stage → `advance` the
- *          pipeline (next stage, or finish to `done`).
+ *        - no tool calls → the loop is done → `finish` the run to `done`.
  *        - tool calls → `scatter` them across fan-out (≤ concurrency in flight),
  *          emitting the per-tool effect Cmds. The conversation records the model
  *          turn; `awaiting` flips to `tools`.
@@ -77,17 +73,14 @@
  *
  * ## Typical wiring
  *
- *   // Type params: <Stage, Purpose, Outputs, Result, ToolCmd, Msg>. `ToolCmd`
+ *   // Type params: <Result, ToolCmd, Msg>. `ToolCmd`
  *   // is the discriminated Cmd `toolOf` returns — keep it precise (not the open
  *   // `Cmd`) so the wired machine's interpret merge type-checks per key.
  *   type RunTool = { readonly _tag: "run_tool" } & ToolCall;
- *   const agent = createAgent<Stage, Purpose, Outputs, Result, RunTool, Msg>({
- *     stages: ["plan", "act", "report"],
+ *   const agent = createAgent<Result, RunTool, Msg>({
  *     // The brain: a plain `async (messages) => turn` (the common path), or the
  *     // `(id) => Llm` factory when the model binds the schema itself.
  *     model: async (messages) => client.chat(messages),
- *     schemas: { plan: planSchema, act: turnSchema, report: reportSchema },
- *     turnOf: (stage) => stageToPurpose[stage],   // which brain call a stage runs
  *     toolOf: (call): RunTool => ({ _tag: "run_tool", ...call }),
  *     toolConcurrency: 1,                          // launched per transition
  *     deadlineMs: 10 * 60_000,
@@ -138,7 +131,6 @@ import {
   type CompactionPurpose,
 } from "./compaction";
 import {
-  currentStage,
   dedupeByCallId,
   foldSummary,
   freshConversation,
@@ -182,6 +174,7 @@ import {
   type AgentState,
   type AgentStateOf,
   type AgentTurn,
+  agentTurnSchema,
   type Conversation,
   type DomainRequired,
   MissingAgentDomainError,
@@ -208,8 +201,8 @@ export * from "./types";
 // ===========================================================================
 
 /**
- * Assemble an agent from `config` — the model, the stages it walks, and how a
- * tool call is turned into a command — and get back its `init`, verbs and `subs`
+ * Assemble an agent from `config` — the model and how a tool call is turned
+ * into a command — and get back its `init`, verbs and `subs`
  * plus a `toMachine()` that wires all of it into one machine you hand to `run`,
  * which is the layer to reach for only once `defineAgent` cannot express the run
  * you want — a newcomer starts there, not here.
@@ -227,58 +220,33 @@ export * from "./types";
  * `Cfg`-inference scheme would silently fall back to OFF at every
  * explicit-type-arg call site).
  */
-export function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
+export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
+  config: AgentConfigCore<R, TC, Msg, D> &
     DomainRequired<D, R> & {
       readonly compaction: CompactionPolicy<R, Msg>;
     },
-): AgentKnob<Stage, P, O, R, TC, true, D>;
-export function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> &
+): AgentKnob<R, TC, true, D>;
+export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
+  config: AgentConfigCore<R, TC, Msg, D> &
     DomainRequired<D, R> & {
       readonly compaction?: never;
     },
-): AgentKnob<Stage, P, O, R, TC, false, D>;
-export function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfig<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R>,
-): AgentKnob<Stage, P, O, R, TC, boolean, D> {
+): AgentKnob<R, TC, false, D>;
+export function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
+  config: AgentConfig<R, TC, Msg, D> & DomainRequired<D, R>,
+): AgentKnob<R, TC, boolean, D> {
   const rng = config.rng ?? Math.random;
   // ---- The three composed sub-knobs --------------------------------------
 
-  const run = createMonitoredRun<Stage>({
-    ...(config.stages !== undefined ? { stages: config.stages } : {}),
+  const run = createMonitoredRun({
     ...(config.deadlineMs !== undefined
       ? { deadlineMs: config.deadlineMs }
       : {}),
   });
 
-  const llm = createLlmCall<P, O>(
+  const llm = createLlmCall<"act", { readonly act: AgentTurn }>(
     {
-      schemas: config.schemas,
+      schemas: { act: agentTurnSchema },
       ...(config.retry !== undefined ? { retry: config.retry } : {}),
     },
     rng,
@@ -286,7 +254,7 @@ export function createAgent<
   // The one handler that invokes the model: the config's two ports around the
   // pure `llm` knob, returning the outcome the engine mints into
   // `resilient_run_ok` / `resilient_run_err` (ADR 0021).
-  const invokeBrain = brainHandler<P, O, Msg>(llm, {
+  const invokeBrain = brainHandler<Msg>(llm, {
     model: config.model,
     ...(config.loadMessages !== undefined
       ? { loadMessages: config.loadMessages }
@@ -316,7 +284,7 @@ export function createAgent<
   // `TC` is the fan-out's launch-Cmd type and `never` its join-Cmd type (the
   // agent fires no `join` — it reads completion off `isComplete`), so `scatter`
   // / `itemOk` / `itemErr` return `readonly TC[]` (not the widened `Cmd[]`). The
-  // agent's verb tuples stay precisely `AgentCmd<P, TC>` with no widening cast
+  // agent's verb tuples stay precisely `AgentCmd<TC>` with no widening cast
   // on the launch cmds.
   const fan = createFanOut<ToolCall, ToolOutcome<R>, TC, never>({
     concurrency: config.toolConcurrency ?? 1,
@@ -337,7 +305,7 @@ export function createAgent<
     rng,
   );
 
-  type State = AgentStateOf<Stage, P, O, R, D>;
+  type State = AgentStateOf<R, D>;
 
   /** The starting slice — every brick's `init`, no conversation yet. */
   function init(): State {
@@ -354,10 +322,11 @@ export function createAgent<
       failure: null,
       output: null,
       instructions: config.instructions ?? null,
+      input: config.input ?? null,
     });
   }
 
-  function withDomain(base: AgentState<Stage, P, O, R>): State {
+  function withDomain(base: AgentState<R>): State {
     return (
       config.domain === undefined
         ? base
@@ -366,7 +335,7 @@ export function createAgent<
   }
 
   function domainOf(s: State): D | undefined {
-    const held: AgentState<Stage, P, O, R> & { readonly domain?: D } = s;
+    const held: AgentState<R> & { readonly domain?: D } = s;
     return held.domain;
   }
 
@@ -419,33 +388,32 @@ export function createAgent<
     return { ...s, domain: domain.init() };
   }
 
-  /** Build the brain-call request for the current stage + conversation. PURE. */
-  function brainCall(s: State): LlmCall<P> {
-    const stage = currentStage(s);
+  /** Build the brain-call request for the conversation. PURE. */
+  function brainCall(s: State): LlmCall<"act"> {
     const conversation = s.conversation ?? freshConversation<R>();
     // `?? null`: a Model persisted before the slot existed rehydrates without it.
     const instructions = s.instructions ?? null;
     return {
-      purpose: config.turnOf(stage),
+      purpose: "act",
       model: config.modelId ?? null,
       payload: config.payloadOf
-        ? config.payloadOf(stage, conversation, instructions)
+        ? config.payloadOf(conversation, instructions, s.input)
         : null,
     };
   }
 
   /**
-   * Fire the current stage's brain call: build the request ({@link brainCall}),
+   * Fire the brain call: build the request ({@link brainCall}),
    * thread it through the resilient retry layer, and return the resilience-updated
    * state + the llm run Cmds. THE shared epilogue of every verb that (re-)enters
-   * the brain path — `start`, `advanceStage`, `settleTool`'s drain, `compactOk`,
+   * the brain path — `start`, `settleTool`'s drain, `compactOk`,
    * `compactErr`, `boot` — each concats its OWN leading Cmds onto the returned llm
    * Cmds. PURE — `at` is the only clock.
    */
   function fireBrainCall(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const call = brainCall(s);
     const [resilience, cmds] = llm.attempt(s.resilience, call, at);
     // The note names the call and does not copy it: `llm.attempt` just keyed
@@ -552,7 +520,7 @@ export function createAgent<
 
   /**
    * Begin the run for `runId` at `at`, entering the agentic loop: seed the
-   * pipeline (via monitored-run), seed a fresh conversation, and fire the first
+   * run (via monitored-run), seed a fresh conversation, and fire the first
    * brain call. It always resets: whether a Model should be reset is decided in
    * `entering.start` ({@link STARTS}), before this runs. PURE — `at` is the only
    * clock.
@@ -561,7 +529,7 @@ export function createAgent<
     s: State,
     runId: string,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const [runSlice] = run.start(s.run, runId, at);
     const conversation = freshConversation<R>();
     const withRun: State = {
@@ -581,6 +549,7 @@ export function createAgent<
       // …and the prior run's refusals: those `callId`s belong to a batch this
       // run will never settle, so carrying them would only grow the Model (#145).
       refusedCalls: [],
+      input: config.input ?? null,
       ...(config.domain === undefined ? {} : { domain: config.domain.init() }),
     };
     return fireBrainCall(withRun, at);
@@ -593,20 +562,20 @@ export function createAgent<
    * of the loop — the seed's `applyAiTurn`, generalized:
    *
    *   - empty `toolCalls` → consult `continueWhen`; feedback continues the
-   *     loop, otherwise advance the pipeline (or finish to `done`).
+   *     loop, otherwise finish the run to `done`.
    *   - non-empty `toolCalls` → `scatter` them across fan-out (≤ concurrency in
    *     flight), recording the turn and flipping `awaiting` to `tools`. The
    *     returned Cmds are the launched per-tool effects.
    *
    * A no-op when the run is settled or the slice is not awaiting a brain call
-   * (stale settle after boot / advance). PURE — `at` is the only clock.
+   * (stale settle after boot / finish). PURE — `at` is the only clock.
    */
   function turn(
     s: State,
     result: AgentTurn,
     at: number,
     projected?: AgentTurn,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const conv = requireAwaiting(s, "llm");
     if (conv === null) return [s, []];
 
@@ -627,7 +596,7 @@ export function createAgent<
     if (result.toolCalls.length === 0) {
       const answered: State = { ...counted, conversation: withTurn };
       const text = config.continueWhen?.(answered) ?? null;
-      if (text === null) return advanceStage(answered, kept, at);
+      if (text === null) return finish(answered, kept, at);
       const nudge = { turn: withTurn.turns.length - 1, text };
       return nextTurn(
         stepDomain(noted(answered, { kind: "nudge_recorded", text, at }), {
@@ -678,46 +647,22 @@ export function createAgent<
   }
 
   /**
-   * Advance the outer pipeline on a finished stage loop. Retire the current
-   * stage (monitored-run `advance`); if the pipeline finished → `done`, else
-   * seed a fresh conversation for the next stage and fire its first brain call.
-   * Shared by `turn` (empty tool calls) so the loop-end → next-stage move lives
-   * in one place. PURE.
-   *
-   * `terminatingTurn` is the empty-tool model turn that ended the current
-   * stage's loop. When THIS retire finishes the whole pipeline (`done`), it is
-   * the run's terminal output — stamped on `state.output` so it survives the
-   * conversation clear and `runtime.result()` can read it (#46).
+   * Finish the run on a turn that asked for no tools: the run goes `done`, the
+   * conversation clears, and `terminatingTurn` becomes the run's output —
+   * stamped on `state.output` so it survives the clear and `runtime.result()`
+   * can read it (#46). The usage total lives on `s.usage`, so it survives too
+   * (#354). PURE.
    */
-  function advanceStage(
+  function finish(
     s: State,
     terminatingTurn: AgentTurn,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
-    const [runSlice, runCmds] = run.advance(s.run, { kind: "ok" }, at);
-    // Pipeline finished (or single-shot done) → no further brain call. The
-    // terminating turn is the run's output; record it before clearing the
-    // conversation so the result survives the retire (the field the deleted
-    // `captureLastTurn` host hook used to reconstruct off the stream). The
-    // run's usage total is on `s.usage`, not the conversation, so it survives
-    // the clear with no carrying (#354).
-    if (runSlice.phase === "done") {
-      return [
-        { ...s, run: runSlice, conversation: null, output: terminatingTurn },
-        runCmds,
-      ];
-    }
-    // Next stage → fresh conversation + its first brain call. The transcript
-    // starts over; the run's usage total lives on the run, so it goes on.
-    const conversation = freshConversation<R>();
-    const moved: State = {
-      ...s,
-      run: runSlice,
-      conversation,
-      tools: initFanOut<ToolCall, ToolOutcome<R>>(),
-    };
-    const [fired, llmCmds] = fireBrainCall(moved, at);
-    return [fired, [...runCmds, ...llmCmds]];
+  ): readonly [State, readonly AgentCmd<TC>[]] {
+    const [runSlice] = run.finish(s.run, at);
+    return [
+      { ...s, run: runSlice, conversation: null, output: terminatingTurn },
+      [],
+    ];
   }
 
   // === Verb: toolOk / toolErr ==============================================
@@ -734,7 +679,7 @@ export function createAgent<
     callId: string,
     result: R,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const call = inFlight(s, callId);
     // A success ends the ladder for this call: `ladder.ok` drops its entry, and
     // dropping it is what disarms the timeout Sub — so the value settles and no
@@ -757,7 +702,7 @@ export function createAgent<
     callId: string,
     reported: string | ToolFailure,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     // A bare string is the hand-wired caller's shape and carries no tag — the
     // one untagged arm `ToolFailure`'s optional `_tag` exists for, beside a
     // record a pre-0.13 `Store` hands back.
@@ -840,7 +785,7 @@ export function createAgent<
     callId: string,
     outcome: ToolOutcome<R>,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const conv = requireAwaiting(prev, "tools");
     if (conv === null) return [prev, []];
 
@@ -909,8 +854,8 @@ export function createAgent<
     s: State,
     conversation: Conversation<R>,
     at: number,
-    launchCmds: readonly AgentCmd<P, TC>[] = [],
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+    launchCmds: readonly AgentCmd<TC>[] = [],
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const turned: State = {
       ...s,
       conversation: {
@@ -955,7 +900,7 @@ export function createAgent<
   function maybeCompact(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] | null {
+  ): readonly [State, readonly AgentCmd<TC>[]] | null {
     const policy = config.compaction;
     const conv = s.conversation;
     if (policy === undefined || conv === null) return null;
@@ -1010,7 +955,7 @@ export function createAgent<
   function stopConditions(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] | null {
+  ): readonly [State, readonly AgentCmd<TC>[]] | null {
     const turnCount = s.conversation?.turnCount ?? 0;
     if (config.maxTurns !== undefined && turnCount >= config.maxTurns) {
       return [{ ...s, failure: { reason: "turn_limit", at } }, []];
@@ -1040,7 +985,7 @@ export function createAgent<
    *      `maxAttempts` prematurely). Running it here resets the retry slice every
    *      turn — a clean retry slice across the whole run.
    *   2. The LOOP: fold the parsed `AgentTurn` (`msg.value.output`) through
-   *      `turn`, which scatters this turn's tools (or advances the pipeline on an
+   *      `turn`, which scatters this turn's tools (or finishes the run on an
    *      empty turn). One engine-minted settle Msg now advances BOTH the resilient
    *      slice AND the conversation, so the loop actually progresses to a
    *      terminal `done`.
@@ -1049,9 +994,9 @@ export function createAgent<
    */
   function succeed(
     s: State,
-    msg: AgentLlmOkMsg<P, O>,
+    msg: AgentLlmOkMsg,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     // A settle the conversation is not awaiting (a late result after cancel,
     // or for a turn that already settled) folds nothing, so it projects
     // nothing: the resilient slice settles the call with the message as sent.
@@ -1067,11 +1012,8 @@ export function createAgent<
       value: { ...msg.value, output: kept },
     });
     const settled: State = { ...s, resilience };
-    // 2) Fold the parsed turn into the loop (scatter tools / advance the stage).
-    //    `msg.value.output` is `O[P]`, and the `O extends Record<P, AgentTurn>`
-    //    bound pins every purpose's output to an `AgentTurn` — so it feeds `turn`
-    //    with NO cast. The rule lives in the type (invariant 8: no `as` past the
-    //    boundary), not in a doc-comment the compiler cannot enforce.
+    // 2) Fold the parsed turn into the loop (scatter tools / finish the run).
+    //    `msg.value.output` is the parsed `AgentTurn`.
     const [withTurn, turnCmds] = turn(settled, msg.value.output, at, kept);
     return [withTurn, [...retryCmds, ...turnCmds]];
   }
@@ -1085,9 +1027,9 @@ export function createAgent<
    */
   function fail(
     s: State,
-    msg: AgentLlmErrMsg<P>,
+    msg: AgentLlmErrMsg,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const [resilience, cmds] = llm.fail(s.resilience, msg);
     // If the resilient slice settled this call terminally (no retry pending),
     // surface the agent-level llm failure too. A `waiting_retry` phase means a
@@ -1125,7 +1067,7 @@ export function createAgent<
     key: string,
     msg: AgentCompactOkMsg,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     // 1) Advance the compaction retry layer — resets retry[$compact], closes the
     //    compaction breaker. Reuses resilient-call's `settle` on the dedicated
     //    slice; the parsed `LlmOk` the `compact_ok` carries is its value.
@@ -1178,7 +1120,7 @@ export function createAgent<
     key: string,
     msg: AgentCompactErrMsg,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const {
       call: compaction,
       cmds,
@@ -1231,7 +1173,7 @@ export function createAgent<
   function onTimer(
     s: State,
     msg: AgentTimerMsg,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     if (msg.id.startsWith("monitored:")) {
       const [runSlice] = run.onDeadline(s.run, msg);
       return [{ ...s, run: runSlice }, []];
@@ -1263,7 +1205,7 @@ export function createAgent<
   function toolTimer(
     s: State,
     msg: AgentTimerMsg,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const [toolResilience, outcome] = ladder.onTimer(toolSlice(s), msg);
     return applyLadder(s, toolResilience, outcome, msg.atMs);
   }
@@ -1279,11 +1221,11 @@ export function createAgent<
   function applyLadder(
     s: State,
     toolResilience: ToolResilienceState,
-    outcome: ToolTimerOutcome<AgentCmd<P, TC>>,
+    outcome: ToolTimerOutcome<AgentCmd<TC>>,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     let next: State = { ...s, toolResilience };
-    const cmds: AgentCmd<P, TC>[] = [...outcome.cmds];
+    const cmds: AgentCmd<TC>[] = [...outcome.cmds];
     for (const order of outcome.settle) {
       const [settled, more] = settleTool(next, order.callId, order.failure, at);
       next = settled;
@@ -1300,21 +1242,21 @@ export function createAgent<
    * via monitored-run `boot`, then RE-EMITS the ONE outstanding effect derived
    * from `phase × awaiting`:
    *
-   *   - awaiting `llm`   → re-fire the current stage's brain call (idempotent:
+   *   - awaiting `llm`   → re-fire the brain call (idempotent:
    *     had the response been processed, the durable Model would already have
    *     advanced + persisted, so boot re-emits the NEXT effect).
    *   - awaiting `tools` → re-fire every in-flight tool Cmd (idempotent via
    *     `callId` — the consumer's tool runner dedupes a re-issued call).
    *   - awaiting `compacting` → re-fire the in-flight compaction call (#85),
    *     idempotent at the compaction slice's gate exactly like the brain call.
-   *   - no conversation (between stages / settled) → no effect.
+   *   - no conversation (settled) → no effect.
    *
    * A no-op on a settled run. PURE.
    */
   function boot(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const [runSlice] = run.boot(s.run, at);
     const resumed: State = { ...s, run: runSlice };
     if (isSettled(resumed)) return [resumed, []];
@@ -1387,7 +1329,7 @@ export function createAgent<
   function cancel(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const [runSlice] = run.cancel(s.run, at);
     return [{ ...s, run: runSlice }, []];
   }
@@ -1424,8 +1366,8 @@ export function createAgent<
    * the inherited retry loop AND fold the parsed turn into the conversation.
    */
   function brainHandlers<Ctx>(): Interpret<
-    AgentLlmOkMsg<P, O> | AgentLlmErrMsg<P>,
-    AgentLlmRunCmd<P>,
+    AgentLlmOkMsg | AgentLlmErrMsg,
+    AgentLlmRunCmd,
     Ctx
   > {
     return { resilient_run: invokeBrain };
@@ -1470,38 +1412,34 @@ export function createAgent<
      * `TC`, plus (ONLY when compaction is configured) the `compact_run` cell.
      * The brain `resilient_run` cell the agent owns is merged in below, so the
      * consumer supplies only the rest of the config-derived
-     * `AgentCmd<P, TC, Compact>` union.
+     * `AgentCmd<TC, Compact>` union.
      */
     readonly toolInterpret?: Interpret<
-      AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
+      AgentMachineMsg<R> | WiredToolMsg<T>,
       Exclude<TC, WiredToolCmd<T>>,
       Ctx
     > &
-      CompactInterpret<
-        AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-        boolean,
-        Ctx
-      >;
+      CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, boolean, Ctx>;
   }): {
     readonly machine: Machine<
       State,
-      AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-      AgentCmd<P, TC, boolean>,
+      AgentMachineMsg<R> | WiredToolMsg<T>,
+      AgentCmd<TC, boolean>,
       deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
     readonly interpret: Interpret<
-      AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-      AgentCmd<P, TC, boolean>,
+      AgentMachineMsg<R> | WiredToolMsg<T>,
+      AgentCmd<TC, boolean>,
       Ctx & ToolsCtx<T>
     >;
     readonly subscribe: Subscribe<
-      AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
+      AgentMachineMsg<R> | WiredToolMsg<T>,
       deadline.Subs,
       Ctx & ToolsCtx<T>
     >;
   } {
-    type M = AgentMachineMsg<P, O, R> | WiredToolMsg<T>;
+    type M = AgentMachineMsg<R> | WiredToolMsg<T>;
     const tools = opts?.tools;
     // The implementation is typed at `Compact = boolean` — the SUPERSET; the
     // public OVERLOADS narrow it to `true` / `false` and hand the consumer the
@@ -1517,11 +1455,11 @@ export function createAgent<
     // At `boolean` this is the SUPERSET; the overloads config-derive `compact_run`
     // IN (policy) or OUT (`{ compact_run?: never }`) of the obligation (#55 reuse).
     type NonBrainCmd = TC | AgentCompactRunCmd;
-    type ACmd = AgentLlmRunCmd<P> | NonBrainCmd;
+    type ACmd = AgentLlmRunCmd | NonBrainCmd;
     // The FIXED brain handler returns an outcome; the engine mints the
     // `resilient_run_ok` / `resilient_run_err` Msg from it and dispatches that
     // into `update` (the `resilient_run_*` arms below). It is PRECISELY an `Interpret` over the brain Cmd
-    // (`AgentLlmRunCmd<P>`); the consumer's `toolInterpret` is PRECISELY an
+    // (`AgentLlmRunCmd`); the consumer's `toolInterpret` is PRECISELY an
     // `Interpret` over the rest of the config-derived union (`TC`, and
     // `compact_run` only when compacting). `mergeInterpret` joins the two
     // disjoint halves into the full `Interpret<M, ACmd, Ctx>` — each key maps
@@ -1551,7 +1489,7 @@ export function createAgent<
     const interpret: Interpret<M, ACmd, Ctx> = mergeInterpret<
       M,
       NonBrainCmd,
-      AgentLlmRunCmd<P>,
+      AgentLlmRunCmd,
       Ctx
     >(consumerInterpret, brainHandlers<Ctx>());
 
@@ -1559,7 +1497,7 @@ export function createAgent<
     // and the Reducer-form overload of `defineMachine` matches cleanly (the
     // agent State is not a discriminated union, so the Transitions overload's
     // `update` field collapses to `never` and would otherwise mask inference).
-    // The verbs return `AgentCmd<P, TC>` — the `Compact = true` superset,
+    // The verbs return `AgentCmd<TC>` — the `Compact = true` superset,
     // because the verbs are not themselves config-typed. The machine declares
     // the config-derived `ACmd`; the one narrowing (`update` below) is SOUND
     // because a run without a compaction policy never emits `compact_run`, so
@@ -1574,7 +1512,7 @@ export function createAgent<
     type ToolCell = (
       s: State,
       m: WiredToolMsg<T>,
-    ) => readonly [State, readonly AgentCmd<P, TC>[]];
+    ) => readonly [State, readonly AgentCmd<TC>[]];
     const foldTool: ToolCell = (s, m) => {
       const settled = tools?.outcomeOf(m);
       if (settled === undefined || settled === null) return [s, []];
@@ -1595,11 +1533,7 @@ export function createAgent<
       toolCells[def.okType] = toolCell;
       toolCells[def.errType] = toolCell;
     }
-    const ownUpdate: Reducer<
-      State,
-      AgentMachineMsg<P, O, R>,
-      AgentCmd<P, TC>
-    > = {
+    const ownUpdate: Reducer<State, AgentMachineMsg<R>, AgentCmd<TC>> = {
       [MsgType.AgentStart]: (s, m) => entering.start(s, m.runId, m.at),
       [MsgType.AgentToolOk]: (s, m) =>
         entering.toolOk(s, m.callId, m.result, m.at),
@@ -1630,7 +1564,7 @@ export function createAgent<
     const update = { ...ownUpdate, ...toolCells } as Reducer<
       State,
       M,
-      AgentCmd<P, TC>
+      AgentCmd<TC>
     >;
 
     // Build the machine as a fully-typed `Machine<...>` const, then pass it
@@ -1640,7 +1574,7 @@ export function createAgent<
     // fail the overload.
     //
     // The machine's Cmd type is the config-derived `ACmd`. `update` is the
-    // `AgentCmd<P, TC>` superset reducer; narrowing it to `Reducer<State, M,
+    // `AgentCmd<TC>` superset reducer; narrowing it to `Reducer<State, M,
     // ACmd>` is the SINGLE sound assertion of the compaction derivation — a
     // run without a policy never emits the `compact_run` variant `ACmd` drops,
     // so the reducer's emitted arrays provably stay within `ACmd[]`. This
@@ -1695,8 +1629,8 @@ export function createAgent<
   function transition(
     s: State,
     at: number,
-    verb: (entered: State) => readonly [State, readonly AgentCmd<P, TC>[]],
-  ): readonly [State, readonly AgentCmd<P, TC>[]] {
+    verb: (entered: State) => readonly [State, readonly AgentCmd<TC>[]],
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const current = seededDomain(withStateDefaults(s));
     const entered: State =
       (current.lifecycle ?? []).length === 0
@@ -1726,7 +1660,7 @@ export function createAgent<
         ? "repeat"
         : "restart";
 
-  type Entered = readonly [State, readonly AgentCmd<P, TC>[]];
+  type Entered = readonly [State, readonly AgentCmd<TC>[]];
   const begun = (s: State, runId: string, at: number): Entered =>
     transition(s, at, (e) => start(e, runId, at));
   /**
@@ -1758,9 +1692,9 @@ export function createAgent<
       failure: string | ToolFailure,
       at: number,
     ) => transition(s, at, (e) => toolErr(e, callId, failure, at)),
-    succeed: (s: State, msg: AgentLlmOkMsg<P, O>, at: number) =>
+    succeed: (s: State, msg: AgentLlmOkMsg, at: number) =>
       transition(s, at, (e) => succeed(e, msg, at)),
-    fail: (s: State, msg: AgentLlmErrMsg<P>, at: number) =>
+    fail: (s: State, msg: AgentLlmErrMsg, at: number) =>
       transition(s, at, (e) => fail(e, msg, at)),
     compactOk: (s: State, key: string, msg: AgentCompactOkMsg, at: number) =>
       transition(s, at, (e) => compactOk(e, key, msg, at)),
@@ -1775,7 +1709,6 @@ export function createAgent<
     init,
     ...entering,
     isSettled,
-    currentStage,
     brainCall,
     subs,
     // `toMachine` is THE wired path; `brainInterpret` / `brain` are the two

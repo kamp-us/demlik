@@ -26,16 +26,9 @@ import type { RetryPolicy } from "../retry-backoff";
 import {
   type AgentTurn,
   createAgent,
-  type Schema,
   type ToolCall,
   type ToolResilience,
 } from "./index";
-
-type Stage = "act";
-type Purpose = "act_turn";
-interface Outputs extends Record<Purpose, unknown> {
-  readonly act_turn: AgentTurn;
-}
 
 /** The budget under test. Every instant below is chosen against this number. */
 const TIMEOUT_MS = 2_000;
@@ -55,21 +48,16 @@ const LADDER: RetryPolicy = {
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
-
 /** The tool the tests call, and its policy — `timeoutMs`, with or without a ladder. */
 const CALL: ToolCall = { callId: "c1", name: "slow", args: {} };
 const asksForTool: AgentTurn = { content: "working", toolCalls: [CALL] };
 
 function makeAgent(policy: ToolResilience) {
-  return createAgent<Stage, Purpose, Outputs, string, ToolCmd, never>({
-    stages: ["act"],
+  return createAgent<string, ToolCmd, never>({
     // The model is never invoked: every test drives the reducer by hand.
     model: () => ({
       withStructuredOutput: <T>() => ({ invoke: async () => ({}) as T }),
     }),
-    schemas: { act_turn: turnSchema },
-    turnOf: () => "act_turn",
     toolOf,
     toolResilienceOf: () => policy,
     rng: () => 0,

@@ -119,15 +119,7 @@ function acceptDurableCommandSocket(ctx: HibernatableCtx): Response
 ### `AgentHost`
 
 ```ts
-interface AgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  Frame,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
-  D = never,
-> {
+interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg<R>, D = never> {
   /**
    * The SSE hub — the route (`host.sse.open()`) AND the test seam
    * (`host.sse.register(sink)`). The host drives `hub.emit` off the semantic
@@ -157,7 +149,7 @@ interface AgentHost<
    * reading the product (e.g. `result()?.output`). Replaces the per-consumer
    * `verdict` plumbing's source. Ensures the runtime is built first.
    */
-  result(): Promise<AgentStateOf<Stage, P, O, R, D> | undefined>;
+  result(): Promise<AgentStateOf<R, D> | undefined>;
   /**
    * Get (or build) the booted runtime. Build-once-boot-once: the first call
    * builds the machine, wires SSE off the semantic event stream, awaits the boot
@@ -172,7 +164,7 @@ interface AgentHost<
    * it would deadlock. Read how far the run got from `getState()`, `subscribe` or
    * `status()`.
    */
-  runtime(): Promise<BootedRunHandle<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | M, AgentEvent<R>>>;
+  runtime(): Promise<BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>>;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
    * instead of re-deriving `run.phase` / `awaiting` by hand. Ensures the runtime
@@ -181,7 +173,7 @@ interface AgentHost<
    * `suspended` / `done` / `failed`). A hydrated DO that has not yet seen
    * `agent_start` reads `idle`, not `running` (#92).
    */
-  status(): Promise<AgentStatus<Stage>>;
+  status(): Promise<AgentStatus>;
 }
 ```
 
@@ -191,19 +183,16 @@ interface AgentHost<
 
 ```ts
 type AgentHostConfig<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
-> = AgentHostWiring<Stage, P, O, R, Frame, C, U, Ctx, M, D> & StoreAndOnError<AgentStateOf<Stage, P, O, R, D>> & {
+> = AgentHostWiring<R, Frame, C, U, Ctx, M, D> & StoreAndOnError<AgentStateOf<R, D>> & {
   /** The durable `Store` for the agent slice (typically `doStore(storage, parse)`). */
-  readonly store: Store<AgentStateOf<Stage, P, O, R, D>>;
+  readonly store: Store<AgentStateOf<R, D>>;
 }
 ```
 
@@ -213,15 +202,12 @@ type AgentHostConfig<
 
 ```ts
 interface AgentHostWiring<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
 > {
   /**
@@ -231,7 +217,7 @@ interface AgentHostWiring<
    * runtime — if any — was torn down. The consumer wires its per-tool interpret
    * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
    */
-  readonly buildMachine: () => Wired<AgentStateOf<Stage, P, O, R, D>, M | AgentMachineMsg<P, O, R>, C, U, Ctx>;
+  readonly buildMachine: () => Wired<AgentStateOf<R, D>, M | AgentMachineMsg<R>, C, U, Ctx>;
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /** Clock injected for `autoBoot` (the host's only boot clock read). */
@@ -241,14 +227,14 @@ interface AgentHostWiring<
    * host imports no engine; it boots the machine through this. `NoInfer` keeps
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
-  readonly run: EngineRun<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
+  readonly run: EngineRun<AgentStateOf<R, D>, AgentMachineMsg<R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
    * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
    * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
    * `run.phase` stays `running`) or `cancelled`.
    */
-  readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
+  readonly terminal?: (state: AgentStateOf<R, D>) => boolean;
   /**
    * Map one semantic AgentEvent to the consumer's SSE frame, or `null`
    * to skip it. This is the ONLY place the consumer touches the SSE seam — the
@@ -263,14 +249,7 @@ interface AgentHostWiring<
 ### `agentIsResumable`
 
 ```ts
-function agentIsResumable<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(
-  state: AgentState<Stage, P, O, R>,
-): boolean
+function agentIsResumable<R>(state: AgentState<R>): boolean
 ```
 
 <a id="AlarmStorage"></a>
@@ -288,14 +267,8 @@ interface AlarmStorage {
 ### `autoBoot`
 
 ```ts
-function autoBoot<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  E extends { _tag: string } = never,
->(
-  booting: RunHandle<AgentState<Stage, P, O, R>, AgentMachineMsg<P, O, R>, E>,
+function autoBoot<R, E extends { _tag: string } = never>(
+  booting: RunHandle<AgentState<R>, AgentMachineMsg<R>, E>,
   now?: () => number,
 ): Promise<void>
 ```
@@ -397,19 +370,16 @@ type ConvertDoLogStorage = DurableObjectStorage & DoJournalStorage
 
 ```ts
 function createAgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
 >(
-  config: AgentHostConfig<Stage, P, O, R, Frame, C, U, Ctx, M, D>,
-): AgentHost<Stage, P, O, R, Frame, M, D>
+  config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
+): AgentHost<R, Frame, M, D>
 ```
 
 <a id="deferredGateway"></a>

@@ -40,15 +40,9 @@ import {
 // guard is pinned per arm with no scheduling in the assertion at all.
 // ---------------------------------------------------------------------------
 
-type Stage = "act";
-type Purpose = "act_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act_turn: AgentTurn;
-}
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+type M = AgentMachineMsg<string>;
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
 const turnWith = (...calls: ToolCall[]): AgentTurn => ({
   content: "thinking",
   toolCalls: calls,
@@ -63,11 +57,8 @@ function makeAgent(turns: readonly AgentTurn[]) {
       };
     },
   });
-  return createAgent<Stage, Purpose, Outputs, string, ToolCmd, string>({
-    stages: ["act"],
+  return createAgent<string, ToolCmd, string>({
     model,
-    schemas: { act_turn: turnSchema },
-    turnOf: () => "act_turn",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     toolConcurrency: 2,
     rng: () => 0,
@@ -84,7 +75,7 @@ function startedRun() {
 
 describe("#145 — the projector refuses a settled call's late success", () => {
   it("the fan-out-settled arm emits only while the call is not refused", () => {
-    const project = agentEvents<Stage, Purpose, Outputs, string>();
+    const project = agentEvents<string>();
     const base = startedRun();
     const lateOk: M = {
       _tag: "agent_tool_ok",
@@ -113,13 +104,9 @@ describe("#145 — the projector refuses a settled call's late success", () => {
       async (_a, _c, { ok }) => ok({ at: "home" }),
     );
     const router = toolRouter([navigate]);
-    const project = agentEvents<
-      Stage,
-      Purpose,
-      Outputs,
-      { readonly at: string },
-      typeof navigate
-    >({ tools: router });
+    const project = agentEvents<{ readonly at: string }, typeof navigate>({
+      tools: router,
+    });
     const base = startedRun() as never as Parameters<typeof project>[1];
     const okMsg = {
       _tag: navigate.okType,

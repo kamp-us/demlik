@@ -1,7 +1,5 @@
 import { applyCell, type Machine, type Reducer } from "@demlik/tea";
 import {
-  type AgentTurn,
-  agentTurnSchema,
   compactionSummarySchema,
   createAgent,
   type Schema,
@@ -26,15 +24,7 @@ export interface Ports {
 export const MAX_MODEL_TURNS = 32;
 
 export function investigation(ports: Ports) {
-  const agent = createAgent<
-    "investigate",
-    "investigate",
-    { investigate: AgentTurn },
-    Evidence,
-    Search,
-    { readonly turn: number }
-  >({
-    stages: ["investigate"],
+  const agent = createAgent<Evidence, Search, { readonly turn: number }>({
     model: () => ({
       withStructuredOutput<T>(schema: Schema<T>) {
         return {
@@ -49,9 +39,7 @@ export function investigation(ports: Ports) {
         };
       },
     }),
-    schemas: { investigate: agentTurnSchema },
-    turnOf: () => "investigate",
-    payloadOf: (_stage, conversation) => ({ turn: conversation.turnCount }),
+    payloadOf: (conversation) => ({ turn: conversation.turnCount }),
     loadMessages: async (call) => [requestSchema.parse(call.payload)],
     toolOf: (call: ToolCall): Search => ({ _tag: "search", ...call }),
     maxTurns: MAX_MODEL_TURNS,

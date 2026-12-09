@@ -67,7 +67,7 @@ async function notAlwaysMinted() {
 
 // ── 2. the ended subset, not the whole union ────────────────────────────────
 
-declare const endedRun: EndedRun<string>;
+declare const endedRun: EndedRun;
 
 // `done` and `cancelled` are the members …
 const endedPhase: "done" | "cancelled" = endedRun.phase;

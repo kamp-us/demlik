@@ -498,18 +498,10 @@ describe("an agent's domain slice", () => {
   });
 });
 
-type Stage = "act";
-type Purpose = "act_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act_turn: AgentTurn;
-}
 type KnobCmd = { readonly _tag: "run_tool" } & ToolCall;
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
-
 function knob(domain: AgentDomain<Tally, string>) {
-  return createAgent<Stage, Purpose, Outputs, string, KnobCmd, string, Tally>({
-    stages: ["act"],
+  return createAgent<string, KnobCmd, string, Tally>({
     model: () => ({
       withStructuredOutput<T>(_s: Schema<T>) {
         return {
@@ -520,8 +512,6 @@ function knob(domain: AgentDomain<Tally, string>) {
         };
       },
     }),
-    schemas: { act_turn: turnSchema },
-    turnOf: () => "act_turn",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     domain,
     rng: () => 0,

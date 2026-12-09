@@ -26,35 +26,15 @@ import {
 } from "./index";
 
 // ---------------------------------------------------------------------------
-// Fixtures — the same two-stage agent as agent.test.ts, plus a compaction
+// Fixtures — the same agent as agent.test.ts, plus a compaction
 // policy whose `planCompaction` is a controllable pure heuristic. The summarize
 // I/O is the consumer's `compact_run` cell (it owns it, like a tool); these
 // tests script its result directly.
 // ---------------------------------------------------------------------------
 
-type Stage = "plan" | "act";
-type Purpose = "plan_turn" | "act_turn";
-
-interface Outputs extends Record<Purpose, unknown> {
-  readonly plan_turn: AgentTurn;
-  readonly act_turn: AgentTurn;
-}
+type Purpose = "act";
 
 type Message = { readonly role: string; readonly text: string };
-
-function turnSchema(): Schema<AgentTurn> {
-  return {
-    parse: (v) => {
-      const o = v as AgentTurn;
-      if (typeof o?.content !== "string" || !Array.isArray(o?.toolCalls)) {
-        throw new Error("not an AgentTurn");
-      }
-      return o;
-    },
-  };
-}
-
-const schemas = { plan_turn: turnSchema(), act_turn: turnSchema() } as const;
 
 function fakeModel(invoke: () => Promise<unknown>) {
   return () => ({
@@ -63,10 +43,6 @@ function fakeModel(invoke: () => Promise<unknown>) {
     },
   });
 }
-
-const STAGES: readonly Stage[] = ["plan", "act"];
-const turnOf = (stage: Stage | undefined): Purpose =>
-  stage === "act" ? "act_turn" : "plan_turn";
 
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
@@ -107,12 +83,9 @@ function makeCompactingAgent(
     readonly policy?: Partial<CompactionPolicy<string, Message>>;
   },
 ) {
-  return createAgent<Stage, Purpose, Outputs, string, ToolCmd, Message>({
-    stages: STAGES,
+  return createAgent<string, ToolCmd, Message>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-    schemas,
     retry,
-    turnOf,
     toolOf,
     rng: rngZero,
     compaction: policyFolding(n, over?.policy),
@@ -148,10 +121,7 @@ const compactOk = (summary: string): AgentCompactOkMsg => ({
 });
 
 // The brain-call success settle Msg the engine mints from the brain handler's outcome.
-const brainOk = (
-  purpose: Purpose,
-  output: AgentTurn,
-): AgentLlmOkMsg<Purpose, Outputs> => ({
+const brainOk = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
   _tag: "resilient_run_ok",
   cmd: {
     _tag: "resilient_run",
@@ -274,7 +244,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
     [s] = agent.turn(s, turnWith(tool("a")), 1);
     const [afterOne, cmds] = agent.toolOk(s, "a", "ra", 2); // turns 1 → skip
     expect(afterOne.conversation?.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
   });
 
   it("payloadOf threads the conversation + folding count into the compact_run Cmd", () => {
@@ -338,7 +308,7 @@ describe("compaction — fold-back invariant (design A1)", () => {
     expect(conv.toolRecords).toEqual([]);
     // awaiting flipped back to llm and the next brain call fired.
     expect(conv.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
     // turnCount is UNCHANGED by compaction (decision C).
     expect(conv.turnCount).toBe(before.turnCount);
   });
@@ -422,19 +392,9 @@ describe("compaction — maxTurns untouched (decision C)", () => {
 
 describe("compaction — off-path emits no compact_run ever (#55 forbidden cell)", () => {
   it("an agent with no policy never emits a compact_run Cmd", () => {
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+    const agent = createAgent<string, ToolCmd, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      schemas,
       retry,
-      turnOf,
       toolOf,
       rng: rngZero,
       // no `compaction`
@@ -483,18 +443,8 @@ describe("compaction — compact_err proceeds without compacting", () => {
   it("an exhausted-retry compact_err fires the brain call on the un-compacted transcript", () => {
     // No-retry agent so the first compact failure is terminal for the compact
     // slice → proceed without compacting.
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+    const agent = createAgent<string, ToolCmd, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      schemas,
-      turnOf,
       toolOf,
       rng: rngZero,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
@@ -524,7 +474,7 @@ describe("compaction — compact_err proceeds without compacting", () => {
     // the transcript is UN-changed (not folded).
     expect(resumed.conversation?.awaiting).toEqual({ kind: "llm" });
     expect(resumed.conversation?.turns.length).toBe(turnsBefore);
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
     // The run is NOT failed — compaction failure is an optimization miss.
     expect(agent.isSettled(resumed)).toBe(false);
   });
@@ -560,7 +510,7 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
     policy: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
   });
   // The consumer's compact_run cell returns a fixed summary.
-  type M = AgentMachineMsg<Purpose, Outputs, string>;
+  type M = AgentMachineMsg<string>;
   const compactInterpret: Interpret<M, AgentCompactRunCmd, object> = {
     compact_run: async () => compactOk("SUM"),
   };
@@ -573,14 +523,14 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
   });
   const bound = bindMachine(machine, {} as object);
 
-  // A Msg log that drives: plan turn (1 tool) → tool settle → fold (turnCount 1,
-  // turns 1, no fold) ; plan turn (1 tool) → tool settle → fold triggers
+  // A Msg log that drives: a turn (1 tool) → tool settle → fold (turnCount 1,
+  // turns 1, no fold) ; a turn (1 tool) → tool settle → fold triggers
   // compaction (turns 2 → fold 2) → compact_ok folds back → brain call.
   const msgs: M[] = [
     { _tag: "agent_start", runId: "r", at: 0 },
-    brainOk("plan_turn", turnWith(tool("c1"))),
+    brainOk("act", turnWith(tool("c1"))),
     { _tag: "agent_tool_ok", callId: "c1", result: "r1", at: 10 },
-    brainOk("plan_turn", turnWith(tool("c2"))),
+    brainOk("act", turnWith(tool("c2"))),
     { _tag: "agent_tool_ok", callId: "c2", result: "r2", at: 20 },
     // The 2nd drain fired compaction; resolve it.
     compactOk("SUM"),
@@ -613,16 +563,15 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
 // ---------------------------------------------------------------------------
 
 describe("compaction — WIRED machine drives a real compaction round-trip", () => {
-  type M = AgentMachineMsg<Purpose, Outputs, string>;
+  type M = AgentMachineMsg<string>;
 
   it("the loop compacts mid-run and reaches terminal done with a clean slice", async () => {
-    // Script the brain turns: two plan tool-turns (so the 2nd drain triggers a
-    // fold), then an empty plan turn (→ act), then an empty act turn (→ done).
+    // Script the brain turns: two tool-turns (so the 2nd drain triggers a
+    // fold), then an empty turn (→ done).
     const turns: AgentTurn[] = [
       turnWith(tool("c1")),
       turnWith(tool("c2")),
-      turnWith(), // plan loop done → act
-      turnWith(), // act loop done → done
+      turnWith(), // loop done → done
     ];
     let invokeIdx = 0;
     const model = fakeModel(async () => {
@@ -631,19 +580,9 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
       return t;
     });
 
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+    const agent = createAgent<string, ToolCmd, Message>({
       model,
-      schemas,
       retry,
-      turnOf,
       toolOf,
       rng: rngZero,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
@@ -704,14 +643,11 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
 
 describe("compaction — toMachine config-derives the compact_run obligation (#55)", () => {
   it("a no-policy agent forbids a compact_run cell; a policy agent requires it", () => {
-    type M = AgentMachineMsg<Purpose, Outputs, string>;
+    type M = AgentMachineMsg<string>;
 
     // OFF: the cell is FORBIDDEN — mentioning compact_run is a type error.
-    const off = createAgent<Stage, Purpose, Outputs, string, ToolCmd, Message>({
-      stages: STAGES,
+    const off = createAgent<string, ToolCmd, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      schemas,
-      turnOf,
       toolOf,
       rng: rngZero,
     });
@@ -751,9 +687,9 @@ const _sampleRecord: ToolRecord<string> = {
 void _sampleRecord;
 
 // Touch the LlmOk import so the fixture types stay honest.
-const _ok: LlmOk<Purpose, Outputs> = {
-  key: "plan_turn",
-  purpose: "plan_turn",
+const _ok: LlmOk<Purpose, { readonly act: AgentTurn }> = {
+  key: "act",
+  purpose: "act",
   output: turnWith(),
 };
 void _ok;

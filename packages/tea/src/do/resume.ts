@@ -105,12 +105,7 @@ export async function beginResume<
  * shape, and a new status kind is a compile error in the table that answers
  * this, not a silent `false` here.
  */
-export function agentIsResumable<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>): boolean {
+export function agentIsResumable<R>(state: AgentState<R>): boolean {
   return isMidRun(state);
 }
 
@@ -124,14 +119,8 @@ export function agentIsResumable<
  *
  * `now` is injected (the host's only clock read for boot) so a test can pin it.
  */
-export async function autoBoot<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  E extends { _tag: string } = never,
->(
-  booting: RunHandle<AgentState<Stage, P, O, R>, AgentMachineMsg<P, O, R>, E>,
+export async function autoBoot<R, E extends { _tag: string } = never>(
+  booting: RunHandle<AgentState<R>, AgentMachineMsg<R>, E>,
   now: () => number = Date.now,
 ): Promise<void> {
   await bootResume(booting, agentBootPort(), now);
@@ -142,12 +131,10 @@ export async function autoBoot<
  * agent-owned `agentBootMsg`. `autoBoot` and `createAgentHost` both read it, so
  * the pairing is written once.
  */
-export function agentBootPort<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(): ResumePort<AgentState<Stage, P, O, R>, AgentMachineMsg<P, O, R>> {
+export function agentBootPort<R>(): ResumePort<
+  AgentState<R>,
+  AgentMachineMsg<R>
+> {
   return { isResumable: agentIsResumable, resumeMsg: agentBootMsg };
 }
 

@@ -211,10 +211,7 @@ const KINDS = {
   done: { reach: "finishes", ended: true },
   failed: { reach: "maxTurns", ended: true },
   cancelled: { reach: "stopped", ended: true },
-} satisfies Record<
-  AgentStatus<unknown>["kind"],
-  { reach: string; ended: boolean }
->;
+} satisfies Record<AgentStatus["kind"], { reach: string; ended: boolean }>;
 
 describe("host.result() answers by status kind, for every kind", () => {
   for (const [kind, row] of Object.entries(KINDS)) {

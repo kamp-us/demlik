@@ -1,6 +1,6 @@
 # @demlik/tea/agent
 
-> THE headline Level-3 machine: a durable, crash-recoverable AI agent that runs an ordered stage pipeline, and inside the agentic stage drives the classic loop `llm → tools → fold → llm` until the model stops asking for tools.
+> THE headline Level-3 machine: a durable, crash-recoverable AI agent that drives the classic loop `llm → tools → fold → llm` until the model stops asking for tools.
 
 Tier: `experimental`
 
@@ -21,7 +21,7 @@ These are the ones to read first:
 | [`DefinedAgentState`](#DefinedAgentState) | Type the Model a defined agent persists — what a `Store` reads and writes. |
 | [`createAgent`](#createAgent) | Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express. |
 
-## Exports (158)
+## Exports (157)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ These are the ones to read first:
 | [`AgentBootMsg`](#AgentBootMsg) | Type | experimental | The Msg `do/host`'s `autoBoot` fires to re-enter the agent's `boot` verb on rehydrate. |
 | [`agentCancelMsg`](#agentCancelMsg) | Function | experimental | Construct the `agent_cancel` Msg an abort dispatches. |
 | [`AgentCancelMsg`](#AgentCancelMsg) | Type | experimental | The Msg an aborted `AbortSignal` fires to settle the run `cancelled`. |
-| [`AgentCmd`](#AgentCmd) | Type | experimental | The Cmd union the agent emits, as a CLOSED discriminated union (precise `TC`, not the open `Cmd`) so `Interpret<M, AgentCmd<P, TC>, Ctx>` maps each key precisely and `toMachine` merges the interpret halves with no laundering cast: - `AgentLlmRunCmd<P>` — the brain-call run Cmd (`resilient_run`), folded by the wired `brainHandlers` handler. |
+| [`AgentCmd`](#AgentCmd) | Type | experimental | The Cmd union the agent emits, as a CLOSED discriminated union (precise `TC`, not the open `Cmd`) so `Interpret<M, AgentCmd<TC>, Ctx>` maps each key precisely and `toMachine` merges the interpret halves with no laundering cast: - `AgentLlmRunCmd` — the brain-call run Cmd (`resilient_run`), folded by the wired `brainHandlers` handler. |
 | [`AgentCompactErrMsg`](#AgentCompactErrMsg) | Type | experimental | The compaction round-trip failure settle Msg — carries the typed LlmErr. |
 | [`AgentCompactionConfig`](#AgentCompactionConfig) | Type | experimental | The compaction discriminant, shaped exactly like AgentSnapshotConfig. |
 | [`AgentCompactOkMsg`](#AgentCompactOkMsg) | Type | experimental | The compaction round-trip success settle Msg — carries the parsed CompactionSummary. |
@@ -65,7 +65,7 @@ These are the ones to read first:
 | [`AgentTurn`](#AgentTurn) | Interface | experimental | One model turn: the narration `content` the model produced and the `toolCalls` it asked us to run. |
 | [`agentTurnSchema`](#agentTurnSchema) | Variable | experimental | The `Schema<AgentTurn>` for tea's own turn type — the parse target a brain call binds when the agentic purpose's output is a bare `AgentTurn` (the common case). |
 | [`AnyToolDef`](#AnyToolDef) | Type | experimental | The declaration-erased view the router reads. |
-| [`Awaiting`](#Awaiting) | Type | experimental | Whether the agentic stage is waiting on the model (`llm`), on tools (`tools`), or on a compaction round-trip (`compacting`). |
+| [`Awaiting`](#Awaiting) | Type | experimental | Whether the loop is waiting on the model (`llm`), on tools (`tools`), or on a compaction round-trip (`compacting`). |
 | [`ChildFailureReason`](#ChildFailureReason) | Type | experimental | Why a child run ended `failed` — the reason `status()` reports for it. |
 | [`CompactInterpret`](#CompactInterpret) | Type | experimental | The CONFIG-DERIVED compaction obligation on `toMachine`'s `toolInterpret`. |
 | [`COMPACTION_PURPOSE`](#COMPACTION_PURPOSE) | Variable | experimental | The reserved compaction purpose's value — the single in-flight summarize call's key. |
@@ -76,9 +76,9 @@ These are the ones to read first:
 | [`compactionSummarySchema`](#compactionSummarySchema) | Variable | experimental | The `Schema<CompactionSummary>` the compaction call binds — tea's own parse target for the summarize round-trip (it OWNS the `$compact` purpose's output). |
 | [`ContentPart`](#ContentPart) | Type | experimental | One part of a multimodal message. |
 | [`contentParts`](#contentParts) | Function | experimental | A message's content as parts — a string reads as one text part, so an adapter maps one shape whichever it was handed. |
-| [`Conversation`](#Conversation) | Interface | experimental | The agentic-stage conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
-| [`createAgent`](#createAgent) | Function | experimental | Assemble an agent from `config` — the model, the stages it walks, and how a tool call is turned into a command — and get back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it into one machine you hand to `run`, which is the layer to reach for only once `defineAgent` cannot express the run you want — a newcomer starts there, not here. |
-| [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself, which is the entry point a newcomer picks, `createAgent` being the layer underneath that you drop to only to walk a stage pipeline of your own. |
+| [`Conversation`](#Conversation) | Interface | experimental | The conversation — durable inside the agent slice so an eviction mid-loop resumes the exact turn. |
+| [`createAgent`](#createAgent) | Function | experimental | Assemble an agent from `config` — the model and how a tool call is turned into a command — and get back its `init`, verbs and `subs` plus a `toMachine()` that wires all of it into one machine you hand to `run`, which is the layer to reach for only once `defineAgent` cannot express the run you want — a newcomer starts there, not here. |
+| [`defineAgent`](#defineAgent) | Function | experimental | Define an agent from a model, the tools it may call and its instructions, and get back `run(input)` — a promise of the finished state — plus `machine(input)` for driving the same run yourself. |
 | [`DefineAgentCompaction`](#DefineAgentCompaction) | Type | experimental | The lid's compaction budget: when a transcript is too long, and how much of it survives the fold. |
 | [`DefineAgentConfig`](#DefineAgentConfig) | Interface | experimental | What `defineAgent` takes: the model, the tools and the instructions, plus the four optional guards that stop a run — `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff ladder, and `continueWhen`, the caller's rule for refusing an early finish. |
 | [`DefinedAgent`](#DefinedAgent) | Interface | experimental | What `defineAgent` returns. |
@@ -107,9 +107,8 @@ These are the ones to read first:
 | [`isReservedToolName`](#isReservedToolName) | Function | experimental | Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. |
 | [`isStreamingModel`](#isStreamingModel) | Function | experimental | Whether a model port wants the ModelStream — read off its declared arity, which is the mark JavaScript already carries. |
 | [`isTurnUsage`](#isTurnUsage) | Function | experimental | Narrow an unknown to a TurnUsage — the two required counts present, and each optional one either absent or a count too. |
-| [`LidPurpose`](#LidPurpose) | Type | experimental | The one purpose a `defineAgent` agent runs. |
 | [`liftAgent`](#liftAgent) | Function | experimental | Lift an agent result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.agent`. |
-| [`Llm`](#Llm) | Interface | experimental | The minimal chat-model contract every model the handler talks to must satisfy — the seed's `InjectableChatModel`, trimmed to the one operation the brain call drives for brain-only stages: `withStructuredOutput(schema)` → a runnable whose `invoke(messages)` resolves to a typed object matching `schema`. |
+| [`Llm`](#Llm) | Interface | experimental | The minimal chat-model contract every model the handler talks to must satisfy — the seed's `InjectableChatModel`, trimmed to the one operation the brain call drives: `withStructuredOutput(schema)` → a runnable whose `invoke(messages)` resolves to a typed object matching `schema`. |
 | [`LlmCall`](#LlmCall) | Interface | experimental | One LLM call request — the resilient-call `input` for this module, carried on the `resilient_run` Cmd as plain data — no closures, so it survives persistence and replay. |
 | [`LlmErr`](#LlmErr) | Interface | experimental | The typed failure variant — every failure path surfaces this, tagged by purpose. |
 | [`LlmFailMsg`](#LlmFailMsg) | Type | experimental | The failure Msg the engine mints — resilient-call's. |
@@ -135,7 +134,7 @@ These are the ones to read first:
 | [`ResolvedContentPart`](#ResolvedContentPart) | Type | experimental | Provider-ready content whose sources contain no unresolved blob keys. |
 | [`ResolvedMediaSource`](#ResolvedMediaSource) | Type | experimental | Bytes or a URL a model adapter can send to its provider. |
 | [`resolveMediaParts`](#resolveMediaParts) | Function | experimental | Resolve references at the model boundary using the host's blob reader. |
-| [`RunFailure`](#RunFailure) | Type | experimental | Why a run terminated as `failed`. |
+| [`RunFailure`](#RunFailure) | Type | experimental | Why a run terminated as `failed`: the no-progress watchdog fired (`onDeadline`). |
 | [`Schema`](#Schema) | Interface | experimental | The minimal structured-output schema contract: `parse(unknown) => T`, the zod-style call `decode` uses to validate the model's output before it settles `resilient_run_ok`. |
 | [`status`](#status) | Function | experimental | Ask where an agent run stands: pass its state, get back one of `idle`, `running`, `suspended` (with the tool calls it is waiting on), `done` (with the output) or `failed` (with the failure). |
 | [`StreamingModel`](#StreamingModel) | Type | experimental | The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`. |
@@ -237,7 +236,7 @@ type AgentCancelMsg = {
 ### `AgentCmd`
 
 ```ts
-type AgentCmd<P extends string, TC extends Cmd = Cmd, Compact extends boolean = true> = AgentLlmRunCmd<P> | (Compact extends true ? AgentCompactRunCmd : never) | TC
+type AgentCmd<TC extends Cmd = Cmd, Compact extends boolean = true> = AgentLlmRunCmd | (Compact extends true ? AgentCompactRunCmd : never) | TC
 ```
 
 <a id="AgentCompactErrMsg"></a>
@@ -294,15 +293,7 @@ type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
 ### `AgentConfig`
 
 ```ts
-type AgentConfig<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
-> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> & AgentCompactionConfig<R, Msg>
+type AgentConfig<R, TC extends Cmd = Cmd, Msg = unknown, D = never> = AgentConfigCore<R, TC, Msg, D> & AgentCompactionConfig<R, Msg>
 ```
 
 <a id="AgentConfigCore"></a>
@@ -310,26 +301,18 @@ type AgentConfig<
 ### `AgentConfigCore`
 
 ```ts
-interface AgentConfigCore<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
-> {
+interface AgentConfigCore<R, TC extends Cmd = Cmd, Msg = unknown, D = never> {
   /**
-   * Consulted when a turn asks for no tools. `null` lets the stage retire;
+   * Consulted when a turn asks for no tools. `null` lets the run finish;
    * a string keeps it running and is read next turn as a user message.
-   * Omit → the stage retires on its first turn without tools.
+   * Omit → the run finishes on its first turn without tools.
    *
    * It must be PURE and total over the state it is handed — the reducer calls
    * it, so a replay of the same Msg log calls it with the same state and must
    * get the same answer. It is config, not Model: a resumed run consults the
    * predicate the config passed to THIS boot.
    */
-  readonly continueWhen?: (state: AgentStateOf<Stage, P, O, R, D>) => string | null;
+  readonly continueWhen?: (state: AgentStateOf<R, D>) => string | null;
   /** No-progress watchdog budget, in ms. Omit → no watchdog. */
   readonly deadlineMs?: number;
   /**
@@ -339,15 +322,22 @@ interface AgentConfigCore<
    */
   readonly domain?: AgentDomain<D, R>;
   /**
+   * The user's request this run answers, stored ON THE MODEL at `init` and
+   * again at every `start` (`AgentState.input`) for the same reasons as
+   * `instructions`. It reaches the brain call through `payloadOf`'s third
+   * argument. Omit → `null`.
+   */
+  readonly input?: string;
+  /**
    * The system prompt, stored ON THE MODEL at `init` (`AgentState.instructions`)
    * rather than closed over — so a replay reproduces the exact prompt that ran,
    * a rehydrated run keeps the prompt it started with, and a compaction fold
    * (which touches only the conversation) can never lose it (ADR 0004). It
-   * reaches the brain call through `payloadOf`'s third argument. Omit → `null`.
+   * reaches the brain call through `payloadOf`'s second argument. Omit → `null`.
    */
   readonly instructions?: string;
   /** DI port — the SDK / message loader. Omit → brain calls invoke with `[]`. */
-  readonly loadMessages?: MessageLoader<P, Msg>;
+  readonly loadMessages?: MessageLoader<"act", Msg>;
   /**
    * Wall-clock guard: total milliseconds from `run.startedAt` the run may take.
    * At the turn boundary, `at - run.startedAt >= maxElapsedMs` fails the run
@@ -368,22 +358,21 @@ interface AgentConfigCore<
   readonly maxTurns?: number;
   /**
    * DI port — the brain. `async (messages) => turn` is the common path:
-   * the returned turn is validated through the purpose's schema
-   * (`agentTurnSchema` for the plain case), so a malformed turn is the run's
+   * the returned turn is validated through `agentTurnSchema`, so a malformed turn is the run's
    * `llm` failure, not a throw. `(modelId) => Llm` is the advanced form for a
    * model that binds the structured-output schema itself.
    */
-  readonly model: ModelPort<Msg, O[P]>;
+  readonly model: ModelPort<Msg, AgentTurn>;
   /** The model id every brain call invokes. Omit → `null` (the host's default). */
   readonly modelId?: string | null;
   /**
-   * Build the per-purpose brain-call payload from the durable state: the
-   * stage, the conversation, and the Model's `instructions` slot. Omit → `null`.
+   * Build the brain-call payload from the durable state: the conversation and
+   * the Model's `instructions` and `input` slots. Omit → `null`.
    */
   readonly payloadOf?: (
-    stage: Stage | undefined,
     conversation: Conversation<R>,
     instructions: string | null,
+    input: string | null,
   ) => unknown;
   /** Backoff policy for brain calls, composed into `../llm-call`. Omit → no backoff. */
   readonly retry?: RetryPolicy;
@@ -394,10 +383,6 @@ interface AgentConfigCore<
    * `Math.random`, read only at the resilient-call verb boundary.
    */
   readonly rng?: () => number;
-  /** One structured-output schema per purpose; the parse target per brain call. */
-  readonly schemas: { readonly [K in string]: Schema<O[K]> };
-  /** The ordered stages. Omit / empty → a single-shot run (one agentic stage). */
-  readonly stages?: readonly Stage[];
   /**
    * The consumer's own stop condition, consulted at the turn boundary once the
    * turn-count and wall-clock guards have passed. `true` settles the run
@@ -413,7 +398,7 @@ interface AgentConfigCore<
    * it with the same state and must get the same answer. It is config, not
    * Model: a resumed run consults the predicate the config passed to THIS boot.
    */
-  readonly stopWhen?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
+  readonly stopWhen?: (state: AgentStateOf<R, D>) => boolean;
   /**
    * How many of ONE turn's tool calls a transition LAUNCHES at once. At the
    * default `1` a turn's calls go out one at a time; raise it and up to that
@@ -451,13 +436,6 @@ interface AgentConfigCore<
    * reducer calls it on the launch path.
    */
   readonly toolResilienceOf?: (call: ToolCall) => ToolResilience | null;
-  /**
-   * Which brain-call purpose a given stage runs. The agent fires
-   * `call_llm{ turnOf(stage) }` to drive the agentic stage's loop. The purpose's
-   * schema output is an `AgentTurn` — enforced by the `O extends Record<P,
-   * AgentTurn>` bound, not left to a doc-comment.
-   */
-  readonly turnOf: (stage: Stage | undefined) => P;
 }
 ```
 
@@ -512,7 +490,7 @@ type AgentDomainEvent<R> =
 ### `AgentEndedStatus`
 
 ```ts
-type AgentEndedStatus<Stage = unknown> = Extract<AgentStatus<Stage>, {
+type AgentEndedStatus = Extract<AgentStatus, {
   readonly kind: "cancelled" | "done" | "failed";
 }>
 ```
@@ -579,17 +557,11 @@ interface AgentEventHead {
 ### `agentEvents`
 
 ```ts
-function agentEvents<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  T extends AnyToolDef = never,
->(
+function agentEvents<R, T extends AnyToolDef = never>(
   opts?: { readonly tools?: ToolRouter<T> },
 ): (
-  msg: AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-  state: AgentState<Stage, P, O, R>,
+  msg: AgentMachineMsg<R> | WiredToolMsg<T>,
+  state: AgentState<R>,
 ) => readonly AgentEvent<R>[]
 ```
 
@@ -619,62 +591,53 @@ type AgentFailure =
 ### `AgentKnob`
 
 ```ts
-interface AgentKnob<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd,
-  Compact extends boolean,
-  D = never,
-> {
-  readonly boot: AgentVerb1<Stage, P, O, R, TC, [at: number], D>;
+interface AgentKnob<R, TC extends Cmd, Compact extends boolean, D = never> {
+  readonly boot: AgentVerb1<R, TC, [at: number], D>;
   /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
   readonly brain: CmdDef<"resilient_run", {
     readonly input: LlmCall;
     readonly key: string;
   }>;
-  readonly brainCall: (s: AgentStateOf<Stage, P, O, R, D>) => LlmCall<P>;
+  readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
    * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
    * `resilient_run_ok` / `resilient_run_err` Msg that `succeed` / `fail` fold
    * (ADR 0021). List `AgentKnob`'s brain Cmd def in `cmds` when you hand-wire.
    */
-  readonly brainInterpret: () => Interpret<AgentLlmOkMsg<P, O> | AgentLlmErrMsg<P>, AgentLlmRunCmd<P>, unknown>;
-  readonly compactErr: AgentVerb1<Stage, P, O, R, TC, [key: string, msg: AgentCompactErrMsg, at: number], D>;
-  readonly compactOk: AgentVerb1<Stage, P, O, R, TC, [key: string, msg: AgentCompactOkMsg, at: number], D>;
-  readonly currentStage: (s: AgentStateOf<Stage, P, O, R, D>) => Stage | undefined;
-  readonly fail: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmErrMsg<P>, at: number], D>;
-  readonly init: () => AgentStateOf<Stage, P, O, R, D>;
+  readonly brainInterpret: () => Interpret<AgentLlmOkMsg | AgentLlmErrMsg, AgentLlmRunCmd, unknown>;
+  readonly compactErr: AgentVerb1<R, TC, [key: string, msg: AgentCompactErrMsg, at: number], D>;
+  readonly compactOk: AgentVerb1<R, TC, [key: string, msg: AgentCompactOkMsg, at: number], D>;
+  readonly fail: AgentVerb1<R, TC, [msg: AgentLlmErrMsg, at: number], D>;
+  readonly init: () => AgentStateOf<R, D>;
   /**
    * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
    * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
    * `terminal`.
    */
-  readonly isSettled: (s: AgentStateOf<Stage, P, O, R, D>) => boolean;
-  readonly onTimer: AgentVerb1<Stage, P, O, R, TC, [msg: LlmTimerMsg], D>;
+  readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
+  readonly onTimer: AgentVerb1<R, TC, [msg: LlmTimerMsg], D>;
   /**
-   * Start the run `runId`: seed the pipeline and a fresh conversation, zero the
+   * Start the run `runId`: seed a fresh conversation, zero the
    * run's usage, clear its output and failure, and fire the first brain call.
    * The `runId` is the run's identity, so a start for the run the State already
    * holds, in any phase, is a repeat: it returns that State itself and no
    * commands. That is what makes a retried or concurrent start request safe.
    * Only a State with no run, or a different `runId`, starts a run.
    */
-  readonly start: AgentVerb1<Stage, P, O, R, TC, [runId: string, at: number], D>;
-  readonly subs: (s: AgentStateOf<Stage, P, O, R, D>) => readonly deadline.Sub<undefined>[];
-  readonly succeed: AgentVerb1<Stage, P, O, R, TC, [msg: AgentLlmOkMsg<P, O>, at: number], D>;
-  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Compact, D>;
+  readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
+  readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub<undefined>[];
+  readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
+  readonly toMachine: AgentToMachine<R, TC, Compact, D>;
   /**
    * A bare `reason` string still works and settles an untagged failure — the
    * hand-wired shape this verb has always had. Hand it a whole `ToolFailure`
    * instead to keep the `{ _tag, …payload }` beside that reason, which is what
    * `onToolError` and any host code discriminating on `_tag` then read (#115).
    */
-  readonly toolErr: AgentVerb1<Stage, P, O, R, TC, [callId: string, failure: string | ToolFailure, at: number], D>;
-  readonly toolOk: AgentVerb1<Stage, P, O, R, TC, [callId: string, result: R, at: number], D>;
-  readonly turn: AgentVerb1<Stage, P, O, R, TC, [result: AgentTurn, at: number], D>;
+  readonly toolErr: AgentVerb1<R, TC, [callId: string, failure: string | ToolFailure, at: number], D>;
+  readonly toolOk: AgentVerb1<R, TC, [callId: string, result: R, at: number], D>;
+  readonly turn: AgentVerb1<R, TC, [result: AgentTurn, at: number], D>;
 }
 ```
 
@@ -718,7 +681,7 @@ type AgentLifecycleNote =
 ### `AgentLlmErrMsg`
 
 ```ts
-type AgentLlmErrMsg<P extends string> = LlmFailMsg<P>
+type AgentLlmErrMsg = LlmFailMsg<"act">
 ```
 
 <a id="AgentLlmOkMsg"></a>
@@ -726,7 +689,7 @@ type AgentLlmErrMsg<P extends string> = LlmFailMsg<P>
 ### `AgentLlmOkMsg`
 
 ```ts
-type AgentLlmOkMsg<P extends string, O extends Record<P, unknown>> = LlmSucceedMsg<P, O>
+type AgentLlmOkMsg = LlmSucceedMsg<"act", { readonly act: AgentTurn }>
 ```
 
 <a id="AgentLlmRunCmd"></a>
@@ -734,7 +697,7 @@ type AgentLlmOkMsg<P extends string, O extends Record<P, unknown>> = LlmSucceedM
 ### `AgentLlmRunCmd`
 
 ```ts
-type AgentLlmRunCmd<P extends string> = LlmRunCmd<P>
+type AgentLlmRunCmd = LlmRunCmd<"act">
 ```
 
 <a id="AgentMachineMsg"></a>
@@ -742,7 +705,7 @@ type AgentLlmRunCmd<P extends string> = LlmRunCmd<P>
 ### `AgentMachineMsg`
 
 ```ts
-type AgentMachineMsg<P extends string, O extends Record<P, unknown>, R> =
+type AgentMachineMsg<R> =
   | {
     readonly _tag: typeof MsgType.AgentStart;
     readonly at: number;
@@ -760,8 +723,8 @@ type AgentMachineMsg<P extends string, O extends Record<P, unknown>, R> =
     readonly callId: string;
     readonly reason: string;
   }
-  | AgentLlmOkMsg<P, O>
-  | AgentLlmErrMsg<P>
+  | AgentLlmOkMsg
+  | AgentLlmErrMsg
   | AgentCompactOkMsg
   | AgentCompactErrMsg
   | AgentTimerMsg
@@ -841,7 +804,7 @@ interface AgentRetention<R> {
 ### `AgentState`
 
 ```ts
-interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
+interface AgentState<R> {
   /**
    * The compaction round-trip's resilient slice (#85, design B1) — a DEDICATED
    * resilient-call slice for the reserved `$compact` purpose, separate from the
@@ -853,6 +816,12 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
   readonly compaction: resilientCall.State<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
   readonly conversation: Conversation<R> | null;
   readonly failure: AgentFailure | null;
+  /**
+   * The user's request this run answers, durable beside `instructions` and
+   * read by `brainCall` the same way. `null` when the config named none. Set
+   * at `init` and at every `start`.
+   */
+  readonly input: string | null;
   /**
    * The system prompt, durable beside the transcript it governs. `null` when
    * the config named none. Read by `brainCall` on every model call — a
@@ -878,23 +847,16 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
   readonly lifecycle: readonly AgentLifecycleNote[];
   /**
    * The run's terminal output — the FIRST-CLASS result (issue #46). `null`
-   * until the pipeline finishes; set to the last model turn (the empty-tool
-   * turn that retired the final stage) the instant `run.phase` becomes `"done"`.
+   * until the run finishes; set to the last model turn (the empty-tool
+   * turn that ended the loop) the instant `run.phase` becomes `"done"`.
    *
-   * This survives the `conversation` clear on stage retire: clearing the
-   * conversation is correct durability hygiene (a finished stage's transcript
+   * This survives the `conversation` clear on finish: clearing the
+   * conversation is correct durability hygiene (a finished run's transcript
    * is not live state), but the run's PRODUCT is, so it lives here on the
    * durable slice rather than being scraped off the `observe` firehose by
    * matching the private `resilient_ok` Msg and racing the clear (the old
    * `captureLastTurn` dance this field deletes). A consumer reads
    * `runtime.result()?.output` / `(await runtime.done()).output`.
-   *
-   * Typed `AgentTurn | null` (not `O[P]`): the run's output is always a model
-   * turn — the `O extends Record<P, AgentTurn>` type bound pins every purpose's
-   * output to an `AgentTurn`, and the terminating turn is the one with no tool
-   * calls. The wider `Record<P, unknown>` bound on `AgentState` itself does not
-   * constrain `O[P]`, so naming the concrete `AgentTurn` keeps this field's type
-   * total without a purpose-indexing narrow.
    */
   readonly output: AgentTurn | null;
   /**
@@ -913,12 +875,12 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * from a presence check that erases both readings.
    *
    * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the stage
-   * retire on purpose — that is exactly when a late settle arrives.
+   * the prior run's bookkeeping. It survives the batch drain and the finish
+   * on purpose — that is exactly when a late settle arrives.
    */
   readonly refusedCalls: readonly string[];
-  readonly resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
-  readonly run: MonitoredRunState<Stage>;
+  readonly resilience: resilientCall.State<LlmCall<"act">, LlmOk<"act", { readonly act: AgentTurn }>>;
+  readonly run: MonitoredRunState;
   /**
    * The per-tool timeout / retry ladders (#117) — one dedicated resilient-call
    * slice PER TOOL NAME, because the policy is declared per tool and one slice
@@ -941,7 +903,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
    * The run's running usage total (#332, #354): every brain turn of this RUN
    * that reported usage, summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
-   * it, a stage advance keeps it, and the retire to `done` keeps it after the
+   * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a
    * start for a new run resets it to zero; a repeated start for the stored
    * `runId` leaves it as it is. Read it from `stopWhen` for a token budget.
@@ -960,7 +922,7 @@ interface AgentState<Stage, P extends string, O extends Record<P, unknown>, R> {
 ### `AgentStateOf`
 
 ```ts
-type AgentStateOf<Stage, P extends string, O extends Record<P, unknown>, R, D = never> = [D] extends [never] ? AgentState<Stage, P, O, R> : AgentState<Stage, P, O, R> & { readonly domain: D }
+type AgentStateOf<R, D = never> = [D] extends [never] ? AgentState<R> : AgentState<R> & { readonly domain: D }
 ```
 
 <a id="AgentStatus"></a>
@@ -968,7 +930,7 @@ type AgentStateOf<Stage, P extends string, O extends Record<P, unknown>, R, D = 
 ### `AgentStatus`
 
 ```ts
-type AgentStatus<Stage> =
+type AgentStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "running" }
   | {
@@ -981,7 +943,7 @@ type AgentStatus<Stage> =
     readonly usage: TurnUsage;
   }
   | {
-    readonly failure: AgentTerminalFailure<Stage>;
+    readonly failure: AgentTerminalFailure;
     readonly kind: "failed";
   }
   | {
@@ -995,7 +957,7 @@ type AgentStatus<Stage> =
 ### `AgentTerminalFailure`
 
 ```ts
-type AgentTerminalFailure<Stage> = AgentFailure | RunFailure<Stage>
+type AgentTerminalFailure = AgentFailure | RunFailure
 ```
 
 <a id="AgentTimerMsg"></a>
@@ -1011,23 +973,15 @@ type AgentTimerMsg = LlmTimerMsg
 ### `AgentToMachine`
 
 ```ts
-type AgentToMachine<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd,
-  Compact extends boolean,
-  D = never,
-> = <Ctx = object, T extends AnyToolDef = never>(
+type AgentToMachine<R, TC extends Cmd, Compact extends boolean, D = never> = <Ctx = object, T extends AnyToolDef = never>(
   opts?: {
-    readonly toolInterpret?: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx> & CompactInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Compact, Ctx>;
+    readonly toolInterpret?: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, Exclude<TC, WiredToolCmd<T>>, Ctx> & CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, Compact, Ctx>;
     readonly tools?: ToolRouter<T>;
   },
 ) => {
-  readonly interpret: Interpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Compact>, Ctx & ToolsCtx<T>>;
-  readonly machine: Machine<AgentStateOf<Stage, P, O, R, D>, AgentMachineMsg<P, O, R> | WiredToolMsg<T>, AgentCmd<P, TC, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
-  readonly subscribe: Subscribe<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly interpret: Interpret<AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC, Compact>, Ctx & ToolsCtx<T>>;
+  readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg<R> | WiredToolMsg<T>, AgentCmd<TC, Compact>, deadline.Subs, Ctx & ToolsCtx<T>>;
+  readonly subscribe: Subscribe<AgentMachineMsg<R> | WiredToolMsg<T>, deadline.Subs, Ctx & ToolsCtx<T>>;
 }
 ```
 
@@ -1113,7 +1067,7 @@ interface AgentTurn {
   readonly content: string;
   /** Provider-opaque blocks to echo back verbatim next turn. tea never reads it. */
   readonly provider?: unknown;
-  /** The tools the model asked us to run; empty = stage done. */
+  /** The tools the model asked us to run; empty = the run is done. */
   readonly toolCalls: readonly ToolCall[];
   /** The token usage the provider reported for this call. Omit → none reported. */
   readonly usage?: TurnUsage;
@@ -1164,7 +1118,7 @@ type Awaiting =
 ### `ChildFailureReason`
 
 ```ts
-type ChildFailureReason = AgentTerminalFailure<string>["reason"]
+type ChildFailureReason = AgentTerminalFailure["reason"]
 ```
 
 <a id="CompactInterpret"></a>
@@ -1264,7 +1218,7 @@ interface Conversation<R> {
    * brain turn — how much of the context window the transcript now fills.
    * `null` when that turn reported no usage, when a compaction fold has run
    * since (the pre-fold size describes a transcript that no longer exists), and
-   * at the start of each stage. `compaction.afterContextTokens` reads it.
+   * at the start of the run. `compaction.afterContextTokens` reads it.
    */
   readonly contextTokens: number | null;
   /** Feedback answering empty model turns, in conversation order. */
@@ -1273,7 +1227,7 @@ interface Conversation<R> {
   readonly toolRecords: readonly ToolRecord<R>[];
   /** Monotonic round-trip count; the livelock guard compares it to `maxTurns`. */
   readonly turnCount: number;
-  /** Model turns this stage has produced, in order. */
+  /** Model turns this run has produced, in order. */
   readonly turns: readonly AgentTurn[];
 }
 ```
@@ -1283,30 +1237,14 @@ interface Conversation<R> {
 ### `createAgent`
 
 ```ts
-function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & {
+function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
+  config: AgentConfigCore<R, TC, Msg, D> & DomainRequired<D, R> & {
     readonly compaction: CompactionPolicy<R, Msg>;
   },
-): AgentKnob<Stage, P, O, R, TC, true, D>
-function createAgent<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  TC extends Cmd = Cmd,
-  Msg = unknown,
-  D = never,
->(
-  config: AgentConfigCore<Stage, P, O, R, TC, Msg, D> & DomainRequired<D, R> & { readonly compaction?: undefined },
-): AgentKnob<Stage, P, O, R, TC, false, D>
+): AgentKnob<R, TC, true, D>
+function createAgent<R, TC extends Cmd = Cmd, Msg = unknown, D = never>(
+  config: AgentConfigCore<R, TC, Msg, D> & DomainRequired<D, R> & { readonly compaction?: undefined },
+): AgentKnob<R, TC, false, D>
 ```
 
 <a id="defineAgent"></a>
@@ -1360,16 +1298,16 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    */
   readonly compaction?: DefineAgentCompaction;
   /**
-   * Consulted when a turn asks for no tools. `null` lets the stage retire;
+   * Consulted when a turn asks for no tools. `null` lets the run finish;
    * a string keeps it running and is read next turn as a user message.
-   * Omit → the stage retires on its first turn without tools.
+   * Omit → the run finishes on its first turn without tools.
    *
    * It must be PURE and total over the state it is handed — the reducer calls
    * it, so a replay of the same Msg log calls it with the same state and must
    * get the same answer. It is config, not Model: a resumed run consults the
    * predicate the config passed to THIS boot.
    */
-  readonly continueWhen?: (state: AgentStateOf<string, "act">) => string | null;
+  readonly continueWhen?: (state: AgentStateOf<OkOf<T>, D>) => string | null;
   /**
    * Stops a run that stops progressing: milliseconds the run may sit without
    * advancing before it fails. The budget is a no-progress watchdog, not a
@@ -1518,7 +1456,7 @@ interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * resumed run consults the predicate the config passed to THIS boot, exactly
    * as it uses the `maxTurns` passed to this boot.
    */
-  readonly stopWhen?: (state: AgentStateOf<string, "act">) => boolean;
+  readonly stopWhen?: (state: AgentStateOf<OkOf<T>, D>) => boolean;
   /**
    * How many of ONE turn's tool calls a transition launches at once. At the
    * default `1` a turn's calls go out one at a time, each waiting for the last
@@ -1608,7 +1546,7 @@ interface DefinedAgent<T extends AnyToolDef, D = never> {
 ### `DefinedAgentCmd`
 
 ```ts
-type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<LidPurpose, ToolCmd<T>, true>
+type DefinedAgentCmd<T extends AnyToolDef> = AgentCmd<ToolCmd<T>, true>
 ```
 
 <a id="DefinedAgentCtx"></a>
@@ -1656,7 +1594,7 @@ type DefinedAgentModel = PlainModel<AgentMessage, AgentTurn> | StreamingModel<Ag
 ### `DefinedAgentMsg`
 
 ```ts
-type DefinedAgentMsg<T extends AnyToolDef> = AgentMachineMsg<LidPurpose, LidOutputs, ToolResult<T>> | WiredToolMsg<T>
+type DefinedAgentMsg<T extends AnyToolDef> = AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>
 ```
 
 <a id="DefinedAgentOverlay"></a>
@@ -1674,7 +1612,7 @@ interface DefinedAgentOverlay<T extends AnyToolDef> {
 ### `DefinedAgentResolvedState`
 
 ```ts
-type DefinedAgentResolvedState<T extends AnyToolDef, D = never> = Omit<DefinedAgentState<T, D>, "run"> & { readonly run: EndedRun<string> }
+type DefinedAgentResolvedState<T extends AnyToolDef, D = never> = Omit<DefinedAgentState<T, D>, "run"> & { readonly run: EndedRun }
 ```
 
 <a id="DefinedAgentRunOptions"></a>
@@ -1755,7 +1693,7 @@ type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<DefinedAge
 ### `DefinedAgentState`
 
 ```ts
-type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<string, LidPurpose, LidOutputs, ToolResult<T>, D>
+type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<ToolResult<T>, D>
 ```
 
 <a id="DefinedAgentWired"></a>
@@ -1783,7 +1721,7 @@ type DomainRequired<D, R> = [D] extends [never] ? unknown : { readonly domain: A
 ### `EndedRun`
 
 ```ts
-type EndedRun<Stage> = Extract<MonitoredRunState<Stage>, { readonly phase: "cancelled" | "done" }>
+type EndedRun = Extract<MonitoredRunState, { readonly phase: "cancelled" | "done" }>
 ```
 
 <a id="fanOutInterpret"></a>
@@ -1884,29 +1822,14 @@ function isStreamingModel(model: (...args: never[]) => unknown): boolean
 function isTurnUsage(value: unknown): value is TurnUsage
 ```
 
-<a id="LidPurpose"></a>
-
-### `LidPurpose`
-
-```ts
-type LidPurpose = "act"
-```
-
 <a id="liftAgent"></a>
 
 ### `liftAgent`
 
 ```ts
-function liftAgent<
-  S extends { agent: AgentState<Stage, P, O, R> },
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  C extends Cmd,
->(
+function liftAgent<S extends { agent: AgentState<R> }, R, C extends Cmd>(
   state: S,
-  __namedParameters: readonly [AgentState<Stage, P, O, R>, readonly C[]],
+  __namedParameters: readonly [AgentState<R>, readonly C[]],
 ): readonly [S, readonly C[]]
 ```
 
@@ -2187,16 +2110,10 @@ function resolveMediaParts(
 ### `RunFailure`
 
 ```ts
-type RunFailure<Stage> =
-  | {
-    readonly at: number;
-    readonly reason: "deadline";
-  }
-  | {
-    readonly error: unknown;
-    readonly reason: "stage";
-    readonly stage: Stage | undefined;
-  }
+type RunFailure = {
+  readonly at: number;
+  readonly reason: "deadline";
+}
 ```
 
 <a id="Schema"></a>
@@ -2215,9 +2132,7 @@ interface Schema<T> {
 ### `status`
 
 ```ts
-function status<Stage, P extends string, O extends Record<P, unknown>, R>(
-  s: AgentState<Stage, P, O, R>,
-): AgentStatus<Stage>
+function status<R>(s: AgentState<R>): AgentStatus
 ```
 
 <a id="StreamingModel"></a>

@@ -79,16 +79,9 @@ import {
   stepHost,
 } from "./step-host";
 
-type Stage = "work";
-type Purpose = "turn";
-
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly turn: AgentTurn;
-}
-
 type ReadCmd = { readonly _tag: "read" } & ToolCall;
-type S = AgentState<Stage, Purpose, Outputs, string>;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+type S = AgentState<string>;
+type M = AgentMachineMsg<string>;
 type AgentWired<C extends Cmd> = Wired<S, M, C, deadline.Subs, object>;
 
 const DOCUMENTS = 4;
@@ -97,7 +90,6 @@ const ANSWER: AgentTurn = { content: "four documents checked", toolCalls: [] };
 const REPEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const INTENTIONAL_TEARDOWN = ["RuntimeDiscardedError", "DrainTimeoutNotice"];
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -131,19 +123,16 @@ const model = (invoke: () => Promise<AgentTurn>) => () => ({
 });
 
 const base = (invoke: () => Promise<AgentTurn>) => ({
-  stages: ["work"] as readonly Stage[],
   model: model(invoke),
-  schemas: { turn: turnSchema },
-  turnOf: (): Purpose => "turn",
   toolOf: (call: ToolCall): ReadCmd => ({ _tag: "read", ...call }),
   retry,
 });
 
 const plainAgent = (invoke: () => Promise<AgentTurn>) =>
-  createAgent<Stage, Purpose, Outputs, string, ReadCmd, string>(base(invoke));
+  createAgent<string, ReadCmd, string>(base(invoke));
 
 const compactingAgent = (invoke: () => Promise<AgentTurn>) =>
-  createAgent<Stage, Purpose, Outputs, string, ReadCmd, string>({
+  createAgent<string, ReadCmd, string>({
     ...base(invoke),
     compaction: {
       planCompaction: (conversation) =>
@@ -204,16 +193,7 @@ function hostOver<C extends Cmd>(
   signal?: AbortSignal,
 ) {
   const teardown: string[] = [];
-  const host = createAgentHost<
-    Stage,
-    Purpose,
-    Outputs,
-    string,
-    null,
-    C,
-    deadline.Subs,
-    object
-  >({
+  const host = createAgentHost<string, null, C, deadline.Subs, object>({
     run: (machine, options) =>
       signal === undefined
         ? run(machine, { ...options, disposeTimeoutMs: 0 })
@@ -1110,7 +1090,7 @@ describe.each([
 });
 
 type Booting = {
-  dispatch(msg: AgentMachineMsg<Purpose, Outputs, string>): Promise<void>;
+  dispatch(msg: AgentMachineMsg<string>): Promise<void>;
   stop(): Promise<void>;
 };
 
@@ -1125,16 +1105,7 @@ function hostReporting<C extends Cmd>(
   built: (handle: Booting, index: number) => void = noop,
 ) {
   let builds = 0;
-  return createAgentHost<
-    Stage,
-    Purpose,
-    Outputs,
-    string,
-    null,
-    C,
-    deadline.Subs,
-    object
-  >({
+  return createAgentHost<string, null, C, deadline.Subs, object>({
     run: (machine, options) => {
       const booting = run(machine, { ...options, disposeTimeoutMs: 0 });
       void booting.ready.then(() => booted(booting));
@@ -1374,7 +1345,7 @@ describe.each(
             stops[index] = (stops[index] ?? 0) + 1;
             return stop();
           },
-          dispatch: (msg: AgentMachineMsg<Purpose, Outputs, string>) => {
+          dispatch: (msg: AgentMachineMsg<string>) => {
             dispatches[index] = (dispatches[index] ?? 0) + 1;
             return dispatch(msg);
           },

@@ -28,11 +28,7 @@ import {
   tool,
 } from "./index";
 
-type Stage = "act";
-type Purpose = "act_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act_turn: AgentTurn;
-}
+type Purpose = "act";
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 
 /** A tool result whose `screen` the slice takes over. */
@@ -49,8 +45,6 @@ interface Screen {
 
 const SCREEN: Screen = { screen: null, seen: [] };
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
-
 const call = (callId: string): ToolCall => ({
   callId,
   name: "read",
@@ -65,21 +59,18 @@ const turnWith = (provider: unknown, ...calls: ToolCall[]): AgentTurn => ({
 
 const brainRunCmd: LlmRunCmd<Purpose> = {
   _tag: "resilient_run",
-  key: "act_turn",
-  input: { purpose: "act_turn", model: null, payload: null },
+  key: "act",
+  input: { purpose: "act", model: null, payload: null },
 };
 
-const brainOk = (
-  output: AgentTurn,
-  at: number,
-): AgentLlmOkMsg<Purpose, Outputs> => ({
+const brainOk = (output: AgentTurn, at: number): AgentLlmOkMsg => ({
   _tag: "resilient_run_ok",
   cmd: brainRunCmd,
-  value: { key: "act_turn", purpose: "act_turn", output },
+  value: { key: "act", purpose: "act", output },
   at,
 });
 
-const brainErr = (at: number): AgentLlmErrMsg<Purpose> => ({
+const brainErr = (at: number): AgentLlmErrMsg => ({
   _tag: "resilient_run_err",
   cmd: brainRunCmd,
   error: { _tag: "port_rejected", cause: "flaky" },
@@ -121,23 +112,12 @@ function makeAgent(opts: { readonly retry?: RetryPolicy } = {}) {
       },
     },
   };
-  const agent = createAgent<
-    Stage,
-    Purpose,
-    Outputs,
-    Read,
-    ToolCmd,
-    unknown,
-    Screen
-  >({
-    stages: ["act"],
+  const agent = createAgent<Read, ToolCmd, unknown, Screen>({
     model: () => ({
       withStructuredOutput<T>(_s: Schema<T>) {
         return { invoke: (async () => turnWith(null)) as () => Promise<T> };
       },
     }),
-    schemas: { act_turn: turnSchema },
-    turnOf: () => "act_turn",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     toolConcurrency: 2,
     domain,
@@ -161,14 +141,14 @@ describe("retain.turnProvider", () => {
     expect(done.domain.seen).toEqual([{ _tag: "turn", at: 5, turn: original }]);
     // The row ran once, on the original.
     expect(projected.turns).toEqual([original]);
-    // An empty turn ends the only stage: the run's output is the kept turn.
+    // An empty turn ends the run: the run's output is the kept turn.
     const kept = { ...original, provider: { kept: "small" } };
     expect(done.run.phase).toBe("done");
     expect(done.output).toEqual(kept);
     // The brain call settled with the kept turn as its result.
-    expect(done.resilience.calls.act_turn).toEqual({
+    expect(done.resilience.calls.act).toEqual({
       phase: "succeeded",
-      result: { key: "act_turn", purpose: "act_turn", output: kept },
+      result: { key: "act", purpose: "act", output: kept },
     });
   });
 
@@ -200,7 +180,7 @@ describe("retain.turnProvider", () => {
     expect(s.domain.seen).toEqual([]);
     [s] = agent.onTimer(s, {
       _tag: "deadline_exceeded",
-      id: "resilient:retry:act_turn",
+      id: "resilient:retry:act",
       atMs: 2,
     });
     const original = turnWith(BIG, call("a"));
@@ -227,9 +207,9 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.domain).toEqual(cancelled.domain);
     expect(late.run).toEqual(cancelled.run);
     // The resilient call settles with the message exactly as it arrived.
-    expect(late.resilience.calls.act_turn).toEqual({
+    expect(late.resilience.calls.act).toEqual({
       phase: "succeeded",
-      result: { key: "act_turn", purpose: "act_turn", output: original },
+      result: { key: "act", purpose: "act", output: original },
     });
   });
 
@@ -250,9 +230,9 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.conversation).toEqual(first.conversation);
     expect(late.domain).toEqual(first.domain);
     expect(late.tools).toEqual(first.tools);
-    expect(late.resilience.calls.act_turn).toEqual({
+    expect(late.resilience.calls.act).toEqual({
       phase: "succeeded",
-      result: { key: "act_turn", purpose: "act_turn", output: replayed },
+      result: { key: "act", purpose: "act", output: replayed },
     });
   });
 

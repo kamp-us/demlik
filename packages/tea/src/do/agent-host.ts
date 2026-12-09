@@ -11,7 +11,6 @@ import {
   type AgentMachineMsg,
   type AgentStateOf,
   type AgentStatus,
-  type AgentTurn,
   agentEvents,
   status,
 } from "../agent/index";
@@ -79,47 +78,41 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
 
 /**
  * What the consumer supplies to {@link createAgentHost} — the domain mappings,
- * nothing of the wiring. `Stage`/`P`/`O`/`R` are the agent slice's type
- * parameters (the consumer names them once); `Frame` is its SSE event shape.
+ * nothing of the wiring. `R` is the agent slice's tool-result type (the
+ * consumer names it once); `Frame` is its SSE event shape.
  * `C`/`U`/`Ctx` are the machine's own Cmd/Sub/Ctx — inferred from
  * `buildMachine` at the `createAgentHost` call site (never name them by hand;
  * an erased `any` here cost consumers all checking on this layer — #278).
  *
  * `M` carries the machine's message union, including registered tools' settle
- * messages. The wired machine must accept `AgentMachineMsg<P, O, R> | M`,
+ * messages. The wired machine must accept `AgentMachineMsg<R> | M`,
  * so the host can always send the agent protocol. It defaults to that protocol.
  *
  * `store` is required, and a fenced one needs an `onError` (see
  * {@link StoreAndOnError}).
  */
 export type AgentHostConfig<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
-> = AgentHostWiring<Stage, P, O, R, Frame, C, U, Ctx, M, D> &
-  StoreAndOnError<AgentStateOf<Stage, P, O, R, D>> & {
+> = AgentHostWiring<R, Frame, C, U, Ctx, M, D> &
+  StoreAndOnError<AgentStateOf<R, D>> & {
     /** The durable `Store` for the agent slice (typically `doStore(storage, parse)`). */
-    readonly store: Store<AgentStateOf<Stage, P, O, R, D>>;
+    readonly store: Store<AgentStateOf<R, D>>;
   };
 
 /** The part of {@link AgentHostConfig} that is not the store and its sink. */
 export interface AgentHostWiring<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
 > {
   /**
@@ -128,8 +121,8 @@ export interface AgentHostWiring<
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
   readonly run: EngineRun<
-    AgentStateOf<Stage, P, O, R, D>,
-    AgentMachineMsg<P, O, R> | NoInfer<M>,
+    AgentStateOf<R, D>,
+    AgentMachineMsg<R> | NoInfer<M>,
     C,
     U,
     Ctx,
@@ -143,8 +136,8 @@ export interface AgentHostWiring<
    * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
    */
   readonly buildMachine: () => Wired<
-    AgentStateOf<Stage, P, O, R, D>,
-    AgentMachineMsg<P, O, R> | M,
+    AgentStateOf<R, D>,
+    AgentMachineMsg<R> | M,
     C,
     U,
     Ctx
@@ -157,7 +150,7 @@ export interface AgentHostWiring<
    * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
    * `run.phase` stays `running`) or `cancelled`.
    */
-  readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
+  readonly terminal?: (state: AgentStateOf<R, D>) => boolean;
   /**
    * Map one semantic {@link AgentEvent} to the consumer's SSE frame, or `null`
    * to skip it. This is the ONLY place the consumer touches the SSE seam — the
@@ -173,20 +166,14 @@ export interface AgentHostWiring<
  * owned ONCE. A DO holds one `AgentHost` and delegates to it; its own surface
  * shrinks to the domain (the gateway, the WS bridge, the command-send mapping).
  *
- * @typeParam Stage Pipeline stage type.
- * @typeParam P     Brain-call purposes.
- * @typeParam O     Per-purpose outputs (bound to {@link AgentTurn}).
  * @typeParam R     Tool result type.
  * @typeParam Frame The consumer's SSE event shape.
  * @typeParam M The machine's messages, combined with the required agent protocol.
  */
 export interface AgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
 > {
   /**
@@ -206,11 +193,7 @@ export interface AgentHost<
    * @throws {HostOverlapError} While a `reset()` is still stopping the run.
    */
   runtime(): Promise<
-    BootedRunHandle<
-      AgentStateOf<Stage, P, O, R, D>,
-      AgentMachineMsg<P, O, R> | M,
-      AgentEvent<R>
-    >
+    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>
   >;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
@@ -220,7 +203,7 @@ export interface AgentHost<
    * `suspended` / `done` / `failed`). A hydrated DO that has not yet seen
    * `agent_start` reads `idle`, not `running` (#92).
    */
-  status(): Promise<AgentStatus<Stage>>;
+  status(): Promise<AgentStatus>;
   /**
    * The run's terminal State (#46), or `undefined` while in flight. A run that
    * failed (a turn or time limit, a model error) is terminal too, and its
@@ -228,7 +211,7 @@ export interface AgentHost<
    * reading the product (e.g. `result()?.output`). Replaces the per-consumer
    * `verdict` plumbing's source. Ensures the runtime is built first.
    */
-  result(): Promise<AgentStateOf<Stage, P, O, R, D> | undefined>;
+  result(): Promise<AgentStateOf<R, D> | undefined>;
   /**
    * The SSE hub — the route (`host.sse.open()`) AND the test seam
    * (`host.sse.register(sink)`). The host drives `hub.emit` off the semantic
@@ -269,15 +252,11 @@ export interface AgentHost<
  *   AgentKnob,
  *   AgentMachineMsg,
  *   AgentState,
- *   AgentTurn,
  *   ToolCall,
  * } from "@demlik/tea/agent";
  * import { createAgentHost, doStore } from "@demlik/tea/do";
  * import { run } from "@demlik/tea/promise";
  *
- * type Stage = "plan" | "act";
- * type Purpose = "plan_turn" | "act_turn";
- * type Outputs = Record<Purpose, AgentTurn>;
  * type ClientResult = string;
  * type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
  * type SseEvent =
@@ -285,11 +264,11 @@ export interface AgentHost<
  *   | { kind: "verdict"; verdict: string }
  *   | { kind: "phase"; phase: string };
  * interface Ctx { readonly apiKey: string }
- * type S = AgentState<Stage, Purpose, Outputs, ClientResult>;
+ * type S = AgentState<ClientResult>;
  *
  * // From `createAgent(...)`, and the interpret for its tool Cmd.
- * declare const agent: AgentKnob<Stage, Purpose, Outputs, ClientResult, ToolCmd, false>;
- * declare const toolInterpret: Interpret<AgentMachineMsg<Purpose, Outputs, ClientResult>, ToolCmd, Ctx>;
+ * declare const agent: AgentKnob<ClientResult, ToolCmd, false>;
+ * declare const toolInterpret: Interpret<AgentMachineMsg<ClientResult>, ToolCmd, Ctx>;
  * declare const storage: DurableObjectStorage;
  * declare const parse: (raw: unknown) => Migrated<S>;
  * declare const ctx: Ctx;
@@ -314,21 +293,18 @@ export interface AgentHost<
  * ```
  */
 export function createAgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg<R>,
   D = never,
 >(
-  config: AgentHostConfig<Stage, P, O, R, Frame, C, U, Ctx, M, D>,
-): AgentHost<Stage, P, O, R, Frame, M, D> {
-  type S = AgentStateOf<Stage, P, O, R, D>;
-  type Msg = AgentMachineMsg<P, O, R> | M;
+  config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
+): AgentHost<R, Frame, M, D> {
+  type S = AgentStateOf<R, D>;
+  type Msg = AgentMachineMsg<R> | M;
   type E = AgentEvent<R>;
 
   const sse = sseHub<Frame>();
@@ -416,7 +392,7 @@ export function createAgentHost<
       ...ctxArg,
       store: config.store,
       onError: config.onError,
-      events: agentEvents<Stage, P, O, R>(),
+      events: agentEvents<R>(),
     } as RunOptions<S, Msg, C, U, Ctx, E>);
     // Held from the moment `run` returns it, before any await, so `reset()`
     // can stop this run whatever its boot is waiting on. Until then the table
@@ -468,7 +444,7 @@ export function createAgentHost<
 
   return {
     runtime,
-    async status(): Promise<AgentStatus<Stage>> {
+    async status(): Promise<AgentStatus> {
       return status((await runtime()).getState());
     },
     async result(): Promise<S | undefined> {

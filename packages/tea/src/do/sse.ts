@@ -475,7 +475,7 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
 // captureLastTurn DELETED (issue #46). It existed only to reconstruct the run's
 // terminal output off the `observe` firehose — match the private `resilient_ok`
 // Msg, validate `result.output`, and snapshot it BEFORE `succeed` cleared the
-// conversation on stage retire. The agent now models termination first-class:
+// conversation on finish. The agent now models termination first-class:
 // `state.output` holds the terminal turn on `done`, and `Runtime.result()` /
 // `Runtime.done()` read it. A consumer reads `runtime.result()?.output` — no
 // observer hook, no internal-Msg coupling, no state-clear race.

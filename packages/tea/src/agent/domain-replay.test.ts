@@ -20,6 +20,7 @@ const PRE_CHANGE_KEYS = [
   "compaction",
   "conversation",
   "failure",
+  "input",
   "instructions",
   "lifecycle",
   "output",

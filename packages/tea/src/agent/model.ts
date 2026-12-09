@@ -19,11 +19,15 @@ import type {
   LlmRunCmd,
   Schema,
 } from "../internal/llm-call";
+import type { AgentTurn } from "./types";
+
+/** The one brain call's output, keyed by its purpose. */
+type BrainOutputs = { readonly act: AgentTurn };
 
 /**
  * The minimal chat-model contract every model the handler talks to must
  * satisfy — the seed's `InjectableChatModel`, trimmed to the one operation
- * the brain call drives for brain-only stages:
+ * the brain call drives:
  *
  *   `withStructuredOutput(schema)` → a runnable whose `invoke(messages)`
  *   resolves to a typed object matching `schema`.
@@ -161,20 +165,16 @@ export function asModelFactory<Msg, T>(
 }
 
 /** What {@link brainHandler} is built from: the two ports, beside the pure knob. */
-export interface BrainPorts<
-  P extends string,
-  O extends Record<P, unknown>,
-  Msg,
-> {
+export interface BrainPorts<Msg> {
   /** DI port 1 — `async (messages) => answer`, or the factory `(modelId) => Llm`. */
-  readonly model: ModelPort<Msg, O[P]>;
+  readonly model: ModelPort<Msg, AgentTurn>;
   /** DI port 2 — the SDK / message loader. Omit → the model is invoked with `[]`. */
-  readonly loadMessages?: MessageLoader<P, Msg>;
+  readonly loadMessages?: MessageLoader<"act", Msg>;
 }
 
 /**
  * The brain call's `resilient_run` handler: assemble the messages, bind the
- * purpose's structured-output schema, invoke the model, and return the outcome
+ * turn's structured-output schema, invoke the model, and return the outcome
  * `llm.decode` builds from its answer — `llm.rejected(cause)` when anything on
  * the way throws. The engine mints `resilient_run_ok` / `resilient_run_err`
  * from that outcome (ADR 0021), so the agent's `succeed` / `fail` arms drive
@@ -184,14 +184,12 @@ export interface BrainPorts<
  * model might skip validation, and a real provider can drift), so a malformed
  * structured response is a failure, never a corrupt success.
  */
-export function brainHandler<
-  P extends string,
-  O extends Record<P, unknown>,
-  Msg,
->(
-  llm: ReturnType<typeof createLlmCall<P, O>>,
-  ports: BrainPorts<P, O, Msg>,
-): (cmd: LlmRunCmd<P>) => Promise<Outcome<LlmOk<P, O>, LlmRejected>> {
+export function brainHandler<Msg>(
+  llm: ReturnType<typeof createLlmCall<"act", BrainOutputs>>,
+  ports: BrainPorts<Msg>,
+): (
+  cmd: LlmRunCmd<"act">,
+) => Promise<Outcome<LlmOk<"act", BrainOutputs>, LlmRejected>> {
   const modelOf = asModelFactory(ports.model);
   return async (cmd) => {
     try {

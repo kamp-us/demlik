@@ -3,11 +3,7 @@ import { isAgentTurn } from "@demlik/tea/agent";
 import { z } from "zod";
 
 export type Evidence = { readonly snippet: string };
-export type Msg = AgentMachineMsg<
-  "investigate",
-  { investigate: AgentTurn },
-  Evidence
->;
+export type Msg = AgentMachineMsg<Evidence>;
 export type Search = { readonly _tag: "search" } & ToolCall;
 export type CaseRecord = { readonly version: 1; readonly msg: Msg };
 
@@ -18,7 +14,7 @@ export const searchArgsSchema = z.object({ turn: z.number().int().positive() });
 
 const at = z.number().finite().nonnegative();
 const id = z.string().min(1);
-const purpose = z.literal("investigate");
+const purpose = z.literal("act");
 const compact = z.literal("$compact");
 const turn = z.custom<AgentTurn>(isAgentTurn);
 const brainCmd = z.object({

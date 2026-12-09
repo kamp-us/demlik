@@ -11,7 +11,6 @@ import {
   type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  agentTurnSchema,
   createAgent,
   type LlmErr,
   type LlmRunCmd,
@@ -22,58 +21,15 @@ import {
 } from "./index";
 
 // ---------------------------------------------------------------------------
-// Fixtures — a two-stage agent ("plan" → "act") whose brain calls both return
-// an AgentTurn. A fake model factory + structural schemas mirror the seed's
-// brain-only path; the tool effect is a plain `run_tool` Cmd the consumer's own
-// interpret would perform. rng pinned to 0 so retry backoff collapses to 0.
+// Fixtures — an agent whose brain call returns an AgentTurn. A fake model
+// factory + structural schemas mirror the seed's brain-only path; the tool
+// effect is a plain `run_tool` Cmd the consumer's own interpret would perform.
+// rng pinned to 0 so retry backoff collapses to 0.
 // ---------------------------------------------------------------------------
 
-type Stage = "plan" | "act";
-type Purpose = "plan_turn" | "act_turn";
-
-// Both purposes parse to an AgentTurn (the loop folds it).
-interface Outputs extends Record<Purpose, unknown> {
-  readonly plan_turn: AgentTurn;
-  readonly act_turn: AgentTurn;
-}
-
-// Type-level guard (issue #48): the agentic purpose's output is pinned to
-// `AgentTurn` by the `O extends Record<P, AgentTurn>` bound on `createAgent` /
-// `AgentConfig`. An `Outputs` whose purpose output is NOT an `AgentTurn` must
-// fail to compile — the invalid state is unrepresentable, not laundered through
-// an `as AgentTurn` cast inside the reducer. The `@ts-expect-error` below IS the
-// assertion: if the bound were ever loosened back to `Record<P, unknown>`, this
-// directive would go unused and `tsc` would fail (TS2578).
-interface BadOutputs extends Record<Purpose, unknown> {
-  readonly plan_turn: { readonly notATurn: true };
-  readonly act_turn: { readonly notATurn: true };
-}
-// @ts-expect-error — BadOutputs[purpose] is not assignable to AgentTurn.
-type _RejectsNonTurnOutput = typeof createAgent<
-  Stage,
-  Purpose,
-  BadOutputs,
-  string,
-  ToolCmd,
-  Message
->;
+type Purpose = "act";
 
 type Message = { readonly role: string; readonly text: string };
-
-// A schema that just narrows to AgentTurn (the model resolves the turn directly).
-function turnSchema(): Schema<AgentTurn> {
-  return {
-    parse: (v) => {
-      const o = v as AgentTurn;
-      if (typeof o?.content !== "string" || !Array.isArray(o?.toolCalls)) {
-        throw new Error("not an AgentTurn");
-      }
-      return o;
-    },
-  };
-}
-
-const schemas = { plan_turn: turnSchema(), act_turn: turnSchema() } as const;
 
 // A fake model factory whose `withStructuredOutput().invoke` resolves to a
 // per-test turn (or throws). Used only by the detached-handler tests.
@@ -84,12 +40,6 @@ function fakeModel(invoke: () => Promise<unknown>) {
     },
   });
 }
-
-const STAGES: readonly Stage[] = ["plan", "act"];
-
-// Which brain-call purpose each stage runs.
-const turnOf = (stage: Stage | undefined): Purpose =>
-  stage === "act" ? "act_turn" : "plan_turn";
 
 // The per-tool effect, as data — the consumer's own interpret performs it. A
 // CLOSED discriminated Cmd variant (`ToolCmd`) so the agent's `TC` type param
@@ -108,21 +58,14 @@ const retry = {
   jitter: "full" as const,
 };
 
-// The standard two-stage agent the unit tests reuse. No deadline / turn guard
+// The standard agent the unit tests reuse. No deadline / turn guard
 // unless a test builds its own with those bricks.
 function makeAgent(
-  over?: Partial<
-    Parameters<
-      typeof createAgent<Stage, Purpose, Outputs, string, ToolCmd, Message>
-    >[0]
-  >,
+  over?: Partial<Parameters<typeof createAgent<string, ToolCmd, Message>>[0]>,
 ) {
-  return createAgent<Stage, Purpose, Outputs, string, ToolCmd, Message>({
-    stages: STAGES,
+  return createAgent<string, ToolCmd, Message>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-    schemas,
     retry,
-    turnOf,
     toolOf,
     rng: rngZero,
     ...over,
@@ -142,7 +85,7 @@ const tool = (callId: string, name = "navigate"): ToolCall => ({
 
 // The brain-call run Cmd the agent emits for a given purpose. payloadOf is omitted
 // so payload is null. Typed `LlmRunCmd<Purpose>` (the precise brain Cmd) so the
-// literal flows into the closed `AgentCmd<Purpose, ToolCmd>` expectations with no
+// literal flows into the closed `AgentCmd<ToolCmd>` expectations with no
 // widened `_tag: string`.
 const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
@@ -156,7 +99,7 @@ const brainErr = (
   purpose: Purpose,
   cause: unknown,
   at: number,
-): AgentLlmErrMsg<Purpose> => ({
+): AgentLlmErrMsg => ({
   _tag: "resilient_run_err",
   cmd: brainRunCmd(purpose),
   error: { _tag: "port_rejected", cause },
@@ -191,11 +134,9 @@ describe("createAgent — init + start", () => {
     expect(s.failure).toBeNull();
   });
 
-  it("start seeds the pipeline, a fresh conversation, and fires the first brain call", () => {
+  it("start seeds a fresh conversation and fires the first brain call", () => {
     const agent = makeAgent();
     const [s, cmds] = agent.start(agent.init(), "run-1", 0);
-    // monitored-run claimed the first stage as the position.
-    expect(agent.currentStage(s)).toBe("plan");
     expect(s.run.runId).toBe("run-1");
     // A fresh conversation awaiting the first brain call.
     expect(s.conversation).toEqual({
@@ -208,10 +149,10 @@ describe("createAgent — init + start", () => {
     });
     // The run's usage total starts from zero, on the run (#354).
     expect(s.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
-    // The brain call for the "plan" stage's purpose.
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    // The brain call.
+    expect(cmds).toEqual([brainRunCmd("act")]);
     // The resilient slice tracks it running.
-    expect(s.resilience.calls.plan_turn?.phase).toBe("running");
+    expect(s.resilience.calls.act?.phase).toBe("running");
   });
 });
 
@@ -320,9 +261,8 @@ describe("createAgent — a repeated start for the stored run", () => {
 
   it("keeps a State's lifecycle notes and projects no event twice, not even RunDone", () => {
     const agent = makeAgent();
-    const project = agentEvents<string, Purpose, Outputs, string>();
-    let [s] = agent.start(agent.init(), "r", 0);
-    [s] = agent.turn(s, turnWith(), 10);
+    const project = agentEvents<string>();
+    const [s] = agent.start(agent.init(), "r", 0);
     const [done] = agent.turn(s, turnWith(), 20);
     const first = project({ _tag: "agent_start", runId: "r", at: 0 }, done);
     expect(first.map((event) => event._tag)).toEqual(["RunDone"]);
@@ -335,7 +275,7 @@ describe("createAgent — a repeated start for the stored run", () => {
     );
   });
 
-  it("through the wired machine, two concurrent starts and a retry call the model once per stage", async () => {
+  it("through the wired machine, two concurrent starts and a retry call the model once", async () => {
     const calls: number[] = [];
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
@@ -370,7 +310,7 @@ describe("createAgent — a repeated start for the stored run", () => {
     release();
     await Promise.all([...first, retry]);
 
-    expect(calls).toEqual([1, 2]);
+    expect(calls).toEqual([1]);
     expect(status(runtime.getState()).kind).toBe("done");
     await runtime.stop();
   });
@@ -380,7 +320,7 @@ describe("createAgent — a repeated start for the stored run", () => {
     const fresh = agent.init();
     const [begun, begunCmds] = agent.start(fresh, "r", 0);
     expect(begun.run.phase).toBe("running");
-    expect(begunCmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(begunCmds).toEqual([brainRunCmd("act")]);
 
     for (const [name, state] of matrix) {
       const [next, cmds] = agent.start(state, "other", 100);
@@ -393,7 +333,7 @@ describe("createAgent — a repeated start for the stored run", () => {
       expect(next.output, name).toBeNull();
       expect(next.conversation?.turns, name).toEqual([]);
       expect(next.tools.running, name).toEqual([]);
-      expect(cmds, name).toEqual([brainRunCmd("plan_turn")]);
+      expect(cmds, name).toEqual([brainRunCmd("act")]);
     }
   });
 
@@ -408,7 +348,7 @@ describe("createAgent — a repeated start for the stored run", () => {
 
     const [next, cmds] = agent.start(cancelled, "r", 6);
     expect(next.run).toMatchObject({ phase: "running", runId: "r" });
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
   });
 });
 
@@ -416,26 +356,11 @@ describe("createAgent — a repeated start for the stored run", () => {
 // turn — the core of the loop (the seed's applyAiTurn, generalized)
 // ---------------------------------------------------------------------------
 
-describe("createAgent — turn (empty tool calls → advance the pipeline)", () => {
-  it("an empty-tool turn retires the stage and fires the NEXT stage's brain call", () => {
+describe("createAgent — turn (empty tool calls → finish)", () => {
+  it("an empty-tool turn finishes the run to done, no brain call", () => {
     const agent = makeAgent();
-    let [s] = agent.start(agent.init(), "r", 0);
-    const [next, cmds] = agent.turn(s, turnWith(), 10);
-    s = next;
-    // Pipeline advanced plan → act.
-    expect(agent.currentStage(s)).toBe("act");
-    // Fresh conversation for the new stage.
-    expect(s.conversation?.turns).toEqual([]);
-    expect(s.conversation?.awaiting).toEqual({ kind: "llm" });
-    // The act stage's brain call fired.
-    expect(cmds).toEqual([brainRunCmd("act_turn")]);
-  });
-
-  it("an empty-tool turn on the LAST stage finishes the run to done, no brain call", () => {
-    const agent = makeAgent();
-    let [s] = agent.start(agent.init(), "r", 0);
-    [s] = agent.turn(s, turnWith(), 10); // plan → act
-    const [done, cmds] = agent.turn(s, turnWith(), 20); // act → done
+    const [s] = agent.start(agent.init(), "r", 0);
+    const [done, cmds] = agent.turn(s, turnWith(), 20);
     expect(done.run.phase).toBe("done");
     expect(done.conversation).toBeNull();
     expect(cmds).toEqual([]); // no further brain call
@@ -450,10 +375,11 @@ describe("createAgent — turn (empty tool calls → advance the pipeline)", () 
     expect(fresh.output).toBeNull(); // never-run agent → no result
     let [s] = agent.start(fresh, "r", 0);
     expect(s.output).toBeNull(); // mid-run → still no result
-    [s] = agent.turn(s, turnWith(), 10); // plan → act (still running)
+    [s] = agent.turn(s, turnWith(tool("c1")), 10);
+    [s] = agent.toolOk(s, "c1", "ok", 15);
     expect(s.run.phase).toBe("running");
     expect(s.output).toBeNull();
-    [s] = agent.turn(s, turnWith(), 20); // act → done
+    [s] = agent.turn(s, turnWith(), 20); // → done
     expect(s.run.phase).toBe("done");
     expect(s.output).toEqual({ content: "thinking", toolCalls: [] });
   });
@@ -528,9 +454,8 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
     // The turn count bumped and awaiting flipped back to llm.
     expect(s.conversation?.turnCount).toBe(1);
     expect(s.conversation?.awaiting).toEqual({ kind: "llm" });
-    // The same stage's brain call re-fired (still "plan"; loop continues).
-    expect(agent.currentStage(s)).toBe("plan");
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    // The brain call re-fired (the loop continues).
+    expect(cmds).toEqual([brainRunCmd("act")]);
     // The tool ledger reset for the next turn's batch.
     expect(s.tools.running).toEqual([]);
   });
@@ -545,7 +470,7 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
       { call: tool("c1"), outcome: { kind: "error", reason: "boom" }, turn: 0 },
     ]);
     // Single tool batch drained → next brain call fires.
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
     expect(s.conversation?.turnCount).toBe(1);
   });
 
@@ -576,53 +501,48 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
   const bound = bindMachine(machine, {} as object);
 
   // The brain-call success settle Msg the engine mints from `brainHandlers`' outcome.
-  const ok = (
-    purpose: Purpose,
-    output: AgentTurn,
-  ): AgentLlmOkMsg<Purpose, Outputs> => ({
+  const ok = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
     _tag: "resilient_run_ok",
     cmd: brainRunCmd(purpose),
     value: { key: purpose, purpose, output },
     at: 0,
   });
 
-  it("start fires the plan brain call through the reducer", () => {
+  it("start fires the brain call through the reducer", () => {
     bound.expectCmdSequence(
       { msgs: [{ _tag: "agent_start", runId: "r", at: 0 }] },
-      [brainRunCmd("plan_turn")],
+      [brainRunCmd("act")],
     );
   });
 
-  it("plan turn with a tool → tool settle → fold → next plan brain call", () => {
+  it("a turn with a tool → tool settle → fold → next brain call", () => {
     const { state, cmds } = bound.replay({
       msgs: [
         { _tag: "agent_start", runId: "r", at: 0 },
         // The minted brain-call success — `succeed` resets retry AND folds the
         // parsed turn (one tool) in ONE Msg.
-        ok("plan_turn", turnWith(tool("c1"))),
+        ok("act", turnWith(tool("c1"))),
         // The tool resolves.
         { _tag: "agent_tool_ok", callId: "c1", result: "r1", at: 20 },
       ],
     });
-    // After the batch drained the loop re-fired the SAME stage's brain call.
-    expect(agent.currentStage(state)).toBe("plan");
+    // After the batch drained the loop re-fired the brain call.
     expect(state.conversation?.turnCount).toBe(1);
     // The retry slice reset on the success — clean across the run.
     expect(state.resilience.retry).toEqual({});
-    // Cmds across the run: plan call, tool launch, next plan call.
+    // Cmds across the run: brain call, tool launch, next brain call.
     expect(cmds).toEqual([
-      brainRunCmd("plan_turn"),
+      brainRunCmd("act"),
       toolOf(tool("c1")),
-      brainRunCmd("plan_turn"),
+      brainRunCmd("act"),
     ]);
   });
 
-  it("an empty-tool turn on each stage walks plan → act → done", () => {
+  it("an empty-tool turn finishes the run to done", () => {
     const { state } = bound.replay({
       msgs: [
         { _tag: "agent_start", runId: "r", at: 0 },
-        ok("plan_turn", turnWith()), // plan done → act (minted settle)
-        ok("act_turn", turnWith()), // act done → done
+        ok("act", turnWith()), // the minted settle → done
       ],
     });
     expect(state.run.phase).toBe("done");
@@ -645,19 +565,17 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
 // ---------------------------------------------------------------------------
 
 describe("createAgent — WIRED machine drives the full loop to terminal done", () => {
-  type M = AgentMachineMsg<Purpose, Outputs, string>;
+  type M = AgentMachineMsg<string>;
 
   it("llm -> tool -> fold -> llm -> done: terminal, clean retry slice, each callId once", async () => {
     // Per-callId execution counter — proves no double-execution.
     const execCount = new Map<string, number>();
     // Script the brain calls in order: the model is invoked once per brain call.
-    // 1) plan #1: a turn with a tool — and a DUPLICATE callId, proving dedup.
-    // 2) plan #2: empty turn → advance plan → act.
-    // 3) act    : empty turn → finish to done.
+    // 1) a turn with a tool — and a DUPLICATE callId, proving dedup.
+    // 2) an empty turn → finish to done.
     const turns: AgentTurn[] = [
       turnWith(tool("c1"), tool("c1")), // duplicate callId in one turn
-      turnWith(), // plan loop done → act
-      turnWith(), // act loop done → done
+      turnWith(), // loop done → done
     ];
     let invokeIdx = 0;
     const model = fakeModel(async () => {
@@ -666,14 +584,12 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
       return t;
     });
 
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({ stages: STAGES, model, schemas, retry, turnOf, toolOf, rng: rngZero });
+    const agent = createAgent<string, ToolCmd, Message>({
+      model,
+      retry,
+      toolOf,
+      rng: rngZero,
+    });
 
     // A latch that resolves the moment the run reaches a terminal state, so the
     // test waits on the END STATE rather than a fixed Msg count.
@@ -749,11 +665,7 @@ describe("createAgent — WIRED machine drives the full loop to terminal done", 
 // ---------------------------------------------------------------------------
 
 describe("createAgent — plain-function model drives the wired machine", () => {
-  type M = AgentMachineMsg<Purpose, Outputs, string>;
-  const plainSchemas = {
-    plan_turn: agentTurnSchema,
-    act_turn: agentTurnSchema,
-  } as const;
+  type M = AgentMachineMsg<string>;
   const toolInterpret: Interpret<M, ToolCmd, object> = {
     run_tool: async (cmd) => ({
       _tag: "agent_tool_ok",
@@ -766,18 +678,8 @@ describe("createAgent — plain-function model drives the wired machine", () => 
   async function drive(
     model: (messages: readonly Message[]) => Promise<AgentTurn>,
   ) {
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+    const agent = createAgent<string, ToolCmd, Message>({
       model,
-      schemas: plainSchemas,
-      turnOf,
       toolOf,
       loadMessages: async (call) => [{ role: "user", text: call.purpose }],
       rng: rngZero,
@@ -806,7 +708,7 @@ describe("createAgent — plain-function model drives the wired machine", () => 
 
   it("llm -> tool -> fold -> llm -> done, the messages reaching the function", async () => {
     const seen: (readonly Message[])[] = [];
-    const turns: AgentTurn[] = [turnWith(tool("c1")), turnWith(), turnWith()];
+    const turns: AgentTurn[] = [turnWith(tool("c1")), turnWith()];
     let i = 0;
     const final = await drive(async (messages) => {
       seen.push(messages);
@@ -818,9 +720,8 @@ describe("createAgent — plain-function model drives the wired machine", () => 
     expect(final.failure).toBeNull();
     expect(final.output).toEqual(turnWith());
     expect(seen).toEqual([
-      [{ role: "user", text: "plan_turn" }],
-      [{ role: "user", text: "plan_turn" }],
-      [{ role: "user", text: "act_turn" }],
+      [{ role: "user", text: "act" }],
+      [{ role: "user", text: "act" }],
     ]);
   });
 
@@ -901,7 +802,7 @@ describe("createAgent — guards", () => {
     const [progressed, fired] = agent.toolOk(s, "c1", "x", 20);
     // 20ms in: under budget, so the loop fires the next brain call as ever.
     expect(progressed.failure).toBeNull();
-    expect(fired).toEqual([brainRunCmd("plan_turn")]);
+    expect(fired).toEqual([brainRunCmd("act")]);
     expect(progressed.run.lastProgressAt).toBe(20);
 
     s = progressed;
@@ -957,7 +858,7 @@ describe("createAgent — guards", () => {
     [s] = agent.turn(s, turnWith(tool("c1")), 10);
     const [next, cmds] = agent.toolOk(s, "c1", "x", 20);
     expect(next.run.phase).toBe("running");
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
   });
 
   it("maxTurns is read before maxElapsedMs, which is read before stopWhen", () => {
@@ -1009,14 +910,14 @@ describe("createAgent — subs (merged across llm-call + monitored-run)", () => 
     let [s] = agent.start(agent.init(), "r", 100);
     // Fail the brain call → resilient slice backs off into waiting_retry.
     const err: LlmErr<Purpose> = {
-      key: "plan_turn",
-      purpose: "plan_turn",
+      key: "act",
+      purpose: "act",
       reason: "e",
       error: "e",
     };
-    [s] = agent.fail(s, brainErr("plan_turn", err.error, 100), 100);
+    [s] = agent.fail(s, brainErr("act", err.error, 100), 100);
     const ids = agent.subs(s).map((sub) => sub.id);
-    expect(ids).toContain("resilient:retry:plan_turn");
+    expect(ids).toContain("resilient:retry:act");
     expect(ids).toContain("monitored:safety:r:0");
   });
 
@@ -1032,13 +933,13 @@ describe("createAgent — subs (merged across llm-call + monitored-run)", () => 
 // ---------------------------------------------------------------------------
 
 describe("createAgent — boot reconcile", () => {
-  it("awaiting llm → boot re-fires the current stage's brain call", () => {
+  it("awaiting llm → boot re-fires the brain call", () => {
     const agent = makeAgent({ deadlineMs: 1000 });
     const [s] = agent.start(agent.init(), "r", 100);
     expect(s.conversation?.awaiting.kind).toBe("llm");
     // Cold wake at a later time.
     const [rebooted, cmds] = agent.boot(s, 5000);
-    expect(cmds).toEqual([brainRunCmd("plan_turn")]);
+    expect(cmds).toEqual([brainRunCmd("act")]);
     // The watchdog clock re-seeded to NOW (boot is not a no-progress wedge).
     expect(rebooted.run.lastProgressAt).toBe(5000);
   });
@@ -1052,7 +953,7 @@ describe("createAgent — boot reconcile", () => {
     expect(cmds).toEqual([toolOf(tool("c1")), toolOf(tool("c2"))]);
   });
 
-  it("no conversation (between stages / never started) → boot emits no effect", () => {
+  it("no conversation (never started) → boot emits no effect", () => {
     const agent = makeAgent();
     const [rebooted, cmds] = agent.boot(agent.init(), 100);
     expect(cmds).toEqual([]);
@@ -1062,8 +963,7 @@ describe("createAgent — boot reconcile", () => {
   it("a settled run → boot is a no-op", () => {
     const agent = makeAgent();
     let [s] = agent.start(agent.init(), "r", 0);
-    [s] = agent.turn(s, turnWith(), 10); // plan → act
-    [s] = agent.turn(s, turnWith(), 20); // act → done
+    [s] = agent.turn(s, turnWith(), 20); // → done
     expect(s.run.phase).toBe("done");
     const [rebooted, cmds] = agent.boot(s, 100);
     expect(cmds).toEqual([]);
@@ -1085,12 +985,12 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
       })),
     });
     const handler = agent.brainInterpret().resilient_run;
-    const outcome = await handler(brainRunCmd("plan_turn"), {} as never);
+    const outcome = await handler(brainRunCmd("act"), {} as never);
     expect(outcome).toEqual({
       _tag: "Ok",
       value: {
-        key: "plan_turn",
-        purpose: "plan_turn",
+        key: "act",
+        purpose: "act",
         output: { content: "go", toolCalls: [tool("c1")] },
       },
     });
@@ -1104,7 +1004,7 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
       }),
     });
     const handler = agent.brainInterpret().resilient_run;
-    const outcome = await handler(brainRunCmd("act_turn"), {} as never);
+    const outcome = await handler(brainRunCmd("act"), {} as never);
     expect(outcome).toEqual({
       _tag: "Err",
       error: { _tag: "port_rejected", cause: boom },
@@ -1124,33 +1024,28 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
 // ---------------------------------------------------------------------------
 
 describe("createAgent — payloadOf threads the conversation into the brain call", () => {
-  it("the brain call carries the payload built from stage + conversation", () => {
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+  it("the brain call carries the payload built from the durable state", () => {
+    const agent = createAgent<string, ToolCmd, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      schemas,
       retry,
-      turnOf,
       toolOf,
-      payloadOf: (stage, conv) => ({ stage, turnCount: conv.turnCount }),
+      input: "find it",
+      payloadOf: (conv, instructions, input) => ({
+        input,
+        instructions,
+        turnCount: conv.turnCount,
+      }),
       rng: rngZero,
     });
     const [, cmds] = agent.start(agent.init(), "r", 0);
     expect(cmds).toEqual([
       {
         _tag: "resilient_run",
-        key: "plan_turn",
+        key: "act",
         input: {
-          purpose: "plan_turn",
+          purpose: "act",
           model: null,
-          payload: { stage: "plan", turnCount: 0 },
+          payload: { input: "find it", instructions: null, turnCount: 0 },
         },
       },
     ]);
@@ -1247,7 +1142,7 @@ describe("createAgent — properties", () => {
   // Every reachable TERMINAL agent slice must round-trip through JSON
   // unchanged: `JSON.parse(JSON.stringify(slice))` deep-equals `slice`. A run
   // is terminal (`isSettled`) when:
-  //   - `run.phase === "done"`              — empty turn retired the last stage;
+  //   - `run.phase === "done"`              — an empty turn finished the run;
   //   - `run.phase === "failed"`            — the safety watchdog fired
   //                                           (`run.failure = { reason: "deadline" }`);
   //   - `failure = { reason: "turn_limit" }`— the livelock guard tripped;
@@ -1264,18 +1159,8 @@ describe("createAgent — properties", () => {
     // No `retry` → the first brain-call failure settles the resilient slice
     // `failed` (terminal) and stamps the agent `llm` failure. deadlineMs +
     // maxTurns make the watchdog and livelock terminals reachable too.
-    const durable = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      string,
-      ToolCmd,
-      Message
-    >({
-      stages: STAGES,
+    const durable = createAgent<string, ToolCmd, Message>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      schemas,
-      turnOf,
       toolOf,
       deadlineMs: 1000,
       maxTurns: 4,
@@ -1328,12 +1213,12 @@ describe("createAgent — properties", () => {
             // canon: errors as `{_tag}` data, never a `new Error(...)`), so the
             // `llm`-failed terminal slice stays JSON-stable.
             const err: LlmErr<Purpose> = {
-              key: "plan_turn",
-              purpose: "plan_turn",
+              key: "act",
+              purpose: "act",
               reason: "provider 503",
               error: { _tag: "provider_error", status: 503 },
             };
-            [s] = durable.fail(s, brainErr("plan_turn", err.error, now), now);
+            [s] = durable.fail(s, brainErr("act", err.error, now), now);
           }
 
           // Whenever the run has reached a terminal state, the WHOLE slice must
@@ -1356,20 +1241,19 @@ describe("createAgent — properties", () => {
   // KIND, not just the ones a random walk happens to hit.
   it("each of the four terminal kinds round-trips through JSON unchanged (durable)", () => {
     const llmErr: LlmErr<Purpose> = {
-      key: "plan_turn",
-      purpose: "plan_turn",
+      key: "act",
+      purpose: "act",
       reason: "provider 503",
       error: "provider 503",
     };
     const roundTrips = (s: unknown) =>
       expect(JSON.parse(JSON.stringify(s))).toEqual(s);
 
-    // 1) done — two empty turns retire plan → act → done.
+    // 1) done — an empty turn finishes the run.
     {
       const a = makeAgent(); // retry present, but the brain never fails here
       let [s] = a.start(a.init(), "r", 0);
-      [s] = a.turn(s, turnWith(), 1); // plan → act
-      [s] = a.turn(s, turnWith(), 2); // act → done
+      [s] = a.turn(s, turnWith(), 2); // → done
       expect(s.run.phase).toBe("done");
       roundTrips(s);
     }
@@ -1415,16 +1299,13 @@ describe("createAgent — properties", () => {
     // 4) llm — a no-retry agent settles `failed` on the first brain failure and
     // stamps the agent `llm` failure carrying the plain-data error sentinel.
     {
-      const a = createAgent<Stage, Purpose, Outputs, string, ToolCmd, Message>({
-        stages: STAGES,
+      const a = createAgent<string, ToolCmd, Message>({
         model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-        schemas,
-        turnOf,
         toolOf,
         rng: rngZero,
       });
       let [s] = a.start(a.init(), "r", 0);
-      [s] = a.fail(s, brainErr("plan_turn", llmErr.error, 10), 10);
+      [s] = a.fail(s, brainErr("act", llmErr.error, 10), 10);
       // `fail` stamps the agent `llm` failure carrying the resilient Msg's
       // `error` (the typed `LlmErr`) when the resilient slice settled terminal.
       expect(s.failure).toEqual({ reason: "llm", error: llmErr, at: 10 });
@@ -1440,8 +1321,8 @@ describe("createAgent — properties", () => {
 
 describe("createAgent — status (the typed lifecycle channel, #49)", () => {
   const llmErr: LlmErr<Purpose> = {
-    key: "plan_turn",
-    purpose: "plan_turn",
+    key: "act",
+    purpose: "act",
     reason: "boom",
     error: "boom",
   };
@@ -1491,8 +1372,7 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
   it("done → { kind: 'done', output } reading state.run.output (#46)", () => {
     const agent = makeAgent();
     let [s] = agent.start(agent.init(), "r", 0);
-    [s] = agent.turn(s, turnWith(), 10); // plan → act
-    [s] = agent.turn(s, turnWith(), 20); // act → done
+    [s] = agent.turn(s, turnWith(), 20); // → done
     expect(s.run.phase).toBe("done");
     expect(status(s)).toEqual({
       kind: "done",
@@ -1523,7 +1403,7 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
   it("failed via the AGENT channel (llm) → { kind: 'failed', failure } carrying the error", () => {
     const agent = makeAgent({ retry: undefined }); // no retry → first failure is terminal
     let [s] = agent.start(agent.init(), "r", 0);
-    [s] = agent.fail(s, brainErr("plan_turn", llmErr.error, 10), 10);
+    [s] = agent.fail(s, brainErr("act", llmErr.error, 10), 10);
     expect(s.failure).toEqual({ reason: "llm", error: llmErr, at: 10 });
     expect(status(s)).toEqual({
       kind: "failed",
@@ -1602,5 +1482,72 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
       expect(status(state).kind, name).toBe(kind);
       expect(agentIsResumable(state), name).toBe(resumable);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A Model saved before stages were removed — its input sat on the running item
+// of `run.stepStates`. It must resume mid-run with the input moved to
+// `state.input` and the queue dropped.
+// ---------------------------------------------------------------------------
+
+describe("createAgent — a Model saved with a stage queue", () => {
+  it("resumes mid-run, moves the running stage's input to state.input, and the next brain call carries it", () => {
+    const agent = makeAgent({
+      input: "find it",
+      payloadOf: (_conversation, _instructions, input) => ({ input }),
+    });
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1"), tool("c2"), tool("c3")), 10);
+    [s] = agent.toolOk(s, "c1", "ok-1", 20);
+    const { input: _gone, ...rest } = s;
+    const saved = JSON.parse(
+      JSON.stringify({
+        ...rest,
+        run: {
+          ...s.run,
+          stepStates: [
+            {
+              id: "stage:0",
+              status: "running",
+              input: "old request",
+              enqueuedAt: 0,
+              startedAt: 0,
+            },
+          ],
+        },
+      }),
+    ) as typeof s;
+
+    let [resumed] = agent.toolOk(saved, "c2", "ok-2", 30);
+    expect(resumed.input).toBe("old request");
+    expect("stepStates" in resumed.run).toBe(false);
+    const [next, cmds] = agent.toolOk(resumed, "c3", "ok-3", 40);
+    resumed = next;
+    expect(resumed.conversation?.turnCount).toBe(1);
+    expect(cmds).toEqual([
+      {
+        _tag: "resilient_run",
+        key: "act",
+        input: {
+          purpose: "act",
+          model: null,
+          payload: { input: "old request" },
+        },
+      },
+    ]);
+  });
+
+  it("a saved queue whose running item has no string input resumes with input null", () => {
+    const agent = makeAgent();
+    const [s] = agent.start(agent.init(), "r", 0);
+    const { input: _gone, ...rest } = s;
+    const saved = {
+      ...rest,
+      run: { ...s.run, stepStates: [] },
+    } as unknown as typeof s;
+    const [resumed] = agent.turn(saved, turnWith(tool("c1")), 10);
+    expect(resumed.input).toBeNull();
+    expect("stepStates" in resumed.run).toBe(false);
   });
 });

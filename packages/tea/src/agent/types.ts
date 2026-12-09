@@ -1,6 +1,6 @@
 /**
  * @demlik/tea/agent — the domain data model: the tool + turn shapes the consumer
- * supplies, the agentic-stage conversation, the `createAgent` config object, and
+ * supplies, the conversation, the `createAgent` config object, and
  * the durable agent slice + its lifecycle status.
  *
  * Everything here is plain data (durable + replayable): the composed wrappers'
@@ -49,7 +49,7 @@ export interface ToolCall {
 /**
  * One model turn: the narration `content` the model produced and the
  * `toolCalls` it asked us to run. An empty
- * `toolCalls` means the model is done with this stage (advance the pipeline).
+ * `toolCalls` means the model is done (the run finishes).
  * This is the parsed output of a brain call; the consumer's schema produces it.
  *
  * `provider` is the opaque passthrough slot (#93): whatever the adapter hands
@@ -74,7 +74,7 @@ export interface ToolCall {
 export interface AgentTurn {
   /** Free-text narration the model produced this turn (folded into the conversation). */
   readonly content: string;
-  /** The tools the model asked us to run; empty = stage done. */
+  /** The tools the model asked us to run; empty = the run is done. */
   readonly toolCalls: readonly ToolCall[];
   /** Provider-opaque blocks to echo back verbatim next turn. tea never reads it. */
   readonly provider?: unknown;
@@ -400,11 +400,11 @@ export interface Nudge {
 }
 
 // ===========================================================================
-// Conversation — the agentic-stage loop state.
+// Conversation — the loop state.
 // ===========================================================================
 
 /**
- * Whether the agentic stage is waiting on the model (`llm`), on tools
+ * Whether the loop is waiting on the model (`llm`), on tools
  * (`tools`), or on a compaction round-trip (`compacting`). The in-flight
  * fan-out batch exists ONLY in the `tools` variant — "awaiting llm with tools
  * pending" is structurally impossible (TEA canon §2.6 / Rule 1
@@ -422,11 +422,11 @@ export type Awaiting =
   | { readonly kind: "compacting"; readonly folding: number };
 
 /**
- * The agentic-stage conversation — durable inside the agent slice so an
+ * The conversation — durable inside the agent slice so an
  * eviction mid-loop resumes the exact turn. The model turns + folded tool
  * records are the consumer's prompt source (via the llm-call message loader);
  * `turnCount` drives the livelock guard; `awaiting` carries the ONE outstanding
- * effect for the agentic stage.
+ * effect.
  *
  * Generic over the consumer's tool-result type `R` (what `toolOk` carries).
  *
@@ -436,7 +436,7 @@ export type Awaiting =
  * comes back without it, and the first transition fills it in as `null`.
  */
 export interface Conversation<R> {
-  /** Model turns this stage has produced, in order. */
+  /** Model turns this run has produced, in order. */
   readonly turns: readonly AgentTurn[];
   /** Settled tool records, in settle order — the model sees these next turn. */
   readonly toolRecords: readonly ToolRecord<R>[];
@@ -451,14 +451,14 @@ export interface Conversation<R> {
    * brain turn — how much of the context window the transcript now fills.
    * `null` when that turn reported no usage, when a compaction fold has run
    * since (the pre-fold size describes a transcript that no longer exists), and
-   * at the start of each stage. `compaction.afterContextTokens` reads it.
+   * at the start of the run. `compaction.afterContextTokens` reads it.
    */
   readonly contextTokens: number | null;
 }
 
 // ===========================================================================
 // Config — what the agent is configured with. The domain seams (tools /
-// schemas / model / stages) are required; everything cross-cutting (retry /
+// model) are required; everything cross-cutting (retry /
 // deadline / concurrency / loader / maxTurns) is optional, per the
 // resilient-call "omit a composed wrapper → omit its gate".
 // ===========================================================================
@@ -469,17 +469,10 @@ export interface Conversation<R> {
  * for why the policy is a discriminated union rather than a bare optional.
  *
  * Type parameters:
- *   - `Stage`   — the consumer's pipeline stage id (any JSON value).
- *   - `P`       — the brain-call purpose union (`"plan" | "act" | ...`).
- *   - `O`       — the purpose→output map. Every purpose drives the agentic loop,
- *                 so each output is pinned to `AgentTurn` (or a subtype) by the
- *                 `O extends Record<P, AgentTurn>` bound — that is what the loop
- *                 folds. An `Outputs` whose purpose output is NOT an `AgentTurn`
- *                 fails to compile here; the rule lives in the type, not a cast.
  *   - `R`       — the consumer's tool-result type (what `toolOk` carries).
  *   - `TC`      — the consumer's per-tool effect Cmd, the discriminated variant
  *                 `toolOf` produces. Kept PRECISE (a closed Cmd variant, not the
- *                 open `Cmd`) so `AgentCmd<P, TC>` stays a closed discriminated
+ *                 open `Cmd`) so `AgentCmd<TC>` stays a closed discriminated
  *                 union and the wired machine's interpret merge type-checks per
  *                 key — the brain handler maps to `resilient_run`, the tool one to
  *                 `TC["_tag"]` — with no laundering cast. Defaults to `Cmd` for
@@ -489,43 +482,42 @@ export interface Conversation<R> {
  *                 `never`: no `domain` key on the Model.
  */
 export interface AgentConfigCore<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd = Cmd,
   Msg = unknown,
   D = never,
 > {
-  // ---- monitored-run seam (the outer pipeline) ----------------------------
-  /** The ordered stages. Omit / empty → a single-shot run (one agentic stage). */
-  readonly stages?: readonly Stage[];
+  // ---- monitored-run seam (the watchdog) ----------------------------------
   /** No-progress watchdog budget, in ms. Omit → no watchdog. */
   readonly deadlineMs?: number;
 
   // ---- llm-call seam (the brain) ------------------------------------------
   /**
    * DI port — the brain. `async (messages) => turn` is the common path:
-   * the returned turn is validated through the purpose's schema
-   * (`agentTurnSchema` for the plain case), so a malformed turn is the run's
+   * the returned turn is validated through `agentTurnSchema`, so a malformed turn is the run's
    * `llm` failure, not a throw. `(modelId) => Llm` is the advanced form for a
    * model that binds the structured-output schema itself.
    */
-  readonly model: ModelPort<Msg, O[P]>;
+  readonly model: ModelPort<Msg, AgentTurn>;
   /**
    * The system prompt, stored ON THE MODEL at `init` (`AgentState.instructions`)
    * rather than closed over — so a replay reproduces the exact prompt that ran,
    * a rehydrated run keeps the prompt it started with, and a compaction fold
    * (which touches only the conversation) can never lose it (ADR 0004). It
-   * reaches the brain call through `payloadOf`'s third argument. Omit → `null`.
+   * reaches the brain call through `payloadOf`'s second argument. Omit → `null`.
    */
   readonly instructions?: string;
-  /** One structured-output schema per purpose; the parse target per brain call. */
-  readonly schemas: { readonly [K in P]: Schema<O[K]> };
+  /**
+   * The user's request this run answers, stored ON THE MODEL at `init` and
+   * again at every `start` (`AgentState.input`) for the same reasons as
+   * `instructions`. It reaches the brain call through `payloadOf`'s third
+   * argument. Omit → `null`.
+   */
+  readonly input?: string;
   /** Backoff policy for brain calls, composed into `../llm-call`. Omit → no backoff. */
   readonly retry?: RetryPolicy;
   /** DI port — the SDK / message loader. Omit → brain calls invoke with `[]`. */
-  readonly loadMessages?: MessageLoader<P, Msg>;
+  readonly loadMessages?: MessageLoader<"act", Msg>;
 
   // ---- fan-out seam (the tools) -------------------------------------------
   /** Map one tool call to the effect Cmd the consumer's interpret performs. */
@@ -568,20 +560,13 @@ export interface AgentConfigCore<
 
   // ---- the loop wiring -----------------------------------------------------
   /**
-   * Which brain-call purpose a given stage runs. The agent fires
-   * `call_llm{ turnOf(stage) }` to drive the agentic stage's loop. The purpose's
-   * schema output is an `AgentTurn` — enforced by the `O extends Record<P,
-   * AgentTurn>` bound, not left to a doc-comment.
-   */
-  readonly turnOf: (stage: Stage | undefined) => P;
-  /**
-   * Build the per-purpose brain-call payload from the durable state: the
-   * stage, the conversation, and the Model's `instructions` slot. Omit → `null`.
+   * Build the brain-call payload from the durable state: the conversation and
+   * the Model's `instructions` and `input` slots. Omit → `null`.
    */
   readonly payloadOf?: (
-    stage: Stage | undefined,
     conversation: Conversation<R>,
     instructions: string | null,
+    input: string | null,
   ) => unknown;
   /** The model id every brain call invokes. Omit → `null` (the host's default). */
   readonly modelId?: string | null;
@@ -618,20 +603,18 @@ export interface AgentConfigCore<
    * it with the same state and must get the same answer. It is config, not
    * Model: a resumed run consults the predicate the config passed to THIS boot.
    */
-  readonly stopWhen?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
+  readonly stopWhen?: (state: AgentStateOf<R, D>) => boolean;
   /**
-   * Consulted when a turn asks for no tools. `null` lets the stage retire;
+   * Consulted when a turn asks for no tools. `null` lets the run finish;
    * a string keeps it running and is read next turn as a user message.
-   * Omit → the stage retires on its first turn without tools.
+   * Omit → the run finishes on its first turn without tools.
    *
    * It must be PURE and total over the state it is handed — the reducer calls
    * it, so a replay of the same Msg log calls it with the same state and must
    * get the same answer. It is config, not Model: a resumed run consults the
    * predicate the config passed to THIS boot.
    */
-  readonly continueWhen?: (
-    state: AgentStateOf<Stage, P, O, R, D>,
-  ) => string | null;
+  readonly continueWhen?: (state: AgentStateOf<R, D>) => string | null;
   /**
    * The host's own domain state, folded from the transcript events the kernel
    * settles and kept in the Model under `domain`. See {@link AgentDomain}.
@@ -655,14 +638,11 @@ export interface AgentConfigCore<
  * `AgentConfigCore`.
  */
 export type AgentConfig<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd = Cmd,
   Msg = unknown,
   D = never,
-> = AgentConfigCore<Stage, P, O, R, TC, Msg, D> & AgentCompactionConfig<R, Msg>;
+> = AgentConfigCore<R, TC, Msg, D> & AgentCompactionConfig<R, Msg>;
 
 // ===========================================================================
 // Slice — the Model field this configuration owns. Three composed slices + the loop's
@@ -672,7 +652,7 @@ export type AgentConfig<
 /**
  * Why a run terminated as `failed`, beyond monitored-run's own reasons. The
  * `turn_limit` reason is the agent's livelock guard and `elapsed_limit` its
- * wall-clock one; deadline / stage failures surface through the monitored-run
+ * wall-clock one; a deadline failure surfaces through the monitored-run
  * slice's own `failure`.
  */
 export type AgentFailure =
@@ -684,35 +664,34 @@ export type AgentFailure =
  * The agent slice — every composed wrapper's slice plus the loop's conversation
  * and the agent-specific failure annotation.
  *
- *   - `run`          — the `../monitored-run` slice (pipeline position +
- *                      lifecycle + watchdog). The OUTER lifecycle truth.
+ *   - `run`          — the `../monitored-run` slice (lifecycle +
+ *                      watchdog). The OUTER lifecycle truth.
  *   - `resilience`   — the `../llm-call` (= resilient-call) slice (brain-call
  *                      retry / backoff). Per-purpose retry lives here.
  *   - `tools`        — the `../fan-out` ledger for the current turn's tools.
- *   - `conversation` — the agentic-stage loop state. `null` until the loop is
- *                      entered (the consumer seeds it at the agentic stage).
+ *   - `conversation` — the loop state. `null` until the run starts, and again
+ *                      once it is done.
  *   - `usage`        — the run's provider-reported token total. It outlives
  *                      every conversation, `done` included.
  *   - `failure`      — the agent-specific terminal annotation (turn-limit /
  *                      llm), null otherwise. Distinct from `run.failure`.
+ *   - `input`        — the user's request this run answers.
  *   - `instructions` — the system prompt this run was configured with, set at
  *                      `init` and never touched by a fold (ADR 0004).
  */
-export interface AgentState<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-> {
-  readonly run: MonitoredRunState<Stage>;
-  readonly resilience: resilientCall.State<LlmCall<P>, LlmOk<P, O>>;
+export interface AgentState<R> {
+  readonly run: MonitoredRunState;
+  readonly resilience: resilientCall.State<
+    LlmCall<"act">,
+    LlmOk<"act", { readonly act: AgentTurn }>
+  >;
   readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
   readonly conversation: Conversation<R> | null;
   /**
    * The run's running usage total (#332, #354): every brain turn of this RUN
    * that reported usage, summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
-   * it, a stage advance keeps it, and the retire to `done` keeps it after the
+   * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a
    * start for a new run resets it to zero; a repeated start for the stored
    * `runId` leaves it as it is. Read it from `stopWhen` for a token budget.
@@ -770,8 +749,8 @@ export interface AgentState<
    * from a presence check that erases both readings.
    *
    * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the stage
-   * retire on purpose — that is exactly when a late settle arrives.
+   * the prior run's bookkeeping. It survives the batch drain and the finish
+   * on purpose — that is exactly when a late settle arrives.
    */
   readonly refusedCalls: readonly string[];
   /**
@@ -793,23 +772,16 @@ export interface AgentState<
   readonly failure: AgentFailure | null;
   /**
    * The run's terminal output — the FIRST-CLASS result (issue #46). `null`
-   * until the pipeline finishes; set to the last model turn (the empty-tool
-   * turn that retired the final stage) the instant `run.phase` becomes `"done"`.
+   * until the run finishes; set to the last model turn (the empty-tool
+   * turn that ended the loop) the instant `run.phase` becomes `"done"`.
    *
-   * This survives the `conversation` clear on stage retire: clearing the
-   * conversation is correct durability hygiene (a finished stage's transcript
+   * This survives the `conversation` clear on finish: clearing the
+   * conversation is correct durability hygiene (a finished run's transcript
    * is not live state), but the run's PRODUCT is, so it lives here on the
    * durable slice rather than being scraped off the `observe` firehose by
    * matching the private `resilient_ok` Msg and racing the clear (the old
    * `captureLastTurn` dance this field deletes). A consumer reads
    * `runtime.result()?.output` / `(await runtime.done()).output`.
-   *
-   * Typed `AgentTurn | null` (not `O[P]`): the run's output is always a model
-   * turn — the `O extends Record<P, AgentTurn>` type bound pins every purpose's
-   * output to an `AgentTurn`, and the terminating turn is the one with no tool
-   * calls. The wider `Record<P, unknown>` bound on `AgentState` itself does not
-   * constrain `O[P]`, so naming the concrete `AgentTurn` keeps this field's type
-   * total without a purpose-indexing narrow.
    */
   readonly output: AgentTurn | null;
   /**
@@ -819,6 +791,12 @@ export interface AgentState<
    * what a closure happens to hold now.
    */
   readonly instructions: string | null;
+  /**
+   * The user's request this run answers, durable beside `instructions` and
+   * read by `brainCall` the same way. `null` when the config named none. Set
+   * at `init` and at every `start`.
+   */
+  readonly input: string | null;
 }
 
 /**
@@ -950,15 +928,9 @@ export type DomainRequired<D, R> = [D] extends [never]
  * The agent's Model with its domain slice: {@link AgentState} when no domain is
  * configured (`D = never`), and {@link AgentState} plus `domain: D` otherwise.
  */
-export type AgentStateOf<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  D = never,
-> = [D] extends [never]
-  ? AgentState<Stage, P, O, R>
-  : AgentState<Stage, P, O, R> & { readonly domain: D };
+export type AgentStateOf<R, D = never> = [D] extends [never]
+  ? AgentState<R>
+  : AgentState<R> & { readonly domain: D };
 
 /**
  * Thrown when an agent configured with a `domain` meets a Model that is mid-run
@@ -993,14 +965,14 @@ export class MissingAgentDomainError extends Error {
  *     `run.phase` (it stays `running`); `isSettled` treats a non-null `failure`
  *     as terminal regardless of `run.phase`.
  *   - `state.run.failure` (`RunFailure`) — the monitored-run channel
- *     (`deadline` watchdog / `stage` failure), present iff `run.phase` is
+ *     (the `deadline` watchdog), present iff `run.phase` is
  *     `"failed"`.
  *
  * Callers used to union these by hand at every status question. `status`
  * collapses them into ONE `failure`, so a consumer reads `status(s).failure`
  * without knowing which channel produced it.
  */
-export type AgentTerminalFailure<Stage> = AgentFailure | RunFailure<Stage>;
+export type AgentTerminalFailure = AgentFailure | RunFailure;
 
 /**
  * One fact a transition recorded on {@link AgentState.lifecycle} — the input
@@ -1060,7 +1032,7 @@ export type AgentLifecycleNote =
  *                   `running` so a "start or resume?" decision never boots a
  *                   run that has not begun (#92); the next move is `agent_start`.
  *   - `running`   — live, NOT awaiting tools (a brain call or a compaction is
- *                   in flight, or the run is between stages). Resumable on cold
+ *                   in flight). Resumable on cold
  *                   wake, the same as `suspended`: the in-flight call re-fires
  *                   from `boot`. A `stale` run reads here too: monitored-run
  *                   documents it as a soft, still-resumable live mark that the
@@ -1070,7 +1042,7 @@ export type AgentLifecycleNote =
  *                   (`conversation.awaiting` … the in-flight batch), read off
  *                   `tools.running`. Resumable on cold wake: `boot` re-fires
  *                   every call still in flight.
- *   - `done`      — the pipeline finished; `output` is the terminal model turn
+ *   - `done`      — the run finished; `output` is the terminal model turn
  *                   stamped on `state.output` (issue #46), `null` if the run
  *                   produced no turn. `usage` is what the whole run cost,
  *                   `state.usage` (#354).
@@ -1086,7 +1058,7 @@ export type AgentLifecycleNote =
  *                   `null` one here would be indistinguishable from a `done` run
  *                   that produced none.
  */
-export type AgentStatus<Stage> =
+export type AgentStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "running" }
   | { readonly kind: "suspended"; readonly pending: readonly ToolCall[] }
@@ -1095,7 +1067,7 @@ export type AgentStatus<Stage> =
       readonly output: AgentTurn | null;
       readonly usage: TurnUsage;
     }
-  | { readonly kind: "failed"; readonly failure: AgentTerminalFailure<Stage> }
+  | { readonly kind: "failed"; readonly failure: AgentTerminalFailure }
   | { readonly kind: "cancelled"; readonly at: number };
 
 /**
@@ -1103,8 +1075,8 @@ export type AgentStatus<Stage> =
  * `done` holds the output, `failed` the unified failure, `cancelled` when the
  * stop landed.
  */
-export type AgentEndedStatus<Stage = unknown> = Extract<
-  AgentStatus<Stage>,
+export type AgentEndedStatus = Extract<
+  AgentStatus,
   { readonly kind: "done" | "failed" | "cancelled" }
 >;
 
@@ -1128,7 +1100,7 @@ export type AgentEndedStatus<Stage = unknown> = Extract<
  *      check so the annotation stays canonical, before every live reading so
  *      an `init` slice is never mistaken for a run in flight.
  *   3. `run.phase === "failed"` → `failed`, carrying `run.failure` (deadline /
- *      stage). The fallback channel.
+ *      the watchdog). The fallback channel.
  *   4. `run.phase === "done"` → `done` with `state.output` (#46) and the run's
  *      usage total (#354).
  *   5. `run.phase === "cancelled"` → `cancelled`, carrying when the stop landed.
@@ -1142,12 +1114,7 @@ export type AgentEndedStatus<Stage = unknown> = Extract<
  * run described as live, which is the worst answer this function can give and one
  * nothing would have caught. The switch turns that omission into a type error.
  */
-export function status<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(s: AgentState<Stage, P, O, R>): AgentStatus<Stage> {
+export function status<R>(s: AgentState<R>): AgentStatus {
   // 1) The agent's own failure annotation is canonical — it is set without
   //    moving `run.phase` (turn_limit / llm leave the run `running`), so it
   //    MUST be read before `run.phase` or such a failure reports as `running`.
@@ -1162,14 +1129,14 @@ export function status<
     //    actually started?" guard, and the status channel keeps that distinction.
     case "idle":
       return { kind: "idle" };
-    // 3) The monitored-run terminal failure (deadline / stage). `run.failure`
+    // 3) The monitored-run terminal failure (the deadline). `run.failure`
     //    rides ONLY the `failed` arm of the discriminated union, so narrowing on
     //    `phase === "failed"` surfaces it with no nullable side field and no
     //    fabricated fallback — the old "failed-yet-failure-null" state is
     //    unrepresentable.
     case "failed":
       return { kind: "failed", failure: run.failure };
-    // 4) The pipeline finished — the terminal output landed on `state.output`.
+    // 4) The run finished — the terminal output landed on `state.output`.
     case "done":
       // `??`: a `done` Model persisted before `state.usage` existed lost its
       // total with its conversation, and reads as zero — the same start a

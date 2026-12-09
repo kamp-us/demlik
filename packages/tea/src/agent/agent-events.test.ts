@@ -19,32 +19,13 @@ import {
 // PRIVATE retry/loop Msg vocabulary: a consumer folds `TurnSettled` /
 // `ToolSettled` / `RunDone` via `runtime.on`, never `resilient_run_ok` /
 // `agent_tool_ok` off the raw `observe` firehose. The fixtures mirror the WIRED
-// machine test in `agent.test.ts`: a two-stage agent driven end-to-end by a
+// machine test in `agent.test.ts`: an agent driven end-to-end by a
 // real `run(...)` runtime, with `events: agentEvents()` wired so
 // `on` lights up.
 // ---------------------------------------------------------------------------
 
-type Stage = "plan" | "act";
-type Purpose = "plan_turn" | "act_turn";
-
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan_turn: AgentTurn;
-  readonly act_turn: AgentTurn;
-}
-
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
-
-const turnSchema = (): Schema<AgentTurn> => ({
-  parse: (v) => {
-    const o = v as AgentTurn;
-    if (typeof o?.content !== "string" || !Array.isArray(o?.toolCalls)) {
-      throw new Error("not an AgentTurn");
-    }
-    return o;
-  },
-});
-const schemas = { plan_turn: turnSchema(), act_turn: turnSchema() } as const;
 
 function fakeModel(invoke: () => Promise<unknown>) {
   return () => ({
@@ -54,9 +35,6 @@ function fakeModel(invoke: () => Promise<unknown>) {
   });
 }
 
-const STAGES: readonly Stage[] = ["plan", "act"];
-const turnOf = (stage: Stage | undefined): Purpose =>
-  stage === "act" ? "act_turn" : "plan_turn";
 const rngZero = () => 0;
 const retry = {
   baseMs: 100,
@@ -76,15 +54,13 @@ const tool = (callId: string): ToolCall => ({
   args: {},
 });
 
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+type M = AgentMachineMsg<string>;
 
-// Build a wired runtime that drives plan(tool c1) → fold → plan(done) → act(done)
-// → RunDone, with `agentEvents()` projecting the semantic stream. Returns the
+// Build a wired runtime that drives turn(tool c1) → fold → turn(done) → RunDone, with `agentEvents()` projecting the semantic stream. Returns the
 // booted runtime plus the per-callId execution counter.
 async function wiredRuntime() {
-  // 1) plan #1: a turn with one tool. 2) plan #2: empty → advance to act.
-  // 3) act: empty → done.
-  const turns: AgentTurn[] = [turnWith(tool("c1")), turnWith(), turnWith()];
+  // 1) a turn with one tool. 2) an empty turn → done.
+  const turns: AgentTurn[] = [turnWith(tool("c1")), turnWith()];
   let invokeIdx = 0;
   const model = fakeModel(async () => {
     const t = turns[invokeIdx] ?? turnWith();
@@ -92,12 +68,9 @@ async function wiredRuntime() {
     return t;
   });
 
-  const agent = createAgent<Stage, Purpose, Outputs, string, ToolCmd, string>({
-    stages: STAGES,
+  const agent = createAgent<string, ToolCmd, string>({
     model,
-    schemas,
     retry,
-    turnOf,
     toolOf,
     rng: rngZero,
   });
@@ -121,7 +94,7 @@ async function wiredRuntime() {
     interpret,
     subscribe,
     terminal: (s) => s.run.phase === "done" || s.run.phase === "failed",
-    events: agentEvents<Stage, Purpose, Outputs, string>(),
+    events: agentEvents<string>(),
   }).ready;
 
   return runtime;
@@ -139,12 +112,11 @@ describe("#47 — runtime.on delivers the semantic AgentEvent stream", () => {
     await runtime.done();
     await runtime.stop();
 
-    // Three brain turns settled across the run: plan(tool) → plan(done) →
-    // act(done). The first carries the tool call.
-    expect(turns.length).toBe(3);
+    // Two brain turns settled across the run: one with a tool, then an empty
+    // one that ends the run.
+    expect(turns.length).toBe(2);
     expect(turns[0]).toEqual({ content: "thinking", toolCalls: [tool("c1")] });
     expect(turns[1]).toEqual({ content: "thinking", toolCalls: [] });
-    expect(turns[2]).toEqual({ content: "thinking", toolCalls: [] });
   });
 
   it("a settled tool fires ToolSettled with its callId + result", async () => {
@@ -264,17 +236,12 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
     const turns: AgentTurn[] = [turnWith()];
     let i = 0;
     const model = fakeModel(async () => turns[i++] ?? turnWith());
-    const agent = createAgent<Stage, Purpose, Outputs, string, ToolCmd, string>(
-      {
-        stages: STAGES,
-        model,
-        schemas,
-        retry,
-        turnOf,
-        toolOf,
-        rng: rngZero,
-      },
-    );
+    const agent = createAgent<string, ToolCmd, string>({
+      model,
+      retry,
+      toolOf,
+      rng: rngZero,
+    });
     const bootToolInterpret: Interpret<M, ToolCmd, object> = {
       run_tool: async (cmd) => ({
         _tag: "agent_tool_ok",
@@ -291,7 +258,7 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
       ctx: {} as object,
       interpret,
       subscribe,
-      events: agentEvents<Stage, Purpose, Outputs, string>(),
+      events: agentEvents<string>(),
     });
     let bootCount = 0;
     booting.onBoot(() => {
@@ -338,10 +305,9 @@ describe("#47 — an `on`-based consumer references no private Msg name", () => 
     // The exact public sequence the run produced, derived without ever touching
     // a private Msg name.
     expect(summary).toEqual([
-      "turn:1", // plan #1 — one tool call
+      "turn:1", // one tool call
       "tool:c1", // the tool settled
-      "turn:0", // plan #2 — empty (advance to act)
-      "turn:0", // act — empty (finish)
+      "turn:0", // empty — finish
       "done:done", // run finished
     ]);
 

@@ -43,16 +43,14 @@ const KIND = {
   failed: { midRun: false, ended: true },
   cancelled: { midRun: false, ended: true },
 } satisfies {
-  readonly [K in AgentStatus<unknown>["kind"]]: {
+  readonly [K in AgentStatus["kind"]]: {
     readonly midRun: boolean;
     readonly ended: K extends AgentEndedStatus["kind"] ? true : false;
   };
 };
 
 /** Whether this status is one a run can end on. PURE. */
-function isEndedStatus<Stage>(
-  s: AgentStatus<Stage>,
-): s is AgentEndedStatus<Stage> {
+function isEndedStatus(s: AgentStatus): s is AgentEndedStatus {
   return KIND[s.kind].ended;
 }
 
@@ -61,12 +59,7 @@ function isEndedStatus<Stage>(
  * already puts a failure annotation ahead of the run phase, so a guard-stopped
  * run reads `failed`. PURE.
  */
-export function endedStatus<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>): AgentEndedStatus<Stage> | null {
+export function endedStatus<R>(state: AgentState<R>): AgentEndedStatus | null {
   const s = status(state);
   return isEndedStatus(s) ? s : null;
 }
@@ -76,12 +69,7 @@ export function endedStatus<
  * This is the predicate a host hands the engine as `terminal`, and every verb's
  * settled guard. PURE.
  */
-export function isSettled<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>): boolean {
+export function isSettled<R>(state: AgentState<R>): boolean {
   return endedStatus(state) !== null;
 }
 
@@ -93,12 +81,7 @@ export function isSettled<
  * already done, which is a restart, and neither host ever restarts a run it
  * restored. PURE.
  */
-export function isMidRun<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>): boolean {
+export function isMidRun<R>(state: AgentState<R>): boolean {
   return KIND[status(state).kind].midRun;
 }
 
@@ -117,14 +100,8 @@ export type AwaitingOf<K extends Awaiting["kind"]> = Extract<
  * `isSettled → conv === null → awaiting.kind` triple that recurred verbatim
  * across the four verbs; each caller supplies its own no-op return. PURE.
  */
-export function requireAwaiting<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  K extends Awaiting["kind"],
->(
-  s: AgentState<Stage, P, O, R>,
+export function requireAwaiting<R, K extends Awaiting["kind"]>(
+  s: AgentState<R>,
   kind: K,
 ): (Conversation<R> & { readonly awaiting: AwaitingOf<K> }) | null {
   if (isSettled(s)) return null;

@@ -239,20 +239,9 @@ describe("state.usage — the run's running total", () => {
     expect(folded.contextTokens).toBeNull();
   });
 
-  it("the next stage starts a fresh transcript but keeps the run's total", () => {
-    type Stage = "plan" | "act";
-    const agent = createAgent<
-      Stage,
-      "turn",
-      { turn: AgentTurn },
-      string,
-      { readonly _tag: "noop" },
-      unknown
-    >({
-      stages: ["plan", "act"],
+  it("a finished run clears its transcript but keeps its total", () => {
+    const agent = createAgent<string, { readonly _tag: "noop" }, unknown>({
       model: async () => ({ content: "", toolCalls: [] }),
-      schemas: { turn: agentTurnSchema },
-      turnOf: () => "turn",
       toolOf: () => ({ _tag: "noop" }),
     });
     let [s] = agent.start(agent.init(), "r", 0);
@@ -266,10 +255,9 @@ describe("state.usage — the run's running total", () => {
       1,
     );
 
-    expect(agent.currentStage(s)).toBe("act");
-    expect(s.conversation?.turns).toEqual([]);
+    expect(status(s).kind).toBe("done");
+    expect(s.conversation).toBeNull();
     expect(s.usage).toEqual({ inputTokens: 70, outputTokens: 7 });
-    expect(s.conversation?.contextTokens).toBeNull();
 
     // A restart is a new run: its total starts from zero.
     [s] = agent.start(s, "r2", 2);
@@ -453,7 +441,6 @@ describe("stopWhen over the running total — a token budget with no new knob", 
 });
 
 describe("the run's total outlives the run (#354)", () => {
-  type Stage = "plan" | "act";
   const TURN_USAGES: readonly TurnUsage[] = [
     { inputTokens: 100, outputTokens: 10 },
     { inputTokens: 200, outputTokens: 20, cachedInputTokens: 50 },
@@ -466,28 +453,17 @@ describe("the run's total outlives the run (#354)", () => {
     reasoningTokens: 6,
   };
 
-  function pipeline() {
-    return createAgent<
-      Stage,
-      "turn",
-      { turn: AgentTurn },
-      string,
-      { readonly _tag: "noop" },
-      unknown
-    >({
-      stages: ["plan", "act"],
+  function agentOf() {
+    return createAgent<string, { readonly _tag: "noop" }, unknown>({
       model: async () => ({ content: "", toolCalls: [] }),
-      schemas: { turn: agentTurnSchema },
-      turnOf: () => "turn",
       toolOf: () => ({ _tag: "noop" }),
     });
   }
 
-  it("a two-stage pipeline reports the sum of every turn once it is done", () => {
-    const agent = pipeline();
+  it("a run reports the sum of every turn once it is done", () => {
+    const agent = agentOf();
     const [u0, u1, u2] = TURN_USAGES;
     let [s] = agent.start(agent.init(), "r", 0);
-    // plan: a turn that asks for a tool, then one that ends the stage.
     [s] = agent.turn(
       s,
       {
@@ -501,9 +477,17 @@ describe("the run's total outlives the run (#354)", () => {
     expect(s.usage).toEqual(u0);
     expect(s.conversation !== null && "usage" in s.conversation).toBe(false);
     [s] = agent.toolOk(s, "c1", "seen", 2);
-    [s] = agent.turn(s, { content: "planned", toolCalls: [], usage: u1 }, 3);
-    expect(agent.currentStage(s)).toBe("act");
-    // act: one turn ends the stage and the run.
+    [s] = agent.turn(
+      s,
+      {
+        content: "look again",
+        toolCalls: [{ callId: "c2", name: "noop", args: {} }],
+        usage: u1,
+      },
+      3,
+    );
+    [s] = agent.toolOk(s, "c2", "seen", 3);
+    // A turn that asks for no tool ends the run.
     const last: AgentTurn = { content: "acted", toolCalls: [], usage: u2 };
     [s] = agent.turn(s, last, 4);
 

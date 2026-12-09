@@ -35,13 +35,13 @@ import { definedTool, type NotReserved } from "./tool-cell";
 import { type AgentTerminalFailure, type AgentTurn, status } from "./types";
 
 /** Why a child run ended `failed` — the reason `status()` reports for it. */
-export type ChildFailureReason = AgentTerminalFailure<string>["reason"];
+export type ChildFailureReason = AgentTerminalFailure["reason"];
 
 /**
  * The failures an agent tool settles with beside `thrown`. Each carries the
  * child's `childRunId`, so the parent model's reason names the run a human can
  * go and read. A child that `failed` also carries why — `turn_limit` when it hit
- * its own `maxTurns`, `elapsed_limit`, `llm`, `deadline` or `stage`. A child that
+ * its own `maxTurns`, `elapsed_limit`, `llm` or `deadline`. A child that
  * was `cancelled` (its `stopWhen` answered `true`) carries nothing more, because
  * nothing went wrong.
  */

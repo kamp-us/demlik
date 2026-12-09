@@ -49,24 +49,20 @@ import type {
 // ===========================================================================
 
 /** The brain-call effect Cmd, inherited from `../llm-call`. */
-export type AgentLlmRunCmd<P extends string> = LlmRunCmd<P>;
+export type AgentLlmRunCmd = LlmRunCmd<"act">;
 
 /**
  * The Cmd union the agent emits, as a CLOSED discriminated union (precise `TC`,
- * not the open `Cmd`) so `Interpret<M, AgentCmd<P, TC>, Ctx>` maps each key
+ * not the open `Cmd`) so `Interpret<M, AgentCmd<TC>, Ctx>` maps each key
  * precisely and `toMachine` merges the interpret halves with no laundering cast:
  *
- *   - `AgentLlmRunCmd<P>`     — the brain-call run Cmd (`resilient_run`), folded
+ *   - `AgentLlmRunCmd`     — the brain-call run Cmd (`resilient_run`), folded
  *                              by the wired `brainHandlers` handler.
  *   - `TC`                    — the consumer's per-tool effect, mapped to the
  *                              consumer's own tool interpret handler.
  */
-export type AgentCmd<
-  P extends string,
-  TC extends Cmd = Cmd,
-  Compact extends boolean = true,
-> =
-  | AgentLlmRunCmd<P>
+export type AgentCmd<TC extends Cmd = Cmd, Compact extends boolean = true> =
+  | AgentLlmRunCmd
   | (Compact extends true ? AgentCompactRunCmd : never)
   | TC;
 
@@ -78,7 +74,7 @@ export type AgentCmd<
  * discriminant so the compaction overloads of `createAgent` hand back the right
  * obligation. The `toolInterpret` requires (ON) or forbids (OFF) the
  * `compact_run` handler via {@link CompactInterpret}, and the machine's Cmd type
- * is the config-derived `AgentCmd<P, TC, Compact>`.
+ * is the config-derived `AgentCmd<TC, Compact>`.
  *
  * `tools` is a `toolRouter`: its handlers are merged in, its settled
  * `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into the
@@ -87,9 +83,6 @@ export type AgentCmd<
  * With no router (`T = never`) every type here reads exactly as before.
  */
 export type AgentToMachine<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
   Compact extends boolean,
@@ -97,26 +90,26 @@ export type AgentToMachine<
 > = <Ctx = object, T extends AnyToolDef = never>(opts?: {
   readonly tools?: ToolRouter<T>;
   readonly toolInterpret?: Interpret<
-    AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
+    AgentMachineMsg<R> | WiredToolMsg<T>,
     Exclude<TC, WiredToolCmd<T>>,
     Ctx
   > &
-    CompactInterpret<AgentMachineMsg<P, O, R> | WiredToolMsg<T>, Compact, Ctx>;
+    CompactInterpret<AgentMachineMsg<R> | WiredToolMsg<T>, Compact, Ctx>;
 }) => {
   readonly machine: Machine<
-    AgentStateOf<Stage, P, O, R, D>,
-    AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-    AgentCmd<P, TC, Compact>,
+    AgentStateOf<R, D>,
+    AgentMachineMsg<R> | WiredToolMsg<T>,
+    AgentCmd<TC, Compact>,
     deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
   readonly interpret: Interpret<
-    AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-    AgentCmd<P, TC, Compact>,
+    AgentMachineMsg<R> | WiredToolMsg<T>,
+    AgentCmd<TC, Compact>,
     Ctx & ToolsCtx<T>
   >;
   readonly subscribe: Subscribe<
-    AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
+    AgentMachineMsg<R> | WiredToolMsg<T>,
     deadline.Subs,
     Ctx & ToolsCtx<T>
   >;
@@ -131,45 +124,23 @@ export type AgentToMachine<
  * carries it, to thread the config's `loadMessages` / `model` ports.
  */
 export interface AgentKnob<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
   Compact extends boolean,
   D = never,
 > {
-  readonly init: () => AgentStateOf<Stage, P, O, R, D>;
+  readonly init: () => AgentStateOf<R, D>;
   /**
-   * Start the run `runId`: seed the pipeline and a fresh conversation, zero the
+   * Start the run `runId`: seed a fresh conversation, zero the
    * run's usage, clear its output and failure, and fire the first brain call.
    * The `runId` is the run's identity, so a start for the run the State already
    * holds, in any phase, is a repeat: it returns that State itself and no
    * commands. That is what makes a retried or concurrent start request safe.
    * Only a State with no run, or a different `runId`, starts a run.
    */
-  readonly start: AgentVerb1<
-    Stage,
-    P,
-    O,
-    R,
-    TC,
-    [runId: string, at: number],
-    D
-  >;
-  readonly turn: AgentVerb1<
-    Stage,
-    P,
-    O,
-    R,
-    TC,
-    [result: AgentTurn, at: number],
-    D
-  >;
+  readonly start: AgentVerb1<R, TC, [runId: string, at: number], D>;
+  readonly turn: AgentVerb1<R, TC, [result: AgentTurn, at: number], D>;
   readonly toolOk: AgentVerb1<
-    Stage,
-    P,
-    O,
     R,
     TC,
     [callId: string, result: R, at: number],
@@ -182,66 +153,36 @@ export interface AgentKnob<
    * `onToolError` and any host code discriminating on `_tag` then read (#115).
    */
   readonly toolErr: AgentVerb1<
-    Stage,
-    P,
-    O,
     R,
     TC,
     [callId: string, failure: string | ToolFailure, at: number],
     D
   >;
-  readonly succeed: AgentVerb1<
-    Stage,
-    P,
-    O,
-    R,
-    TC,
-    [msg: AgentLlmOkMsg<P, O>, at: number],
-    D
-  >;
-  readonly fail: AgentVerb1<
-    Stage,
-    P,
-    O,
-    R,
-    TC,
-    [msg: AgentLlmErrMsg<P>, at: number],
-    D
-  >;
+  readonly succeed: AgentVerb1<R, TC, [msg: AgentLlmOkMsg, at: number], D>;
+  readonly fail: AgentVerb1<R, TC, [msg: AgentLlmErrMsg, at: number], D>;
   readonly compactOk: AgentVerb1<
-    Stage,
-    P,
-    O,
     R,
     TC,
     [key: string, msg: AgentCompactOkMsg, at: number],
     D
   >;
   readonly compactErr: AgentVerb1<
-    Stage,
-    P,
-    O,
     R,
     TC,
     [key: string, msg: AgentCompactErrMsg, at: number],
     D
   >;
-  readonly onTimer: AgentVerb1<Stage, P, O, R, TC, [msg: AgentTimerMsg], D>;
-  readonly boot: AgentVerb1<Stage, P, O, R, TC, [at: number], D>;
+  readonly onTimer: AgentVerb1<R, TC, [msg: AgentTimerMsg], D>;
+  readonly boot: AgentVerb1<R, TC, [at: number], D>;
   /**
    * Whether the run has ended: `done`, `failed` (a guard's `failure` counts,
    * though `run.phase` stays `running`) or `cancelled`. Hand it to `run` as
    * `terminal`.
    */
-  readonly isSettled: (s: AgentStateOf<Stage, P, O, R, D>) => boolean;
-  readonly currentStage: (
-    s: AgentStateOf<Stage, P, O, R, D>,
-  ) => Stage | undefined;
-  readonly brainCall: (s: AgentStateOf<Stage, P, O, R, D>) => LlmCall<P>;
-  readonly subs: (
-    s: AgentStateOf<Stage, P, O, R, D>,
-  ) => readonly deadline.Sub[];
-  readonly toMachine: AgentToMachine<Stage, P, O, R, TC, Compact, D>;
+  readonly isSettled: (s: AgentStateOf<R, D>) => boolean;
+  readonly brainCall: (s: AgentStateOf<R, D>) => LlmCall<"act">;
+  readonly subs: (s: AgentStateOf<R, D>) => readonly deadline.Sub[];
+  readonly toMachine: AgentToMachine<R, TC, Compact, D>;
   /**
    * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
    * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
@@ -249,39 +190,36 @@ export interface AgentKnob<
    * (ADR 0021). List `AgentKnob`'s brain Cmd def in `cmds` when you hand-wire.
    */
   readonly brainInterpret: () => Interpret<
-    AgentLlmOkMsg<P, O> | AgentLlmErrMsg<P>,
-    AgentLlmRunCmd<P>,
+    AgentLlmOkMsg | AgentLlmErrMsg,
+    AgentLlmRunCmd,
     unknown
   >;
   /** The brain call's `Cmd.define`d run Cmd def — list it in `cmds` when you hand-wire. */
-  readonly brain: resilientCall.RunCmdDef<LlmCall<P>, LlmOk<P, O>>;
+  readonly brain: resilientCall.RunCmdDef<
+    LlmCall<"act">,
+    LlmOk<"act", { readonly act: AgentTurn }>
+  >;
 }
 
 /** A verb taking the state + `Args`, returning the agent's `[State, Cmd[]]` tuple. */
 type AgentVerb1<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   TC extends Cmd,
   Args extends readonly unknown[],
   D = never,
 > = (
-  s: AgentStateOf<Stage, P, O, R, D>,
+  s: AgentStateOf<R, D>,
   ...args: Args
-) => readonly [AgentStateOf<Stage, P, O, R, D>, readonly AgentCmd<P, TC>[]];
+) => readonly [AgentStateOf<R, D>, readonly AgentCmd<TC>[]];
 
 /** The brain-call SUCCESS settle Msg, inherited from `../llm-call`. */
-export type AgentLlmOkMsg<
-  P extends string,
-  O extends Record<P, unknown>,
-> = LlmSucceedMsg<P, O>;
+export type AgentLlmOkMsg = LlmSucceedMsg<"act", { readonly act: AgentTurn }>;
 /**
  * The brain-call FAILURE settle Msg, inherited from `../llm-call` — the engine
  * mints it from the brain handler's outcome and it drives the agent's `fail` verb, which backs off via the retry ladder rather than
  * ending the run.
  */
-export type AgentLlmErrMsg<P extends string> = LlmFailMsg<P>;
+export type AgentLlmErrMsg = LlmFailMsg<"act">;
 
 /**
  * The timer Msg (retry + safety deadline) — `deadline.Exceeded`, the shared
@@ -365,7 +303,7 @@ export function agentCancelMsg(at: number): AgentCancelMsg {
  * `turn` verb remains on the handle for the consumer that wires the verbs by hand
  * (manual wiring), but it is not part of the one wired machine's Msg surface.
  */
-export type AgentMachineMsg<P extends string, O extends Record<P, unknown>, R> =
+export type AgentMachineMsg<R> =
   | {
       readonly _tag: typeof MsgType.AgentStart;
       readonly runId: string;
@@ -387,8 +325,8 @@ export type AgentMachineMsg<P extends string, O extends Record<P, unknown>, R> =
   // (ADR 0021) — `resilient_run_ok` runs `succeed` (reset retry + fold the
   // turn), `resilient_run_err` runs `fail` (back off via retry). This is the
   // inherited llm-call settle shape.
-  | AgentLlmOkMsg<P, O>
-  | AgentLlmErrMsg<P>
+  | AgentLlmOkMsg
+  | AgentLlmErrMsg
   // The compaction settle Msgs RE-ENTER from the compaction interpret handler
   // — `compact_ok` folds the summary back (drops the oldest N turns +
   // their tool records, then fires the next brain call), `compact_err` backs off
@@ -551,23 +489,14 @@ export const AGENT_EVENT_TYPES = [
  * Reads only the passed `(msg, state)` and the set of outboxes it has already
  * projected; no clock, no RNG, no throw.
  *
- * @typeParam P     Brain-call purposes.
- * @typeParam O     Per-purpose outputs (bound to `AgentTurn`, the agentic shape).
  * @typeParam R     Tool result type.
- * @typeParam Stage Pipeline stage type.
  * @typeParam T     The router's tool defs, when one is wired.
  */
-export function agentEvents<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
-  R,
-  T extends AnyToolDef = never,
->(opts?: {
+export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   readonly tools?: ToolRouter<T>;
 }): (
-  msg: AgentMachineMsg<P, O, R> | WiredToolMsg<T>,
-  state: AgentState<Stage, P, O, R>,
+  msg: AgentMachineMsg<R> | WiredToolMsg<T>,
+  state: AgentState<R>,
 ) => readonly AgentEvent<R>[] {
   const tools = opts?.tools;
   // The outboxes this projector has already projected (#355). A transition
@@ -606,20 +535,14 @@ export function agentEvents<
           });
         }
       } else {
-        projectOwn(
-          msg as AgentMachineMsg<P, O, R>,
-          runId,
-          events,
-          refused,
-          nudge,
-        );
+        projectOwn(msg as AgentMachineMsg<R>, runId, events, refused, nudge);
       }
     }
     const outbox = state.lifecycle ?? [];
     if (outbox.length === 0 || projected.has(outbox)) return events;
     projected.add(outbox);
     for (const note of outbox) {
-      const event = projectNote<Stage, P, O, R>(note, runId, state);
+      const event = projectNote<R>(note, runId, state);
       if (event !== null) events.push(event);
     }
     return events;
@@ -646,10 +569,10 @@ function turnSettled<R>(
 // One outbox note → its public event. `run_ended` reads the ending off the
 // post-transition state through `status`, the same channel `runtime.result()`
 // callers read, so `RunDone` and `status` never disagree about how a run ended.
-function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
+function projectNote<R>(
   note: AgentLifecycleNote,
   runId: string,
-  state: AgentState<Stage, P, O, R>,
+  state: AgentState<R>,
 ): AgentEvent<R> | null {
   switch (note.kind) {
     case "nudge_recorded":
@@ -698,12 +621,7 @@ function projectNote<Stage, P extends string, O extends Record<P, unknown>, R>(
 // reads holds it `running` (or `waiting_retry`, which keeps the same input).
 // The `null` arm is unreachable while that holds, and stays silent rather than
 // inventing a request if it ever stops holding.
-function inFlightPayload<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>, key: string): unknown {
+function inFlightPayload<R>(state: AgentState<R>, key: string): unknown {
   const call = state.resilience.calls[key];
   return call?.phase === "running" || call?.phase === "waiting_retry"
     ? call.input.payload
@@ -713,8 +631,8 @@ function inFlightPayload<
 // The agent's own Msg union, projected exhaustively. A Msg the router did not
 // claim is one of these: `WiredToolMsg<T>` and `AgentMachineMsg` are disjoint on
 // `_tag`, which the cast at the one call site records.
-function projectOwn<P extends string, O extends Record<P, AgentTurn>, R>(
-  msg: AgentMachineMsg<P, O, R>,
+function projectOwn<R>(
+  msg: AgentMachineMsg<R>,
   runId: string,
   events: AgentEvent<R>[],
   refused: ReadonlySet<string>,
@@ -723,9 +641,7 @@ function projectOwn<P extends string, O extends Record<P, AgentTurn>, R>(
   switch (msg._tag) {
     case MsgType.ResilientOk:
       // The PRIVATE brain-call settle Msg → the public TurnSettled. Its
-      // `value.output` is the parsed `AgentTurn` (the `O extends Record<P,
-      // AgentTurn>` bound pins every purpose's output to an `AgentTurn`, the
-      // same reasoning `state.output` relies on, #46/#48).
+      // `value.output` is the parsed `AgentTurn`.
       events.push(turnSettled(msg.value.output, runId, msg.at, nudge));
       break;
     case MsgType.AgentToolOk:
@@ -794,16 +710,9 @@ export function mergeInterpret<
  * under a named field; the single-slice host uses the verbs' tuple directly.
  * PURE — a thin record rebuild, no clock / RNG.
  */
-export function liftAgent<
-  S extends { agent: AgentState<Stage, P, O, R> },
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  C extends Cmd,
->(
+export function liftAgent<S extends { agent: AgentState<R> }, R, C extends Cmd>(
   state: S,
-  [slice, cmds]: readonly [AgentState<Stage, P, O, R>, readonly C[]],
+  [slice, cmds]: readonly [AgentState<R>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return [{ ...state, agent: slice }, cmds];
 }

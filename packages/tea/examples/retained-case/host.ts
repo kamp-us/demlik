@@ -134,12 +134,7 @@ export async function openCase(
 ): Promise<CaseHost> {
   runIdSchema.parse(runId);
   const wired = investigation(ports);
-  const events = agentEvents<
-    "investigate",
-    "investigate",
-    { investigate: import("@demlik/tea/agent").AgentTurn },
-    Evidence
-  >();
+  const events = agentEvents<Evidence>();
   const initial: Committed = {
     model: wired.agent.init(),
     view: {

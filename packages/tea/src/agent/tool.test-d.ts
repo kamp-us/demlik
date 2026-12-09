@@ -28,7 +28,6 @@ import {
 import { run } from "../promise";
 import type { MsgTypeValue } from "../protocol";
 import {
-  type AgentTurn,
   type AnyToolDef,
   createAgent,
   defineAgent,
@@ -147,22 +146,12 @@ type R = ToolResult<Tool>;
 const okValues: R[] = [{ snippet: "s" }, 3];
 void okValues;
 
-type Stage = "plan";
-type Purpose = "plan_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan_turn: AgentTurn;
-}
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
-
-const agent = createAgent<Stage, Purpose, Outputs, R, ToolCmd<Tool>, unknown>({
-  stages: ["plan"],
+const agent = createAgent<R, ToolCmd<Tool>, unknown>({
   model: () => ({
     withStructuredOutput: <T>(_s: Schema<T>) => ({
       invoke: async () => ({ content: "", toolCalls: [] }) as T,
     }),
   }),
-  schemas: { plan_turn: turnSchema },
-  turnOf: () => "plan_turn",
   toolOf: tools.toolOf,
 });
 

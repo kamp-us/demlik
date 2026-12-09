@@ -37,12 +37,8 @@ import { sha256Hex } from "./sha256";
 // GenAI + Langfuse attributes, the error status and the masking.
 // ---------------------------------------------------------------------------
 
-type Purpose = "act";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act: AgentTurn;
-}
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+type M = AgentMachineMsg<string>;
 
 const SCREENSHOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
 const STRIPPED = "[base64 data URI stripped before export]";
@@ -105,11 +101,8 @@ async function traced(
   opts: Omit<TraceAgentOptions, "tracer"> = {},
 ) {
   const { exporter, tracer } = exporterAndTracer();
-  const agent = createAgent<string, Purpose, Outputs, string, ToolCmd>({
-    stages: ["only"],
+  const agent = createAgent<string, ToolCmd>({
     model: scripted(turns),
-    schemas: { act: { parse: (v) => v as AgentTurn } },
-    turnOf: () => "act",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     modelId: "claude-test",
     payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
@@ -128,7 +121,7 @@ async function traced(
       return clock;
     },
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string, Purpose, Outputs, string>(),
+    events: agentEvents<string>(),
   }).ready;
   const stop = traceAgent(runtime, { tracer, ...opts });
   await runtime.dispatch({ _tag: "agent_start", runId: "run-1", at: START });

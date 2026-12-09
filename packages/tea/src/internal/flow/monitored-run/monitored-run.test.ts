@@ -1,7 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { defineMachine, type Reducer, subIdOf } from "../../../index";
-import { run as runMachine } from "../../../promise";
 import { bindMachine } from "../../../testing";
 import { deadlineSub } from "../../resilience/deadline";
 import {
@@ -9,16 +8,6 @@ import {
   type MonitoredRunState,
   type MonitoredRunTimerMsg,
 } from "./index";
-
-// A stage is just a string id here.
-type Stage = "plan" | "test" | "report";
-
-const STAGES: readonly Stage[] = ["plan", "test", "report"];
-
-// Helpers to read pipeline position out of the work-queue-backed stepStates.
-function runningStage(s: MonitoredRunState<Stage>): Stage | undefined {
-  return s.stepStates.find((i) => i.status === "running")?.input;
-}
 
 // Recursively freeze a value and every nested array/object it reaches, so any
 // attempt to write through a nested branch throws in strict mode. A shallow
@@ -39,25 +28,23 @@ function deepFreeze<T>(value: T): T {
 // ---------------------------------------------------------------------------
 
 describe("createMonitoredRun — init", () => {
-  it("starts idle with no runId or failure, empty stages, primed counters", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
+  it("starts idle with no runId or failure, primed counters", () => {
+    const run = createMonitoredRun();
     const s = run.init();
     // A never-started run is its OWN `idle` phase, not `running` with an empty
     // runId. `runId` and `failure` are unrepresentable on `idle` by construction.
     expect(s.phase).toBe("idle");
     expect("runId" in s).toBe(false);
     expect("failure" in s).toBe(false);
-    expect(s.stepStates).toEqual([]);
     expect(s.startedAt).toBe(0);
     expect(s.lastProgressAt).toBe(0);
     expect(s.progressSeq).toBe(0);
   });
 
-  it("an empty config is a valid single-shot, unwatched, uncheckpointed run", () => {
+  it("an empty config is a valid unwatched run", () => {
     const run = createMonitoredRun();
     const [started, cmds] = run.start(run.init(), "r1", 100);
     expect(started.phase).toBe("running");
-    expect(started.stepStates).toEqual([]); // no pipeline
     expect(cmds).toEqual([]);
     // No deadlineMs → no watchdog Sub.
     expect(run.deadlines(started)).toEqual([]);
@@ -65,113 +52,68 @@ describe("createMonitoredRun — init", () => {
 });
 
 // ---------------------------------------------------------------------------
-// start — seeds the pipeline position, primes the watchdog
+// start — primes the watchdog
 // ---------------------------------------------------------------------------
 
 describe("createMonitoredRun — start", () => {
-  it("single-shot: enters running with no stage queue", () => {
-    const run = createMonitoredRun<never>();
+  it("enters running with the host-minted runId", () => {
+    const run = createMonitoredRun();
     const [s] = run.start(run.init(), "run-1", 500);
-    expect(s.runId).toBe("run-1");
+    expect(s).toMatchObject({ runId: "run-1" });
     expect(s.startedAt).toBe(500);
     expect(s.lastProgressAt).toBe(500);
-    expect(s.stepStates).toEqual([]);
-  });
-
-  it("pipeline: seeds every stage and claims the first as the position", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
-    const [s] = run.start(run.init(), "run-1", 0);
-    // Three stages enqueued; the first claimed running, rest pending.
-    expect(s.stepStates).toHaveLength(3);
-    expect(runningStage(s)).toBe("plan");
-    expect(
-      s.stepStates.filter((i) => i.status === "pending").map((i) => i.input),
-    ).toEqual(["test", "report"]);
   });
 
   it("start clears a prior failure and resets the progress seq", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "run-1", 0);
-    [s] = run.advance(s, { kind: "fail", error: "boom" }, 1);
+    [s] = run.onDeadline(s, {
+      _tag: "deadline_exceeded",
+      id: "monitored:safety:run-1:0",
+      atMs: 1,
+    });
     expect(s.phase).toBe("failed");
     // Restart wipes the slate.
     const [restarted] = run.start(s, "run-2", 10);
     expect(restarted.phase).toBe("running");
     // The restarted `running` arm carries no `failure` field at all — the prior
-    // stage failure cannot survive the restart.
+    // failure cannot survive the restart.
     expect("failure" in restarted).toBe(false);
     expect(restarted.progressSeq).toBe(0);
-    expect(runningStage(restarted)).toBe("plan");
   });
 });
 
 // ---------------------------------------------------------------------------
-// advance — single-shot finish + pipeline walk + stage failure
+// finish
 // ---------------------------------------------------------------------------
 
-describe("createMonitoredRun — advance", () => {
-  it("single-shot: one ok advance finishes the run to done", () => {
-    const run = createMonitoredRun<never>();
+describe("createMonitoredRun — finish", () => {
+  it("finish ends the run to done", () => {
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    const [done, cmds] = run.advance(s, { kind: "ok" }, 5);
+    const [done, cmds] = run.finish(s, 5);
     s = done;
     expect(s.phase).toBe("done");
-    expect(s.lastProgressAt).toBe(5); // advance is a progress event
+    expect(s.lastProgressAt).toBe(5); // finishing is a progress event
     expect(cmds).toEqual([]); // no checkpoint brick
   });
 
-  it("pipeline: each ok advance retires the stage and claims the next, finishing on the last", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
+  it("finish on a settled run is a no-op (identity preserved)", () => {
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    expect(runningStage(s)).toBe("plan");
-
-    [s] = run.advance(s, { kind: "ok" }, 1);
-    expect(s.phase).toBe("running");
-    expect(runningStage(s)).toBe("test");
-
-    [s] = run.advance(s, { kind: "ok" }, 2);
-    expect(s.phase).toBe("running");
-    expect(runningStage(s)).toBe("report");
-
-    [s] = run.advance(s, { kind: "ok" }, 3);
-    expect(s.phase).toBe("done");
-    // Pipeline drained — no running stage remains.
-    expect(runningStage(s)).toBeUndefined();
-  });
-
-  it("a stage failure terminates the run, carrying the failing stage index + error", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // now on "test"
-    const boom = new Error("test stage blew up");
-    [s] = run.advance(s, { kind: "fail", error: boom }, 2);
-    expect(s.phase).toBe("failed");
-    // Carries the failing stage VALUE (stable across the shrinking queue), not
-    // a positional index.
-    expect(s.failure).toEqual({ reason: "stage", stage: "test", error: boom });
-  });
-
-  it("advance on a settled run is a no-op (identity preserved)", () => {
-    const run = createMonitoredRun<never>();
-    let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     const before = s;
-    const [after, cmds] = run.advance(before, { kind: "ok" }, 2);
+    const [after, cmds] = run.finish(before, 2);
     expect(after).toBe(before);
     expect(cmds).toEqual([]);
   });
 
-  it("each advance bumps the progress seq (re-arming the watchdog)", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 1000,
-    });
+  it("finish bumps the progress seq", () => {
+    const run = createMonitoredRun({ deadlineMs: 1000 });
     let [s] = run.start(run.init(), "r", 0);
     expect(s.progressSeq).toBe(0);
-    [s] = run.advance(s, { kind: "ok" }, 10);
+    [s] = run.finish(s, 10);
     expect(s.progressSeq).toBe(1);
-    [s] = run.advance(s, { kind: "ok" }, 20);
-    expect(s.progressSeq).toBe(2);
   });
 });
 
@@ -180,21 +122,17 @@ describe("createMonitoredRun — advance", () => {
 // ---------------------------------------------------------------------------
 
 describe("createMonitoredRun — progress / markStale", () => {
-  it("progress bumps the watchdog clock + seq without moving the pipeline", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
+  it("progress bumps the watchdog clock + seq", () => {
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    const stageBefore = runningStage(s);
     [s] = run.progress(s, 42);
     expect(s.lastProgressAt).toBe(42);
     expect(s.progressSeq).toBe(1);
-    expect(runningStage(s)).toBe(stageBefore); // pipeline position unchanged
+    expect(s.phase).toBe("running");
   });
 
   it("markStale flips running → stale; the next progress recovers it", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 1000,
-    });
+    const run = createMonitoredRun({ deadlineMs: 1000 });
     let [s] = run.start(run.init(), "r", 0);
     [s] = run.markStale(s);
     expect(s.phase).toBe("stale");
@@ -206,17 +144,17 @@ describe("createMonitoredRun — progress / markStale", () => {
   });
 
   it("markStale is a no-op unless the run is running", () => {
-    const run = createMonitoredRun<never>();
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     const [after] = run.markStale(s);
     expect(after).toBe(s);
   });
 
   it("progress on a settled run is ignored", () => {
-    const run = createMonitoredRun<never>();
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     const [after, cmds] = run.progress(s, 99);
     expect(after).toBe(s);
     expect(cmds).toEqual([]);
@@ -229,10 +167,7 @@ describe("createMonitoredRun — progress / markStale", () => {
 
 describe("createMonitoredRun — subs (the watchdog)", () => {
   it("arms a deadline at lastProgressAt + deadlineMs, keyed on runId + progressSeq", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     const [s] = run.start(run.init(), "run-x", 100);
     expect(run.deadlines(s)).toEqual([
       deadlineSub("monitored:safety:run-x:0", 700),
@@ -240,10 +175,7 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a progress event retires the old alarm id and arms a new one", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "run-x", 100);
     expect(run.deadlines(s)[0]?.id).toBe("monitored:safety:run-x:0");
     [s] = run.progress(s, 250);
@@ -254,10 +186,7 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a stale run still arms the watchdog (it is still resumable, still being timed)", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "run-x", 100);
     [s] = run.markStale(s);
     expect(run.deadlines(s)).toEqual([
@@ -266,14 +195,14 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
   });
 
   it("a settled run desires no watchdog", () => {
-    const run = createMonitoredRun<never>({ deadlineMs: 600 });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     expect(run.deadlines(s)).toEqual([]);
   });
 
   it("omitting deadlineMs arms no watchdog at all", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
+    const run = createMonitoredRun();
     const [s] = run.start(run.init(), "r", 0);
     expect(run.deadlines(s)).toEqual([]);
   });
@@ -285,10 +214,7 @@ describe("createMonitoredRun — subs (the watchdog)", () => {
 
 describe("createMonitoredRun — onDeadline", () => {
   it("the live alarm (matching current progressSeq) auto-fails the run", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     const [s] = run.start(run.init(), "run-x", 100);
     const msg: MonitoredRunTimerMsg = {
       _tag: "deadline_exceeded",
@@ -297,15 +223,12 @@ describe("createMonitoredRun — onDeadline", () => {
     };
     const [failed, cmds] = run.onDeadline(s, msg);
     expect(failed.phase).toBe("failed");
-    expect(failed.failure).toEqual({ reason: "deadline", at: 700 });
+    expect(failed).toMatchObject({ failure: { reason: "deadline", at: 700 } });
     expect(cmds).toEqual([]);
   });
 
   it("a stale alarm (older seq, progress already re-armed) is a no-op", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "run-x", 100);
     [s] = run.progress(s, 250); // seq -> 1, retires seq 0's alarm
     // The seq-0 alarm fires late, racing the just-armed seq-1 alarm.
@@ -320,9 +243,9 @@ describe("createMonitoredRun — onDeadline", () => {
   });
 
   it("a deadline fire on a settled run is tolerated as a no-op", () => {
-    const run = createMonitoredRun<never>({ deadlineMs: 600 });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     const [after] = run.onDeadline(s, {
       _tag: "deadline_exceeded",
       id: "monitored:safety:r:1",
@@ -333,23 +256,19 @@ describe("createMonitoredRun — onDeadline", () => {
 });
 
 // ---------------------------------------------------------------------------
-// boot — resume mid-pipeline (position survives eviction)
+// boot — resume after a cold wake
 // ---------------------------------------------------------------------------
 
 describe("createMonitoredRun — boot", () => {
-  it("preserves the pipeline position but re-seeds the watchdog from now", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+  it("keeps the run but re-seeds the watchdog from now", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "run-x", 100);
-    [s] = run.advance(s, { kind: "ok" }, 200); // now on "test", seq 1
-    expect(runningStage(s)).toBe("test");
+    [s] = run.progress(s, 200); // seq 1
 
     // Cold wake long after the crash.
     const [booted] = run.boot(s, 999_999);
-    // Position survives.
-    expect(runningStage(booted)).toBe("test");
+    expect(booted.phase).toBe("running");
+    expect(booted).toMatchObject({ runId: "run-x" });
     // Watchdog re-armed from NOW (not the pre-crash lastProgressAt).
     expect(booted.lastProgressAt).toBe(999_999);
     expect(booted.progressSeq).toBe(2); // bumped → fresh alarm id
@@ -359,10 +278,7 @@ describe("createMonitoredRun — boot", () => {
   });
 
   it("boot flips a stale run back to running (a cold wake is not a wedge)", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 600,
-    });
+    const run = createMonitoredRun({ deadlineMs: 600 });
     let [s] = run.start(run.init(), "r", 0);
     [s] = run.markStale(s);
     const [booted] = run.boot(s, 1000);
@@ -370,9 +286,9 @@ describe("createMonitoredRun — boot", () => {
   });
 
   it("boot is a no-op on a settled run, emitting no Cmd", () => {
-    const run = createMonitoredRun<never>();
+    const run = createMonitoredRun();
     let [s] = run.start(run.init(), "r", 0);
-    [s] = run.advance(s, { kind: "ok" }, 1); // done
+    [s] = run.finish(s, 1); // done
     const [after, cmds] = run.boot(s, 100);
     expect(after).toBe(s);
     expect(cmds).toEqual([]);
@@ -383,28 +299,24 @@ describe("createMonitoredRun — boot", () => {
 // Machine-level: splice the knob into a real machine, drive via replay.
 // ---------------------------------------------------------------------------
 
-type HostState = { readonly run: MonitoredRunState<Stage> };
+type HostState = { readonly run: MonitoredRunState };
 type HostMsg =
   | { readonly _tag: "begin"; readonly runId: string; readonly at: number }
-  | {
-      readonly _tag: "step";
-      readonly result: { kind: "ok" } | { kind: "fail"; error: unknown };
-      readonly at: number;
-    }
+  | { readonly _tag: "finish"; readonly at: number }
   | { readonly _tag: "tick"; readonly at: number }
   | { readonly _tag: "boot"; readonly at: number }
   | MonitoredRunTimerMsg;
 type HostCmd = never;
 
-function makeMachine(config: Parameters<typeof createMonitoredRun<Stage>>[0]) {
-  const run = createMonitoredRun<Stage>(config);
+function makeMachine(config: Parameters<typeof createMonitoredRun>[0]) {
+  const run = createMonitoredRun(config);
   const update: Reducer<HostState, HostMsg, HostCmd> = {
     begin: (s, m) => {
       const [slice, cmds] = run.start(s.run, m.runId, m.at);
       return [{ run: slice }, cmds];
     },
-    step: (s, m) => {
-      const [slice, cmds] = run.advance(s.run, m.result, m.at);
+    finish: (s, m) => {
+      const [slice, cmds] = run.finish(s.run, m.at);
       return [{ run: slice }, cmds];
     },
     tick: (s, m) => {
@@ -439,15 +351,13 @@ function makeMachine(config: Parameters<typeof createMonitoredRun<Stage>>[0]) {
 const ctx = {} as object;
 
 describe("createMonitoredRun — wired in a machine (replay)", () => {
-  it("walks the pipeline to done over a begin + 3 steps", () => {
-    const { machine } = makeMachine({ stages: STAGES, deadlineMs: 1000 });
+  it("walks the run to done over a begin + finish", () => {
+    const { machine } = makeMachine({ deadlineMs: 1000 });
     const bound = bindMachine(machine, ctx);
     const { state, subs } = bound.replay({
       msgs: [
         { _tag: "begin", runId: "r", at: 0 },
-        { _tag: "step", result: { kind: "ok" }, at: 1 },
-        { _tag: "step", result: { kind: "ok" }, at: 2 },
-        { _tag: "step", result: { kind: "ok" }, at: 3 },
+        { _tag: "finish", at: 1 },
       ],
     });
     expect(state.run.phase).toBe("done");
@@ -455,13 +365,13 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
   });
 
   it("the watchdog Sub is desired while running and tracks the latest progress seq", () => {
-    const { machine } = makeMachine({ stages: STAGES, deadlineMs: 1000 });
+    const { machine } = makeMachine({ deadlineMs: 1000 });
     const bound = bindMachine(machine, ctx);
     bound.expectActiveSubs(
       {
         msgs: [
           { _tag: "begin", runId: "r", at: 0 },
-          { _tag: "step", result: { kind: "ok" }, at: 100 },
+          { _tag: "tick", at: 100 },
         ],
       },
       [
@@ -491,7 +401,7 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
   });
 
   it("a fired deadline Msg drives the run to failed through the reducer", () => {
-    const { machine } = makeMachine({ stages: STAGES, deadlineMs: 1000 });
+    const { machine } = makeMachine({ deadlineMs: 1000 });
     const bound = bindMachine(machine, ctx);
     const { state } = bound.replay({
       msgs: [
@@ -500,7 +410,9 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
       ],
     });
     expect(state.run.phase).toBe("failed");
-    expect(state.run.failure).toEqual({ reason: "deadline", at: 1000 });
+    expect(state.run).toMatchObject({
+      failure: { reason: "deadline", at: 1000 },
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -524,7 +436,7 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
   // -------------------------------------------------------------------------
   describe("born-live regression — a never-started run is not watched", () => {
     it("the booted (never-started) slice desires NO watchdog", () => {
-      const { machine } = makeMachine({ stages: STAGES, deadlineMs: 1000 });
+      const { machine } = makeMachine({ deadlineMs: 1000 });
       const bound = bindMachine(machine, ctx);
       // Fresh boot, no `begin` — exactly `subs(init())`.
       const { state, subs } = bound.replay({ msgs: [] });
@@ -534,7 +446,7 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
     });
 
     it("a born-live alarm fired off the booted slice cannot auto-fail the unstarted run", () => {
-      const { machine } = makeMachine({ stages: STAGES, deadlineMs: 1000 });
+      const { machine } = makeMachine({ deadlineMs: 1000 });
       const bound = bindMachine(machine, ctx);
 
       // 1. Boot the machine with NO start Msg — the runtime computes the subs
@@ -578,26 +490,19 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
 
 describe("createMonitoredRun — properties", () => {
   it("verbs never mutate their input slice (immutability, nested)", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 1000,
-    });
+    const run = createMonitoredRun({ deadlineMs: 1000 });
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 100_000 }), (at) => {
-        // Deep-freeze the input slice: the slice carries NESTED structure — the
-        // `stepStates` stage queue (an array of QueueItem objects). A shallow
-        // Object.freeze only locks the top-level record; a verb that spliced an
-        // item in place (`stepStates[i].status = …`) would slip past it. A recursive freeze
-        // makes ANY nested write throw in strict mode, and the deep-equal guard
-        // below catches a mutation that somehow lands on an unfrozen branch.
+        // Deep-freeze the input slice so ANY nested write throws in strict
+        // mode, and the deep-equal guard below catches a mutation that lands
+        // on an unfrozen branch.
         const started = run.start(run.init(), "r", at)[0];
         const frozen = deepFreeze(started);
         // A pristine deep copy of the input, captured BEFORE any verb runs.
-        const inputSnapshot: MonitoredRunState<Stage> =
-          structuredClone(started);
+        const inputSnapshot: MonitoredRunState = structuredClone(started);
 
         const [s1] = run.progress(frozen, at + 1);
-        const [s2] = run.advance(frozen, { kind: "ok" }, at + 1);
+        const [s2] = run.finish(frozen, at + 1);
         const [s3] = run.markStale(frozen);
         const [s4] = run.boot(frozen, at + 2);
         const [s5] = run.onDeadline(frozen, {
@@ -617,26 +522,21 @@ describe("createMonitoredRun — properties", () => {
         // The input slice — including every nested array/object — is byte-for-byte
         // unchanged after all five verbs ran against it.
         expect(frozen).toEqual(inputSnapshot);
-        // The nested stage queue identity is preserved too (no in-place splice).
-        expect(frozen.stepStates).toEqual(inputSnapshot.stepStates);
         return true;
       }),
     );
   });
 
   it("progressSeq is monotonically non-decreasing across any verb sequence", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 1000,
-    });
+    const run = createMonitoredRun({ deadlineMs: 1000 });
     type Action =
       | { kind: "progress"; at: number }
-      | { kind: "advance"; at: number }
+      | { kind: "finish"; at: number }
       | { kind: "stale" }
       | { kind: "boot"; at: number };
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(50_000) }),
-      fc.record({ kind: fc.constant("advance" as const), at: fc.nat(50_000) }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(50_000) }),
       fc.record({ kind: fc.constant("stale" as const) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(50_000) }),
     );
@@ -649,8 +549,8 @@ describe("createMonitoredRun — properties", () => {
             case "progress":
               [s] = run.progress(s, a.at);
               break;
-            case "advance":
-              [s] = run.advance(s, { kind: "ok" }, a.at);
+            case "finish":
+              [s] = run.finish(s, a.at);
               break;
             case "stale":
               [s] = run.markStale(s);
@@ -667,150 +567,91 @@ describe("createMonitoredRun — properties", () => {
     );
   });
 
-  it("at most one running stage exists at any point in the pipeline", () => {
-    const run = createMonitoredRun<Stage>({ stages: STAGES });
-    fc.assert(
-      fc.property(fc.array(fc.nat(1000), { maxLength: 20 }), (ats) => {
-        let s = run.start(run.init(), "r", 0)[0];
-        const running0 = s.stepStates.filter(
-          (i) => i.status === "running",
-        ).length;
-        if (running0 > 1) return false;
-        for (const at of ats) {
-          [s] = run.advance(s, { kind: "ok" }, at);
-          const running = s.stepStates.filter(
-            (i) => i.status === "running",
-          ).length;
-          if (running > 1) return false;
-        }
-        return true;
-      }),
-    );
-  });
-
   // -------------------------------------------------------------------------
   // DURABILITY GUARD — the package-wide invariant. Every reachable TERMINAL
   // slice of this module must round-trip through JSON unchanged: a DO eviction +
   // reload must resurrect the exact slice that was saved, never a lossy or
   // mutated one. `readonly` fields type-enforce immutability; this property
-  // enforces serializability. The slice is plain data end to end — the stage
-  // queue is `QueueItem<Stage>[]` (plain records), and the `failure` reason carries a plain-data `{_tag}`-style
-  // error sentinel (the canon: errors are data, never `Error` objects whose
-  // `JSON.stringify` collapses to `{}`). If any verb ever introduced a Date, a
-  // Map, or an Error into the slice, this property fails.
+  // enforces serializability. If any verb ever introduced a Date, a Map, or an
+  // Error into the slice, this property fails.
   //
-  // We drive arbitrary verb sequences (every verb, including a stage-fail that
-  // settles `failed { reason: "stage" }` and a live deadline that settles
-  // `failed { reason: "deadline" }`), then — if still live — DRAIN to a genuine
-  // terminal: advance-ok until the pipeline finishes to `done`. We assert the
+  // We drive arbitrary verb sequences (every verb, including a live deadline
+  // that settles `failed { reason: "deadline" }`), then — if still live — DRAIN
+  // to a genuine terminal with `finish`. We assert the
   // round-trip on every intermediate slice (each is a persisted boundary value)
   // AND on the final terminal fixpoint.
   // -------------------------------------------------------------------------
   it("every reachable TERMINAL slice round-trips through JSON unchanged (durable)", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 500,
-    });
+    const run = createMonitoredRun({ deadlineMs: 500 });
     type Action =
       | { kind: "progress"; at: number }
-      | { kind: "advance"; ok: boolean; at: number }
+      | { kind: "finish"; at: number }
       | { kind: "deadline"; at: number }
       | { kind: "boot"; at: number }
       | { kind: "stale" };
-    // A plain-data error sentinel — the canon shape a consumer hands `advance`.
-    const errorArb = fc.record({
-      _tag: fc.constant("stage_error" as const),
-      detail: fc.string(),
-    });
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
-      fc.record({
-        kind: fc.constant("advance" as const),
-        ok: fc.boolean(),
-        at: fc.nat(10_000),
-      }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("stale" as const) }),
     );
     fc.assert(
-      fc.property(
-        fc.array(action, { maxLength: 40 }),
-        errorArb,
-        (actions: Action[], stageError) => {
-          let s = run.start(run.init(), "r", 0)[0];
-          const roundTrips = (slice: MonitoredRunState<Stage>) => {
-            const back: MonitoredRunState<Stage> = JSON.parse(
-              JSON.stringify(slice),
-            );
-            expect(back).toEqual(slice);
-          };
-          roundTrips(s); // the started slice is itself a persisted boundary
+      fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
+        let s = run.start(run.init(), "r", 0)[0];
+        const roundTrips = (slice: MonitoredRunState) => {
+          const back: MonitoredRunState = JSON.parse(JSON.stringify(slice));
+          expect(back).toEqual(slice);
+        };
+        roundTrips(s); // the started slice is itself a persisted boundary
 
-          for (const a of actions) {
-            switch (a.kind) {
-              case "progress":
-                [s] = run.progress(s, a.at);
-                break;
-              case "advance":
-                [s] = run.advance(
-                  s,
-                  a.ok ? { kind: "ok" } : { kind: "fail", error: stageError },
-                  a.at,
-                );
-                break;
-              case "deadline":
-                [s] = run.onDeadline(s, {
-                  _tag: "deadline_exceeded",
-                  id: `monitored:safety:r:${s.progressSeq}`,
-                  atMs: a.at,
-                });
-                break;
-              case "boot":
-                [s] = run.boot(s, a.at);
-                break;
-              case "stale":
-                [s] = run.markStale(s);
-                break;
-            }
-            // Every intermediate slice is a save/reload boundary.
-            roundTrips(s);
+        for (const a of actions) {
+          switch (a.kind) {
+            case "progress":
+              [s] = run.progress(s, a.at);
+              break;
+            case "finish":
+              [s] = run.finish(s, a.at);
+              break;
+            case "deadline":
+              [s] = run.onDeadline(s, {
+                _tag: "deadline_exceeded",
+                id: `monitored:safety:r:${s.progressSeq}`,
+                atMs: a.at,
+              });
+              break;
+            case "boot":
+              [s] = run.boot(s, a.at);
+              break;
+            case "stale":
+              [s] = run.markStale(s);
+              break;
           }
-
-          // Drain to a genuine terminal: advance-ok until the run finishes.
-          for (let guard = 0; guard < 10; guard++) {
-            if (s.phase === "done" || s.phase === "failed") break;
-            [s] = run.advance(s, { kind: "ok" }, 9_000 + guard);
-          }
-          // The drained slice IS terminal (the pipeline has at most 3 stages, so
-          // 10 ok-advances always finish a live run).
-          expect(s.phase === "done" || s.phase === "failed").toBe(true);
-          // The terminal fixpoint round-trips equal.
+          // Every intermediate slice is a save/reload boundary.
           roundTrips(s);
-          return true;
-        },
-      ),
+        }
+
+        // Drain to a genuine terminal: finish a run still live.
+        [s] = run.finish(s, 9_000);
+        expect(s.phase === "done" || s.phase === "failed").toBe(true);
+        // The terminal fixpoint round-trips equal.
+        roundTrips(s);
+        return true;
+      }),
     );
   });
 
   it("once settled (done/failed), no verb un-settles the run", () => {
-    const run = createMonitoredRun<Stage>({
-      stages: STAGES,
-      deadlineMs: 500,
-    });
+    const run = createMonitoredRun({ deadlineMs: 500 });
     type Action =
       | { kind: "progress"; at: number }
-      | { kind: "advance"; ok: boolean; at: number }
+      | { kind: "finish"; at: number }
       | { kind: "deadline"; at: number }
       | { kind: "boot"; at: number }
       | { kind: "stale" };
     const action = fc.oneof(
       fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
-      fc.record({
-        kind: fc.constant("advance" as const),
-        ok: fc.boolean(),
-        at: fc.nat(10_000),
-      }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
       fc.record({ kind: fc.constant("stale" as const) }),
@@ -824,12 +665,8 @@ describe("createMonitoredRun — properties", () => {
             case "progress":
               [s] = run.progress(s, a.at);
               break;
-            case "advance":
-              [s] = run.advance(
-                s,
-                a.ok ? { kind: "ok" } : { kind: "fail", error: "e" },
-                a.at,
-              );
+            case "finish":
+              [s] = run.finish(s, a.at);
               break;
             case "deadline":
               [s] = run.onDeadline(s, {

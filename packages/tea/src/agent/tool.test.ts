@@ -320,16 +320,7 @@ describe("toolRouter() — toolOf is total and parses args at the edge", () => {
 // conversation exactly as `agent_tool_ok` / `agent_tool_err` would.
 // ---------------------------------------------------------------------------
 
-type Stage = "plan";
-type Purpose = "plan_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan_turn: AgentTurn;
-}
 type Turns = readonly AgentTurn[];
-
-const turnSchema: Schema<AgentTurn> = {
-  parse: (v) => v as AgentTurn,
-};
 
 function fakeModel(turns: Turns) {
   let i = 0;
@@ -348,17 +339,11 @@ function fakeModel(turns: Turns) {
 
 async function drive(turns: Turns) {
   const agent = createAgent<
-    Stage,
-    Purpose,
-    Outputs,
     { snippet: string } | number,
     ReturnType<typeof tools.toolOf>,
     unknown
   >({
-    stages: ["plan"],
     model: fakeModel(turns),
-    schemas: { plan_turn: turnSchema },
-    turnOf: () => "plan_turn",
     toolOf: tools.toolOf,
     toolConcurrency: 8,
     rng: () => 0,
@@ -376,9 +361,6 @@ async function drive(turns: Turns) {
     },
     terminal: (s) => s.run.phase === "done" || s.run.phase === "failed",
     events: agentEvents<
-      Stage,
-      Purpose,
-      Outputs,
       { snippet: string } | number,
       typeof search | typeof count
     >({ tools }),
@@ -389,7 +371,7 @@ async function drive(turns: Turns) {
   runtime.on("ToolFailed", (e) => {
     events.push(e);
   });
-  // The stage retire clears the conversation, so keep the fullest record set
+  // Finishing clears the conversation, so keep the fullest record set
   // seen on the way — that is the fold this test reads.
   let records: readonly ToolRecord<{ snippet: string } | number>[] = [];
   runtime.observe((_msg, state) => {
@@ -425,7 +407,7 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
 
     expect(final.run.phase).toBe("done");
     expect(final.failure).toBeNull();
-    // The conversation was cleared on stage retire; the fold happened — every
+    // The conversation was cleared on finish; the fold happened — every
     // tool settled once and the run advanced past the fan-out to the final turn.
     expect(final.tools.running).toEqual([]);
     expect(final.output).toEqual({ content: "done", toolCalls: [] });
@@ -503,17 +485,11 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
   // for any Msg outside its own `<name>_ok` / `<name>_err`).
   it("the agent's own settle cells survive the router merge", () => {
     const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
       { snippet: string } | number,
       ReturnType<typeof tools.toolOf>,
       unknown
     >({
-      stages: ["plan"],
       model: fakeModel([]),
-      schemas: { plan_turn: turnSchema },
-      turnOf: () => "plan_turn",
       toolOf: tools.toolOf,
       rng: () => 0,
     });
@@ -529,16 +505,16 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
     // And they still fold the loop: the brain settle folds the turn and fans
     // the tool out, the legacy tool settle folds the record and re-fires the
     // brain. Under the router's fold both would have been no-ops.
-    const brainOk: AgentLlmOkMsg<Purpose, Outputs> = {
+    const brainOk: AgentLlmOkMsg = {
       _tag: "resilient_run_ok",
       cmd: {
         _tag: "resilient_run",
-        key: "plan_turn",
-        input: { purpose: "plan_turn", model: null, payload: null },
+        key: "act",
+        input: { purpose: "act", model: null, payload: null },
       },
       value: {
-        key: "plan_turn",
-        purpose: "plan_turn",
+        key: "act",
+        purpose: "act",
         output: {
           content: "look",
           toolCalls: [call("c1", "search", { q: "tea" })],

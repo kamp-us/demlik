@@ -6,7 +6,7 @@
 // of starting one. An unfenced store, or no store, still leaves it optional.
 
 import { z } from "zod";
-import type { AgentMachineMsg, AgentState, AgentTurn } from "../agent/index";
+import type { AgentMachineMsg, AgentState } from "../agent/index";
 import {
   agentTool,
   type DefinedAgent,
@@ -172,18 +172,9 @@ export function Component() {
 
 // ── createAgentHost ──────────────────────────────────────────────────────────
 
-type HostStage = "scan";
-type HostPurpose = "plan";
-type HostOutputs = Record<HostPurpose, AgentTurn>;
-type HostState = AgentState<HostStage, HostPurpose, HostOutputs, unknown>;
-type HostMsg = AgentMachineMsg<HostPurpose, HostOutputs, unknown>;
-type HostConfig = AgentHostConfig<
-  HostStage,
-  HostPurpose,
-  HostOutputs,
-  unknown,
-  never
->;
+type HostState = AgentState<unknown>;
+type HostMsg = AgentMachineMsg<unknown>;
+type HostConfig = AgentHostConfig<unknown, never>;
 
 declare const hostRun: HostConfig["run"];
 declare const hostMachine: Machine<HostState, HostMsg, Cmd, Sub, unknown>;

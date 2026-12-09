@@ -13,14 +13,13 @@
  * resolve to the SAME runtime handle. `reset()` then lets the next call rebuild.
  *
  * Globals are NOT enabled in vitest.config.ts — describe/it/expect are imported.
- * The agent fixture mirrors `agent-events.test.ts`: a real two-stage agent wired
+ * The agent fixture mirrors `agent-events.test.ts`: a real agent wired
  * through `toMachine`, driven by a fresh in-memory store.
  */
 import { describe, expect, it } from "vitest";
 import {
   type AgentMachineMsg,
   type AgentState,
-  type AgentTurn,
   createAgent,
   type Schema,
   type ToolCall,
@@ -29,27 +28,8 @@ import type { Interpret, Store } from "../index";
 import { run } from "../promise";
 import { createAgentHost } from "./agent-host";
 
-type Stage = "plan" | "act";
-type Purpose = "plan_turn" | "act_turn";
-
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan_turn: AgentTurn;
-  readonly act_turn: AgentTurn;
-}
-
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
-
-const turnSchema = (): Schema<AgentTurn> => ({
-  parse: (v) => {
-    const o = v as AgentTurn;
-    if (typeof o?.content !== "string" || !Array.isArray(o?.toolCalls)) {
-      throw new Error("not an AgentTurn");
-    }
-    return o;
-  },
-});
-const schemas = { plan_turn: turnSchema(), act_turn: turnSchema() } as const;
 
 function fakeModel(invoke: () => Promise<unknown>) {
   return () => ({
@@ -59,9 +39,6 @@ function fakeModel(invoke: () => Promise<unknown>) {
   });
 }
 
-const STAGES: readonly Stage[] = ["plan", "act"];
-const turnOf = (stage: Stage | undefined): Purpose =>
-  stage === "act" ? "act_turn" : "plan_turn";
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -70,8 +47,8 @@ const retry = {
   jitter: "full" as const,
 };
 
-type S = AgentState<Stage, Purpose, Outputs, string>;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+type S = AgentState<string>;
+type M = AgentMachineMsg<string>;
 
 // A tiny in-memory `Store<S>` — always fresh (`load` → null), so every build is
 // an independent cold boot. Mirrors `boot-resume.test.ts`'s `memStore`.
@@ -98,12 +75,9 @@ function makeHost(
   overrides: Partial<Parameters<typeof createAgentHost>[0]> = {},
 ) {
   const model = fakeModel(async () => ({ content: "idle", toolCalls: [] }));
-  const agent = createAgent<Stage, Purpose, Outputs, string, ToolCmd, string>({
-    stages: STAGES,
+  const agent = createAgent<string, ToolCmd, string>({
     model,
-    schemas,
     retry,
-    turnOf,
     toolOf,
   });
   const toolInterpret: Interpret<M, ToolCmd, object> = {
@@ -116,7 +90,7 @@ function makeHost(
   };
 
   let builds = 0;
-  const host = createAgentHost<Stage, Purpose, Outputs, string, null>({
+  const host = createAgentHost<string, null>({
     run,
     buildMachine: () => {
       builds += 1;

@@ -21,15 +21,10 @@ import {
 // the run's durable `runId`.
 // ---------------------------------------------------------------------------
 
-type Purpose = "act";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act: AgentTurn;
-}
 type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
-type S = AgentState<string, Purpose, Outputs, string>;
+type M = AgentMachineMsg<string>;
+type S = AgentState<string>;
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
 const call = (callId: string, name: string): ToolCall => ({
   callId,
   name,
@@ -76,11 +71,8 @@ const toolInterpret: Interpret<M, ToolCmd, object> = {
 };
 
 function makeAgent(turns: readonly (AgentTurn | Error)[]) {
-  return createAgent<string, Purpose, Outputs, string, ToolCmd>({
-    stages: ["only"],
+  return createAgent<string, ToolCmd>({
     model: scripted(turns),
-    schemas: { act: turnSchema },
-    turnOf: () => "act",
     toolOf: (c) => ({ _tag: "run_tool", ...c }),
     modelId: "test-model",
     rng: () => 0,
@@ -107,7 +99,7 @@ async function recorded(
     },
     ...(loaded !== undefined ? { store: memoryStore(loaded) } : {}),
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string, Purpose, Outputs, string>(),
+    events: agentEvents<string>(),
   }).ready;
   const events: AgentEvent<string>[] = [];
   for (const type of AGENT_EVENT_TYPES) {

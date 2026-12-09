@@ -65,7 +65,7 @@ const search = tool(
 
 /** The Msg union the lid's machine folds — what a journal of its run records. */
 type LidMsg =
-  | AgentMachineMsg<"act", { act: AgentTurn }, { snippet: string }>
+  | AgentMachineMsg<{ snippet: string }>
   | WiredToolMsg<typeof search>;
 
 /**
@@ -133,16 +133,10 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
 
     const tools = toolRouter([search]);
     const handWired = createAgent<
-      string,
-      "act",
-      { act: AgentTurn },
       { snippet: string },
       ReturnType<typeof tools.toolOf>,
       AgentMessage
     >({
-      stages: [INPUT],
-      turnOf: () => "act",
-      schemas: { act: { parse: (v) => v as AgentTurn } },
       model,
       toolOf: tools.toolOf,
       instructions: INSTRUCTIONS,
@@ -163,6 +157,7 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
         "failure",
         "output",
         "instructions",
+        "input",
       ].sort(),
     );
   });
@@ -434,17 +429,8 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
     const [fromLid] = lid.machine(INPUT).machine.init(null, { kb });
     expect(fromLid.instructions).toBe(INSTRUCTIONS);
 
-    const bare = createAgent<
-      undefined,
-      "act",
-      { act: AgentTurn },
-      never,
-      never,
-      AgentMessage
-    >({
+    const bare = createAgent<never, never, AgentMessage>({
       model,
-      schemas: { act: { parse: (v) => v as AgentTurn } },
-      turnOf: () => "act",
       toolOf: () => {
         throw new Error("no tools");
       },
@@ -454,17 +440,8 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
 
   it("is unchanged after a compaction fold — the fold touches only the conversation", () => {
     const { model } = scripted([]);
-    const agent = createAgent<
-      undefined,
-      "act",
-      { act: AgentTurn },
-      string,
-      Cmd,
-      AgentMessage
-    >({
+    const agent = createAgent<string, Cmd, AgentMessage>({
       model,
-      schemas: { act: { parse: (v) => v as AgentTurn } },
-      turnOf: () => "act",
       toolOf: (call) => ({ _tag: "run_tool", callId: call.callId }),
       instructions: INSTRUCTIONS,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
@@ -1934,9 +1911,7 @@ const slow = tool(
 );
 
 /** The Msg union the two-`slow`-calls machine folds — `LidMsg`'s sibling. */
-type SlowMsg =
-  | AgentMachineMsg<"act", { act: AgentTurn }, { id: string }>
-  | WiredToolMsg<typeof slow>;
+type SlowMsg = AgentMachineMsg<{ id: string }> | WiredToolMsg<typeof slow>;
 
 const TWO_SLOW: AgentTurn = {
   content: "both, please",
@@ -2068,16 +2043,10 @@ describe("defineAgent — the knobs leave the durable Model's shape alone (#149)
 
     const tools = toolRouter([search]);
     const handWired = createAgent<
-      string,
-      "act",
-      { act: AgentTurn },
       { snippet: string },
       ReturnType<typeof tools.toolOf>,
       AgentMessage
     >({
-      stages: [INPUT],
-      turnOf: () => "act",
-      schemas: { act: { parse: (v) => v as AgentTurn } },
       model: brain.model,
       toolOf: tools.toolOf,
       instructions: INSTRUCTIONS,
