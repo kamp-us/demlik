@@ -53,25 +53,6 @@ export {
   type DoJournalStorage,
   doJournal,
 } from "./do-journal";
-// Durable pending-effects ledger (ADR 0003 primitive #1 — durable effects).
-// A pure fold over `effect_owed` / `effect_confirmed` events (NOT a side
-// table): owed adds, confirmed removes, and the surviving entries re-emit on
-// activation, idempotent by monotonic delivery id.
-export {
-  applyEffectEvent,
-  type DeliveryId,
-  type EffectConfirmed,
-  type EffectLedgerEvent,
-  type EffectOwed,
-  emptyLedger,
-  foldLedger,
-  isOwed,
-  type OwedEffect,
-  type PendingEffectsLedger,
-  type PendingEffectsRecorder,
-  pendingEffectsLedger,
-  survivingEffects,
-} from "./durable-effects";
 // The first-class durable-timer / alarm-carrier (#180). Every native-DO grain
 // (raft's election/heartbeat deadline, vortex's game tick) hand-rolled the same
 // compute-next-deadline → `setAlarm` → `alarm()` → fire → re-arm loop after the
@@ -120,49 +101,6 @@ export {
   sseHub,
   sseProjection,
 } from "./host";
-// The receiver/effect-side dedup half of durable effects (#227). The ledger
-// above is at-least-once (surviving owed effects re-fire on activation); this
-// brick swallows the duplicate at the external write, keyed by a caller-supplied
-// durable `EffectKey` folded into the Store alongside State (an `effect_applied`
-// marker, pruned by `effect_forgotten` — the ledger's confirm-removes-entry
-// retention). Together: effectively-once. See `./idempotent-effect`.
-export {
-  type AppliedEffects,
-  type AppliedEffectsEvent,
-  type AppliedEffectsGuard,
-  appliedEffects,
-  applyAppliedEvent,
-  type EffectApplied,
-  type EffectForgotten,
-  type EffectKey,
-  emptyApplied,
-  foldApplied,
-  type IdempotentEffect,
-  type IdempotentOutcome,
-  idempotentEffect,
-  isApplied,
-} from "./idempotent-effect";
-// Generic hibernatable PRESENCE + BROADCAST for a NATIVE (non-agent) DO grain
-// (#181). The `./host` broadcast/accept helpers above are framed for the
-// LLM-agent deferred-tool gateway (`createAgentHost`); these are the decoupled,
-// transport/Msg-agnostic equivalents a game / presence / collab grain uses —
-// `broadcastFrame` takes the socket SET as input (DI-friendly, pure, testable
-// with fakes), and `acceptPresenceSocket` / `registerHibernatableSocket` lift
-// the `WebSocketPair` + `ctx.acceptWebSocket` + `serializeAttachment` boilerplate.
-export {
-  type AttachableSocket,
-  acceptPresenceSocket,
-  type BroadcastOptions,
-  type BroadcastReport,
-  broadcastFrame,
-  type PresenceCtx,
-  type PresenceSocket,
-  type PresenceUpgrade,
-  presenceCount,
-  type RegisterOptions,
-  registerHibernatableSocket,
-  WS_READY_STATE_OPEN,
-} from "./presence";
 // CQRS projections as a first-class seam (#69). One write model, many
 // projections: each is an independent `(events|Model) → view` fold into its own
 // id-scoped read model with an EXCLUSIVE offset (resume + idempotent apply are

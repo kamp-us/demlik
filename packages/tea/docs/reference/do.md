@@ -8,32 +8,21 @@ Tier: `stable`
 import { … } from "@demlik/tea/do";
 ```
 
-## Exports (119)
+## Exports (80)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
 | [`acceptCommandSocket`](#acceptCommandSocket) | Function | stable | Accept a command-runner WebSocket on the DO's `fetch`. |
 | [`acceptDurableCommandSocket`](#acceptDurableCommandSocket) | Function | stable | Accept a command-runner WebSocket using the Cloudflare **Hibernation API** so the socket survives DO eviction. |
-| [`acceptPresenceSocket`](#acceptPresenceSocket) | Function | stable | Accept a client WebSocket upgrade on a native DO and register it for hibernation. |
 | [`AgentHost`](#AgentHost) | Interface | stable | The assembled host: the runtime handle + the SSE hub + the framework test seam, owned ONCE. |
 | [`AgentHostConfig`](#AgentHostConfig) | Type | stable | What the consumer supplies to createAgentHost — the domain mappings, nothing of the wiring. |
 | [`AgentHostWiring`](#AgentHostWiring) | Interface | stable | The part of AgentHostConfig that is not the store and its sink. |
 | [`agentIsResumable`](#agentIsResumable) | Function | stable | True iff an agent slice loaded from storage is mid-flight: `running` or `suspended`. |
 | [`AlarmStorage`](#AlarmStorage) | Interface | stable | The DO-native alarm slice `stepHost` re-arms. |
-| [`appliedEffects`](#appliedEffects) | Function | stable | Build a live guard. |
-| [`AppliedEffects`](#AppliedEffects) | Type | stable | The set of keys whose effect has been applied. |
-| [`AppliedEffectsEvent`](#AppliedEffectsEvent) | Type | stable | The event union the applied-marker set folds over. |
-| [`AppliedEffectsGuard`](#AppliedEffectsGuard) | Interface | stable | A live guard over an applied-marker set. |
-| [`applyAppliedEvent`](#applyAppliedEvent) | Function | stable | Apply ONE event — the reducer at the heart of the fold. |
-| [`applyEffectEvent`](#applyEffectEvent) | Function | stable | Apply ONE ledger event — the reducer at the heart of the fold. |
-| [`AttachableSocket`](#AttachableSocket) | Interface | stable | The subset of `WebSocket` registerHibernatableSocket writes to — the attachment serializer. |
 | [`autoBoot`](#autoBoot) | Function | stable | The AGENT specialization of bootResume: after `runtime.ready`, self-dispatch `agent_boot` iff the rehydrated slice is resumable, a no-op on a fresh DO. |
 | [`bootResume`](#bootResume) | Function | stable | After `runtime.ready`, derive the single resume Msg from the rehydrated State via `port` and dispatch it exactly once — the generalized AgentBoot. |
 | [`broadcast`](#broadcast) | Function | stable | Broadcast a JSON frame to every connected command-runner socket. |
-| [`broadcastFrame`](#broadcastFrame) | Function | stable | Serialize `frame` ONCE and send it to every OPEN socket in `sockets`, skipping any that is closed, errors on `send`, or is the `except` socket. |
 | [`broadcastHibernatable`](#broadcastHibernatable) | Function | stable | Broadcast a JSON frame to every hibernatable command-runner socket. |
-| [`BroadcastOptions`](#BroadcastOptions) | Interface | stable | Optional settings for broadcastFrame. |
-| [`BroadcastReport`](#BroadcastReport) | Interface | stable | What a broadcastFrame fan-out did, surfaced rather than swallowed: `sent` is the number of sockets the frame reached; `skipped` is the number passed over (not OPEN, errored on `send`, or the `except` socket). |
 | [`constantTimeEqual`](#constantTimeEqual) | Function | stable | Constant-time string equality. |
 | [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells. |
 | [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | experimental | Options for `convertDoLog`: the new store's options, and where the old log lives. |
@@ -45,7 +34,6 @@ import { … } from "@demlik/tea/do";
 | [`DeferredStepResponse`](#DeferredStepResponse) | Type | stable | The 3-arm response a DEFER-RESUME host returns — the inline StepResponse arms PLUS StepWorking. |
 | [`DeferResumeHook`](#DeferResumeHook) | Interface | stable | The DEFER-RESUME hook — the opt-in seam that drives `engine.resume` OUT of the held `/step` request. |
 | [`DeferStepHostConfig`](#DeferStepHostConfig) | Interface | stable | `StepHostConfig` with the defer-resume hook engaged — the presence of `deferResume` is the type-level switch that selects the 3-arm response (see the `stepHost` overloads). |
-| [`DeliveryId`](#DeliveryId) | Type | stable | Positive safe-integer delivery identity, increasing monotonically with optional gaps. |
 | [`doJournal`](#doJournal) | Function | experimental | A fenced `Journal` over a SQLite-backed Durable Object's own storage, for `eventSourcedStore`: pass the object's `ctx.storage`. |
 | [`DoJournalOptions`](#DoJournalOptions) | Type | stable | Options for `doJournal`: how many bytes of one record go in one row. |
 | [`DoJournalStorage`](#DoJournalStorage) | Type | stable | The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. |
@@ -59,36 +47,13 @@ import { … } from "@demlik/tea/do";
 | [`durableTimer`](#durableTimer) | Function | stable | Build a DurableTimer over an injected alarm carrier, a next-deadline computation, and a fire handler. |
 | [`DurableTimer`](#DurableTimer) | Interface | stable | The activated durable timer. |
 | [`DurableTimerConfig`](#DurableTimerConfig) | Interface | stable | The construction inputs for durableTimer — the impure edges the grain injects, kept out of the pure reducer exactly like raft/do's `RaftGrainCtx`/room's `ArenaPorts`. |
-| [`EffectApplied`](#EffectApplied) | Interface | stable | An effect keyed `key` has been APPLIED. |
-| [`EffectConfirmed`](#EffectConfirmed) | Interface | stable | An owed effect has been CONFIRMED delivered. |
-| [`EffectForgotten`](#EffectForgotten) | Interface | stable | An applied-marker is no longer needed (its effect can no longer re-fire, e.g. |
-| [`EffectKey`](#EffectKey) | Type | stable | The caller-supplied durable dedup identity for an effect — stable across the re-fire (e.g. |
-| [`EffectLedgerEvent`](#EffectLedgerEvent) | Type | stable | The event union the ledger folds over. |
-| [`EffectOwed`](#EffectOwed) | Interface | stable | An effect is now OWED: it has been decided but its delivery is not yet confirmed. |
-| [`emptyApplied`](#emptyApplied) | Function | stable | The empty applied set — the fold's starting value (a fresh actor has applied nothing). |
-| [`emptyLedger`](#emptyLedger) | Function | stable | The empty ledger — the fold's starting value (a fresh actor owes nothing). |
 | [`ExecutedStep`](#ExecutedStep) | Interface | stable | What ExecutedSteps holds for a step that ran. |
 | [`ExecutedSteps`](#ExecutedSteps) | Interface | stable | The hands' memory of the steps they already ran, keyed by `callId`. |
 | [`ExecuteStep`](#ExecuteStep) | Type | stable | Execute one tool call and produce its result (the consumer's hands). |
-| [`foldApplied`](#foldApplied) | Function | stable | THE FOLD. |
-| [`foldLedger`](#foldLedger) | Function | stable | THE FOLD. |
 | [`HibernatableCtx`](#HibernatableCtx) | Interface | stable | The slice of `DurableObjectState` the durable carrier needs: the Hibernation API accept + the registry of hibernatable sockets. |
 | [`HostOverlapError`](#HostOverlapError) | Class | stable | Thrown by `createAgentHost` when a call overlaps a lifecycle step that has to finish first: a `reset()` while another `reset()` is still stopping the run, a `reset()` from inside `run()`, or a `runtime()` while a `reset()` is still stopping the run. |
-| [`idempotentEffect`](#idempotentEffect) | Function | stable | Pair a durable `key` with an external effect `fn` — this module's primary surface. |
-| [`IdempotentEffect`](#IdempotentEffect) | Interface | stable | A keyed external effect. |
-| [`IdempotentOutcome`](#IdempotentOutcome) | Type | stable | The outcome of running a keyed effect through the guard. |
-| [`isApplied`](#isApplied) | Function | stable | Has this key's effect already been applied (folded into the set)? |
-| [`isOwed`](#isOwed) | Function | stable | Is this id still owed (unconfirmed) in the ledger? |
 | [`mintRunToken`](#mintRunToken) | Function | stable | Mint a fresh per-run capability token: 32 random bytes, hex-encoded. |
 | [`NextStep`](#NextStep) | Interface | stable | The next tool call to execute — the "continue" arm of a `/step` response. |
-| [`OwedEffect`](#OwedEffect) | Interface | stable | A single surviving entry to re-emit: its id and the effect it owes. |
-| [`pendingEffectsLedger`](#pendingEffectsLedger) | Function | stable | Build a live recorder. |
-| [`PendingEffectsLedger`](#PendingEffectsLedger) | Type | stable | The pending-effects ledger: owed-but-unconfirmed effects keyed by their monotonic delivery id. |
-| [`PendingEffectsRecorder`](#PendingEffectsRecorder) | Interface | stable | A live, monotonic-id-issuing ledger recorder. |
-| [`presenceCount`](#presenceCount) | Function | stable | The live connection count for a presence grain — `ctx.getWebSockets(tag) .length`, repopulated by the runtime after a wake. |
-| [`PresenceCtx`](#PresenceCtx) | Interface | stable | The Hibernation slice of `DurableObjectState` a presence grain needs — the accept that hands the socket to the runtime (surviving eviction) and the getter that repopulates the live set after a wake. |
-| [`PresenceSocket`](#PresenceSocket) | Interface | stable | The minimal "send a string frame" surface broadcastFrame needs. |
-| [`PresenceUpgrade`](#PresenceUpgrade) | Interface | stable | What acceptPresenceSocket hands back: the live server end (to send initial frames on) and the 101 upgrade `Response` (to return from `fetch`). |
 | [`Projection`](#Projection) | Interface | stable | A named CQRS projection: an independent fold of the write model's `(Msg\|Model)` stream into a private `View`, plus a sink to publish it. |
 | [`ProjectionErrorContext`](#ProjectionErrorContext) | Interface | stable | Context handed to a ProjectionOnError sink alongside the throw. |
 | [`ProjectionId`](#ProjectionId) | Interface | stable | A projection's identity: `name` (the view) + `key` (the instance). |
@@ -99,8 +64,6 @@ import { … } from "@demlik/tea/do";
 | [`ProjectionRunner`](#ProjectionRunner) | Interface | stable | A live, running projection instance: the projection's current `View`, its exclusive stored `offset`, and the `present`/`reset` operations the driver (or a rebuild) calls. |
 | [`ProjectionUpdate`](#ProjectionUpdate) | Interface | stable | One unit the projection driver presents to a projection's `apply`. |
 | [`rebuildProjection`](#rebuildProjection) | Function | stable | Rebuild a projection's view by folding an ordered event stream from the `NoOffset` start. |
-| [`registerHibernatableSocket`](#registerHibernatableSocket) | Function | stable | Register an already-created `server` socket on the DO via the Cloudflare **Hibernation API**: `ctx.acceptWebSocket(server, tags)` hands the socket to the runtime (it survives eviction and re-delivers inbound frames to the DO's `webSocketMessage` lifecycle method), and — when an `attachment` is supplied — persists it via `server.serializeAttachment` so it survives the wake. |
-| [`RegisterOptions`](#RegisterOptions) | Interface | stable | Optional settings for registerHibernatableSocket / acceptPresenceSocket. |
 | [`reissueSurvivingEffects`](#reissueSurvivingEffects) | Function | stable | Re-fire every round-trip a rehydrated actor still owes, on wake. |
 | [`ResumePort`](#ResumePort) | Interface | stable | The typed cold-wake resume port `bootResume` fires through — the agent's `AgentBootPort`, generalized to any DO-hosted machine. |
 | [`runProjection`](#runProjection) | Function | stable | Build a ProjectionRunner for a projection, starting from a stored offset (default 0 = `NoOffset`, a fresh run). |
@@ -129,8 +92,6 @@ import { … } from "@demlik/tea/do";
 | [`StepResult`](#StepResult) | Interface | stable | The tool result the hands POST back for the step they just executed. |
 | [`StepTransport`](#StepTransport) | Type | stable | The `/step` transport the hands POST through (injected; faked in tests). |
 | [`StepWorking`](#StepWorking) | Interface | stable | The NOT-READY arm — the run is computing OUT-OF-BAND under a defer-resume host (a production incident: a non-blocking pull carrier must answer a pull with an explicit "computing, poll again" instead of holding the request across a multi-second step). |
-| [`survivingEffects`](#survivingEffects) | Function | stable | RE-EMIT ON ACTIVATION. |
-| [`WS_READY_STATE_OPEN`](#WS_READY_STATE_OPEN) | Variable | stable | The OPEN `readyState` value (`WebSocket.READY_STATE_OPEN` in the Cloudflare runtime). |
 
 ## Declarations
 
@@ -151,17 +112,6 @@ function acceptCommandSocket(
 
 ```ts
 function acceptDurableCommandSocket(ctx: HibernatableCtx): Response
-```
-
-<a id="acceptPresenceSocket"></a>
-
-### `acceptPresenceSocket`
-
-```ts
-function acceptPresenceSocket<A>(
-  ctx: PresenceCtx,
-  options?: RegisterOptions<A>,
-): PresenceUpgrade
 ```
 
 <a id="AgentHost"></a>
@@ -333,79 +283,6 @@ interface AlarmStorage {
 }
 ```
 
-<a id="appliedEffects"></a>
-
-### `appliedEffects`
-
-```ts
-function appliedEffects(
-  restore?: {
-    readonly events?: Iterable<AppliedEffectsEvent, any, any>;
-  },
-): AppliedEffectsGuard
-```
-
-<a id="AppliedEffects"></a>
-
-### `AppliedEffects`
-
-```ts
-type AppliedEffects = ReadonlySet<EffectKey>
-```
-
-<a id="AppliedEffectsEvent"></a>
-
-### `AppliedEffectsEvent`
-
-```ts
-type AppliedEffectsEvent = EffectApplied | EffectForgotten
-```
-
-<a id="AppliedEffectsGuard"></a>
-
-### `AppliedEffectsGuard`
-
-```ts
-interface AppliedEffectsGuard {
-  applied(): AppliedEffects;
-  forget(key: string): { readonly event: EffectForgotten };
-  isApplied(key: string): boolean;
-  run<A>(effect: IdempotentEffect<A>): Promise<IdempotentOutcome<A>>;
-}
-```
-
-<a id="applyAppliedEvent"></a>
-
-### `applyAppliedEvent`
-
-```ts
-function applyAppliedEvent(
-  applied: AppliedEffects,
-  event: AppliedEffectsEvent,
-): AppliedEffects
-```
-
-<a id="applyEffectEvent"></a>
-
-### `applyEffectEvent`
-
-```ts
-function applyEffectEvent<E>(
-  ledger: PendingEffectsLedger<E>,
-  event: EffectLedgerEvent<E>,
-): PendingEffectsLedger<E>
-```
-
-<a id="AttachableSocket"></a>
-
-### `AttachableSocket`
-
-```ts
-interface AttachableSocket {
-  serializeAttachment(value: unknown): void;
-}
-```
-
 <a id="autoBoot"></a>
 
 ### `autoBoot`
@@ -447,54 +324,12 @@ function bootResume<
 function broadcast(clients: Set<WebSocket>, frame: unknown): void
 ```
 
-<a id="broadcastFrame"></a>
-
-### `broadcastFrame`
-
-```ts
-function broadcastFrame<S extends PresenceSocket>(
-  sockets: Iterable<S>,
-  frame: unknown,
-  options?: BroadcastOptions<S>,
-): BroadcastReport
-```
-
 <a id="broadcastHibernatable"></a>
 
 ### `broadcastHibernatable`
 
 ```ts
 function broadcastHibernatable(ctx: HibernatableCtx, frame: unknown): void
-```
-
-<a id="BroadcastOptions"></a>
-
-### `BroadcastOptions`
-
-```ts
-interface BroadcastOptions<S extends PresenceSocket> {
-  /**
-   * A socket to exclude from the fan-out — typically the sender, so a collab /
-   * chat frame is not echoed back to its originator. Compared by identity.
-   */
-  readonly except?: S;
-  /**
-   * How to turn `frame` into the wire string. Defaults to `JSON.stringify`.
-   * Override for a non-JSON wire format (e.g. a pre-encoded string passthrough).
-   */
-  readonly serialize?: (frame: unknown) => string;
-}
-```
-
-<a id="BroadcastReport"></a>
-
-### `BroadcastReport`
-
-```ts
-interface BroadcastReport {
-  readonly sent: number;
-  readonly skipped: number;
-}
 ```
 
 <a id="constantTimeEqual"></a>
@@ -660,14 +495,6 @@ interface DeferResumeHook<R> {
 interface DeferStepHostConfig<R> extends StepHostConfig {
   readonly deferResume: DeferResumeHook<R>;
 }
-```
-
-<a id="DeliveryId"></a>
-
-### `DeliveryId`
-
-```ts
-type DeliveryId = number
 ```
 
 <a id="doJournal"></a>
@@ -896,79 +723,6 @@ interface DurableTimerConfig {
 }
 ```
 
-<a id="EffectApplied"></a>
-
-### `EffectApplied`
-
-```ts
-interface EffectApplied extends Cmd<"effect_applied"> {
-  readonly key: string;
-}
-```
-
-<a id="EffectConfirmed"></a>
-
-### `EffectConfirmed`
-
-```ts
-interface EffectConfirmed extends Cmd<"effect_confirmed"> {
-  readonly id: number;
-}
-```
-
-<a id="EffectForgotten"></a>
-
-### `EffectForgotten`
-
-```ts
-interface EffectForgotten extends Cmd<"effect_forgotten"> {
-  readonly key: string;
-}
-```
-
-<a id="EffectKey"></a>
-
-### `EffectKey`
-
-```ts
-type EffectKey = string
-```
-
-<a id="EffectLedgerEvent"></a>
-
-### `EffectLedgerEvent`
-
-```ts
-type EffectLedgerEvent<E> = EffectOwed<E> | EffectConfirmed
-```
-
-<a id="EffectOwed"></a>
-
-### `EffectOwed`
-
-```ts
-interface EffectOwed<E> extends Cmd<"effect_owed"> {
-  readonly effect: E;
-  readonly id: number;
-}
-```
-
-<a id="emptyApplied"></a>
-
-### `emptyApplied`
-
-```ts
-function emptyApplied(): AppliedEffects
-```
-
-<a id="emptyLedger"></a>
-
-### `emptyLedger`
-
-```ts
-function emptyLedger<E>(): PendingEffectsLedger<E>
-```
-
 <a id="ExecutedStep"></a>
 
 ### `ExecutedStep`
@@ -1002,24 +756,6 @@ interface ExecutedSteps<R> {
 type ExecuteStep<I, R> = (step: NextStep<I>, call: { readonly signal: AbortSignal }) => Promise<R> | R
 ```
 
-<a id="foldApplied"></a>
-
-### `foldApplied`
-
-```ts
-function foldApplied(events: Iterable<AppliedEffectsEvent>): AppliedEffects
-```
-
-<a id="foldLedger"></a>
-
-### `foldLedger`
-
-```ts
-function foldLedger<E>(
-  events: Iterable<EffectLedgerEvent<E>>,
-): PendingEffectsLedger<E>
-```
-
 <a id="HibernatableCtx"></a>
 
 ### `HibernatableCtx`
@@ -1045,59 +781,6 @@ class HostOverlapError extends Error {
 }
 ```
 
-<a id="idempotentEffect"></a>
-
-### `idempotentEffect`
-
-```ts
-function idempotentEffect<A>(
-  key: string,
-  fn: () => A | Promise<A>,
-): IdempotentEffect<A>
-```
-
-<a id="IdempotentEffect"></a>
-
-### `IdempotentEffect`
-
-```ts
-interface IdempotentEffect<A> {
-  readonly fn: () => A | Promise<A>;
-  readonly key: string;
-}
-```
-
-<a id="IdempotentOutcome"></a>
-
-### `IdempotentOutcome`
-
-```ts
-type IdempotentOutcome<A> =
-  | {
-    readonly event: EffectApplied;
-    readonly key: EffectKey;
-    readonly ran: true;
-    readonly result: A;
-  }
-  | { readonly key: EffectKey; readonly ran: false }
-```
-
-<a id="isApplied"></a>
-
-### `isApplied`
-
-```ts
-function isApplied(applied: AppliedEffects, key: string): boolean
-```
-
-<a id="isOwed"></a>
-
-### `isOwed`
-
-```ts
-function isOwed<E>(ledger: PendingEffectsLedger<E>, id: number): boolean
-```
-
 <a id="mintRunToken"></a>
 
 ### `mintRunToken`
@@ -1115,95 +798,6 @@ interface NextStep<I> {
   readonly callId: string;
   readonly input: I;
   readonly tool: string;
-}
-```
-
-<a id="OwedEffect"></a>
-
-### `OwedEffect`
-
-```ts
-interface OwedEffect<E> {
-  readonly effect: E;
-  readonly id: number;
-}
-```
-
-<a id="pendingEffectsLedger"></a>
-
-### `pendingEffectsLedger`
-
-```ts
-function pendingEffectsLedger<E>(
-  restore?: {
-    readonly events?: Iterable<EffectLedgerEvent<E>, any, any>;
-    readonly lastId?: number;
-  },
-): PendingEffectsRecorder<E>
-```
-
-<a id="PendingEffectsLedger"></a>
-
-### `PendingEffectsLedger`
-
-```ts
-type PendingEffectsLedger<E> = ReadonlyMap<DeliveryId, E>
-```
-
-<a id="PendingEffectsRecorder"></a>
-
-### `PendingEffectsRecorder`
-
-```ts
-interface PendingEffectsRecorder<E> {
-  confirm(id: number): { confirmed: boolean; event: EffectConfirmed };
-  lastId(): number;
-  ledger(): PendingEffectsLedger<E>;
-  owe(effect: E): { event: EffectOwed<E>; id: number };
-  surviving(): readonly OwedEffect<E>[];
-}
-```
-
-<a id="presenceCount"></a>
-
-### `presenceCount`
-
-```ts
-function presenceCount(ctx: PresenceCtx, tag?: string): number
-```
-
-<a id="PresenceCtx"></a>
-
-### `PresenceCtx`
-
-```ts
-interface PresenceCtx {
-  acceptWebSocket(ws: WebSocket, tags?: string[]): void;
-  getWebSockets(tag?: string): WebSocket[];
-}
-```
-
-<a id="PresenceSocket"></a>
-
-### `PresenceSocket`
-
-```ts
-interface PresenceSocket {
-  readonly readyState?: number;
-  send(message: string): void;
-}
-```
-
-<a id="PresenceUpgrade"></a>
-
-### `PresenceUpgrade`
-
-```ts
-interface PresenceUpgrade {
-  /** The 101 Switching-Protocols upgrade response carrying the client end. */
-  readonly response: Response;
-  /** The server end of the pair — send the welcome / initial snapshot on it. */
-  readonly server: WebSocket;
 }
 ```
 
@@ -1373,38 +967,6 @@ function rebuildProjection<Model, Msg extends { _tag: string }, View>(
     readonly msg: Msg | null;
   }[],
 ): ProjectionRunner<Model, Msg, View>
-```
-
-<a id="registerHibernatableSocket"></a>
-
-### `registerHibernatableSocket`
-
-```ts
-function registerHibernatableSocket<S extends AttachableSocket, A>(
-  ctx: PresenceCtx,
-  server: S,
-  options?: RegisterOptions<A>,
-): void
-```
-
-<a id="RegisterOptions"></a>
-
-### `RegisterOptions`
-
-```ts
-interface RegisterOptions<A> {
-  /**
-   * A per-socket value to persist via `server.serializeAttachment` so it
-   * survives DO eviction (e.g. the player/session id the grain re-reads in
-   * `webSocketMessage`/`webSocketClose`). Omitted ⇒ no attachment written.
-   */
-  readonly attachment?: A;
-  /**
-   * Hibernation tags for the socket — the same strings `ctx.getWebSockets(tag)`
-   * filters on, so a grain can fan out to a subset (e.g. a team, a channel).
-   */
-  readonly tags?: readonly string[];
-}
 ```
 
 <a id="reissueSurvivingEffects"></a>
@@ -1999,22 +1561,4 @@ interface StepWorking {
   readonly retryAfterMs?: number;
   readonly working: true;
 }
-```
-
-<a id="survivingEffects"></a>
-
-### `survivingEffects`
-
-```ts
-function survivingEffects<E>(
-  ledger: PendingEffectsLedger<E>,
-): readonly OwedEffect<E>[]
-```
-
-<a id="WS_READY_STATE_OPEN"></a>
-
-### `WS_READY_STATE_OPEN`
-
-```ts
-const WS_READY_STATE_OPEN: 1
 ```

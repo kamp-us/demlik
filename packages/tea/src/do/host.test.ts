@@ -29,7 +29,7 @@ import {
   foldLedger,
   pendingEffectsLedger,
   survivingEffects,
-} from "./durable-effects";
+} from "../internal/persistence/durable-log/durable-effects";
 import {
   acceptDurableCommandSocket,
   broadcastHibernatable,

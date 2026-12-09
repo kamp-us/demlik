@@ -188,7 +188,6 @@ orders requests inside one activation, not two Durable Objects or two processes.
 | `pendingEffectsLedger`, `foldLedger`, `survivingEffects`, `emptyLedger`, `applyEffectEvent` | yes | same — pure folds over events you persist |
 | `constantTimeEqual`, `mintRunToken` | yes | standalone helpers |
 | `stepHost`, `runStepLoop` | yes | drives a `StepEngine` you implement |
-| `broadcastFrame`, `acceptPresenceSocket`, `registerHibernatableSocket`, `presenceCount` | yes | take the socket set as input |
 | `sseHub` | yes | a generic fan-out hub over any event type `E` |
 | `bootResume`, `agentIsResumable` | partly | `bootResume` needs a `RunHandle`; `agentIsResumable` is a pure predicate over an `AgentState` |
 | `sseProjection`, `driveProjections`, `runProjection` | partly | fold over a `(Model, Msg)` transition stream — yours to supply, but it must be one |

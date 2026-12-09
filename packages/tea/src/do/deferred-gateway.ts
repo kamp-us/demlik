@@ -8,7 +8,7 @@ import type {
   EffectConfirmed,
   EffectOwed,
   PendingEffectsRecorder,
-} from "./durable-effects";
+} from "../internal/persistence/durable-log/durable-effects";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // deferredGateway — the deferred-tool gateway (HEADLINE).
