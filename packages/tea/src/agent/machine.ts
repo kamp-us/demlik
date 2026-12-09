@@ -284,9 +284,11 @@ export const AGENT_EVENT_TYPES = [
  * `ToolFailed`), then the next `BrainStarted`; and the final turn reads
  * `TurnSettled`, then `RunDone`.
  *
- * A cancelled run's Msg-shaped events are closed — a tool that was in flight
- * when the abort landed pushes nothing — while the cancel's own `RunDone` still
- * comes through, because it is noted, not Msg-shaped.
+ * A Msg-shaped event is projected only when the reducer folded the Msg, and the
+ * reducer says so with a note (`turn_settled`, `tool_settled`). A run that has
+ * ended for any reason — done, failed on a guard, cancelled — ignores a late
+ * tool or model answer, and so projects nothing for it; the run's own `RunDone`
+ * still comes through, because it is noted, not Msg-shaped.
  *
  * A run cancelled before it ever started has no `runId`, and projects nothing.
  *
@@ -328,27 +330,44 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
     const nudge = state.lifecycle?.find(
       (note) => note.kind === "nudge_recorded",
     )?.text;
-    if (run.phase !== "cancelled" || nudge !== undefined) {
-      const routed = tools === undefined ? null : tools.outcomeOf(msg);
-      if (routed !== null) {
-        // A router-settled tool: its `_ok` is the public ToolSettled; its
-        // `_err` is noted by the reducer and projected below.
-        if (routed.outcome.kind === "ok") {
-          events.push({
-            _tag: "ToolSettled",
-            runId,
-            // The router claimed it, so it is one of its settled Msgs.
-            at: (msg as ToolMsg<T>).at,
-            callId: routed.callId,
-            result: routed.outcome.result as R,
-          });
-        }
-      } else {
-        projectOwn(msg as AgentMachineMsg, runId, events, nudge);
-      }
-    }
+    // An outbox this projector has already seen belongs to an earlier
+    // transition, so it witnesses nothing about this Msg.
     const outbox = state.lifecycle ?? [];
-    if (outbox.length === 0 || projected.has(outbox)) return events;
+    const fresh = outbox.length > 0 && !projected.has(outbox);
+    // The Msg-shaped events are the ones the reducer witnessed folding: a late
+    // answer to a call the run no longer waits on, or a settle for a run that
+    // has ended, is ignored by the reducer and so projects nothing here.
+    const routed = tools === undefined ? null : tools.outcomeOf(msg);
+    if (routed !== null) {
+      // A router-settled tool: its `_ok` is the public ToolSettled; its
+      // `_err` is noted by the reducer and projected below.
+      if (
+        routed.outcome.kind === "ok" &&
+        fresh &&
+        outbox.some(
+          (note) =>
+            note.kind === "tool_settled" && note.callId === routed.callId,
+        )
+      ) {
+        events.push({
+          _tag: "ToolSettled",
+          runId,
+          // The router claimed it, so it is one of its settled Msgs.
+          at: (msg as ToolMsg<T>).at,
+          callId: routed.callId,
+          result: routed.outcome.result as R,
+        });
+      }
+    } else {
+      projectOwn(
+        msg as AgentMachineMsg,
+        runId,
+        events,
+        fresh && outbox.some((note) => note.kind === "turn_settled"),
+        nudge,
+      );
+    }
+    if (!fresh) return events;
     projected.add(outbox);
     for (const note of outbox) {
       const event = projectNote<R>(note, runId, state);
@@ -385,6 +404,8 @@ function projectNote<R>(
 ): AgentEvent<R> | null {
   switch (note.kind) {
     case "nudge_recorded":
+    case "turn_settled":
+    case "tool_settled":
       return null;
     case "brain_started":
       return {
@@ -443,13 +464,16 @@ function projectOwn<R>(
   msg: AgentMachineMsg,
   runId: string,
   events: AgentEvent<R>[],
+  turnWasFolded: boolean,
   nudge?: string,
 ): void {
   switch (msg._tag) {
     case MsgType.ResilientOk:
-      // The PRIVATE brain-call settle Msg → the public TurnSettled. Its
-      // `value.output` is the parsed `AgentTurn`.
-      events.push(turnSettled(msg.value.output, runId, msg.at, nudge));
+      // The PRIVATE brain-call settle Msg → the public TurnSettled, when the
+      // reducer folded it. Its `value.output` is the parsed `AgentTurn`.
+      if (turnWasFolded) {
+        events.push(turnSettled(msg.value.output, runId, msg.at, nudge));
+      }
       break;
     // start / boot / cancel / timer / the brain failure / the compaction settles
     // carry no Msg-shaped event. What they start, fail or end is noted by the

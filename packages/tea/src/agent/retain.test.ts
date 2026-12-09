@@ -211,11 +211,9 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.conversation).toEqual(cancelled.conversation);
     expect(late.domain).toEqual(cancelled.domain);
     expect(late.run).toEqual(cancelled.run);
-    // The resilient call settles with the message exactly as it arrived.
-    expect(late.resilience.calls.act).toEqual({
-      phase: "succeeded",
-      result: { key: "act", purpose: "act", output: original },
-    });
+    // An answer for a run that is over leaves every slice as it was, the
+    // resilient call included.
+    expect(late.resilience).toEqual(cancelled.resilience);
   });
 
   it("a second success for a turn that already settled never calls turnProvider", () => {
@@ -235,10 +233,8 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.conversation).toEqual(first.conversation);
     expect(late.domain).toEqual(first.domain);
     expect(late.tools).toEqual(first.tools);
-    expect(late.resilience.calls.act).toEqual({
-      phase: "succeeded",
-      result: { key: "act", purpose: "act", output: replayed },
-    });
+    // The call keeps the answer it settled with; the second one rewrites nothing.
+    expect(late.resilience).toEqual(first.resilience);
   });
 
   it("an unknown or already-settled tool call never calls toolResult and changes nothing", () => {

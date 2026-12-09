@@ -607,6 +607,11 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  *   - `tool_started`  — a tool call was issued: launched from a batch, a
  *     queued call backfilling a slot, or re-fired by `boot`.
  *   - `tool_failed`   — a call ended on a failure the model will read.
+ *   - `turn_settled`  — the transition folded a model answer into the run.
+ *   - `tool_settled`  — the transition folded a tool's success into the run.
+ *     The two settled notes carry no result: the projector reads that off the
+ *     Msg. They witness that the Msg was folded, so a late answer the run
+ *     ignored projects nothing.
  *   - `run_ended`     — the run reached `done`, `failed` or `cancelled` on
  *     this transition.
  */
@@ -631,6 +636,12 @@ export type AgentLifecycleNote =
       readonly kind: "tool_failed";
       readonly call: ToolCall;
       readonly failure: ToolFailure;
+      readonly at: number;
+    }
+  | { readonly kind: "turn_settled"; readonly at: number }
+  | {
+      readonly kind: "tool_settled";
+      readonly callId: string;
       readonly at: number;
     }
   | { readonly kind: "run_ended"; readonly at: number };

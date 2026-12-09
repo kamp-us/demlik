@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
+import { callIdOf } from "./call";
 import { type CompactionPolicy, createAgent } from "./create-agent";
 import {
   type AgentCompactErrMsg,
@@ -106,18 +107,31 @@ function makeCompactingAgent(
 }
 
 // The brain-call run Cmd the agent emits for a purpose (payloadOf omitted).
-const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
+const brainRunCmd = (purpose: Purpose, id?: string): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
   key: purpose,
+  ...(id === undefined ? {} : { id }),
   input: { purpose, payload: null },
 });
 
+// The brain call the agent issues for run `r`'s `turn`th turn.
+const issuedBrain = (turn: number) =>
+  brainRunCmd("act", callIdOf("r", turn, "act", 0));
+
 // The compaction run Cmd the agent emits (the re-keyed dedicated discriminant).
-const compactRunCmd = (payload: unknown = null): AgentCompactRunCmd => ({
+const compactRunCmd = (
+  payload: unknown = null,
+  id?: string,
+): AgentCompactRunCmd => ({
   _tag: "compact_run",
   key: COMPACTION_PURPOSE,
+  ...(id === undefined ? {} : { id }),
   input: { purpose: COMPACTION_PURPOSE, payload },
 });
+
+// The summarize call the agent issues for run `r` once `turn` turns have drained.
+const issuedCompact = (turn: number, payload: unknown = null) =>
+  compactRunCmd(payload, callIdOf("r", turn, COMPACTION_PURPOSE, 0));
 
 // The re-entered compaction success settle Msg (what the consumer's `compact_run`
 // cell returns).
@@ -236,7 +250,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
       kind: "compacting",
       folding: 2,
     });
-    expect(cmds).toEqual([compactRunCmd()]);
+    expect(cmds).toEqual([issuedCompact(2)]);
     // No brain-call run Cmd in the batch (only the compaction round-trip).
     expect(cmds.filter((c) => c._tag === "resilient_run")).toEqual([]);
     // The compaction slice tracks the call running.
@@ -256,7 +270,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
     [s] = agent.turn(s, turnWith(tool("a")), 1);
     const [afterOne, cmds] = agent.toolOk(s, "a", "ra", 2); // turns 1 → skip
     expect(afterOne.conversation?.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(1)]);
   });
 
   it("payloadOf threads the conversation + folding count into the compact_run Cmd", () => {
@@ -271,7 +285,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
     [s] = agent.toolOk(s, "a", "ra", 2);
     [s] = agent.turn(s, turnWith(tool("b")), 3);
     const [, cmds] = agent.toolOk(s, "b", "rb", 4);
-    expect(cmds).toEqual([compactRunCmd({ n: 2, folding: 2 })]);
+    expect(cmds).toEqual([issuedCompact(2, { n: 2, folding: 2 })]);
   });
 });
 
@@ -320,7 +334,7 @@ describe("compaction — fold-back invariant (design A1)", () => {
     expect(conv.toolRecords).toEqual([]);
     // awaiting flipped back to llm and the next brain call fired.
     expect(conv.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(3)]);
     // turnCount is UNCHANGED by compaction (decision C).
     expect(conv.turnCount).toBe(before.turnCount);
   });
@@ -484,7 +498,7 @@ describe("compaction — compact_err proceeds without compacting", () => {
     // the transcript is UN-changed (not folded).
     expect(resumed.conversation?.awaiting).toEqual({ kind: "llm" });
     expect(resumed.conversation?.turns.length).toBe(turnsBefore);
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(2)]);
     // The run is NOT failed — compaction failure is an optimization miss.
     expect(agent.isSettled(resumed)).toBe(false);
   });
@@ -506,7 +520,7 @@ describe("compaction — boot reconcile re-fires the in-flight compaction", () =
     [s] = agent.toolOk(s, "b", "rb", 4); // → compacting
     expect(s.conversation?.awaiting.kind).toBe("compacting");
     const [, cmds] = agent.boot(s, 5000);
-    expect(cmds).toEqual([compactRunCmd()]);
+    expect(cmds).toEqual([issuedCompact(2)]);
   });
 });
 

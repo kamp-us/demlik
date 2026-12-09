@@ -50,14 +50,16 @@ export type AgentModel = (call: LlmCall<string>) => Promise<unknown>;
  *
  * A malformed answer is a failure, never a corrupt success.
  */
-export function brainHandler(
-  model: AgentModel,
-): (
+export function brainHandler(model: AgentModel): (
   cmd: LlmRunCmd<"act">,
 ) => Promise<
   Outcome<
     LlmOk<"act", BrainOutputs>,
-    { readonly _tag: "port_rejected"; readonly cause: unknown }
+    {
+      readonly _tag: "port_rejected";
+      readonly cause: unknown;
+      readonly reason: string;
+    }
   >
 > {
   return async (cmd) => {
@@ -65,7 +67,13 @@ export function brainHandler(
       const output = agentTurnSchema.parse(await model(cmd.input));
       return Outcome.ok({ key: cmd.key, purpose: "act", output });
     } catch (cause) {
-      return Outcome.err({ _tag: "port_rejected", cause });
+      // `reason` is the cause as text, written here because `cause` does not
+      // survive the log: an `Error` is `{}` once it has been through JSON.
+      return Outcome.err({
+        _tag: "port_rejected",
+        cause,
+        reason: describeError(cause),
+      });
     }
   };
 }
@@ -88,6 +96,7 @@ export function compactHandler(
       return {
         _tag: MsgType.CompactOk,
         key: COMPACTION_PURPOSE,
+        ...(cmd.id === undefined ? {} : { id: cmd.id }),
         result: {
           key: COMPACTION_PURPOSE,
           purpose: COMPACTION_PURPOSE,
@@ -99,6 +108,7 @@ export function compactHandler(
       return {
         _tag: MsgType.CompactErr,
         key: COMPACTION_PURPOSE,
+        ...(cmd.id === undefined ? {} : { id: cmd.id }),
         error: {
           key: COMPACTION_PURPOSE,
           purpose: COMPACTION_PURPOSE,

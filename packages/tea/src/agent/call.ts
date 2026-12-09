@@ -93,15 +93,39 @@ export interface LlmErr<P extends string> {
 }
 
 /**
+ * The identity of one model call: the run, the conversation turn the call is
+ * for, the call's `key` and how many failures of it came before this attempt.
+ * The agent writes it on the run Cmd, and the settle Msg carries that Cmd back,
+ * so the Msg says which call it answers. Two calls of a run never share one: a
+ * turn is answered once, and a retry is a new attempt.
+ */
+export function callIdOf(
+  runId: string,
+  turn: number,
+  key: string,
+  attempt: number,
+): string {
+  return `${runId}:${turn}:${key}:${attempt}`;
+}
+
+/**
  * The run Cmd's definition: "run the model call for `key` with `input`". It is
  * `Cmd.define`d, so the handler returns an outcome and the engine mints
  * `resilient_run_ok` / `resilient_run_err` from it (ADR 0021). Its `settledCmd`
  * drops the prompt from the Cmd the settle Msg carries: the request is already
  * on the slice, and a log holds it once (#354).
+ *
+ * `id` is the call's {@link callIdOf}. The agent always sets it; the type leaves
+ * it optional because a run logged before calls had ids carries none, and such
+ * a Msg answers whatever call is in flight.
  */
 function runCmdDef<P extends string, R>() {
   return Cmd.define(MsgType.ResilientRun, {
-    input: unchecked<{ readonly key: string; readonly input: LlmCall<P> }>(),
+    input: unchecked<{
+      readonly key: string;
+      readonly id?: string;
+      readonly input: LlmCall<P>;
+    }>(),
     ok: unchecked<R>(),
     err: ["port_rejected", "deadline_exceeded"],
     settledCmd: (cmd) => ({
@@ -147,15 +171,22 @@ export const brainRun = runCmdDef<"act", LlmOk<"act", BrainOutputs>>();
 /**
  * Read a settled failure as the typed {@link LlmErr}: the call's key and purpose
  * off the run Cmd, and the handler's `cause` (or the whole error, when the
- * handler returned no `cause`). PURE.
+ * handler returned no `cause`).
+ *
+ * The `reason` is the text the handler wrote beside the cause when it caught the
+ * failure. The cause itself is only as good as the log it travels in: an `Error`
+ * is `{}` once it has been through JSON, and describing that would read
+ * "[object Object]" on replay. A Msg logged before the handler wrote a reason
+ * has none, and its reason is described from the cause as before. PURE.
  */
 export function errOf<P extends string>(msg: LlmFailMsg<P>): LlmErr<P> {
   const error = msg.error;
   const cause = "cause" in error ? error.cause : error;
+  const written = "reason" in error ? error.reason : undefined;
   return {
     key: msg.cmd.key,
     purpose: msg.cmd.input.purpose,
-    reason: describeError(cause),
+    reason: typeof written === "string" ? written : describeError(cause),
     error: cause,
   };
 }

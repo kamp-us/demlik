@@ -89,6 +89,8 @@ import type { RetryPolicy } from "../retry-backoff";
 import {
   attempt,
   brainRun,
+  type CallSlice,
+  callIdOf,
   deadlines,
   errOf,
   initCalls,
@@ -458,6 +460,29 @@ type AgentVerb<
   ...args: Args
 ) => readonly [AgentStateOf<ToolResult<T>, D>, readonly AgentCmd<ToolCmd<T>>[]];
 
+/** The four Msgs that settle a model call: the brain's and the summarize call's. */
+type ModelSettle =
+  | AgentLlmOkMsg
+  | AgentLlmErrMsg
+  | AgentCompactOkMsg
+  | AgentCompactErrMsg;
+
+function isModelSettle(msg: { readonly _tag: string }): msg is ModelSettle {
+  return (
+    msg._tag === MsgType.ResilientOk ||
+    msg._tag === MsgType.ResilientErr ||
+    msg._tag === MsgType.CompactOk ||
+    msg._tag === MsgType.CompactErr
+  );
+}
+
+/** The id of the call a model settle answers; none for a Msg logged before ids. */
+function settledCallId(msg: ModelSettle): string | undefined {
+  return msg._tag === MsgType.ResilientOk || msg._tag === MsgType.ResilientErr
+    ? msg.cmd.id
+    : msg.id;
+}
+
 /**
  * Join two `Interpret` dictionaries over DISJOINT Cmd subsets `A` and `B` (over
  * the same Msg union `M` and Ctx) into the full `Interpret<M, A | B, Ctx>`. The
@@ -601,6 +626,25 @@ export function createAgent<T extends AnyToolDef, D = never>(
     return runIdOf(s) ?? "";
   }
 
+  /**
+   * The identity of the model call `key` is on now: this run, this turn, and the
+   * attempt the slice has reached. The Cmd that starts the call carries it, and
+   * the settle Msg carries the Cmd back, so an answer can be matched to the call
+   * it is for (see `identity` in `toMachine`). PURE.
+   */
+  function callIdFor(
+    s: State,
+    key: string,
+    slice: Pick<CallSlice<unknown, unknown>, "retry">,
+  ): string {
+    return callIdOf(
+      seedOf(s),
+      s.conversation?.turnCount ?? 0,
+      key,
+      slice.retry[key]?.attempt ?? 0,
+    );
+  }
+
   function seededDomain(s: State): State {
     const domain = config.domain;
     if (domain === undefined || domainOf(s) !== undefined) return s;
@@ -646,7 +690,13 @@ export function createAgent<T extends AnyToolDef, D = never>(
     });
     return [
       { ...started, resilience },
-      [brainRun({ key: call.purpose, input: call })],
+      [
+        brainRun({
+          key: call.purpose,
+          id: callIdFor(s, call.purpose, s.resilience),
+          input: call,
+        }),
+      ],
     ];
   }
 
@@ -685,9 +735,21 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
   }
 
-  /** The summarize call's run Cmd — the dedicated `compact_run`, never the brain's. */
-  function compactRun(input: LlmCall<CompactionPurpose>): AgentCompactRunCmd {
-    return { _tag: MsgType.CompactRun, key: COMPACTION_PURPOSE, input };
+  /**
+   * The summarize call's run Cmd — the dedicated `compact_run`, never the
+   * brain's. It carries the id of the call it starts, from the state it starts
+   * it in.
+   */
+  function compactRun(
+    s: State,
+    input: LlmCall<CompactionPurpose>,
+  ): AgentCompactRunCmd {
+    return {
+      _tag: MsgType.CompactRun,
+      key: COMPACTION_PURPOSE,
+      id: callIdFor(s, COMPACTION_PURPOSE, s.compaction),
+      input,
+    };
   }
 
   // === Verb: start =========================================================
@@ -717,8 +779,10 @@ export function createAgent<T extends AnyToolDef, D = never>(
       // `undefined` again until THIS run finishes (#46).
       output: null,
       tools: emptyLedger(),
-      // A restart also clears any prior compaction slice — a fresh run never
-      // inherits the previous run's summarize retry bookkeeping (#85).
+      // A restart also clears both call slices — a fresh run never inherits the
+      // previous run's retry count, so a run that spent its retries does not
+      // leave the next one none (#85).
+      resilience: initCalls(),
       compaction: initCalls(),
       input: config.input ?? null,
       ...(config.domain === undefined ? {} : { domain: config.domain.init() }),
@@ -889,7 +953,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       noted(
         prev,
         ...(outcome.kind === "ok"
-          ? []
+          ? [{ kind: "tool_settled" as const, callId: call.callId, at }]
           : [{ kind: "tool_failed" as const, call, failure: outcome, at }]),
         ...toolsStarted(launched, at),
       ),
@@ -984,7 +1048,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     const compaction = attempt(s.compaction, COMPACTION_PURPOSE, input);
     return [
       { ...s, run: runSlice, conversation: compactConv, compaction },
-      [compactRun(input)],
+      [compactRun(s, input)],
     ];
   }
 
@@ -1051,14 +1115,10 @@ export function createAgent<T extends AnyToolDef, D = never>(
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
     // A settle the conversation is not awaiting (a late result after cancel,
-    // or for a turn that already settled) folds nothing, so it projects
-    // nothing: the slice settles the call with the message as sent.
-    if (requireAwaiting(s, "llm") === null) {
-      return [
-        { ...s, resilience: settleOk(s.resilience, msg.cmd.key, msg.value) },
-        [],
-      ];
-    }
+    // after the run ended, or for a turn that already settled) changes nothing
+    // and projects nothing. Settling the call anyway would let an answer that
+    // belongs to no live call rewrite the slice of one that is.
+    if (requireAwaiting(s, "llm") === null) return [s, []];
     // 1) Advance the retry layer — resets retry[key] — with the kept turn as the
     //    call's settled result.
     const kept = keptTurn(msg.value.output, at);
@@ -1067,8 +1127,14 @@ export function createAgent<T extends AnyToolDef, D = never>(
       output: kept,
     });
     // 2) Fold the parsed turn into the loop (scatter tools / finish the run).
-    //    `msg.value.output` is the parsed `AgentTurn`.
-    return turn({ ...s, resilience }, msg.value.output, at, kept);
+    //    `msg.value.output` is the parsed `AgentTurn`. The note is the
+    //    projector's witness that this Msg was folded, not merely received.
+    return turn(
+      noted({ ...s, resilience }, { kind: "turn_settled", at }),
+      msg.value.output,
+      at,
+      kept,
+    );
   }
 
   /**
@@ -1084,6 +1150,16 @@ export function createAgent<T extends AnyToolDef, D = never>(
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
     const { key } = msg.cmd;
+    // Only the call in flight can fail. A failure that arrives while a retry
+    // waits, after the call already succeeded or failed, while the tools run, or
+    // once the run has ended answers a call that is no longer this run's, and
+    // folding it would spend an attempt or end a run that is fine.
+    if (
+      requireAwaiting(s, "llm") === null ||
+      s.resilience.calls[key]?.phase !== "running"
+    ) {
+      return [s, []];
+    }
     const resilience = settleErr(
       s.resilience,
       key,
@@ -1128,17 +1204,17 @@ export function createAgent<T extends AnyToolDef, D = never>(
     msg: AgentCompactOkMsg,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
+    // Stale settle (the run is settled, or advanced/rebooted past this
+    // compaction): nothing changes.
+    const conv = requireAwaiting(s, "compacting");
+    if (conv === null) return [s, []];
+
     // 1) Advance the compaction retry layer — resets retry[$compact] — with the
     //    parsed `LlmOk` the `compact_ok` carries as the call's result.
     const settledRetry: State = {
       ...s,
       compaction: settleOk(s.compaction, key, msg.result),
     };
-
-    // Stale settle (the run is settled, or advanced/rebooted past this
-    // compaction). The retry slice still resets above; nothing else changes.
-    const conv = requireAwaiting(settledRetry, "compacting");
-    if (conv === null) return [settledRetry, []];
 
     // 2) Fold-back. `folding` is the count the trigger pinned on `awaiting`; the
     //    summary turn replaces those oldest turns + their records.
@@ -1177,6 +1253,13 @@ export function createAgent<T extends AnyToolDef, D = never>(
     msg: AgentCompactErrMsg,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
+    // Only the summarize call in flight can fail: a failure for one the run has
+    // moved past (it ended, it carried on, a retry is already armed) changes
+    // nothing.
+    const conv = requireAwaiting(s, "compacting");
+    if (conv === null || s.compaction.calls[key]?.phase !== "running") {
+      return [s, []];
+    }
     const compaction = settleErr(
       s.compaction,
       key,
@@ -1192,10 +1275,6 @@ export function createAgent<T extends AnyToolDef, D = never>(
     if (compaction.calls[key]?.phase === "waiting_retry") {
       return [settledRetry, []];
     }
-
-    // Stale settle (run settled, or advanced/rebooted past this compaction).
-    const conv = requireAwaiting(settledRetry, "compacting");
-    if (conv === null) return [settledRetry, []];
 
     // Exhausted retry (or no retry) → proceed WITHOUT compacting: drop the
     // `compacting` state, fire the next brain call on the un-compacted transcript.
@@ -1226,6 +1305,9 @@ export function createAgent<T extends AnyToolDef, D = never>(
     s: State,
     msg: AgentTimerMsg,
   ): readonly [State, readonly AgentCmd<TC>[]] {
+    // A run that has ended arms no timer, so a fire that was already on its way
+    // is stale: it must not call the model for a run nobody is waiting on.
+    if (isSettled(s)) return [s, []];
     if (msg.id.startsWith("monitored:")) {
       const [runSlice] = run.onDeadline(s.run, msg);
       return [{ ...s, run: runSlice }, []];
@@ -1237,13 +1319,21 @@ export function createAgent<T extends AnyToolDef, D = never>(
       const [compaction, due] = onRetryTimer(s.compaction, msg.id);
       return [
         { ...s, compaction },
-        due === null ? [] : [compactRun(due.input)],
+        due === null ? [] : [compactRun(s, due.input)],
       ];
     }
     const [resilience, due] = onRetryTimer(s.resilience, msg.id);
     return [
       { ...s, resilience },
-      due === null ? [] : [brainRun({ key: due.key, input: due.input })],
+      due === null
+        ? []
+        : [
+            brainRun({
+              key: due.key,
+              id: callIdFor(s, due.key, s.resilience),
+              input: due.input,
+            }),
+          ],
     ];
   }
 
@@ -1270,9 +1360,9 @@ export function createAgent<T extends AnyToolDef, D = never>(
     s: State,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
+    if (isSettled(s)) return [s, []];
     const [runSlice] = run.boot(s.run, at);
     const resumed: State = { ...s, run: runSlice };
-    if (isSettled(resumed)) return [resumed, []];
 
     const conv = resumed.conversation;
     if (conv === null) return [resumed, []];
@@ -1289,7 +1379,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       // re-marks it and re-emits the `compact_run` Cmd.
       const input = compactionCall(conv, conv.awaiting.folding);
       const compaction = attempt(resumed.compaction, COMPACTION_PURPOSE, input);
-      return [{ ...resumed, compaction }, [compactRun(input)]];
+      return [{ ...resumed, compaction }, [compactRun(resumed, input)]];
     }
 
     // awaiting tools → re-fire every running tool's effect Cmd. Every call still
@@ -1328,6 +1418,27 @@ export function createAgent<T extends AnyToolDef, D = never>(
     return [{ ...s, run: runSlice }, []];
   }
 
+  // === Identity =============================================================
+
+  /**
+   * The model call this Model is waiting on, by id: the brain call while it
+   * awaits a turn, the summarize call while it awaits a summary, and `undefined`
+   * when it awaits nothing (tools are out, or the run is over). `undefined`
+   * lets every Msg through to its verb, whose own guard drops what the Model is
+   * not waiting for; a call that is awaited drops every answer but its own. PURE.
+   */
+  function awaitedCallId(s: State): string | undefined {
+    if (isSettled(s)) return undefined;
+    switch (s.conversation?.awaiting.kind) {
+      case "llm":
+        return callIdFor(s, "act", s.resilience);
+      case "compacting":
+        return callIdFor(s, COMPACTION_PURPOSE, s.compaction);
+      default:
+        return undefined;
+    }
+  }
+
   // === Subs ================================================================
 
   /**
@@ -1339,6 +1450,11 @@ export function createAgent<T extends AnyToolDef, D = never>(
    * `subscribeDeadline` runner. PURE.
    */
   function subs(s: State): readonly deadline.Sub[] {
+    // A run that has ended waits for nothing. This includes a run a guard
+    // stopped, whose `run.phase` is still `running`: its safety deadline and
+    // any retry still armed must not wake a host (a Durable Object alarm) for
+    // a run that is over.
+    if (isSettled(s)) return [];
     return [
       ...deadlines(s.resilience),
       ...deadlines(s.compaction),
@@ -1460,6 +1576,8 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
     const toolCell: ToolCell = (s, m) =>
       transition(s, m.at, (entered) => foldTool(entered, m));
+    const addressedCallId = (m: M): string | undefined =>
+      isModelSettle(m) ? settledCallId(m) : undefined;
     const toolCells: Record<string, ToolCell> = {};
     for (const def of tools.defs) {
       toolCells[def.okType] = toolCell;
@@ -1505,6 +1623,12 @@ export function createAgent<T extends AnyToolDef, D = never>(
     } = {
       init: (loaded) => (loaded !== null ? [loaded, []] : [init(), []]),
       update,
+      // A model answer is addressed to the call it settles (`callIdFor`). The
+      // engine drops one that is not the call this Model awaits before `update`
+      // runs, so a late answer from an earlier run, turn or attempt never
+      // reaches a verb. A Msg that names no call, such as one logged before
+      // calls had ids, is not addressed and goes through.
+      identity: { ofState: awaitedCallId, ofMsg: addressedCallId },
       subs: [deadlinesSub(subs)],
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the
       // engine mint `resilient_run_ok` / `resilient_run_err` from the brain

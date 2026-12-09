@@ -5,6 +5,7 @@ import { agentIsResumable } from "../do/host";
 import { deadlineSub } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
+import { callIdOf } from "./call";
 import { createAgent } from "./create-agent";
 import {
   type AgentLlmErrMsg,
@@ -97,11 +98,17 @@ const tool = (callId: string, name = "navigate"): ToolCall => ({
 // so payload is null. Typed `LlmRunCmd<Purpose>` (the precise brain Cmd) so the
 // literal flows into the closed `AgentCmd<...>` expectations with no
 // widened `_tag: string`.
-const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
+const brainRunCmd = (purpose: Purpose, id?: string): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
   key: purpose,
+  ...(id === undefined ? {} : { id }),
   input: { purpose, payload: null },
 });
+
+// The brain call the agent issues for `runId`'s `turn`th turn, on its `attempt`th
+// try: the Cmd a settle Msg carries back, so the settle names the call it answers.
+const issued = (runId: string, turn: number, attempt = 0) =>
+  brainRunCmd("act", callIdOf(runId, turn, "act", attempt));
 
 // The engine-minted brain-call failure Msg: the handler returned
 // `err({ _tag: "port_rejected", cause })` for the purpose's run Cmd.
@@ -155,7 +162,7 @@ describe("createAgent — init + start", () => {
     // The run's usage total starts from zero, on the run (#354).
     expect(s.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
     // The brain call.
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("run-1", 0)]);
     // The resilient slice tracks it running.
     expect(s.resilience.calls.act?.phase).toBe("running");
   });
@@ -319,7 +326,7 @@ describe("createAgent — a repeated start for the stored run", () => {
     const fresh = agent.init();
     const [begun, begunCmds] = agent.start(fresh, "r", 0);
     expect(begun.run.phase).toBe("running");
-    expect(begunCmds).toEqual([brainRunCmd("act")]);
+    expect(begunCmds).toEqual([issued("r", 0)]);
 
     for (const [name, state] of matrix) {
       const [next, cmds] = agent.start(state, "other", 100);
@@ -332,7 +339,7 @@ describe("createAgent — a repeated start for the stored run", () => {
       expect(next.output, name).toBeNull();
       expect(next.conversation?.turns, name).toEqual([]);
       expect(next.tools.running, name).toEqual([]);
-      expect(cmds, name).toEqual([brainRunCmd("act")]);
+      expect(cmds, name).toEqual([issued("other", 0)]);
     }
   });
 
@@ -347,7 +354,7 @@ describe("createAgent — a repeated start for the stored run", () => {
 
     const [next, cmds] = agent.start(cancelled, "r", 6);
     expect(next.run).toMatchObject({ phase: "running", runId: "r" });
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 0)]);
   });
 });
 
@@ -454,7 +461,7 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
     expect(s.conversation?.turnCount).toBe(1);
     expect(s.conversation?.awaiting).toEqual({ kind: "llm" });
     // The brain call re-fired (the loop continues).
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 1)]);
     // The tool ledger reset for the next turn's batch.
     expect(s.tools.running).toEqual([]);
   });
@@ -474,7 +481,7 @@ describe("createAgent — tool settle (serial drain → fold → next brain call
       { call: tool("c1"), outcome: { kind: "error", reason: "boom" }, turn: 0 },
     ]);
     // Single tool batch drained → next brain call fires.
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 1)]);
     expect(s.conversation?.turnCount).toBe(1);
   });
 
@@ -515,7 +522,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
   it("start fires the brain call through the reducer", () => {
     bound.expectCmdSequence(
       { msgs: [{ _tag: "agent_start", runId: "r", at: 0 }] },
-      [brainRunCmd("act")],
+      [issued("r", 0)],
     );
   });
 
@@ -536,9 +543,9 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
     expect(state.resilience.retry).toEqual({});
     // Cmds across the run: brain call, tool launch, next brain call.
     expect(cmds).toEqual([
-      brainRunCmd("act"),
+      issued("r", 0),
       tools.toolOf(tool("c1")),
-      brainRunCmd("act"),
+      issued("r", 1),
     ]);
   });
 
@@ -761,7 +768,7 @@ describe("createAgent — guards", () => {
     const [progressed, fired] = agent.toolOk(s, "c1", "x", 20);
     // 20ms in: under budget, so the loop fires the next brain call as ever.
     expect(progressed.failure).toBeNull();
-    expect(fired).toEqual([brainRunCmd("act")]);
+    expect(fired).toEqual([issued("r", 1)]);
     expect(progressed.run.lastProgressAt).toBe(20);
 
     s = progressed;
@@ -817,7 +824,7 @@ describe("createAgent — guards", () => {
     [s] = agent.turn(s, turnWith(tool("c1")), 10);
     const [next, cmds] = agent.toolOk(s, "c1", "x", 20);
     expect(next.run.phase).toBe("running");
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 1)]);
   });
 
   it("maxTurns is read before maxElapsedMs, which is read before stopWhen", () => {
@@ -898,7 +905,7 @@ describe("createAgent — boot reconcile", () => {
     expect(s.conversation?.awaiting.kind).toBe("llm");
     // Cold wake at a later time.
     const [rebooted, cmds] = agent.boot(s, 5000);
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 0)]);
     // The watchdog clock re-seeded to NOW (boot is not a no-progress wedge).
     expect(rebooted.run.lastProgressAt).toBe(5000);
   });
@@ -967,7 +974,8 @@ describe("createAgent — the brain call's outcome", () => {
     const outcome = await handler(brainRunCmd("act"), {} as never);
     expect(outcome).toEqual({
       _tag: "Err",
-      error: { _tag: "port_rejected", cause: boom },
+      // The reason is the text the log keeps; the cause is `{}` once logged.
+      error: { _tag: "port_rejected", cause: boom, reason: "provider 503" },
     });
   });
 
@@ -1002,6 +1010,7 @@ describe("createAgent — payloadOf threads the conversation into the brain call
       {
         _tag: "resilient_run",
         key: "act",
+        id: callIdOf("r", 0, "act", 0),
         input: {
           purpose: "act",
           payload: { input: "find it", instructions: null, turnCount: 0 },
@@ -1466,6 +1475,7 @@ describe("createAgent — a Model saved with a stage queue", () => {
       {
         _tag: "resilient_run",
         key: "act",
+        id: callIdOf("r", 1, "act", 0),
         input: {
           purpose: "act",
           payload: { input: "old request" },
@@ -1623,7 +1633,7 @@ describe("createAgent — a Model saved with a model id on its calls", () => {
 
     const [booted, cmds] = agent.boot(withModelId(started), 100);
 
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 0)]);
     expect(JSON.stringify(booted)).not.toContain('"model"');
   });
 });
@@ -1716,7 +1726,7 @@ describe("createAgent — a Model saved with the old call slices and tool ledger
 
     const [booted, cmds] = agent.boot(olded(started), 100);
 
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issued("r", 0)]);
     expect(holdsRetired(booted)).toEqual([]);
     expect(booted.resilience.calls.act).toEqual({
       phase: "running",

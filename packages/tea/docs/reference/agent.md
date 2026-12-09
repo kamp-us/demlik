@@ -206,6 +206,8 @@ type AgentCompactErrMsg = {
   readonly _tag: typeof MsgType.CompactErr;
   readonly at: number;
   readonly error: LlmErr<CompactionPurpose>;
+  /** The AgentCompactRunCmd.id of the call this settles. */
+  readonly id?: string;
   readonly key: CompactionPurpose;
 }
 ```
@@ -218,6 +220,8 @@ type AgentCompactErrMsg = {
 type AgentCompactOkMsg = {
   readonly _tag: typeof MsgType.CompactOk;
   readonly at: number;
+  /** The AgentCompactRunCmd.id of the call this settles. */
+  readonly id?: string;
   readonly key: CompactionPurpose;
   readonly result: LlmOk<CompactionPurpose, CompactionOutputs>;
 }
@@ -229,6 +233,12 @@ type AgentCompactOkMsg = {
 
 ```ts
 type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
+  /**
+   * Which summarize call this is: the run, the turn it is for and the attempt.
+   * The settle Msgs echo it, so a late summary is told from the one in flight.
+   * Absent only in a run logged before calls had ids.
+   */
+  readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;
   readonly key: CompactionPurpose;
 }
@@ -407,6 +417,15 @@ type AgentLifecycleNote =
     readonly call: ToolCall;
     readonly failure: ToolFailure;
     readonly kind: "tool_failed";
+  }
+  | {
+    readonly at: number;
+    readonly kind: "turn_settled";
+  }
+  | {
+    readonly at: number;
+    readonly callId: string;
+    readonly kind: "tool_settled";
   }
   | {
     readonly at: number;

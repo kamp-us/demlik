@@ -80,6 +80,12 @@ export interface CompactionSummary {
  */
 export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   readonly key: CompactionPurpose;
+  /**
+   * Which summarize call this is: the run, the turn it is for and the attempt.
+   * The settle Msgs echo it, so a late summary is told from the one in flight.
+   * Absent only in a run logged before calls had ids.
+   */
+  readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;
 };
 
@@ -87,6 +93,8 @@ export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
 export type AgentCompactOkMsg = {
   readonly _tag: typeof MsgType.CompactOk;
   readonly key: CompactionPurpose;
+  /** The {@link AgentCompactRunCmd.id} of the call this settles. */
+  readonly id?: string;
   readonly result: LlmOk<CompactionPurpose, CompactionOutputs>;
   readonly at: number;
 };
@@ -95,6 +103,8 @@ export type AgentCompactOkMsg = {
 export type AgentCompactErrMsg = {
   readonly _tag: typeof MsgType.CompactErr;
   readonly key: CompactionPurpose;
+  /** The {@link AgentCompactRunCmd.id} of the call this settles. */
+  readonly id?: string;
   readonly error: LlmErr<CompactionPurpose>;
   readonly at: number;
 };

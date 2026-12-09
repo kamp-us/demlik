@@ -26,40 +26,51 @@ type S = DefinedAgentState<never>;
 type M = DefinedAgentMsg<never>;
 
 /** A model that throws `failures` times, then answers. */
-function flaky(failures: number) {
+function flaky(failures: number, thrown: () => unknown) {
   let calls = 0;
   return async (_messages: readonly AgentMessage[]): Promise<AgentTurn> => {
     calls += 1;
-    // A string, not an `Error`: the log is JSON, and an `Error` is `{}` once it
-    // has been through it.
-    if (calls <= failures) throw "429 from the provider";
+    if (calls <= failures) throw thrown();
     return { content: "answered", toolCalls: [] };
   };
 }
 
-function flakyAgent(failures: number) {
+const MESSAGE = "429 from the provider";
+
+function flakyAgent(
+  failures: number,
+  thrown: () => unknown = () => MESSAGE,
+  maxAttempts: number = POLICY.maxAttempts,
+) {
   return defineAgent({
-    model: flaky(failures),
+    model: flaky(failures, thrown),
     tools: [],
     instructions: "Answer.",
-    retry: POLICY,
+    retry: { ...POLICY, maxAttempts },
   });
 }
 
-async function record(runId: string, failures: number) {
-  const wired = flakyAgent(failures).machine("go");
+async function record(
+  runId: string,
+  failures: number,
+  thrown: () => unknown = () => MESSAGE,
+  maxAttempts: number = POLICY.maxAttempts,
+) {
+  const wired = flakyAgent(failures, thrown, maxAttempts).machine("go");
   const handle = run(wired.machine, {
     interpret: wired.interpret,
     subscribe: wired.subscribe,
     ctx: {},
   });
   const rec = recorder(handle, { captureSteps: true });
+  // A run that spends its retries ends `failed`, which the drive reports by
+  // throwing; the recording is what is under test either way.
   await driveToDone(
     handle,
     { _tag: MsgType.AgentStart, runId, at: Date.now() },
     (s) => s.run.phase === "done",
     { failed: (s) => s.failure !== null },
-  );
+  ).catch(() => undefined);
   await (await handle.ready).stop();
   return parseJSONL<S, M>(rec.toJSONL());
 }
@@ -101,5 +112,74 @@ describe("a jittered brain-call retry", () => {
     };
     expect(offset(again)).toBe(offset(a));
     expect(offset(other)).not.toBe(offset(a));
+  });
+});
+
+describe("a recorded run whose model threw an Error", () => {
+  // The log is JSON, and an `Error` is `{}` once it has been through it. What the
+  // run recorded about the failure has to be readable from the log alone.
+  const thrown = () => new Error(MESSAGE);
+
+  it("replays to the identical state, the failure's reason included", async () => {
+    const trace = await record("run-1", 2, thrown);
+    expect(waits(trace)).toHaveLength(2);
+
+    const replayed = replayTrace(
+      flakyAgent(2, thrown).machine("go").machine,
+      trace,
+    );
+
+    expect(replayed.divergence).toBeUndefined();
+    expect(replayed.matches).toBe(true);
+    const retried = replayed.states.flatMap((state) => {
+      const last = state.resilience.retry.act?.lastError;
+      return last === undefined ? [] : [last];
+    });
+    expect(retried.length).toBeGreaterThan(0);
+    for (const lastError of retried) {
+      expect(lastError).toMatchObject({ reason: MESSAGE });
+    }
+  });
+
+  it("a run that spent its retries ends on the same reason when replayed", async () => {
+    const trace = await record("run-2", 9, thrown, 3);
+    const recorded = trace.finalState;
+    expect(recorded.failure).toMatchObject({
+      reason: "llm",
+      error: { reason: MESSAGE },
+    });
+
+    const replayed = replayTrace(
+      flakyAgent(9, thrown, 3).machine("go").machine,
+      trace,
+    );
+
+    expect(replayed.divergence).toBeUndefined();
+    expect(replayed.matches).toBe(true);
+    expect(replayed.actual.failure).toMatchObject({
+      reason: "llm",
+      error: { reason: MESSAGE },
+    });
+  });
+
+  it("still reads a log written before the reason was recorded", async () => {
+    const trace = await record("run-3", 2);
+    // The same run as an older version logged it: the failure Msg carries only
+    // the `cause`, a string that survives the log.
+    const older = {
+      ...trace,
+      msgs: trace.msgs.map((msg) => {
+        if (msg._tag !== "resilient_run_err") return msg;
+        const { reason: _reason, ...error } = msg.error as {
+          readonly reason?: string;
+        };
+        return { ...msg, error };
+      }),
+    } as typeof trace;
+
+    const replayed = replayTrace(flakyAgent(2).machine("go").machine, older);
+
+    expect(replayed.divergence).toBeUndefined();
+    expect(replayed.matches).toBe(true);
   });
 });

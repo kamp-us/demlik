@@ -62,7 +62,8 @@ describe("brainHandler — the model and the structured-output parse", () => {
     });
     expect(await handle(cmdOf({ purpose: "act", payload: 0 }))).toEqual({
       _tag: "Err",
-      error: { _tag: "port_rejected", cause: boom },
+      // The reason is the text the log keeps; the cause is `{}` once logged.
+      error: { _tag: "port_rejected", cause: boom, reason: "provider 503" },
     });
   });
 });
