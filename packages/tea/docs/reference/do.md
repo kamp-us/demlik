@@ -216,8 +216,21 @@ interface AgentHostWiring<
    * #279). Called once per host build (per activation), AFTER the previous
    * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
    * returns exactly this.
+   *
+   * The wired machine may carry `events`, the projector for its own run, and
+   * `defineAgent`'s does: the host runs the machine under it, and that is how
+   * a settled tool reaches `toSseFrame` as `ToolSettled`. A machine without one
+   * is projected with no tool router, so it reports no `ToolSettled`.
    */
-  readonly buildMachine: () => Wired<AgentStateOf<R, D>, AgentMachineMsg | M, C, U, Ctx>;
+  readonly buildMachine: () => {
+    readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg | M, C, U, Ctx>;
+  } & InterpretArg<AgentMachineMsg | M, C, Ctx> & SubscribeArg<AgentMachineMsg | M, U, Ctx> & {
+    readonly events?: (
+      msg: NoInfer<AgentMachineMsg | M>,
+      state: NoInfer<AgentStateOf<R, D>>,
+    ) => readonly AgentEvent<R>[];
+    readonly machine: unknown;
+  };
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /** Clock injected for `autoBoot` (the host's only boot clock read). */

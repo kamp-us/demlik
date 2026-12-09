@@ -112,6 +112,7 @@ export function investigation(ports: Ports) {
     machine,
     interpret: wired.interpret,
     subscribe: wired.subscribe,
+    events: wired.events,
   };
 }
 

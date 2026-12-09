@@ -962,11 +962,12 @@ describe("createAgent — boot reconcile", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The brain-call handler (`brainInterpret`) — the Cmd is `Cmd.define`d, so the
-// handler RETURNS an outcome and the engine mints the settle Msg (ADR 0021).
+// The brain-call handler, the `resilient_run` cell of the wired interpret
+// table — the Cmd is `Cmd.define`d, so the handler RETURNS an outcome and the
+// engine mints the settle Msg (ADR 0021).
 // ---------------------------------------------------------------------------
 
-describe("createAgent — brainInterpret (the brain call's outcome)", () => {
+describe("createAgent — the brain call's outcome", () => {
   it("returns the parsed AgentTurn as an Ok outcome on a model success", async () => {
     const agent = makeAgent({
       model: fakeModel(async () => ({
@@ -974,7 +975,7 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
         toolCalls: [tool("c1")],
       })),
     });
-    const handler = agent.brainInterpret().resilient_run;
+    const handler = agent.toMachine().interpret.resilient_run;
     const outcome = await handler(brainRunCmd("act"), {} as never);
     expect(outcome).toEqual({
       _tag: "Ok",
@@ -993,7 +994,7 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
         throw boom;
       }),
     });
-    const handler = agent.brainInterpret().resilient_run;
+    const handler = agent.toMachine().interpret.resilient_run;
     const outcome = await handler(brainRunCmd("act"), {} as never);
     expect(outcome).toEqual({
       _tag: "Err",
@@ -1001,11 +1002,12 @@ describe("createAgent — brainInterpret (the brain call's outcome)", () => {
     });
   });
 
-  it("exposes the brain Cmd def whose cmdType is the brain run Cmd", () => {
-    const agent = makeAgent();
-    expect(agent.brain.cmdType).toBe("resilient_run");
-    expect(agent.brain.okType).toBe("resilient_run_ok");
-    expect(agent.brain.errType).toBe("resilient_run_err");
+  it("lists the brain Cmd def on the machine, whose cmdType is the brain run Cmd", () => {
+    const brain = makeAgent()
+      .toMachine()
+      .machine.cmds?.find((def) => def.cmdType === "resilient_run");
+    expect(brain?.okType).toBe("resilient_run_ok");
+    expect(brain?.errType).toBe("resilient_run_err");
   });
 });
 
@@ -1575,5 +1577,36 @@ describe("createAgent — a Model saved with a tool-resilience slice", () => {
 
     expect("toolResilience" in booted).toBe(false);
     expect(cmds).toEqual([tools.toolOf(tool("c2"))]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A Model saved while the state kept a `refusedCalls` list of failed `callId`s.
+// It must resume, with the list dropped, and fold the rest of its batch.
+// ---------------------------------------------------------------------------
+
+describe("createAgent — a Model saved with a refusedCalls list", () => {
+  it("resumes mid-batch, drops the list, and finishes the batch", () => {
+    const agent = makeAgent();
+    let [s] = agent.start(agent.init(), "r", 0);
+    [s] = agent.turn(s, turnWith(tool("c1"), tool("c2")), 10);
+    [s] = agent.toolErr(
+      s,
+      "c1",
+      { _tag: "thrown", kind: "error", reason: "thrown" },
+      20,
+    );
+    const saved = JSON.parse(
+      JSON.stringify({ ...s, refusedCalls: ["c1"] }),
+    ) as typeof s;
+    expect("refusedCalls" in saved).toBe(true);
+
+    const [resumed, cmds] = agent.toolOk(saved, "c2", "ok-2", 30);
+
+    expect("refusedCalls" in resumed).toBe(false);
+    expect(resumed.conversation?.toolRecords.map((r) => r.call.callId)).toEqual(
+      ["c1", "c2"],
+    );
+    expect(cmds.map((c) => c._tag)).toEqual(["resilient_run"]);
   });
 });

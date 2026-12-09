@@ -40,9 +40,10 @@ Six events arrive in the order the kernel produces them, each carrying the run's
 A retry is not a new start: `BrainStarted` fires once per turn, however many
 attempts the retry ladder spends.
 
-They are the same `AgentEvent`s `run(machine, { events: agentEvents({ tools }) })`
-projects to `runtime.on(...)`; `onEvent` forwards that stream rather than minting
-a second vocabulary. The type is `DefinedAgentEvent<typeof yourTools>`, so a
+They are the same `AgentEvent`s `run(wired.machine, { ...wired, ctx })` projects
+to `runtime.on(...)`, because `agent.machine(input)` carries its own `events`
+projector; `onEvent` forwards that stream rather than minting a second
+vocabulary. The type is `DefinedAgentEvent<typeof yourTools>`, so a
 `switch` on `event._tag` narrows to exactly the fields above.
 
 ## 2. Know what it does not give you

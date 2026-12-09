@@ -116,13 +116,15 @@ import {
   withStateDefaults,
   withTurnUsage,
 } from "./internal";
-import type {
-  AgentCmd,
-  AgentLlmErrMsg,
-  AgentLlmOkMsg,
-  AgentLlmRunCmd,
-  AgentMachineMsg,
-  AgentTimerMsg,
+import {
+  type AgentCmd,
+  type AgentEvent,
+  type AgentLlmErrMsg,
+  type AgentLlmOkMsg,
+  type AgentLlmRunCmd,
+  type AgentMachineMsg,
+  type AgentTimerMsg,
+  agentEvents,
 } from "./machine";
 import {
   brainHandler,
@@ -380,6 +382,11 @@ export type AgentConfig<
  * `run(wired.machine, { ...wired, ctx })`. The agent wires its own brain and
  * `compact_run` cells; `clock` stamps the summarize settle (omit → `Date.now`).
  *
+ * It also returns `events`, the semantic projector for this machine, built over
+ * the config's tool router so a settled tool projects to `ToolSettled`. It is
+ * the run's `events` option, so the spread above lights up `runtime.on(...)`
+ * with nothing more to wire.
+ *
  * The config's `tools` router supplies the rest: its handlers are merged in, its
  * settled `<name>_ok` / `<name>_err` Msgs join the machine's `M` and fold into
  * the conversation, and `Ctx` is what its handlers read.
@@ -404,12 +411,15 @@ export type AgentToMachine<T extends AnyToolDef, D = never> = (opts?: {
     deadline.Subs,
     ToolsCtx<T>
   >;
+  readonly events: (
+    msg: AgentMachineMsg | ToolMsg<T>,
+    state: AgentStateOf<ToolResult<T>, D>,
+  ) => readonly AgentEvent<ToolResult<T>>[];
 };
 
 /**
  * The agent handle `createAgent` returns — the uniform verb contract every tea
- * composition exposes, plus the wired `toMachine` and `brainInterpret`, the
- * brain call's handler. The model message shape `Msg` does not appear on the
+ * composition exposes, plus the wired `toMachine`. The model message shape `Msg` does not appear on the
  * handle's surface (it is internal to the brain call's loader), so it is not a
  * type parameter here — only `createAgent` carries it, to thread the config's
  * `loadMessages` / `model` ports.
@@ -464,22 +474,6 @@ export interface AgentKnob<T extends AnyToolDef, D = never> {
   readonly brainCall: (s: AgentStateOf<ToolResult<T>, D>) => LlmCall<"act">;
   readonly subs: (s: AgentStateOf<ToolResult<T>, D>) => readonly deadline.Sub[];
   readonly toMachine: AgentToMachine<T, D>;
-  /**
-   * The brain call's `resilient_run` handler — the one `toMachine` wires. Its
-   * Cmd is `Cmd.define`d, so it returns an outcome and the engine mints the
-   * `resilient_run_ok` / `resilient_run_err` Msg that `succeed` / `fail` fold
-   * (ADR 0021).
-   */
-  readonly brainInterpret: () => Interpret<
-    AgentLlmOkMsg | AgentLlmErrMsg,
-    AgentLlmRunCmd,
-    unknown
-  >;
-  /** The brain call's `Cmd.define`d run Cmd def. */
-  readonly brain: resilientCall.RunCmdDef<
-    LlmCall<"act">,
-    LlmOk<"act", { readonly act: AgentTurn }>
-  >;
 }
 
 /** A verb taking the state + `Args`, returning the agent's `[State, Cmd[]]` tuple. */
@@ -609,7 +603,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
       conversation: null,
       usage: NO_USAGE,
       compaction: compactRc.init(),
-      refusedCalls: [],
       lifecycle: [],
       failure: null,
       output: null,
@@ -838,9 +831,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
       // A restart also clears any prior compaction slice — a fresh run never
       // inherits the previous run's summarize retry bookkeeping (#85).
       compaction: compactRc.init(),
-      // …and the prior run's refusals: those `callId`s belong to a batch this
-      // run will never settle, so carrying them would only grow the Model (#145).
-      refusedCalls: [],
       input: config.input ?? null,
       ...(config.domain === undefined ? {} : { domain: config.domain.init() }),
     };
@@ -982,15 +972,6 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
   }
 
   /**
-   * The refused-`callId` list, defaulting to empty: a Model persisted before
-   * the field existed comes back without it, and it must read as "nothing
-   * refused yet" rather than crash. PURE.
-   */
-  function refusedOf(s: State): readonly string[] {
-    return s.refusedCalls ?? [];
-  }
-
-  /**
    * Shared tool-settle body: route the outcome into fan-out, fold the matching
    * call+outcome onto the conversation, and — if the batch is now complete —
    * fold the turn and fire the next brain call. PURE.
@@ -1020,18 +1001,12 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
         : fan.itemErr(prev.tools, callId, kept);
     const known = new Set(prev.tools.running.map((c) => c.callId));
     const launched = tools.running.filter((c) => !known.has(c.callId));
-    // A failure IS this call's public outcome: `onToolError` reports it now, so
-    // any later success for the same `callId` must be silent on every public
-    // channel (#145). Recorded here, at the one settle body a failure passes
-    // through, so the projector needs no second rule per source.
-    const refusedCalls =
-      outcome.kind === "ok" ? refusedOf(prev) : [...refusedOf(prev), callId];
-    // The same settle body is where a failure becomes public, so it is also
-    // where it is noted — ahead of the backfilled launches, the order they
-    // happened in (#331).
+    // The settle body is where a failure becomes public, so it is also where
+    // it is noted — ahead of the backfilled launches, the order they happened
+    // in (#331).
     const s: State = stepDomain(
       noted(
-        { ...prev, refusedCalls },
+        prev,
         ...(outcome.kind === "ok"
           ? []
           : [{ kind: "tool_failed" as const, call, failure: outcome, at }]),
@@ -1468,8 +1443,7 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
    * later Msg — a tool settling, a brain call returning, a retry timer firing —
    * folds to a no-op and issues nothing. The effects already in flight are not
    * recallable (a promise cannot be cancelled); they run to their own end, and
-   * the `refusedCalls` discipline (#145) keeps their late results off every
-   * public channel.
+   * the projector reads a cancelled run as closed to their late results.
    *
    * The conversation is left exactly as it stood. Clearing it would destroy the
    * transcript of the work that DID happen before the stop, and a cancelled run
@@ -1688,6 +1662,9 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
       machine: defineMachine(machine),
       interpret: interpret as never,
       subscribe: { deadline: subscribeDeadline },
+      // One projector per machine: it keeps the set of outboxes it has already
+      // projected, so it belongs to the one run this machine drives.
+      events: agentEvents<R, T>({ tools }),
     };
   }
 
@@ -1791,7 +1768,5 @@ export function createAgent<T extends AnyToolDef, Msg = unknown, D = never>(
     brainCall,
     subs,
     toMachine,
-    brainInterpret: brainHandlers,
-    brain: llm.run,
   };
 }

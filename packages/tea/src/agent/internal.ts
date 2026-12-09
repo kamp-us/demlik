@@ -105,10 +105,14 @@ type PersistedRun = {
 };
 
 /**
- * The agent slice as a Model persisted before 0.41 may hold it: with the
- * per-tool timeout / retry ladders that release removed.
+ * The agent slice as a Model persisted before this release may hold it: with
+ * the per-tool timeout / retry ladders and the list of refused `callId`s, both
+ * of which it removed.
  */
-type PersistedSlice = { readonly toolResilience?: unknown };
+type PersistedSlice = {
+  readonly toolResilience?: unknown;
+  readonly refusedCalls?: unknown;
+};
 
 /** The input an old Model kept as its running stage, or `null`. PURE. */
 function legacyInput(run: PersistedRun): string | null {
@@ -127,14 +131,16 @@ function legacyInput(run: PersistedRun): string | null {
  * to `state.input` and the stage queue is dropped. The same Model carried a
  * `toolResilience` slice for per-tool timeouts and retries; it is dropped, and
  * a call that was waiting on one of those retries is simply re-fired by the
- * next `boot`, like any other call still in flight. Identity on a Model that
- * needs none of it. PURE.
+ * next `boot`, like any other call still in flight. A `refusedCalls` list an
+ * older Model kept is dropped too. Identity on a Model that needs none of it.
+ * PURE.
  */
 export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   const persisted: Partial<AgentState<R>> = s;
   const conv = s.conversation as PersistedConversation<R> | null;
   const current =
     !("toolResilience" in s) &&
+    !("refusedCalls" in s) &&
     persisted.input !== undefined &&
     persisted.usage !== undefined &&
     (conv === null ||
@@ -153,7 +159,11 @@ export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
   }
   const { stepStates: _queue, ...run } = s.run as AgentState<R>["run"] &
     PersistedRun;
-  const { toolResilience: _ladders, ...slice } = s as S & PersistedSlice;
+  const {
+    toolResilience: _ladders,
+    refusedCalls: _refused,
+    ...slice
+  } = s as S & PersistedSlice;
   return {
     ...(slice as S),
     run,

@@ -83,8 +83,8 @@ These are the ones to read first:
 | [`DefinedAgentOverlay`](#DefinedAgentOverlay) | Interface | experimental | What `defineAgent(cfg).with(...)` takes — the one documented wrap point over the machine the lid built. |
 | [`DefinedAgentResolvedState`](#DefinedAgentResolvedState) | Type | experimental | The Model `run` RESOLVES with — DefinedAgentState whose `run` slice is narrowed to the ended phases (EndedRun). |
 | [`DefinedAgentRunOptions`](#DefinedAgentRunOptions) | Type | experimental | Host wiring for one `run`: the store, the ctx the tools need, a runId, a clock. |
-| [`DefinedAgentState`](#DefinedAgentState) | Type | experimental | The Model a defined agent runs — the `createAgent` core's, key for key. |
-| [`DefinedAgentWired`](#DefinedAgentWired) | Type | experimental | The machine `defineAgent` builds per `input` beside the handlers it runs under — the interpret table and the `deadline` runner (a machine carries none — #278, #279). |
+| [`DefinedAgentState`](#DefinedAgentState) | Type | experimental | The Model a defined agent runs — plain `AgentState` data. |
+| [`DefinedAgentWired`](#DefinedAgentWired) | Type | experimental | The machine `defineAgent` builds per `input` beside the handlers it runs under — the interpret table and the `deadline` runner (a machine carries none — #278, #279) — and `events`, the projector that turns its transitions into AgentEvents, tool results included. |
 | [`DomainRequired`](#DomainRequired) | Type | experimental | What an agent config owes for its domain type `D`: nothing when no domain is configured (`D = never`), and the AgentDomain that builds the slice otherwise. |
 | [`EndedRun`](#EndedRun) | Type | experimental | The ENDED phases — a run that finished (`done`) or was stopped from outside (`cancelled`). |
 | [`FILE_OMITTED`](#FILE_OMITTED) | Variable | experimental | The text an omitted file stands in as. |
@@ -581,9 +581,8 @@ interface AgentState<R> {
    * The projector sees `(msg, post-state)` and nothing else, and none of these
    * facts can be read back off that pair: a brain call issued after a batch
    * drains, a queued tool backfilling a slot and the transition that ended the
-   * run all leave a state that looks like the one before. The reducer knows at the moment it does them, so it writes
-   * them down here, the same way `refusedCalls` carries the one fact the
-   * projector could not derive.
+   * run all leave a state that looks like the one before. The reducer knows at
+   * the moment it does them, so it writes them down here.
    *
    * Absent on a Model persisted before 0.18; every reader treats that as empty.
    */
@@ -602,21 +601,6 @@ interface AgentState<R> {
    * `runtime.result()?.output` / `(await runtime.done()).output`.
    */
   readonly output: AgentTurn | null;
-  /**
-   * The `callId`s whose PUBLIC outcome is already a failure (#145). A late `_ok`
-   * naming a `callId` listed here stays silent on every public channel.
-   *
-   * The fan-out already drops a late value (its entry is gone, so the fold is
-   * a no-op), but "folds nothing" and "emits nothing" are two different facts:
-   * the event projector is Msg-shaped and would otherwise push a `ToolSettled`
-   * for a `callId` `onToolError` already reported as failed. The projector
-   * reads the post-transition state, so the discriminator is carried HERE
-   * rather than derived from a presence check that erases both readings.
-   *
-   * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the finish.
-   */
-  readonly refusedCalls: readonly string[];
   readonly resilience: resilientCall.State<LlmCall<"act">, LlmOk<"act", { readonly act: AgentTurn }>>;
   readonly run: MonitoredRunState;
   readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
@@ -1170,9 +1154,8 @@ interface DefinedAgent<T extends AnyToolDef, D = never> {
     ...opts: [Record<never, never>] extends [UnionToIntersection<KnownToolCtx<ToolCtxBoxed<T>>>] ? [opts?: DefinedAgentRunOptions<T, D>] : [opts: DefinedAgentRunOptions<T, D>],
   ) => Promise<DefinedAgentResolvedState<T, D>>;
   /**
-   * The ramp between the lid and `createAgent`: wrap ONE interpret cell of the
-   * machine this agent builds and get back a NEW defined agent that runs the
-   * wrapped table. The agent it is called on is untouched, and so is every cell
+   * Wrap ONE interpret cell of the machine this agent builds and get back a NEW
+   * defined agent that runs the wrapped table. The agent it is called on is untouched, and so is every cell
    * the overlay does not name.
    *
    *     const traced = agent.with({
@@ -1189,8 +1172,8 @@ interface DefinedAgent<T extends AnyToolDef, D = never> {
    * wraps — it returns whatever `next` returned — so the reducer folds the same
    * Msgs and a replay of a wrapped run is the unwrapped run's replay. That is
    * the whole contract: the wrapper is one over the effect boundary, never over
-   * the fold. A cell that must settle DIFFERENTLY is a different machine, and
-   * `createAgent` is still where you build one.
+   * the fold. A cell that must settle DIFFERENTLY is not an overlay: that is a
+   * different agent.
    *
    * `with` composes — `agent.with(a).with(b)` puts `b`'s wrapper OUTSIDE `a`'s,
    * so `b` is entered first and `a`'s cell is what its `next` calls. Naming a
@@ -1312,7 +1295,7 @@ type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<DefinedAge
    *
    * It forwards the runtime's existing semantic stream (`agentEvents()` /
    * `runtime.on`); it mints no vocabulary of its own, so a consumer folds the
-   * same AgentEvents `run(machine, { events: agentEvents() })` would.
+   * same AgentEvents `run(wired.machine, { ...wired, ctx })` would.
    *
    * The listener is CONTAINED: a throw is caught and warned, never allowed to
    * take the run down, and never observable in `run`'s resolution. Only
@@ -1362,6 +1345,10 @@ type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<ToolResul
 
 ```ts
 type DefinedAgentWired<T extends AnyToolDef, D = never> = {
+  readonly events: (
+    msg: DefinedAgentMsg<T>,
+    state: DefinedAgentState<T, D>,
+  ) => readonly DefinedAgentEvent<T>[];
   readonly interpret: DefinedAgentInterpret<T>;
   readonly machine: DefinedAgentMachine<T, D>;
   readonly subscribe: Subscribe<DefinedAgentMsg<T>, deadline.Subs, DefinedAgentCtx<T>>;

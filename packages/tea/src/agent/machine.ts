@@ -3,7 +3,7 @@
  *
  * The Cmd / Msg vocabulary the agent speaks, the do↔agent boot port, and the
  * semantic lifecycle event stream + its projector (`agentEvents`). The reducer
- * core that implements this surface is `createAgent`, in `./create-agent`.
+ * core that implements this surface is `./create-agent`, private to tea.
  */
 
 import type { Cmd } from "../index";
@@ -294,16 +294,16 @@ export const AGENT_EVENT_TYPES = [
  * `ToolFailed`), then the next `BrainStarted`; and the final turn reads
  * `TurnSettled`, then `RunDone`.
  *
- * A `ToolSettled` is gated on `state.refusedCalls` (#145): a call whose public
- * outcome was already a failure never emits a success here, however late a
- * result for it arrives. A cancelled run's Msg-shaped events are closed the same way — a tool that
- * was in flight when the abort landed pushes nothing — while the cancel's own
- * `RunDone` still comes through, because it is noted, not Msg-shaped.
+ * A cancelled run's Msg-shaped events are closed — a tool that was in flight
+ * when the abort landed pushes nothing — while the cancel's own `RunDone` still
+ * comes through, because it is noted, not Msg-shaped.
  *
  * A run cancelled before it ever started has no `runId`, and projects nothing.
  *
- * The agent settles its tools through the router's `<name>_ok` Msgs, so pass
- * the same router here: without it those settles project to no `ToolSettled`.
+ * The agent settles its tools through the router's `<name>_ok` Msgs, so this
+ * needs the same router: without it those settles project to no `ToolSettled`.
+ * `defineAgent(...).machine(input)` carries a projector built with its own, as
+ * `events` beside `machine` and `interpret`.
  *
  * Each outbox is projected once per projector (#355). A host that folds a Msg
  * of its own leaves `state.lifecycle` as the
@@ -339,16 +339,11 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
       (note) => note.kind === "nudge_recorded",
     )?.text;
     if (run.phase !== "cancelled" || nudge !== undefined) {
-      // A call that already failed is silent on EVERY public channel: the
-      // fan-out drops its late value, and `state.refusedCalls` is what lets this
-      // projector drop the matching event (#145). The `??` is the same
-      // rehydration guard the reducer's own reader carries.
-      const refused = new Set(state.refusedCalls ?? []);
       const routed = tools === undefined ? null : tools.outcomeOf(msg);
       if (routed !== null) {
         // A router-settled tool: its `_ok` is the public ToolSettled; its
         // `_err` is noted by the reducer and projected below.
-        if (routed.outcome.kind === "ok" && !refused.has(routed.callId)) {
+        if (routed.outcome.kind === "ok") {
           events.push({
             _tag: "ToolSettled",
             runId,

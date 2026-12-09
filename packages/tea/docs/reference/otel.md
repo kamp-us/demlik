@@ -22,7 +22,7 @@ These are the ones to read first:
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`AgentEventSource`](#AgentEventSource) | Interface | experimental | Anything that delivers an agent's events by type — a runtime built with `events: agentEvents()`. |
+| [`AgentEventSource`](#AgentEventSource) | Interface | experimental | Anything that delivers an agent's events by type — a runtime built from a `defineAgent` machine. |
 | [`agentSpans`](#agentSpans) | Function | experimental | The span writer behind traceAgent, as a listener. |
 | [`AgentSpans`](#AgentSpans) | Interface | experimental | The span writer traceAgent subscribes, for wiring to an `onEvent` listener. |
 | [`maskBase64DataUris`](#maskBase64DataUris) | Variable | experimental | The default SpanMask: every base64 `data:` URI in a string becomes `[base64 data URI stripped before export]`. |

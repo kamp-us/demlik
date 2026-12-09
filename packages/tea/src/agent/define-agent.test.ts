@@ -138,7 +138,6 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
         "conversation",
         "usage",
         "compaction",
-        "refusedCalls",
         "lifecycle",
         "failure",
         "output",

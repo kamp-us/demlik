@@ -1,12 +1,12 @@
 /**
- * @demlik/tea/agent — `defineAgent`, the convenience layer over `createAgent`.
+ * @demlik/tea/agent — `defineAgent`, the one way to build an agent.
  *
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
- * stores the input on the Model, derives the tool handlers from `toolRouter`, renders the prompt off the Model, and absorbs
- * the drive loop through `driveToDone`. It hides wiring, never state (ADR
- * 0015): the Model it runs is the same `AgentState` the `createAgent` core
- * produces, under the same keys, and `machine(input)` is the way down to the
- * raw kernel `run`. Each hidden thing is a named helper below.
+ * stores the input on the Model, derives the tool handlers from `toolRouter`,
+ * renders the prompt off the Model, and absorbs the drive loop through
+ * `driveToDone`. It hides wiring, never state (ADR 0015): the Model it runs is
+ * plain `AgentState` data, and `machine(input)` is the way down to the raw
+ * kernel `run`. Each hidden thing is a named helper below.
  */
 
 import type { Machine, Subscribe } from "../index";
@@ -40,7 +40,6 @@ import {
   type AgentMachineMsg,
   agentBootMsg,
   agentCancelMsg,
-  agentEvents,
 } from "./machine";
 import type { MessageLoader, PlainModel } from "./model";
 import type { EndedRun } from "./run";
@@ -129,7 +128,7 @@ export interface AgentPrompt<R> {
   readonly conversation: Conversation<R>;
 }
 
-/** The Model a defined agent runs — the `createAgent` core's, key for key. */
+/** The Model a defined agent runs — plain `AgentState` data. */
 export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
   ToolResult<T>,
   D
@@ -193,8 +192,13 @@ export type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<
 /**
  * The machine `defineAgent` builds per `input` beside the handlers it runs
  * under — the interpret table and the `deadline` runner (a machine carries
- * none — #278, #279). It is a `Wired`; feed it to the raw `run`:
- * `run(wired.machine, { ...wired, ctx })`.
+ * none — #278, #279) — and `events`, the projector that turns its transitions
+ * into {@link AgentEvent}s, tool results included. It is a `Wired`; feed it to
+ * the raw `run`: `run(wired.machine, { ...wired, ctx })` projects the events
+ * `runtime.on(...)` delivers.
+ *
+ * `events` holds the state of one run, so build one `machine(input)` per run
+ * and do not share it between two.
  */
 export type DefinedAgentWired<T extends AnyToolDef, D = never> = {
   readonly machine: DefinedAgentMachine<T, D>;
@@ -204,6 +208,10 @@ export type DefinedAgentWired<T extends AnyToolDef, D = never> = {
     deadline.Subs,
     DefinedAgentCtx<T>
   >;
+  readonly events: (
+    msg: DefinedAgentMsg<T>,
+    state: DefinedAgentState<T, D>,
+  ) => readonly DefinedAgentEvent<T>[];
 };
 
 /** `run`'s options for a defined agent's machine. */
@@ -465,11 +473,9 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
  * identically. Token readings come from the provider, with no clock, token
  * estimate or model window registry (ADR 0004).
  *
- * This is deliberately a threshold rather than the core's `planCompaction`
- * function: a policy function is a second place a lid agent would have to learn
- * the conversation shape, and the lid hides wiring, never state (ADR 0015). A
- * run that needs its own heuristic descends to `createAgent`, whose
- * `CompactionPolicy` this is built from.
+ * This is deliberately a threshold rather than a policy function: a policy
+ * function is a second place an agent would have to learn the conversation
+ * shape, and `defineAgent` hides wiring, never state (ADR 0015).
  */
 export type DefineAgentCompaction = {
   [K in CompactionTriggerTag]: CompactionTriggers &
@@ -568,7 +574,7 @@ export type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<
      *
      * It forwards the runtime's existing semantic stream (`agentEvents()` /
      * `runtime.on`); it mints no vocabulary of its own, so a consumer folds the
-     * same {@link AgentEvent}s `run(machine, { events: agentEvents() })` would.
+     * same {@link AgentEvent}s `run(wired.machine, { ...wired, ctx })` would.
      *
      * The listener is CONTAINED: a throw is caught and warned, never allowed to
      * take the run down, and never observable in `run`'s resolution. Only
@@ -685,9 +691,8 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
    */
   readonly machine: (input: string) => DefinedAgentWired<T, D>;
   /**
-   * The ramp between the lid and `createAgent`: wrap ONE interpret cell of the
-   * machine this agent builds and get back a NEW defined agent that runs the
-   * wrapped table. The agent it is called on is untouched, and so is every cell
+   * Wrap ONE interpret cell of the machine this agent builds and get back a NEW
+   * defined agent that runs the wrapped table. The agent it is called on is untouched, and so is every cell
    * the overlay does not name.
    *
    *     const traced = agent.with({
@@ -704,8 +709,8 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
    * wraps — it returns whatever `next` returned — so the reducer folds the same
    * Msgs and a replay of a wrapped run is the unwrapped run's replay. That is
    * the whole contract: the wrapper is one over the effect boundary, never over
-   * the fold. A cell that must settle DIFFERENTLY is a different machine, and
-   * `createAgent` is still where you build one.
+   * the fold. A cell that must settle DIFFERENTLY is not an overlay: that is a
+   * different agent.
    *
    * `with` composes — `agent.with(a).with(b)` puts `b`'s wrapper OUTSIDE `a`'s,
    * so `b` is entered first and `a`'s cell is what its `next` calls. Naming a
@@ -730,9 +735,9 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
  * the Model, so it is durable beside `instructions`, and the prompt is rendered from those two and the
  * conversation on every model call.
  *
- * One unusual requirement does not cost you the lid: `.with({ interpret })`
+ * One unusual requirement does not cost you the builder: `.with({ interpret })`
  * wraps one interpret cell of the machine this built and hands back another
- * defined agent, so `createAgent` is for a rebuild rather than for a detour.
+ * defined agent.
  */
 export function defineAgent<T extends AnyToolDef, D = never>(
   config: DefineAgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
@@ -843,12 +848,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
       interpret: wired.interpret,
       subscribe: wired.subscribe,
       terminal: isSettled,
-      events:
-        onEvent === undefined
-          ? undefined
-          : agentEvents<ToolResult<T>, T>({
-              tools,
-            }),
+      events: onEvent === undefined ? undefined : wired.events,
     } as unknown as RunOptionsOf<T, D>);
     if (onEvent !== undefined) forwardEvents(handle, onEvent);
     const begin = (booted: DefinedAgentState<T, D>) => {

@@ -442,21 +442,6 @@ export interface AgentState<R> {
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
   /**
-   * The `callId`s whose PUBLIC outcome is already a failure (#145). A late `_ok`
-   * naming a `callId` listed here stays silent on every public channel.
-   *
-   * The fan-out already drops a late value (its entry is gone, so the fold is
-   * a no-op), but "folds nothing" and "emits nothing" are two different facts:
-   * the event projector is Msg-shaped and would otherwise push a `ToolSettled`
-   * for a `callId` `onToolError` already reported as failed. The projector
-   * reads the post-transition state, so the discriminator is carried HERE
-   * rather than derived from a presence check that erases both readings.
-   *
-   * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the finish.
-   */
-  readonly refusedCalls: readonly string[];
-  /**
    * What THIS transition started, failed or ended (#331) — the outbox the
    * event projector reads. Cleared on entry to every verb, so it only ever
    * holds the one transition's facts.
@@ -464,9 +449,8 @@ export interface AgentState<R> {
    * The projector sees `(msg, post-state)` and nothing else, and none of these
    * facts can be read back off that pair: a brain call issued after a batch
    * drains, a queued tool backfilling a slot and the transition that ended the
-   * run all leave a state that looks like the one before. The reducer knows at the moment it does them, so it writes
-   * them down here, the same way `refusedCalls` carries the one fact the
-   * projector could not derive.
+   * run all leave a state that looks like the one before. The reducer knows at
+   * the moment it does them, so it writes them down here.
    *
    * Absent on a Model persisted before 0.18; every reader treats that as empty.
    */

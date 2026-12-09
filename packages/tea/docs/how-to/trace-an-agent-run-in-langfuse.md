@@ -50,16 +50,18 @@ other span it exports too, such as a model SDK's own telemetry. On Node,
 
 ## 2. Trace a runtime
 
-When you drive the agent with `run(machine, …)`, or through `createAgentHost` in
-a Durable Object, you hold its runtime. Build it with `events: agentEvents()`
-and hand it to `traceAgent` before you dispatch the first Msg:
+When you drive the agent with `run(wired.machine, { ...wired, ctx })`, or
+through `createAgentHost` in a Durable Object, you hold its runtime. The
+machine's `events` projector comes with `wired`, so the runtime delivers the
+agent's events. Hand it to `traceAgent` before you dispatch the first Msg:
 
 ```ts
 import { type AgentEventSource, traceAgent } from "@demlik/tea/otel";
 
 /**
- * Trace every run a runtime drives. `runtime` is one built with
- * `events: agentEvents()`. Returns the cleanup that detaches the tracer.
+ * Trace every run a runtime drives. `runtime` is one built from
+ * `agent.machine(input)`, spread whole into `run`. Returns the cleanup that
+ * detaches the tracer.
  */
 export function traced<R>(
   runtime: AgentEventSource<R>,
@@ -69,10 +71,10 @@ export function traced<R>(
 }
 ```
 
-An agent's machine settles its tools through the tool router, so pass the same
-router: `agentEvents({ tools })`. Without it, a tool
-that succeeds never reports `ToolSettled`, and its span stays open until the run
-ends, with no result on it.
+Spread `wired` whole. Its `events` is built over the agent's own tool router, so
+a tool that succeeds reports `ToolSettled`. A runtime given an `agentEvents()`
+of your own and no router never reports `ToolSettled`: a successful tool's span
+stays open until the run ends, with no result on it.
 
 ## 3. Or trace a `defineAgent` run
 

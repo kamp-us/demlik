@@ -101,7 +101,7 @@ export interface TraceAgentOptions {
   readonly parent?: Context;
 }
 
-/** Anything that delivers an agent's events by type — a runtime built with `events: agentEvents()`. */
+/** Anything that delivers an agent's events by type — a runtime built from a `defineAgent` machine. */
 export interface AgentEventSource<R> {
   on<K extends AgentEvent<R>["_tag"]>(
     type: K,
@@ -115,10 +115,11 @@ export interface AgentEventSource<R> {
  * subscriptions and ends any span still open, at the `at` of the last event
  * its run folded.
  *
- * The runtime must project events — built with
- * `run(machine, { events: agentEvents() })`. For `defineAgent`, which takes an
- * `onEvent` listener instead of handing out its runtime, wire
- * {@link agentSpans}'s `onEvent` there.
+ * The runtime must project events — built from
+ * `run(wired.machine, { ...wired, ctx })`, the `wired` that
+ * `defineAgent(...).machine(input)` returns, which carries the projector. For
+ * `agent.run`, which takes an `onEvent` listener instead of handing out its
+ * runtime, wire {@link agentSpans}'s `onEvent` there.
  *
  * Each span is timed by its events' `at`, read as epoch milliseconds.
  *
@@ -128,7 +129,7 @@ export interface AgentEventSource<R> {
  * import type { TracerProvider } from "@opentelemetry/api";
  *
  * declare const provider: TracerProvider;
- * // Built with `run(machine, { ...wired, ctx, events: agentEvents() }).ready`.
+ * // Built with `run(wired.machine, { ...wired, ctx }).ready`.
  * declare const runtime: AgentEventSource<string>;
  *
  * const stop = traceAgent(runtime, { tracer: provider.getTracer("audit") });

@@ -24,7 +24,6 @@ const PRE_CHANGE_KEYS = [
   "instructions",
   "lifecycle",
   "output",
-  "refusedCalls",
   "resilience",
   "run",
   "tools",
