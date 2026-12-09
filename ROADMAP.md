@@ -46,7 +46,8 @@ Binclusive-side cutover is planned and built in that repo. Declared and started 
 each file means, and CI ratchets hold the result. This campaign brings the toolset into the
 workspace: `@demlik/code-graph` syncs with the passes built after its snapshot (#344), then
 `@demlik/structure-sweep` and `@demlik/backlog-sweep` land as packages over `@demlik/tea/jev` (#345).
-It ends when both ship and Binclusive consumes the published packages. Declared and started 2026-09-24.
+Both packages were deleted from the repo on 2026-12-09; their published versions stay on npm.
+Declared and started 2026-09-24.
 
 **tea docs sweep** (#5). `@demlik/tea` has more consumers than its docs were written for. A sweep
 read every page as four readers — a newcomer from npm, an app developer on the Promise engine, an

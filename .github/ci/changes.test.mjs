@@ -35,23 +35,17 @@ import {
 const REPO = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const SCRIPT = fileURLToPath(new URL("./changes.mjs", import.meta.url));
 
-// A workspace shaped like this one, for the pure laws: code-graph is read by tea (a devDependency)
-// and by structure-sweep; tea is read by both sweeps. `reach` plays pnpm's `...{dir}`.
+// A workspace shaped like this one, for the pure laws: code-graph is read by tea (a devDependency);
+// tea and tea-codemod are read by no one. `reach` plays pnpm's `...{dir}`.
 const PACKAGES = [
-  "packages/backlog-sweep",
   "packages/code-graph",
-  "packages/structure-sweep",
   "packages/tea",
+  "packages/tea-codemod",
 ];
 const READERS = {
-  "packages/code-graph": [
-    "packages/tea",
-    "packages/structure-sweep",
-    "packages/backlog-sweep",
-  ],
-  "packages/tea": ["packages/structure-sweep", "packages/backlog-sweep"],
-  "packages/structure-sweep": [],
-  "packages/backlog-sweep": [],
+  "packages/code-graph": ["packages/tea"],
+  "packages/tea": [],
+  "packages/tea-codemod": [],
 };
 /** @param {readonly string[]} dirs */
 const reach = (dirs) =>
@@ -85,38 +79,27 @@ const names = (chosen) => chosen.legs.map((leg) => leg.name).sort();
 const ALL = [...PACKAGES, "scripts"].sort();
 
 describe("which package a change reaches", () => {
-  it("tea alone starts tea, the packages that read tea, and the root leg, never code-graph", () => {
+  it("tea alone starts tea and the root leg, never code-graph", () => {
     const chosen = decide({
       paths: [
         "packages/tea/src/machine/update.ts",
         "packages/tea/docs/how-to/x.md",
       ],
     });
-    expect(names(chosen)).toEqual([
-      "packages/backlog-sweep",
-      "packages/structure-sweep",
-      "packages/tea",
-      "scripts",
-    ]);
+    expect(names(chosen)).toEqual(["packages/tea", "scripts"]);
     expect(render(chosen)).toContain("test=true\n");
   });
 
   it("code-graph alone starts code-graph and every package that reads it", () => {
     expect(
       names(decide({ paths: ["packages/code-graph/src/api.ts"] })),
-    ).toEqual(ALL);
+    ).toEqual(["packages/code-graph", "packages/tea", "scripts"]);
   });
 
-  it("structure-sweep alone starts structure-sweep and the root leg", () => {
+  it("a package nobody reads starts itself and the root leg", () => {
     expect(
-      names(decide({ paths: ["packages/structure-sweep/test/move.test.ts"] })),
-    ).toEqual(["packages/structure-sweep", "scripts"]);
-  });
-
-  it("backlog-sweep alone starts backlog-sweep and the root leg", () => {
-    expect(
-      names(decide({ paths: ["packages/backlog-sweep/src/index.ts"] })),
-    ).toEqual(["packages/backlog-sweep", "scripts"]);
+      names(decide({ paths: ["packages/tea-codemod/src/index.ts"] })),
+    ).toEqual(["packages/tea-codemod", "scripts"]);
   });
 
   it("a package's own Markdown starts its tests: tea's docs are tested", () => {
@@ -193,12 +176,7 @@ describe("files that no test can see change", () => {
       "ROADMAP.md",
     ]) {
       const chosen = decide({ paths: [["D", file]] });
-      expect(names(chosen)).toEqual([
-        "packages/backlog-sweep",
-        "packages/structure-sweep",
-        "packages/tea",
-        "scripts",
-      ]);
+      expect(names(chosen)).toEqual(["packages/tea", "scripts"]);
     }
   });
 
@@ -210,17 +188,17 @@ describe("files that no test can see change", () => {
     }
   });
 
-  it("a changeset beside a structure-sweep change adds nothing", () => {
+  it("a changeset beside a tea-codemod change adds nothing", () => {
     expect(
       names(
         decide({
           paths: [
             ["A", ".changeset/quiet-owls-sing.md"],
-            "packages/structure-sweep/src/a.ts",
+            "packages/tea-codemod/src/a.ts",
           ],
         }),
       ),
-    ).toEqual(["packages/structure-sweep", "scripts"]);
+    ).toEqual(["packages/tea-codemod", "scripts"]);
   });
 
   it("only Markdown is settled: a changeset's config, a decision's code and a workflow's Markdown are not", () => {
@@ -274,8 +252,8 @@ describe("a package that came or went", () => {
 
   it("an edited manifest changes no member list, so it starts only its package", () => {
     expect(
-      names(decide({ paths: ["packages/structure-sweep/package.json"] })),
-    ).toEqual(["packages/structure-sweep", "scripts"]);
+      names(decide({ paths: ["packages/tea-codemod/package.json"] })),
+    ).toEqual(["packages/tea-codemod", "scripts"]);
   });
 });
 
@@ -325,10 +303,10 @@ describe("a path that starts every test", () => {
       names(
         decide({
           event: "merge_group",
-          paths: ["packages/structure-sweep/src/a.ts"],
+          paths: ["packages/tea-codemod/src/a.ts"],
         }),
       ),
-    ).toEqual(["packages/structure-sweep", "scripts"]);
+    ).toEqual(["packages/tea-codemod", "scripts"]);
     expect(
       decide({ event: "merge_group", paths: [".decisions/a.md"] }).legs,
     ).toEqual([]);
@@ -338,12 +316,11 @@ describe("a path that starts every test", () => {
 describe("a mixed change", () => {
   it("takes the union of what each path reaches", () => {
     const chosen = decide({
-      paths: ["packages/structure-sweep/src/a.ts", "packages/tea/src/a.ts"],
+      paths: ["packages/tea-codemod/src/a.ts", "packages/tea/src/a.ts"],
     });
     expect(names(chosen)).toEqual([
-      "packages/backlog-sweep",
-      "packages/structure-sweep",
       "packages/tea",
+      "packages/tea-codemod",
       "scripts",
     ]);
   });
@@ -369,12 +346,9 @@ describe("a mixed change", () => {
 
   it("a root script and a package's file start the package's legs and the root leg once", () => {
     const chosen = decide({
-      paths: [
-        "scripts/publish-pending.mjs",
-        "packages/structure-sweep/src/a.ts",
-      ],
+      paths: ["scripts/publish-pending.mjs", "packages/tea-codemod/src/a.ts"],
     });
-    expect(names(chosen)).toEqual(["packages/structure-sweep", "scripts"]);
+    expect(names(chosen)).toEqual(["packages/tea-codemod", "scripts"]);
   });
 
   it("a root script alone starts only the root leg", () => {
@@ -402,9 +376,9 @@ describe("a change too big to read at a glance", () => {
     );
   });
 
-  it("200 files across all four packages run all four, no more", () => {
-    const paths = PACKAGES.flatMap((dir) => files(dir, 50));
-    expect(paths).toHaveLength(200);
+  it("210 files across all three packages run all three, no more", () => {
+    const paths = PACKAGES.flatMap((dir) => files(dir, 70));
+    expect(paths).toHaveLength(210);
     expect(names(decide({ paths }))).toEqual(ALL);
   });
 
@@ -898,7 +872,7 @@ describe("this repository's legs", { timeout: 120_000 }, () => {
   it("the workspace lists the packages under packages/ and nothing else", () => {
     expect(packages).not.toBeNull();
     expect(packages?.every((dir) => /^packages\/[^/]+$/.test(dir))).toBe(true);
-    expect(packages?.length).toBeGreaterThanOrEqual(4);
+    expect(packages?.length).toBeGreaterThanOrEqual(3);
   });
 
   it("every (project, file) pair belongs to a leg of the every-test run, and no leg is empty", () => {
