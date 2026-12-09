@@ -304,8 +304,7 @@ function createClassifyBatch<I, C extends string>(
    * names another window changes nothing: it is the timer of a window that
    * already flushed on size, or a second copy of one that flushed on its timer,
    * and flushing now would send the next window's items before their own timer
-   * ran out. A timer that is not for a window at all, logged before windows were
-   * numbered, flushes as it did.
+   * ran out. A timer whose `id` names no window changes nothing either.
    */
   onWindow: (state: State, fired: { readonly id: string }) => readonly [State, Cmds];
   /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */

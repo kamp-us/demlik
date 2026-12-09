@@ -287,9 +287,6 @@ function windowIdOf(id: string, number: number): string {
   return `${id}:window:${number}`;
 }
 
-/** How a Cmd's `key` begins when it names a launch: the launch number, then a colon. */
-const LAUNCH_KEY = /^\d+:/;
-
 /** The window a fired deadline's `id` names, or `undefined` when it names none. */
 function windowNamedBy(id: string): number | undefined {
   const match = /:window:(\d+)$/.exec(id);
@@ -431,15 +428,10 @@ export function createClassifyBatch<I, C extends string>(
    * already taken in, or a reply that came after the batch was given up on, and
    * it is no news.
    *
-   * A Cmd logged before launches were numbered has the batch's keys alone as its
-   * `key`; it names the running batch of those keys, as it did. A key that
-   * begins like a launch's (`<number>:`) is never read that way, so a settle for
-   * a launch cannot be taken for a batch whose own keys look like one. PURE.
+   * PURE.
    */
   function runningBatch(state: State, key: string): Batch<I> | undefined {
-    const launched = state.running.find((batch) => cmdKeyOf(batch) === key);
-    if (launched !== undefined || LAUNCH_KEY.test(key)) return launched;
-    return state.running.find((batch) => batch.id === key);
+    return state.running.find((batch) => cmdKeyOf(batch) === key);
   }
 
   /**
@@ -500,16 +492,13 @@ export function createClassifyBatch<I, C extends string>(
    * names another window changes nothing: it is the timer of a window that
    * already flushed on size, or a second copy of one that flushed on its timer,
    * and flushing now would send the next window's items before their own timer
-   * ran out. A timer that is not for a window at all, logged before windows were
-   * numbered, flushes as it did.
+   * ran out. A timer whose `id` names no window changes nothing either.
    */
   function onWindow(
     state: State,
     fired: { readonly id: string },
   ): readonly [State, Cmds] {
-    const named = windowNamedBy(fired.id);
-    if (named !== undefined && named !== state.window.number)
-      return [state, []];
+    if (windowNamedBy(fired.id) !== state.window.number) return [state, []];
     // An empty buffer means the window it names already flushed.
     if (state.window.buffer.length === 0) return [state, []];
     return flush(state, state.window.buffer);

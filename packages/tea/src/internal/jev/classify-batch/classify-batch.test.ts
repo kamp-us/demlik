@@ -758,19 +758,6 @@ describe("a launch is told from the relaunch of its keys", () => {
     expect(k.onBatchOk(s3, okFor(first, 30))).toEqual([s3, []]);
     expect(k.onBatchErr(s3, errFor(first, 30))).toEqual([s3, []]);
   });
-
-  it("takes a settle logged before launches were numbered, by its keys, once", () => {
-    // A log from an earlier release names a batch by its keys alone, and a run
-    // replayed from it has to settle the same batches it did.
-    const k = knob({ maxItems: 2 });
-    const [s1, cmds] = addAll(k, k.init(), txns(2), 0);
-    const legacy = { ...only(cmds), key: only(s1.running).id };
-
-    const [s2] = k.onBatchOk(s1, okFor(legacy, 10));
-    expect(k.answerFor(s2, "m0", 10).status).toBe("answered");
-    expect(s2.running).toEqual([]);
-    expect(k.onBatchOk(s2, okFor(legacy, 20))).toEqual([s2, []]);
-  });
 });
 
 describe("a window timer names its window", () => {
@@ -844,22 +831,6 @@ describe("a window timer names its window", () => {
     expect(windowTimerOf(k, s1)).toBeNull();
     expect(windowTimerOf(k, s2)).toBeNull();
     expect(s2.window.number).toBe(2);
-  });
-
-  it("flushes a timer logged before windows were numbered, as it did", () => {
-    // A log from an earlier release carries the deadline without a window, and
-    // a run replayed from it has to flush where it did.
-    const k = knob({ maxItems: 5, maxMs: 1_000 });
-    const [s1] = addAll(k, k.init(), txns(2), at(0));
-    const legacy = {
-      _tag: "deadline_exceeded",
-      id: "jev-classify-batch",
-      atMs: 1_000,
-    };
-
-    const [s2, cmds] = k.onWindow(s1, legacy);
-    expect(cmds).toHaveLength(1);
-    expect(s2.window.buffer).toEqual([]);
   });
 });
 
