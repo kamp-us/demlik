@@ -24,7 +24,7 @@ import { … } from "@demlik/tea/do";
 | [`broadcast`](#broadcast) | Function | stable | Broadcast a JSON frame to every connected command-runner socket. |
 | [`broadcastHibernatable`](#broadcastHibernatable) | Function | stable | Broadcast a JSON frame to every hibernatable command-runner socket. |
 | [`constantTimeEqual`](#constantTimeEqual) | Function | stable | Constant-time string equality. |
-| [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells. |
+| [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells; temporary, a later release removes it. |
 | [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | experimental | Options for `convertDoLog`: the new store's options, and where the old log lives. |
 | [`ConvertDoLogStorage`](#ConvertDoLogStorage) | Type | experimental | The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. |
 | [`createAgentHost`](#createAgentHost) | Function | stable | Build an AgentHost from the consumer's domain mappings. |

@@ -224,7 +224,7 @@ import {
 } from "@demlik/tea/do";
 import { eventSourcedStore } from "@demlik/tea/persistence";
 
-// On every activation of the object, before `run`.
+// Inside each stored object, once, before `run`.
 async function openDownload(
   storage: ConvertDoLogStorage,
   schemas: {

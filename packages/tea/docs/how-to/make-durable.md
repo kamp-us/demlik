@@ -10,8 +10,8 @@ Choose the storage seam your database already supports:
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
   On a Durable Object you write none: `doJournal(ctx.storage)` from
   `@demlik/tea/do` keeps the log in the object's own SQLite storage.
-  An object that ran on the removed `doEventSourcedStore` calls `convertDoLog`
-  first: see [step 7](#7-move-a-durable-object-off-the-old-log).
+  An object that ran on the removed `doEventSourcedStore` has its run moved once
+  with `convertDoLog`: see [step 7](#7-move-a-durable-object-off-the-old-log).
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
   [6](#6-hand-long-work-to-an-external-owner) show the logged path across calls.
 - **It only keeps the latest State:** give `run` a persistent `Store`. This
@@ -357,7 +357,7 @@ import {
 } from "@demlik/tea/do";
 import { eventSourcedStore } from "@demlik/tea/persistence";
 
-// On every activation of the object, before `run`.
+// Inside each stored object, once, before `run`.
 async function openDownload(
   storage: ConvertDoLogStorage,
   schemas: {
@@ -378,14 +378,20 @@ async function openDownload(
 }
 ```
 
-Call it on every activation: with no old log it reads one cell and answers
-`none`, so no object needs a pause or a global job. Each step goes through the
-new store's own calls and passes its schemas, so a schema that reads an old shape
+`convertDoLog` is temporary: a later release removes it. Export each old run's
+history first, then convert every stored run once, in one pass, as
+[Convert every stored run once](./convert-stored-runs-once.md) lays out. The
+call answers `none` where there is no old log, so it is safe to repeat. Each
+step goes through the new store's own calls and passes its schemas, so a schema
+that reads an old shape
 (see [Read a logged run whose shape changed](./migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed))
-reads the converted run too. A recording keeps its `provenance` and each step's
-State and Cmds; a log of bare Msgs is folded again with `machine`. The Cmds it
-converts ran under the old store, so they are confirmed and no handler runs them
-again.
+reads the converted run too.
+
+The converted run keeps every Msg, a recording's `provenance` and the State the
+run stopped at. It does not keep the State after each earlier step or any
+step's Cmds, so a run stays about the size of its Msgs. The Cmds ran under the
+old store, so no handler is handed one again; a run that stopped mid-call
+resumes from its State. A log of bare Msgs is folded again with `machine`.
 
 A conversion cut off part way leaves the old cells, and the next call carries on
 from the last step written. The old cells are deleted once every step is in the

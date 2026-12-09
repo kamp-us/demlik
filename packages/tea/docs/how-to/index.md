@@ -13,6 +13,11 @@ guides use are each defined in the [glossary](../glossary.md).
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
   `@demlik/tea/testing`, and `store.migrate`'s `Refusal`.
 
+- [Convert every stored run once](./convert-stored-runs-once.md) — export each
+  old Durable Object run's history, move every stored run into the new log with
+  `convertDoLog` in one pass instead of at its first wake, verify, and expect
+  the converter to be removed in a later release.
+
 ## Adopt tea in existing code
 
 - [Turn an existing lifecycle into a machine](./turn-a-lifecycle-into-a-machine.md) —
