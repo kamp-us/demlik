@@ -260,14 +260,17 @@ function firstDivergence(
   if (te === "array") {
     const ae = expected as unknown[];
     const aa = actual as unknown[];
-    if (ae.length !== aa.length) {
-      // Length mismatch reported at the array node itself — the shape differs,
-      // which is more informative than an arbitrary element index.
-      return { path, expected, actual };
-    }
-    for (let i = 0; i < ae.length; i++) {
+    const sharedLength = Math.min(ae.length, aa.length);
+    for (let i = 0; i < sharedLength; i++) {
       const d = firstDivergence(ae[i], aa[i], indexPath(path, i));
       if (d !== null) return d;
+    }
+    if (ae.length !== aa.length) {
+      return {
+        path: indexPath(path, sharedLength),
+        expected: ae[sharedLength],
+        actual: aa[sharedLength],
+      };
     }
     return null;
   }

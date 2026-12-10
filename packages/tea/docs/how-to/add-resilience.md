@@ -66,7 +66,9 @@ clock.
 
 The `fetch` cell emits the Cmd. When the failure Msg arrives, the `fetch_err`
 cell records it, asks whether to retry, and — if so — schedules the next attempt
-using the delay the policy computes:
+using the delay the policy computes. The recorded failure time seeds the
+jitter along with the attempt number. Use a per-client seed captured in State
+or a Msg if clients may fail at the same instant.
 
 ```ts
 import {
@@ -103,7 +105,8 @@ const resilientFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, defaultRetryPolicy),
+          retryAtMs:
+            m.at + nextDelayMs(retry, defaultRetryPolicy, String(m.at)),
         },
         [],
       ];
@@ -122,7 +125,11 @@ sits beside the machine, not on it — hand it to `run`:
 import { run } from "@demlik/tea/promise";
 
 const ctx: Ctx = {
-  http: (url) => fetch(url).then((response) => response.text()),
+  http: async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  },
 };
 
 const interpret: Interpret<Msg, DoFetch, Ctx> = {
@@ -202,7 +209,7 @@ const outageBoundedFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, policy),
+          retryAtMs: m.at + nextDelayMs(retry, policy, String(m.at)),
         },
         [],
       ];
@@ -211,8 +218,8 @@ const outageBoundedFetch = defineMachine({
 });
 ```
 
-The clock stays an argument, so the reducer stays pure. Passing `m.at` to
-`recordFailure` is what makes the state a `TimedRetryState`; a policy carrying
+The reducer uses the recorded timestamp for the budget and the jitter seed.
+Passing `m.at` to `recordFailure` is what makes the state a `TimedRetryState`; a policy carrying
 `maxElapsedMs` will not type-check against a `shouldRetry` call that has no
 `nowMs`, so a declared outage budget can never be one that silently never
 fires. Add `maxAttempts` alongside `maxElapsedMs` to bound both ways — retry

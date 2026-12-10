@@ -157,7 +157,11 @@ type Jitter = "equal" | "full" | "none"
 ### `nextDelayMs`
 
 ```ts
-function nextDelayMs(state: RetryState, policy: BackoffCurve, rng?: Rng): number
+function nextDelayMs(
+  state: RetryState,
+  policy: BackoffCurve,
+  seed: string | Rng,
+): number
 ```
 
 <a id="recordFailure"></a>

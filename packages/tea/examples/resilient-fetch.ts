@@ -10,8 +10,8 @@
  *   • The HTTP call lives in `interpret`, via `tryInterpret`.
  *   • Time is data: every Msg that drives a time-dependent op carries `at`, and
  *     `interpret` stamps it. The reducer never reads the clock.
- *   • An answer for a URL the machine is no longer fetching is ignored, so a
- *     late reply cannot overwrite a newer one.
+ *   • Replies and retry ticks carry the attempt number, so only the current
+ *     attempt can change the machine.
  */
 
 import {
@@ -34,6 +34,7 @@ type Phase = "idle" | "fetching" | "waiting_retry" | "succeeded" | "failed";
 
 interface State {
   phase: Phase;
+  request: number;
   url: string | null;
   body: string | null;
   error: string | null;
@@ -45,19 +46,14 @@ interface State {
 
 type Msg =
   | { _tag: "fetch"; url: string; at: number }
-  | { _tag: "fetch_ok"; url: string; body: string; at: number }
-  | { _tag: "fetch_err"; url: string; error: string; at: number }
-  | { _tag: "retry_due"; atMs: number };
+  | { _tag: "fetch_ok"; request: number; body: string; at: number }
+  | { _tag: "fetch_err"; request: number; error: string; at: number }
+  | { _tag: "retry_due"; request: number; atMs: number };
 
-type DoFetch = Cmd<"do_fetch"> & { url: string };
+type DoFetch = Cmd<"do_fetch"> & { url: string; request: number };
 
 interface Ctx {
   http: (url: string) => Promise<string>;
-}
-
-/** True when an answer for `url` is the one the machine is waiting on. */
-function answersCurrent(s: State, url: string): boolean {
-  return s.phase === "fetching" && s.url === url;
 }
 
 export const resilientFetch = defineMachine({
@@ -67,12 +63,17 @@ export const resilientFetch = defineMachine({
     cmd: {} as DoFetch,
     ctx: {} as Ctx,
   },
+  identity: {
+    ofState: (s) => s.request,
+    ofMsg: (m) => (m._tag === "fetch" ? undefined : m.request),
+  },
   init: (loaded) =>
     loaded !== null
       ? [loaded, []]
       : [
           {
             phase: "idle",
+            request: 0,
             url: null,
             body: null,
             error: null,
@@ -84,13 +85,23 @@ export const resilientFetch = defineMachine({
         ],
 
   update: {
-    fetch: (s, m) => [
-      { ...s, phase: "fetching", url: m.url, error: null, retry: initRetry() },
-      [{ _tag: "do_fetch", url: m.url }],
-    ],
+    fetch: (s, m) => {
+      const request = s.request + 1;
+      return [
+        {
+          ...s,
+          request,
+          phase: "fetching",
+          url: m.url,
+          error: null,
+          retry: initRetry(),
+        },
+        [{ _tag: "do_fetch", url: m.url, request }],
+      ];
+    },
 
     fetch_ok: (s, m) =>
-      answersCurrent(s, m.url)
+      s.phase === "fetching"
         ? [
             {
               ...s,
@@ -104,12 +115,16 @@ export const resilientFetch = defineMachine({
         : [s, []],
 
     fetch_err: (s, m) => {
-      if (!answersCurrent(s, m.url)) return [s, []];
+      if (s.phase !== "fetching") return [s, []];
       const retry = recordFailure(s.retry, m.error);
       if (!shouldRetry(retry, defaultRetryPolicy)) {
         return [{ ...s, retry, phase: "failed", error: m.error }, []];
       }
-      const retryInMs = nextDelayMs(retry, defaultRetryPolicy);
+      const retryInMs = nextDelayMs(
+        retry,
+        defaultRetryPolicy,
+        `${m.at}:${m.request}:${s.url}`,
+      );
       return [
         {
           ...s,
@@ -122,10 +137,14 @@ export const resilientFetch = defineMachine({
       ];
     },
 
-    retry_due: (s) =>
-      s.phase === "waiting_retry" && s.url !== null
-        ? [{ ...s, phase: "fetching" }, [{ _tag: "do_fetch", url: s.url }]]
-        : [s, []],
+    retry_due: (s) => {
+      if (s.phase !== "waiting_retry" || s.url === null) return [s, []];
+      const request = s.request + 1;
+      return [
+        { ...s, request, phase: "fetching" },
+        [{ _tag: "do_fetch", url: s.url, request }],
+      ];
+    },
   },
 
   // The built-in `timer` is on only while a retry is waiting. When the phase
@@ -137,7 +156,11 @@ export const resilientFetch = defineMachine({
         s.phase === "waiting_retry"
           ? {
               ms: s.retryInMs,
-              msg: { _tag: "retry_due", atMs: s.retryAtMs } as const,
+              msg: {
+                _tag: "retry_due",
+                request: s.request,
+                atMs: s.retryAtMs,
+              } as const,
             }
           : null,
     },
@@ -150,19 +173,30 @@ export const resilientFetch = defineMachine({
 export const resilientFetchInterpret: Interpret<Msg, DoFetch, Ctx> = {
   do_fetch: tryInterpret<DoFetch, string, Msg, Ctx>(
     (cmd, ctx) => ctx.http(cmd.url),
-    (body, cmd) => ({ _tag: "fetch_ok", url: cmd.url, body, at: Date.now() }),
+    (body, cmd) => ({
+      _tag: "fetch_ok",
+      request: cmd.request,
+      body,
+      at: Date.now(),
+    }),
     (err, cmd) => ({
       _tag: "fetch_err",
-      url: cmd.url,
+      request: cmd.request,
       error: String(err),
       at: Date.now(),
     }),
   ),
 };
 
+async function fetchText(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
 export function startResilientFetch() {
   return run(resilientFetch, {
     interpret: resilientFetchInterpret,
-    ctx: { http: (url) => fetch(url).then((r) => r.text()) },
+    ctx: { http: fetchText },
   });
 }

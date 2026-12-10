@@ -25,7 +25,7 @@
  */
 
 import { type Cmd, formOf, type Machine, type Sub } from "../index";
-import { safeId, safeLabel } from "./mermaid-id";
+import { diagramIds, safeLabel } from "./mermaid-id";
 
 // The sanitizers live in a dependency-free module and are re-exported here,
 // because a consumer post-processing this drawing needs the same escaping.
@@ -109,6 +109,7 @@ export function toMermaid<
   const hasCtx = opts.samples !== undefined && "ctx" in opts.samples;
 
   const mode = formOf(machine);
+  const idOf = diagramIds();
   const lines: string[] = [];
 
   // Front matter — Mermaid reads a YAML `title:` block before the diagram.
@@ -121,7 +122,7 @@ export function toMermaid<
   if (mode === "reducer") {
     emitReducer(machine, lines);
   } else {
-    emitTransitions(machine, lines, {
+    emitTransitions(machine, lines, idOf, {
       stateSamples,
       msgSamples,
       hasCtx,
@@ -132,7 +133,7 @@ export function toMermaid<
   // Subscriptions annotation — pure call to each `subs` entry's `deps` per
   // sampled state. Skipped entirely when no state samples are provided (we
   // refuse to invent a state to feed it).
-  emitSubscriptions(machine, lines, stateSamples);
+  emitSubscriptions(machine, lines, stateSamples, idOf);
 
   return lines.join("\n");
 }
@@ -146,13 +147,14 @@ export function toMermaid<
  */
 function emitReducer(machine: { update: unknown }, lines: string[]): void {
   const msgTypes = Object.keys(machine.update as object);
+  const idOf = diagramIds();
   lines.push("  state ReducerMachine {");
   if (msgTypes.length === 0) {
     lines.push("    [*] --> NoMsgs");
     lines.push('    NoMsgs : "(no msg variants — M is never)"');
   } else {
     for (const m of msgTypes) {
-      lines.push(`    ${safeId(m)} : ${safeLabel(m)}`);
+      lines.push(`    ${idOf(m)} : ${safeLabel(m)}`);
     }
   }
   lines.push("  }");
@@ -190,6 +192,7 @@ function emitTransitions<
 >(
   machine: Machine<S, M, C, U, Ctx>,
   lines: string[],
+  idOf: (raw: string) => string,
   ctx: TransitionsCtx<S, M>,
 ): void {
   type CellFn = (state: S, msg: M) => readonly [S, readonly C[]];
@@ -199,7 +202,7 @@ function emitTransitions<
 
   // Declare every node up front so even unreachable phases render.
   for (const st of stateTypes) {
-    lines.push(`  ${safeId(st)}`);
+    lines.push(`  ${idOf(st)}`);
   }
 
   // Init edge — only resolvable with a ctx sample. `init(null, ctx)` is pure
@@ -207,7 +210,7 @@ function emitTransitions<
   if (ctx.hasCtx) {
     const [initState] = machine.init(null, ctx.ctx as Ctx);
     const initType = (initState as unknown as { _tag: string })._tag;
-    lines.push(`  [*] --> ${safeId(initType)}`);
+    lines.push(`  [*] --> ${idOf(initType)}`);
   } else {
     lines.push(
       "  %% init edge omitted: no samples.ctx provided to run init(null, ctx)",
@@ -223,21 +226,21 @@ function emitTransitions<
       const edge = resolveEdge(row, st, mt, ctx);
       if (edge.kind === "resolved") {
         lines.push(
-          `  ${safeId(edge.from)} --> ${safeId(edge.to)} : ${safeLabel(edge.msg)}`,
+          `  ${idOf(edge.from)} --> ${idOf(edge.to)} : ${safeLabel(edge.msg)}`,
         );
       } else {
         anyStructural = true;
         // Structural self-loop with a `?` suffix — target unresolved. Visually
         // distinct from a resolved edge (self-loop + trailing `?`).
         lines.push(
-          `  ${safeId(edge.from)} --> ${safeId(edge.from)} : ${safeLabel(edge.msg)}?`,
+          `  ${idOf(edge.from)} --> ${idOf(edge.from)} : ${safeLabel(edge.msg)}?`,
         );
       }
     }
   }
 
   // Legend — document the resolved-vs-structural distinction in the output.
-  lines.push(`  note right of ${safeId(stateTypes[0] ?? "_empty")}`);
+  lines.push(`  note right of ${idOf(stateTypes[0] ?? "_empty")}`);
   lines.push("    Transitions-form machine.");
   lines.push("    Edge a --> b : msg = RESOLVED (cell executed with samples).");
   if (anyStructural) {
@@ -303,6 +306,7 @@ function emitSubscriptions<
   machine: Machine<S, M, C, U, Ctx>,
   lines: string[],
   stateSamples: Partial<Record<string, S>>,
+  idOf: (raw: string) => string,
 ): void {
   const entries = machine.subs ?? [];
   if (entries.length === 0) return;
@@ -320,7 +324,7 @@ function emitSubscriptions<
       subTypes.length === 0
         ? "(no active subs)"
         : `subs: ${subTypes.map(safeLabel).join(", ")}`;
-    lines.push(`  note left of ${safeId(st)}`);
+    lines.push(`  note left of ${idOf(st)}`);
     lines.push(`    ${body}`);
     lines.push("  end note");
   }

@@ -105,7 +105,13 @@ changes:
 
 ```tsx
 const ctx = useMemo(
-  () => ({ http: (url: string) => fetch(url).then((r) => r.text()) }),
+  () => ({
+    http: async (url: string) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    },
+  }),
   [],
 );
 const [state, send] = useMachine(resilientFetch, {

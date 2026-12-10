@@ -98,11 +98,11 @@ describe("RetryState transitions", () => {
 
   it("nextDelayMs grows as failures accumulate (drives attempt index)", () => {
     let state: RetryState = initRetry();
-    expect(nextDelayMs(state, noJitter)).toBe(100); // attempt 0
+    expect(nextDelayMs(state, noJitter, "test")).toBe(100); // attempt 0
     state = recordFailure(state, "e");
-    expect(nextDelayMs(state, noJitter)).toBe(200); // attempt 1
+    expect(nextDelayMs(state, noJitter, "test")).toBe(200); // attempt 1
     state = recordFailure(state, "e");
-    expect(nextDelayMs(state, noJitter)).toBe(400); // attempt 2
+    expect(nextDelayMs(state, noJitter, "test")).toBe(400); // attempt 2
   });
 });
 
