@@ -8,7 +8,6 @@ import {
   initCalls,
   jitterOf,
   onRetryTimer,
-  retryTimerId,
   settleErr,
   settleFailed,
   settleOk,
@@ -71,6 +70,7 @@ describe("a failed call", () => {
       phase: "waiting_retry",
       input: call,
       retryAtMs: 1_200,
+      waitSequence: 1,
     });
     expect(s.retry.act?.attempt).toBe(1);
   });
@@ -163,14 +163,14 @@ describe("the retry timer", () => {
   it("is armed while a call waits, and only then", () => {
     expect(deadlines(running())).toEqual([]);
     expect(deadlines(waiting()).map((d) => [d.id, d.atMs])).toEqual([
-      ["resilient:retry:act", 1_200],
+      ["resilient:retry-wait:1:act", 1_200],
     ]);
   });
 
   it("firing puts the waiting call back to running and hands back what to re-issue", () => {
     const [s, due] = onRetryTimer(
       waiting(),
-      fire("resilient:retry:act", 1_200),
+      fire("resilient:retry-wait:1:act", 1_200),
     );
     expect(s.calls.act).toEqual({ phase: "running", input: call });
     expect(due).toEqual({ key: "act", input: call });
@@ -178,11 +178,11 @@ describe("the retry timer", () => {
 
   it("a stale fire, or another slice's timer, changes nothing", () => {
     const before = waiting();
-    expect(onRetryTimer(running(), fire("resilient:retry:act", 1_200))).toEqual(
-      [running(), null],
-    );
     expect(
-      onRetryTimer(before, fire("resilient:retry:$compact", 1_200)),
+      onRetryTimer(running(), fire("resilient:retry-wait:1:act", 1_200)),
+    ).toEqual([running(), null]);
+    expect(
+      onRetryTimer(before, fire("resilient:retry-wait:1:$compact", 1_200)),
     ).toEqual([before, null]);
     expect(onRetryTimer(before, fire("monitored:safety", 1_200))).toEqual([
       before,
@@ -194,16 +194,19 @@ describe("the retry timer", () => {
     // The call waited until 1_200, ran again, failed again and now waits until
     // 21_400. The first wait's timer arrives a second time.
     let s = waiting();
-    s = onRetryTimer(s, fire("resilient:retry:act", 1_200))[0];
+    s = onRetryTimer(s, fire("resilient:retry-wait:1:act", 1_200))[0];
     s = settleErr(s, "act", "boom", 21_000, policy, "r");
     const second = s.calls.act;
     expect(second?.phase === "waiting_retry" && second.retryAtMs).toBe(21_400);
 
-    expect(onRetryTimer(s, fire("resilient:retry:act", 1_200))).toEqual([
+    expect(onRetryTimer(s, fire("resilient:retry-wait:1:act", 1_200))).toEqual([
       s,
       null,
     ]);
-    const [again, due] = onRetryTimer(s, fire("resilient:retry:act", 21_400));
+    const [again, due] = onRetryTimer(
+      s,
+      fire("resilient:retry-wait:2:act", 21_400),
+    );
     expect(again.calls.act).toEqual({ phase: "running", input: call });
     expect(due).toEqual({ key: "act", input: call });
   });
@@ -211,10 +214,9 @@ describe("the retry timer", () => {
   it("a fire that is early or late for its wait is not that wait's timer", () => {
     const before = waiting();
     for (const atMs of [0, 1_199, 1_201, 9_999]) {
-      expect(onRetryTimer(before, fire("resilient:retry:act", atMs))).toEqual([
-        before,
-        null,
-      ]);
+      expect(
+        onRetryTimer(before, fire("resilient:retry-wait:1:act", atMs)),
+      ).toEqual([before, null]);
     }
   });
 });
@@ -238,20 +240,27 @@ describe("a named slice", () => {
 
   it("scopes its retry timers by name, so two slices on one key never answer each other", () => {
     expect(deadlines(waiting(), "judge")).toEqual([
-      { _tag: "deadline", id: "judge:retry:act", atMs: 1_200, name: "judge" },
+      {
+        _tag: "deadline",
+        id: "judge:retry-wait:1:act",
+        atMs: 1_200,
+        name: "judge",
+      },
     ]);
-    expect(retryTimerId("act", "judge")).toBe("judge:retry:act");
-    expect(retryTimerId("act")).toBe("resilient:retry:act");
 
     const [s, due] = onRetryTimer(
       waiting(),
-      fire("judge:retry:act", 1_200),
+      fire("judge:retry-wait:1:act", 1_200),
       "judge",
     );
     expect(s.calls.act).toEqual({ phase: "running", input: call });
     expect(due).toEqual({ key: "act", input: call });
     expect(
-      onRetryTimer(waiting(), fire("resilient:retry:act", 1_200), "judge")[1],
+      onRetryTimer(
+        waiting(),
+        fire("resilient:retry-wait:1:act", 1_200),
+        "judge",
+      )[1],
     ).toBeNull();
   });
 
@@ -259,7 +268,7 @@ describe("a named slice", () => {
     const [timer] = deadlines(waiting());
     expect(timer).toEqual({
       _tag: "deadline",
-      id: "resilient:retry:act",
+      id: "resilient:retry-wait:1:act",
       atMs: 1_200,
     });
     expect(timer !== undefined && "name" in timer).toBe(false);
@@ -284,17 +293,12 @@ describe("the slice as data", () => {
             if (step === "ok") s = settleOk(before, "act", "answer");
             else if (step === "err")
               s = settleErr(before, "act", "boom", at, policy, seed);
-            else if (step === "timer")
-              s = onRetryTimer(
-                before,
-                fire(
-                  "resilient:retry:act",
-                  before.calls.act?.phase === "waiting_retry"
-                    ? before.calls.act.retryAtMs
-                    : at,
-                ),
-              )[0];
-            else s = attempt(before, "act", call);
+            else if (step === "timer") {
+              const [timer] = deadlines(before);
+              if (timer !== undefined) {
+                s = onRetryTimer(before, fire(timer.id, timer.atMs))[0];
+              }
+            } else s = attempt(before, "act", call);
             expect(JSON.stringify(before)).toBe(frozen);
             expect(JSON.parse(JSON.stringify(s))).toEqual(s);
           }

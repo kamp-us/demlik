@@ -41,6 +41,11 @@ const questions = jevQuestions({
 });
 type Questions = typeof questions;
 
+function timerMessage<M>(timer: { readonly msg: M } | null): M {
+  if (timer === null) throw new Error("expected an armed timer");
+  return timer.msg;
+}
+
 const okBody = {
   model: "jev-1",
   answers: {
@@ -183,11 +188,7 @@ async function settle(
     }));
     const call = callOf(state, key);
     if (call.phase !== "waiting_retry") return state;
-    msg = {
-      _tag: "deadline_exceeded",
-      id: `resilient:retry:${key}`,
-      atMs: call.retryAtMs,
-    };
+    msg = timerMessage(ask.timer(state.resilience));
   }
   throw new Error("settle: did not settle");
 }
@@ -262,14 +263,20 @@ describe("createJevAsk — the call slice and its verbs", () => {
       ),
     );
     // The first retry waits one ladder step (200 ms) from the failure at 0.
-    expect(ask.deadlines(t)).toEqual([deadlineSub("resilient:retry:k", 200)]);
+    expect(ask.deadlines(t)).toEqual([
+      deadlineSub("resilient:retry-wait:1:k", 200),
+    ]);
     expect(ask.timer(t)).toEqual({
       ms: 200,
-      msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 200 },
+      msg: {
+        _tag: "deadline_exceeded",
+        id: "resilient:retry-wait:1:k",
+        atMs: 200,
+      },
     });
     const [, cmds] = ask.onTimer(t, {
       _tag: "deadline_exceeded",
-      id: "resilient:retry:k",
+      id: "resilient:retry-wait:1:k",
       atMs: 200,
     });
     expect(cmds).toHaveLength(1);
@@ -650,7 +657,7 @@ describe("createJevAsk — a named knob", () => {
     const [waiting] = ask.fail(running, failed);
     expect(ask.timer(waiting)).toEqual({
       ms: 200,
-      msg: { _tag: "judge_deadline", id: "judge:retry:k", atMs: 200 },
+      msg: { _tag: "judge_deadline", id: "judge:retry-wait:1:k", atMs: 200 },
     });
   });
 
@@ -721,11 +728,7 @@ describe("createJevAsk — a named knob", () => {
       }
       const call = state.judge.calls.k;
       if (call?.phase !== "waiting_retry") break;
-      msg = {
-        _tag: "judge_deadline",
-        id: "judge:retry:k",
-        atMs: call.retryAtMs,
-      };
+      msg = timerMessage(ask.timer(state.judge));
     }
 
     expect(calls).toEqual([429, 429, 429]);
@@ -910,19 +913,66 @@ describe("createJevAsk — a settle answers the one call it was issued for", () 
     return cmd;
   }
 
-  const timerOf = (key: string, atMs: number): JevTimerMsg => ({
-    _tag: "deadline_exceeded",
-    id: `resilient:retry:${key}`,
-    atMs,
-  });
-
-  /** The retry timer a call waits on, at the instant it is due. */
   function dueOf(s: JevSlice<Questions>, key: string): JevTimerMsg {
-    const call = s.calls[key];
-    if (call?.phase !== "waiting_retry")
+    const timer = ask.timer(s);
+    if (timer === null || s.calls[key]?.phase !== "waiting_retry")
       throw new Error(`${key} is not waiting`);
-    return timerOf(key, call.retryAtMs);
+    return timer.msg;
   }
+
+  it("rejects a duplicate retry fire when consecutive waits have the same due time", () => {
+    const immediate = createJevAsk({
+      seed: "same-deadline",
+      questions,
+      retry: { ...retry, baseMs: 0, maxAttempts: 4 },
+    });
+    const at = 1_000;
+    const [first, firstCmds] = immediate.attempt(
+      immediate.init(),
+      "k",
+      "receipt",
+      at,
+    );
+    const [firstWait] = immediate.fail(
+      first,
+      immediate.run.err(issued(firstCmds), transient, at),
+    );
+    const fire = timerMessage(immediate.timer(firstWait));
+    const [second, secondCmds] = immediate.onTimer(firstWait, fire);
+    const [secondWait] = immediate.fail(
+      second,
+      immediate.run.err(issued(secondCmds), transient, at),
+    );
+
+    expect(immediate.onTimer(secondWait, fire)).toEqual([secondWait, []]);
+
+    const resumed = JSON.parse(
+      JSON.stringify(secondWait),
+    ) as JevSlice<Questions>;
+    const secondFire = timerMessage(immediate.timer(resumed));
+    expect(secondFire).toEqual(timerMessage(immediate.timer(secondWait)));
+    const [third, thirdCmds] = immediate.onTimer(resumed, secondFire);
+    const [thirdWait] = immediate.fail(
+      third,
+      immediate.run.err(issued(thirdCmds), transient, at),
+    );
+    const thirdFire = timerMessage(immediate.timer(thirdWait));
+    expect([fire.atMs, secondFire.atMs, thirdFire.atMs]).toEqual([at, at, at]);
+
+    for (const stale of [fire, secondFire, fire, secondFire]) {
+      expect(immediate.onTimer(thirdWait, stale)).toEqual([thirdWait, []]);
+    }
+    const [fourth, fourthCmds] = immediate.onTimer(thirdWait, thirdFire);
+    expect(fourthCmds).toHaveLength(1);
+    expect(immediate.onTimer(fourth, thirdFire)).toEqual([fourth, []]);
+
+    const [finished] = immediate.fail(
+      fourth,
+      immediate.run.err(issued(fourthCmds), transient, at),
+    );
+    expect(finished.calls.k?.phase).toBe("failed");
+    expect(immediate.timer(finished)).toBeNull();
+  });
 
   it("a second copy of a transient failure does not end a call that is backing off", () => {
     let [s, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);

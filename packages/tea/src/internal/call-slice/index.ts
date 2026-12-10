@@ -40,6 +40,8 @@ export type CallPhase<I, R> =
       readonly phase: "waiting_retry";
       readonly input: I;
       readonly retryAtMs: number;
+      /** Absent on waits saved before timer IDs included a sequence. */
+      readonly waitSequence?: number;
     }
   | { readonly phase: "succeeded"; readonly result: R }
   | { readonly phase: "failed"; readonly error: unknown };
@@ -54,11 +56,17 @@ export interface CallSlice<I, R> {
   /** Per-key backoff counter: failures so far, and when the streak began. */
   readonly retry: Readonly<Record<string, RetryState>>;
   readonly calls: Readonly<Record<string, CallPhase<I, R>>>;
+  /** Last issued wait sequence. Absent before the first sequenced wait. */
+  readonly waitSequence?: number;
 }
 
 /** The starting slice: nothing in flight. */
-export function initCalls<I, R>(): CallSlice<I, R> {
-  return { retry: {}, calls: {} };
+export function initCalls<I, R>(waitSequence?: number): CallSlice<I, R> {
+  return {
+    retry: {},
+    calls: {},
+    ...(waitSequence === undefined ? {} : { waitSequence }),
+  };
 }
 
 function setCall<I, R>(
@@ -138,8 +146,10 @@ export function settleErr<I, R>(
     policy,
     asRng(() => jitterOf(`${seed}:${key}:${retry.attempt}`)),
   );
-  return setCall(withRetry, key, {
+  const waitSequence = (s.waitSequence ?? 0) + 1;
+  return setCall({ ...withRetry, waitSequence }, key, {
     phase: "waiting_retry",
+    waitSequence,
     input: call.input,
     retryAtMs: at + delay,
   });
@@ -162,19 +172,22 @@ export function jitterOf(seed: string): number {
 
 /**
  * The family every unnamed caller speaks: the retry timer of `key` is
- * `resilient:retry:<key>`, and its fire is the bare `deadline_exceeded` Msg.
+ * `resilient:retry-wait:<sequence>:<key>`, firing `deadline_exceeded`.
  */
 export const DEFAULT_CALL_NAME = "resilient";
 
 /**
- * The Sub id of the retry timer for `key`. A caller that holds two slices under
- * different `name`s keeps their timers apart: a fired timer is routed by its id.
+ * The Sub id identifies the slice, wait and call. Restored legacy waits
+ * retain their original IDs.
  */
 export function retryTimerId(
   key: string,
+  waitSequence: number | undefined,
   name: string = DEFAULT_CALL_NAME,
 ): string {
-  return `${name}:retry:${key}`;
+  return waitSequence === undefined
+    ? `${name}:retry:${key}`
+    : `${name}:retry-wait:${waitSequence}:${key}`;
 }
 
 /**
@@ -182,13 +195,8 @@ export function retryTimerId(
  * call goes back to `running` and its `key` and `input` come back to be
  * re-issued; any other fire changes nothing and returns `null`. PURE.
  *
- * The timer of a wait is named by its `id`, which says which call, and its
- * `atMs`, which says which wait of that call: it is the `retryAtMs` the wait was
- * armed for. A second copy of an earlier wait's timer, or one a host delivers
- * late, names the same call but another wait, and re-issuing on it would call
- * the model before the backoff has run out and spend an attempt. A fire that
- * names a call that is not waiting, or another slice's `name`, changes nothing
- * either.
+ * The ID distinguishes waits that share a deadline. The fire also echoes the
+ * absolute target so a message with the wrong target changes nothing.
  */
 export function onRetryTimer<I, R>(
   s: CallSlice<I, R>,
@@ -199,10 +207,12 @@ export function onRetryTimer<I, R>(
   { readonly key: string; readonly input: I } | null,
 ] {
   for (const [key, call] of Object.entries(s.calls)) {
-    if (fired.id !== retryTimerId(key, name)) continue;
-    if (call.phase !== "waiting_retry" || call.retryAtMs !== fired.atMs) {
-      return [s, null];
-    }
+    if (
+      call.phase !== "waiting_retry" ||
+      fired.id !== retryTimerId(key, call.waitSequence, name) ||
+      fired.atMs !== call.retryAtMs
+    )
+      continue;
     return [attempt(s, key, call.input), { key, input: call.input }];
   }
   return [s, null];
@@ -221,7 +231,7 @@ export function deadlines<I, R, N extends string | undefined = undefined>(
     call.phase === "waiting_retry"
       ? [
           deadlineSub<N>(
-            retryTimerId(key, name),
+            retryTimerId(key, call.waitSequence, name),
             call.retryAtMs,
             name === undefined ? undefined : { name },
           ),

@@ -482,9 +482,10 @@ export function ledgerHandlers(
 ```
 
 Each knob keeps its own slice, its own handler and its own three cells. The
-timer ids carry the name too (`review:retry:<key>`), so two knobs can use the
-same key and a fired timer still reaches the right one. A knob with no `name`
-is unchanged, so a machine with a single knob needs none of this.
+timer IDs carry the knob name and the sequence of the wait
+(`review:retry-wait:<sequence>:<key>`). The name distinguishes knobs that use
+the same key, and the sequence distinguishes waits that share a due time. A
+machine with a single knob can use the default name.
 
 ## Classifying many items at once
 

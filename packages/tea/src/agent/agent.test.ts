@@ -891,7 +891,7 @@ describe("createAgent — subs (merged across the brain call, the summarize call
     };
     [s] = agent.fail(s, brainErr("act", err.error, 100), 100);
     const ids = agent.subs(s).map((sub) => sub.id);
-    expect(ids).toContain("resilient:retry:act");
+    expect(ids).toContain("resilient:retry-wait:1:act");
     expect(ids).toContain("monitored:safety:r:0");
   });
 

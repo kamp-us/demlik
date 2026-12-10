@@ -567,6 +567,9 @@ export function createJevAsk<
       asks: from.asks,
       retry: calls.retry,
       calls: calls.calls,
+      ...(calls.waitSequence === undefined
+        ? {}
+        : { waitSequence: calls.waitSequence }),
       clockMs: at,
     };
   }
