@@ -163,6 +163,7 @@ const FALLBACK_ANSWER = okBody("q09").answers;
 
 function makeAsk(config: Config): Ask {
   return createJevAsk<Questions>({
+    seed: "test-host",
     questions,
     retry: {
       baseMs: 100,

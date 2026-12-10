@@ -51,6 +51,13 @@ plain functions: `init`, `attempt`, `succeed`, `fail`, `onTimer` and `timer` are
 that knob's verbs, and `run` is its one Cmd. You call them from your own
 `update`. Nothing mounts or wraps your machine.
 
+Supply a `seed` once when creating the knob. Use a stable identifier that
+differs across independent host instances, such as a durable instance ID. The
+seed combines with the knob name, call key and retry attempt to spread retries
+when hosts receive the same transient error. Recreate the knob with the
+original seed when restoring or replaying a run to reproduce its retry waits.
+If you generate a seed at startup, save it with the run so you can reuse it.
+
 `run` is built with `Cmd.define`. List it in `cmds`, and the engine turns your
 handler's result into one of two Msgs: `resilient_run_ok` or
 `resilient_run_err`. Each carries the Cmd it answers, so `m.cmd.key` says which
@@ -310,7 +317,7 @@ Then the assertions are plain data, and the `trace` answers questions the
 settled state cannot:
 
 ```ts
-const ask = createJevAsk({ questions });
+const ask = createJevAsk({ seed: "test-host", questions });
 const { state, trace } = await classifyOne(
   ask,
   fakeJev([["dining", 0.93]]),
@@ -367,8 +374,13 @@ export const reviewQuestions = jevQuestions({
 export type ReviewQuestions = typeof reviewQuestions;
 
 /** Two knobs, two names. Both type parameters infer from the config. */
-export const categoryAsk = createJevAsk({ questions, name: "category" });
+export const categoryAsk = createJevAsk({
+  seed: "test-host",
+  questions,
+  name: "category",
+});
 export const reviewAsk = createJevAsk({
+  seed: "test-host",
   questions: reviewQuestions,
   name: "review",
 });
