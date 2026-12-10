@@ -130,6 +130,7 @@ describe("#331 — the lifecycle event stream", () => {
       at: 0,
       turn: 0,
       purpose: "act",
+      attempt: 1,
       payload: null,
     });
     expect(events[2]).toMatchObject({
@@ -162,8 +163,19 @@ describe("#331 — the lifecycle event stream", () => {
     await runtime.done();
     await runtime.stop();
 
-    expect(events.map((e) => e._tag)).toEqual(["BrainStarted", "RunDone"]);
+    expect(events.map((e) => e._tag)).toEqual([
+      "BrainStarted",
+      "BrainFailed",
+      "RunDone",
+    ]);
+    // No retry is configured, so the one attempt's failure is the run's.
     expect(events[1]).toMatchObject({
+      _tag: "BrainFailed",
+      attempt: 1,
+      retrying: false,
+      error: { reason: "model down" },
+    });
+    expect(events[2]).toMatchObject({
       _tag: "RunDone",
       status: { kind: "failed", failure: { reason: "llm" } },
     });

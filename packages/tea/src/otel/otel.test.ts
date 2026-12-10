@@ -291,6 +291,7 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
+      attempt: 1,
       payload: null,
     },
     { ...head(2), _tag: "TurnSettled", turn: ASK },
@@ -403,6 +404,7 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
+      attempt: 1,
       payload: null,
     });
 
@@ -571,6 +573,7 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
+      attempt: 1,
       payload: null,
     });
     spans.onEvent({ runId: "run-p", at: 2, _tag: "TurnSettled", turn: ANSWER });
@@ -601,6 +604,7 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
+      attempt: 1,
       payload: null,
     });
     spans.onEvent({

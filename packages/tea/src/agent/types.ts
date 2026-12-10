@@ -12,7 +12,7 @@
 
 import { absurd, type Tagged } from "../index";
 import type { CallSlice } from "../internal/call-slice";
-import type { LlmCall, LlmOk, Schema } from "./call";
+import type { LlmCall, LlmErr, LlmOk, Schema } from "./call";
 import type { CompactionOutputs, CompactionPurpose } from "./compaction";
 import { NO_USAGE } from "./internal";
 import type { ToolLedger } from "./ledger";
@@ -61,6 +61,12 @@ export interface ToolCall {
  * off it. Optional and additive: a turn
  * whose adapter maps no usage, or one persisted before the field existed,
  * parses and simply counts for nothing.
+ *
+ * `model` is the name of the model that answered, as the provider reported it
+ * — what the GenAI tracing conventions call `gen_ai.response.model`. Like
+ * `usage`, it is part of the call's journaled outcome; tea only carries it to
+ * the events and the trace. Optional: omit it and a trace falls back to the
+ * name the host configured, or none.
  */
 export interface AgentTurn {
   /** Free-text narration the model produced this turn (folded into the conversation). */
@@ -71,6 +77,8 @@ export interface AgentTurn {
   readonly provider?: unknown;
   /** The token usage the provider reported for this call. Omit → none reported. */
   readonly usage?: TurnUsage;
+  /** The model that answered, as the provider named it. Omit → not reported. */
+  readonly model?: string;
 }
 
 /**
@@ -149,7 +157,8 @@ function isToolCall(value: unknown): value is ToolCall {
  * real parse of the boundary, not a shallow `Array.isArray`). `provider` is
  * opaque, so its presence or absence is not a fact the guard reads. `usage` is
  * not opaque — the reducer sums it — so it is either absent or a well-formed
- * {@link TurnUsage}. PURE — allocates no Error.
+ * {@link TurnUsage}, and `model` is either absent or a string. PURE — allocates
+ * no Error.
  */
 export function isAgentTurn(value: unknown): value is AgentTurn {
   if (value === null || typeof value !== "object") return false;
@@ -157,12 +166,14 @@ export function isAgentTurn(value: unknown): value is AgentTurn {
     content?: unknown;
     toolCalls?: unknown;
     usage?: unknown;
+    model?: unknown;
   };
   return (
     typeof t.content === "string" &&
     Array.isArray(t.toolCalls) &&
     t.toolCalls.every(isToolCall) &&
-    (t.usage === undefined || isTurnUsage(t.usage))
+    (t.usage === undefined || isTurnUsage(t.usage)) &&
+    (t.model === undefined || typeof t.model === "string")
   );
 }
 
@@ -598,13 +609,21 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  * the `agentEvents` projector turns into `BrainStarted`, `ToolStarted`,
  * `ToolFailed` and `RunDone`.
  *
- *   - `brain_started` — a brain call was issued for conversation turn `turn`.
- *     Once per turn, and again on a cold-wake `boot` that re-fires it; a retry
- *     of the same turn is not a new start. It names the call by its `purpose`,
- *     which is the call's key on {@link AgentState.resilience}, and carries no
- *     copy of the request: the in-flight `LlmCall` is already on that slice, so
- *     a checkpoint holds the prompt once (#354). The projector reads the
+ *   - `brain_started` — a model call attempt was issued for conversation turn
+ *     `turn`: the brain call (`purpose` `act`) or the summarize call
+ *     (`$compact`). Once per attempt — the first, each retry its timer
+ *     re-fires, and a cold-wake `boot` that re-fires it. `attempt` counts from
+ *     1. It names the call by its `purpose`, which is the call's key on
+ *     {@link AgentState.resilience} (or `compaction`), and carries no copy of
+ *     the request: the in-flight `LlmCall` is already on that slice, so a
+ *     checkpoint holds the prompt once (#354). The projector reads the
  *     request's `payload` from there.
+ *   - `brain_failed`  — that attempt failed. `retrying` says whether a retry is
+ *     armed; when it is not, the brain call has ended the run and the summarize
+ *     call has been given up on.
+ *   - `compaction_settled` — the transition folded a summary into the run,
+ *     replacing the `folded` oldest turns. The summary itself is read off the
+ *     Msg.
  *   - `tool_started`  — a tool call was issued: launched from a batch, a
  *     queued call backfilling a slot, or re-fired by `boot`.
  *   - `tool_failed`   — a call ended on a failure the model will read.
@@ -626,6 +645,21 @@ export type AgentLifecycleNote =
       readonly kind: "brain_started";
       readonly turn: number;
       readonly purpose: string;
+      readonly attempt: number;
+      readonly at: number;
+    }
+  | {
+      readonly kind: "brain_failed";
+      readonly turn: number;
+      readonly purpose: string;
+      readonly attempt: number;
+      readonly error: LlmErr<string>;
+      readonly retrying: boolean;
+      readonly at: number;
+    }
+  | {
+      readonly kind: "compaction_settled";
+      readonly folded: number;
       readonly at: number;
     }
   | {

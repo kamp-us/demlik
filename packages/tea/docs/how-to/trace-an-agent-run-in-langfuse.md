@@ -1,8 +1,8 @@
 # Trace an agent run in Langfuse
 
 This page gets an agent run into Langfuse as one trace. The trace holds a span
-for the run, a generation for each brain call and a tool span for each tool
-call. `traceAgent` from `@demlik/tea/otel` writes the spans from the agent's
+for the run, a generation for each model call attempt and a tool span for each
+tool call. `traceAgent` from `@demlik/tea/otel` writes the spans from the agent's
 events, and Langfuse's own span processor exports them over OpenTelemetry.
 
 Install the OpenTelemetry API, an SDK tracer provider and Langfuse's processor
@@ -107,7 +107,7 @@ export async function runTraced(input: string) {
 | Span | Langfuse type | Opens on | Closes on | Input → output |
 | --- | --- | --- | --- | --- |
 | `invoke_agent <name>` | agent | the run's first event | `RunDone` | the terminal turn |
-| `chat` | generation | `BrainStarted` | `TurnSettled` | the brain call's `payload` → the turn |
+| `chat <model>` | generation | `BrainStarted` | `TurnSettled`, `CompactionSettled` or `BrainFailed` | the call's `payload` → the turn, the summary or the failure |
 | `execute_tool <tool>` | tool | `ToolStarted` | `ToolSettled` or `ToolFailed` | the call's `args` → its result or failure |
 
 The generation and tool spans are children of the run span. Each span carries
@@ -116,6 +116,8 @@ the OpenTelemetry GenAI attributes, such as `gen_ai.operation.name`,
 Langfuse's `langfuse.observation.*` ones. A span's start and end times are the
 `at` of the transitions that opened and closed it.
 
+- **A failed model call attempt** is an error span. The run goes on when it is
+  retried, or when it was a summary; a brain call out of retries fails the run.
 - **A failed tool call** is an error span, with the failure's `reason` as the
   status message and its `_tag` as `error.type`. The run goes on, so its span is
   not an error.
@@ -123,6 +125,36 @@ Langfuse's `langfuse.observation.*` ones. A span's start and end times are the
   open with it.
 - **A cancelled run** ends its span, and any it held open, at level `WARNING`
   rather than as errors. Nothing went wrong; the caller stopped it.
+
+## Name the model
+
+Langfuse prices a generation by its model name, and the GenAI conventions name
+the span `chat <model>`. Two places give it one:
+
+- **The model reports it.** Return `model` on the turn, beside `usage`, with the
+  name the provider's response gave: `{ content, toolCalls, usage, model:
+  response.model }`. It lands on `gen_ai.response.model`, and names the span.
+- **You configure it.** `traceAgent(runtime, { tracer, model: "claude-sonnet-5-5" })`
+  puts that name on every chat span's `gen_ai.request.model`, and names the
+  span for it until a reported name replaces it.
+
+With neither, the span is plain `chat`, and Langfuse cannot price it.
+
+## Retries and summaries
+
+A model call that fails and is retried is one generation per attempt, not one
+stretched across every wait. This follows the OpenTelemetry HTTP client rule:
+one span per attempt over the wire, and no span wrapping them. Each carries
+`tea.agent.attempt`, counting from 1. A failed attempt ends as an error, with
+the failure's reason as its status message, `error.type` `llm`, and
+`tea.agent.retrying` saying whether another attempt follows. The backoff wait is
+the gap between two spans.
+
+The summarize call a compaction makes is a generation too, with
+`tea.agent.purpose` `$compact` where the agent's own turns have `act`. It
+carries its own usage and model.
+
+## Usage
 
 When the model reported a turn's token usage, its generation carries it as
 `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`, plus the cached
@@ -139,7 +171,7 @@ was killed.
 
 What a killed process started and never ended is not in the trace, because
 OpenTelemetry exports a span only when it ends. What it did end is there, beside
-the resumed process's spans. The resumed process reports each brain call and
+the resumed process's spans. The resumed process reports each model call and
 tool call it re-issues as started again, so its spans open and close normally.
 
 ## Any OpenTelemetry backend

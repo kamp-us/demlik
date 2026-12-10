@@ -3,10 +3,27 @@
  * @demlik/tea/otel — an agent run as OpenTelemetry spans.
  *
  * `traceAgent(runtime, { tracer })` listens to an agent runtime's semantic
- * events and writes one span tree per run: a run span, a brain-call span per
- * turn and a tool span per tool call, the brain and tool spans children of the
- * run. Nothing here touches the reducer: the spans are a projection of the
- * `AgentEvent` stream.
+ * events and writes one span tree per run: a run span, a `chat` span per model
+ * call attempt and a tool span per tool call, the chat and tool spans children
+ * of the run. Nothing here touches the reducer: the spans are a projection of
+ * the `AgentEvent` stream.
+ *
+ * ## Retries and models
+ *
+ * A model call that fails and is retried writes one `chat` span per attempt,
+ * each with its own start, end and status, and `tea.agent.attempt` counting
+ * from 1. The OpenTelemetry HTTP client conventions draw retries the same way:
+ * one span per attempt over the wire, and no span wrapping them. The wait
+ * between attempts is the gap between their spans. A failed attempt ends in
+ * error, with `tea.agent.retrying` saying whether another follows.
+ *
+ * The span is named `chat <model>`, as the GenAI conventions name an inference
+ * span, once the model that answered is known: the `model` the turn reports
+ * goes on `gen_ai.response.model`. Without one it is named for the
+ * {@link TraceAgentOptions.model | model} the host configured, or plain `chat`.
+ *
+ * The summarize call a compaction makes is a `chat` span too, with
+ * `tea.agent.purpose` `$compact`, its own usage and its own model.
  *
  * The attributes follow the OpenTelemetry GenAI semantic conventions
  * (`gen_ai.*`), plus Langfuse's observation attributes (`langfuse.*`), so
@@ -56,6 +73,12 @@ import {
   type ToolFailure,
   type TurnUsage,
 } from "../agent/index";
+
+// The GenAI inference span's name: `{operation} {model}`, or the bare
+// operation when no model is known.
+const chatName = (model: string | undefined): string =>
+  model === undefined ? "chat" : `chat ${model}`;
+
 import { sha256Hex } from "./sha256";
 
 /**
@@ -80,6 +103,12 @@ export interface TraceAgentOptions {
    * Langfuse's trace name. Omit → `"agent"`.
    */
   readonly name?: string;
+  /**
+   * The model the agent asks for, on every `chat` span's `gen_ai.request.model`
+   * and in its name until the answer reports the model that actually answered.
+   * Omit → only what the model reports, as `AgentTurn.model`, names a span.
+   */
+  readonly model?: string;
   /**
    * The trace id a run writes into, from its `runId`. Omit → {@link runTraceId}.
    * Must return 32 lowercase hex characters, not all zero. Not called when
@@ -187,7 +216,7 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
   const mask = opts.mask ?? maskBase64DataUris;
   const name = opts.name ?? "agent";
   const traceIdOf = opts.traceIdOf ?? runTraceId;
-  const { parent } = opts;
+  const { parent, model: requested } = opts;
   const parentOf = (runId: string): Context =>
     parent ?? detachedParent(traceIdOf(runId), runId);
   const runs = new Map<string, OpenRun>();
@@ -238,40 +267,50 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
         if (run.brain !== null) return;
         run.brain = startSpan(
           tracer,
-          "chat",
+          chatName(requested),
           event.at,
           {
             kind: SpanKind.CLIENT,
             attributes: {
               "gen_ai.operation.name": "chat",
+              ...(requested === undefined
+                ? {}
+                : { "gen_ai.request.model": requested }),
               "langfuse.observation.type": "generation",
               "langfuse.observation.input": exported(event.payload),
               "tea.agent.turn": event.turn,
               "tea.agent.purpose": event.purpose,
+              "tea.agent.attempt": event.attempt,
             },
           },
           run.context,
         );
         return;
       }
-      case "TurnSettled": {
-        const brain =
-          run.brain ??
-          startSpan(
-            tracer,
-            "chat",
-            event.at,
-            { kind: SpanKind.CLIENT },
-            run.context,
-          );
+      case "BrainFailed": {
+        const brain = run.brain;
+        if (brain === null) return;
         brain.setAttributes({
-          "langfuse.observation.output": exported(event.turn),
-          ...usageAttributes(event.usage),
+          "langfuse.observation.output": exported(event.error),
+          "tea.agent.retrying": event.retrying,
         });
+        failed(brain, event.error.reason, "llm");
         endSpan(brain, event.at);
         run.brain = null;
         return;
       }
+      case "TurnSettled":
+        settleChat(run, event.at, event.turn, event.usage, event.turn.model);
+        return;
+      case "CompactionSettled":
+        settleChat(
+          run,
+          event.at,
+          { summary: event.summary, folded: event.folded },
+          event.usage,
+          event.model,
+        );
+        return;
       case "ToolStarted": {
         if (run.tools.has(event.callId)) return;
         run.tools.set(
@@ -323,6 +362,36 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
         runs.delete(event.runId);
         return;
     }
+  };
+
+  // End the open chat span on the answer it got: what it said, what it cost
+  // and, when the model reported it, which model answered.
+  const settleChat = (
+    run: OpenRun,
+    at: number,
+    output: unknown,
+    usage: TurnUsage | undefined,
+    answered: string | undefined,
+  ): void => {
+    const brain =
+      run.brain ??
+      startSpan(
+        tracer,
+        chatName(requested),
+        at,
+        { kind: SpanKind.CLIENT },
+        run.context,
+      );
+    if (answered !== undefined) {
+      brain.updateName(chatName(answered));
+      brain.setAttribute("gen_ai.response.model", answered);
+    }
+    brain.setAttributes({
+      "langfuse.observation.output": exported(output),
+      ...usageAttributes(usage),
+    });
+    endSpan(brain, at);
+    run.brain = null;
   };
 
   const end = (at?: number): void => {

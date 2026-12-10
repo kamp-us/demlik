@@ -40,15 +40,35 @@ These are the ones to read first:
 ```ts
 interface AgentEventSource<R> {
   on<
-    K extends "BrainStarted" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
+    K extends "BrainFailed" | "BrainStarted" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
   >(
     type: K,
     handler: (
       event: Extract<AgentEventHead & {
         readonly _tag: "BrainStarted";
+        /** Which attempt of this call, from 1. */
+        readonly attempt: number;
         readonly payload: unknown;
         readonly purpose: string;
         readonly turn: number;
+      }, { _tag: K }> | Extract<AgentEventHead & {
+        readonly _tag: "BrainFailed";
+        /** Which attempt of this call failed, from 1. */
+        readonly attempt: number;
+        readonly error: LlmErr<string>;
+        readonly purpose: string;
+        /** Whether another attempt of this call follows. */
+        readonly retrying: boolean;
+        readonly turn: number;
+      }, { _tag: K }> | Extract<AgentEventHead & {
+        readonly _tag: "CompactionSettled";
+        /** How many of the oldest turns the summary replaced. */
+        readonly folded: number;
+        /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+        readonly model?: string;
+        readonly summary: string;
+        /** The usage the provider reported for the summarize call. Absent → none reported. */
+        readonly usage?: TurnUsage;
       }, { _tag: K }> | Extract<AgentEventHead & {
         readonly _tag: "TurnSettled";
         /** Feedback issued for this empty turn, when the caller refused its finish. */
@@ -154,6 +174,12 @@ interface TraceAgentOptions {
    * of base64.
    */
   readonly mask?: SpanMask;
+  /**
+   * The model the agent asks for, on every `chat` span's `gen_ai.request.model`
+   * and in its name until the answer reports the model that actually answered.
+   * Omit → only what the model reports, as `AgentTurn.model`, names a span.
+   */
+  readonly model?: string;
   /**
    * The agent's name, on `gen_ai.agent.name`, the run span's name and
    * Langfuse's trace name. Omit → `"agent"`.

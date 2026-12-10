@@ -80,7 +80,8 @@ export function brainHandler(model: AgentModel): (
 
 /**
  * The `compact_run` cell: one summarize attempt with the agent's own model. The
- * summary is the content of the turn the model answers with. A throw, or an
+ * summary is the content of the turn the model answers with, and the usage and
+ * model name it reported ride beside it for the trace. A throw, or an
  * answer that is not a turn, settles `compact_err`; the agent's reducer owns the
  * retry. `clock` stamps the settle.
  */
@@ -100,7 +101,11 @@ export function compactHandler(
         result: {
           key: COMPACTION_PURPOSE,
           purpose: COMPACTION_PURPOSE,
-          output: { summary: turn.content },
+          output: {
+            summary: turn.content,
+            ...(turn.usage === undefined ? {} : { usage: turn.usage }),
+            ...(turn.model === undefined ? {} : { model: turn.model }),
+          },
         },
         at: clock(),
       };

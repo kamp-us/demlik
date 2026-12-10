@@ -1104,15 +1104,35 @@ class SseFrameError extends Error {
 function sseFromAgentEvents<R, Frame>(
   runtime: {
     on<
-      K extends "BrainStarted" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
+      K extends "BrainFailed" | "BrainStarted" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
     >(
       type: K,
       handler: (
         event: Extract<AgentEventHead & {
           readonly _tag: "BrainStarted";
+          /** Which attempt of this call, from 1. */
+          readonly attempt: number;
           readonly payload: unknown;
           readonly purpose: string;
           readonly turn: number;
+        }, { _tag: K }> | Extract<AgentEventHead & {
+          readonly _tag: "BrainFailed";
+          /** Which attempt of this call failed, from 1. */
+          readonly attempt: number;
+          readonly error: LlmErr<string>;
+          readonly purpose: string;
+          /** Whether another attempt of this call follows. */
+          readonly retrying: boolean;
+          readonly turn: number;
+        }, { _tag: K }> | Extract<AgentEventHead & {
+          readonly _tag: "CompactionSettled";
+          /** How many of the oldest turns the summary replaced. */
+          readonly folded: number;
+          /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+          readonly model?: string;
+          readonly summary: string;
+          /** The usage the provider reported for the summarize call. Absent → none reported. */
+          readonly usage?: TurnUsage;
         }, { _tag: K }> | Extract<AgentEventHead & {
           readonly _tag: "TurnSettled";
           /** Feedback issued for this empty turn, when the caller refused its finish. */

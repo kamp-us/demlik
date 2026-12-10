@@ -148,7 +148,7 @@ These are the ones to read first:
 ### `AGENT_EVENT_TYPES`
 
 ```ts
-const AGENT_EVENT_TYPES: readonly ["BrainStarted", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
+const AGENT_EVENT_TYPES: readonly ["BrainStarted", "BrainFailed", "CompactionSettled", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
 ```
 
 <a id="agentBootMsg"></a>
@@ -308,9 +308,31 @@ type AgentEndedStatus = Extract<AgentStatus, {
 type AgentEvent<R> =
   | AgentEventHead & {
     readonly _tag: "BrainStarted";
+    /** Which attempt of this call, from 1. */
+    readonly attempt: number;
     readonly payload: unknown;
     readonly purpose: string;
     readonly turn: number;
+  }
+  | AgentEventHead & {
+    readonly _tag: "BrainFailed";
+    /** Which attempt of this call failed, from 1. */
+    readonly attempt: number;
+    readonly error: LlmErr<string>;
+    readonly purpose: string;
+    /** Whether another attempt of this call follows. */
+    readonly retrying: boolean;
+    readonly turn: number;
+  }
+  | AgentEventHead & {
+    readonly _tag: "CompactionSettled";
+    /** How many of the oldest turns the summary replaced. */
+    readonly folded: number;
+    /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+    readonly model?: string;
+    readonly summary: string;
+    /** The usage the provider reported for the summarize call. Absent → none reported. */
+    readonly usage?: TurnUsage;
   }
   | AgentEventHead & {
     readonly _tag: "TurnSettled";
@@ -403,9 +425,24 @@ type AgentLifecycleNote =
   }
   | {
     readonly at: number;
+    readonly attempt: number;
     readonly kind: "brain_started";
     readonly purpose: string;
     readonly turn: number;
+  }
+  | {
+    readonly at: number;
+    readonly attempt: number;
+    readonly error: LlmErr<string>;
+    readonly kind: "brain_failed";
+    readonly purpose: string;
+    readonly retrying: boolean;
+    readonly turn: number;
+  }
+  | {
+    readonly at: number;
+    readonly folded: number;
+    readonly kind: "compaction_settled";
   }
   | {
     readonly at: number;
@@ -682,6 +719,8 @@ type AgentTimerMsg = deadline.Exceeded
 interface AgentTurn {
   /** Free-text narration the model produced this turn (folded into the conversation). */
   readonly content: string;
+  /** The model that answered, as the provider named it. Omit → not reported. */
+  readonly model?: string;
   /** Provider-opaque blocks to echo back verbatim next turn. tea never reads it. */
   readonly provider?: unknown;
   /** The tools the model asked us to run; empty = the run is done. */
@@ -761,8 +800,12 @@ type CompactionPurpose = "$compact"
 
 ```ts
 interface CompactionSummary {
+  /** The model that wrote the summary, as the provider named it. Omit → not reported. */
+  readonly model?: string;
   /** The model's summary of the folded-away (oldest) turns + their tool records. */
   readonly summary: string;
+  /** The token usage the provider reported for the summarize call. Omit → none reported. */
+  readonly usage?: TurnUsage;
 }
 ```
 

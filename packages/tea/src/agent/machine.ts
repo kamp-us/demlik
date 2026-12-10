@@ -9,11 +9,12 @@
 import type { Cmd } from "../index";
 import type { deadline } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
-import type { LlmFailMsg, LlmRunCmd, LlmSucceedMsg } from "./call";
-import type {
-  AgentCompactErrMsg,
-  AgentCompactOkMsg,
-  AgentCompactRunCmd,
+import type { LlmErr, LlmFailMsg, LlmRunCmd, LlmSucceedMsg } from "./call";
+import {
+  type AgentCompactErrMsg,
+  type AgentCompactOkMsg,
+  type AgentCompactRunCmd,
+  COMPACTION_PURPOSE,
 } from "./compaction";
 import { endedStatus } from "./status-table";
 import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
@@ -187,14 +188,22 @@ export type AgentMachineMsg =
  * on the durable Model, so a run killed and resumed from its `Store` reports
  * the same id on both sides of the kill (#331).
  *
- *   - `BrainStarted` — a brain call was issued for conversation turn `turn`,
- *     with the request's `purpose` and `payload`. Once per turn: a
- *     retry of the same turn is not a new start, a cold-wake `boot` that
- *     re-fires it is.
+ *   - `BrainStarted` — a model call attempt was issued for conversation turn
+ *     `turn`, with the request's `purpose` and `payload`: the brain call
+ *     (`act`) or the summarize call (`$compact`). Once per attempt — the
+ *     first, each retry, and a cold-wake `boot` that re-fires it. `attempt`
+ *     counts from 1 and starts over each turn.
+ *   - `BrainFailed` — that attempt failed with `error`. `retrying` says whether
+ *     another attempt follows; when it does not, a brain call's failure ends
+ *     the run (a `RunDone` follows) and a summarize call's is given up on, the
+ *     run going on without the fold.
  *   - `TurnSettled` — a brain turn settled (the model produced an `AgentTurn`).
  *     Carries the parsed `turn`, and — when the provider reported one — that
  *     call's `usage` beside it (#332), so a progress surface reads the context
  *     size without digging into the turn.
+ *   - `CompactionSettled` — a summary replaced the `folded` oldest turns. Carries
+ *     the `summary` text, and the `usage` and `model` the summarize call
+ *     reported, when it did.
  *   - `ToolStarted` — a tool call was issued: launched with its batch, a
  *     queued call backfilling a freed slot, or re-fired by `boot`.
  *   - `ToolSettled` — a tool call settled OK, with the `callId` and `result`.
@@ -208,7 +217,29 @@ export type AgentEvent<R> =
       readonly _tag: "BrainStarted";
       readonly turn: number;
       readonly purpose: string;
+      /** Which attempt of this call, from 1. */
+      readonly attempt: number;
       readonly payload: unknown;
+    })
+  | (AgentEventHead & {
+      readonly _tag: "BrainFailed";
+      readonly turn: number;
+      readonly purpose: string;
+      /** Which attempt of this call failed, from 1. */
+      readonly attempt: number;
+      readonly error: LlmErr<string>;
+      /** Whether another attempt of this call follows. */
+      readonly retrying: boolean;
+    })
+  | (AgentEventHead & {
+      readonly _tag: "CompactionSettled";
+      /** How many of the oldest turns the summary replaced. */
+      readonly folded: number;
+      readonly summary: string;
+      /** The usage the provider reported for the summarize call. Absent → none reported. */
+      readonly usage?: TurnUsage;
+      /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+      readonly model?: string;
     })
   | (AgentEventHead & {
       readonly _tag: "TurnSettled";
@@ -255,6 +286,8 @@ export interface AgentEventHead {
  */
 export const AGENT_EVENT_TYPES = [
   "BrainStarted",
+  "BrainFailed",
+  "CompactionSettled",
   "TurnSettled",
   "ToolStarted",
   "ToolSettled",
@@ -363,7 +396,7 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
         msg as AgentMachineMsg,
         runId,
         events,
-        fresh && outbox.some((note) => note.kind === "turn_settled"),
+        fresh ? outbox : [],
         nudge,
       );
     }
@@ -406,6 +439,7 @@ function projectNote<R>(
     case "nudge_recorded":
     case "turn_settled":
     case "tool_settled":
+    case "compaction_settled":
       return null;
     case "brain_started":
       return {
@@ -414,7 +448,19 @@ function projectNote<R>(
         at: note.at,
         turn: note.turn,
         purpose: note.purpose,
+        attempt: note.attempt,
         payload: inFlightPayload(state, note.purpose),
+      };
+    case "brain_failed":
+      return {
+        _tag: "BrainFailed",
+        runId,
+        at: note.at,
+        turn: note.turn,
+        purpose: note.purpose,
+        attempt: note.attempt,
+        error: note.error,
+        retrying: note.retrying,
       };
     case "tool_started":
       return {
@@ -443,15 +489,18 @@ function projectNote<R>(
   }
 }
 
-// The request `payload` of the brain call in flight under `key` (#354). A
+// The request `payload` of the model call in flight under `key` (#354). A
 // `brain_started` note carries no copy of it, because the call is already on
-// `state.resilience`: every verb that notes one ends its transition on the
+// `state.resilience` (or `state.compaction`, for the summarize call): every verb that notes one ends its transition on the
 // `attempt` that put it there, so the post-transition state the projector
 // reads holds it `running` (or `waiting_retry`, which keeps the same input).
 // The `null` arm is unreachable while that holds, and stays silent rather than
 // inventing a request if it ever stops holding.
 function inFlightPayload<R>(state: AgentState<R>, key: string): unknown {
-  const call = state.resilience.calls[key];
+  const call =
+    key === COMPACTION_PURPOSE
+      ? state.compaction.calls[key]
+      : state.resilience.calls[key];
   return call?.phase === "running" || call?.phase === "waiting_retry"
     ? call.input.payload
     : null;
@@ -464,27 +513,43 @@ function projectOwn<R>(
   msg: AgentMachineMsg,
   runId: string,
   events: AgentEvent<R>[],
-  turnWasFolded: boolean,
+  notes: readonly AgentLifecycleNote[],
   nudge?: string,
 ): void {
   switch (msg._tag) {
     case MsgType.ResilientOk:
       // The PRIVATE brain-call settle Msg → the public TurnSettled, when the
       // reducer folded it. Its `value.output` is the parsed `AgentTurn`.
-      if (turnWasFolded) {
+      if (notes.some((note) => note.kind === "turn_settled")) {
         events.push(turnSettled(msg.value.output, runId, msg.at, nudge));
       }
       break;
-    // start / boot / cancel / timer / the brain failure / the compaction settles
-    // carry no Msg-shaped event. What they start, fail or end is noted by the
-    // reducer and projected off `state.lifecycle`. (No `default`: the switch is
-    // exhaustive over the Msg discriminant, so a new Msg variant forces a
-    // decision here at compile time.) Compaction is an internal optimization,
-    // not a semantic lifecycle moment a UI folds, so its settles stay silent.
+    case MsgType.CompactOk: {
+      // The summary, when the reducer folded it: the note says how many turns
+      // it replaced, the Msg carries what the summarize call answered.
+      const settled = notes.find((note) => note.kind === "compaction_settled");
+      if (settled?.kind === "compaction_settled") {
+        const { summary, usage, model } = msg.result.output;
+        events.push({
+          _tag: "CompactionSettled",
+          runId,
+          at: settled.at,
+          folded: settled.folded,
+          summary,
+          ...(usage === undefined ? {} : { usage }),
+          ...(model === undefined ? {} : { model }),
+        });
+      }
+      break;
+    }
+    // start / boot / cancel / timer / the failures carry no Msg-shaped event.
+    // What they start, fail or end is noted by the reducer and projected off
+    // `state.lifecycle`. (No `default`: the switch is exhaustive over the Msg
+    // discriminant, so a new Msg variant forces a decision here at compile
+    // time.)
     case MsgType.AgentStart:
     case MsgType.AgentCancel:
     case MsgType.ResilientErr:
-    case MsgType.CompactOk:
     case MsgType.CompactErr:
     case "deadline_exceeded":
     case MsgType.AgentBoot:
