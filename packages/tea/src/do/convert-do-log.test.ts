@@ -3,6 +3,7 @@
  * a recording and a log of bare Msgs, each across a restart and past a
  * snapshot, moved into a `doJournal` log a new run boots from.
  */
+import { randomBytes } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
 import { createDelta } from "fossil-delta";
 import { describe, expect, it, vi } from "vitest";
@@ -624,6 +625,45 @@ describe("convertDoLog — a long recording whose every step differs under today
 });
 
 describe("convertDoLog — a log of bare Msgs", () => {
+  it.each([
+    { count: 1, interrupted: false },
+    { count: 4, interrupted: true },
+  ])("keeps all source cells when Msg $count is unreadable (interrupted: $interrupted)", async ({
+    count,
+    interrupted,
+  }) => {
+    const cells: [string, string][] = [
+      ["@@es/meta", JSON.stringify({ lastSeq: count })],
+      ["@@es/snapshot", JSON.stringify({ seq: count, state: fresh })],
+      ...msgsFor(count, 0).map((msg, at): [string, string] => [
+        `@@es/evt/${String(at + 1).padStart(16, "0")}`,
+        JSON.stringify(at === count - 1 ? { type: "inc", by: 1 } : msg),
+      ]),
+    ];
+    const { storage, backing } = objectWith(cells);
+
+    if (interrupted) {
+      const write = storage.transactionSync;
+      const transaction = vi.spyOn(storage, "transactionSync");
+      transaction.mockImplementationOnce(write).mockImplementationOnce(() => {
+        throw new Error("the object was evicted");
+      });
+      await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+        "evicted",
+      );
+      transaction.mockRestore();
+      expect([...backing]).toEqual(cells);
+    }
+
+    for (const attempt of [1, 2]) {
+      const result = await convertDoLog(storage, counter, options);
+      expect({ result, cells: [...backing] }, `attempt ${attempt}`).toEqual({
+        result: { _tag: "refused", seq: count, reason: "event" },
+        cells,
+      });
+    }
+  });
+
   it("folds the Msgs again and moves every step", async () => {
     const msgs = [...msgsFor(20, 0), ...msgsFor(5, 20)];
     const { storage } = objectWith(golden.liveMessages as [string, string][]);
@@ -638,6 +678,145 @@ describe("convertDoLog — a log of bare Msgs", () => {
     const { state, handled } = await bootNew(storage);
     expect(state).toEqual(foldMsgs(counter, fresh, msgs));
     expect(handled).not.toHaveBeenCalled();
+  });
+});
+
+describe("convertDoLog — source and destination boundaries", () => {
+  it.each([
+    { count: 0, anchorSeq: 10 },
+    { count: 3, anchorSeq: 10 },
+    { count: 3, anchorSeq: 12 },
+  ])("keeps a moved bare snapshot at $anchorSeq with $count retained messages", async ({
+    count,
+    anchorSeq,
+  }) => {
+    const anchor = { ...fresh, count: 42 };
+    const cells: [string, string][] = [
+      ["@@es/meta", JSON.stringify({ lastSeq: 10 + count })],
+      ["@@es/snapshot", JSON.stringify({ seq: anchorSeq, state: anchor })],
+      ...Array.from({ length: count }, (_, i): [string, string] => [
+        `@@es/evt/${String(11 + i).padStart(16, "0")}`,
+        JSON.stringify({ _tag: "inc", by: 1 }),
+      ]),
+    ];
+    const { storage, backing } = objectWith(cells);
+    expect(await convertDoLog(storage, counter, options)).toEqual({
+      _tag: "converted",
+      steps: count,
+    });
+    expect((await bootNew(storage)).state.count).toBe(
+      42 + (10 + count - anchorSeq),
+    );
+    expect(
+      (await openNew(storage).readLog()).records.filter(
+        ({ record }) => record._tag === "message",
+      ),
+    ).toHaveLength(count);
+    expect(backing.size).toBe(0);
+  });
+
+  it.each([
+    false,
+    true,
+  ])("preserves both runs when the destination is occupied (dispatched: %s)", async (dispatched) => {
+    const cells = golden.liveMessages as [string, string][];
+    const { storage, backing } = objectWith(cells);
+    const store = openNew(storage);
+    const runtime = await run(counter, {
+      store,
+      onError: (error) => {
+        throw error;
+      },
+      interpret: { hello: async () => {}, notify: async () => {} },
+    }).ready;
+    if (dispatched) await runtime.dispatch({ _tag: "inc", by: 1 });
+    await runtime.stop();
+    const before = await store.readLog();
+
+    expect(await convertDoLog(storage, counter, options)).toMatchObject({
+      _tag: "refused",
+      seq: null,
+    });
+    expect([...backing]).toEqual(cells);
+    expect(await store.readLog()).toEqual(before);
+  });
+
+  it("keeps recorded State and messages in the schemas' input shapes", async () => {
+    const { storage } = objectWith(golden.liveRecording as [string, string][]);
+    const schemas = {
+      ...options,
+      state: model.transform((s) => ({ ...s, count: s.count + 100 })),
+      message: message
+        .refine((msg) => msg._tag === "reset" || msg.by < 100)
+        .transform(
+          (msg): Msg =>
+            msg._tag === "inc" ? { ...msg, by: msg.by + 100 } : msg,
+        ),
+    };
+
+    expect(await convertDoLog(storage, counter, schemas)).toEqual({
+      _tag: "converted",
+      steps: 49,
+    });
+    const store = eventSourcedStore(doJournal(storage), schemas);
+    const log = await store.readLog();
+    expect(log.records[0]?.record).toMatchObject({
+      _tag: "birth",
+      state: { count: 100 },
+    });
+    expect(log.records[1]?.record).toMatchObject({
+      _tag: "message",
+      msg: { _tag: "inc", by: 100 },
+    });
+    expect((await logState(counter, store))?.count).toBe(330);
+  });
+
+  it("fetches the parts of one large recording frame at a time", async () => {
+    const large = {
+      ...counter,
+      init: (): ReturnType<typeof counter.init> => [
+        {
+          ...fresh,
+          items: [...fresh.items, randomBytes(850_000).toString("base64")],
+        },
+        [],
+      ],
+    };
+    const cells = oldRecording(
+      large,
+      [{ _tag: "reset" }, { _tag: "reset" }],
+      null,
+    );
+    const multipart = cells.flatMap(([key, value]): [string, string][] => {
+      if (!key.startsWith("@@es/evt/")) return [[key, value]];
+      expect(value.length).toBeGreaterThan(1_000_000);
+      return [
+        [
+          key,
+          `@@es/cell:1:${JSON.stringify({ parts: 2, bytes: value.length })}`,
+        ],
+        [`@@es/part/${key}/000000`, value.slice(0, 900_000)],
+        [`@@es/part/${key}/000001`, value.slice(900_000)],
+      ];
+    });
+    const { storage } = objectWith(multipart);
+    const get = vi.spyOn(storage, "get");
+    const list = vi.spyOn(storage, "list");
+    expect(await convertDoLog(storage, large, options)).toEqual({
+      _tag: "converted",
+      steps: 2,
+    });
+    const partReads = get.mock.calls
+      .map(([keys]) => keys)
+      .filter(Array.isArray)
+      .filter((keys) => keys.some((key) => key.startsWith("@@es/part/")));
+    expect(partReads.length).toBeGreaterThanOrEqual(3);
+    expect(partReads.every((keys) => keys.length === 2)).toBe(true);
+    expect(
+      list.mock.calls
+        .filter(([query]) => query?.prefix === "@@es/evt/" && !query.reverse)
+        .every(([query]) => query?.limit === 1),
+    ).toBe(true);
   });
 });
 
