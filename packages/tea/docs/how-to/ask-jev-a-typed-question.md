@@ -499,8 +499,16 @@ no timer, clock or retry of its own — its knob is in
 If your store keeps only the State (`memoryStore`, `fileStore`, `doStore`), a
 restart loads batches that were in flight with nothing left to answer them.
 Call `classify.boot(loaded.classify)` from `init` on a loaded State, and the
-batches are asked again. A store with a log (`eventSourcedStore`) re-hands
-those calls itself, and never calls `init` on a wake.
+batches are asked again up to the current concurrency cap. Excess in-flight
+batches go back to the front of the pending queue in their original order.
+A store with a log (`eventSourcedStore`) re-hands those calls itself and never
+calls `init` on a wake.
+
+A partial window keeps its deadline through a restart. The built-in timer
+from `classify.subEntries` waits only for the remaining time and fires
+immediately if the window is overdue. If you supply a namespace to
+`classify.subEntries(select, id)` or `classify.subs(state, id)`, pass that same
+namespace as the third argument to `classify.onWindow(state, msg, id)`.
 
 ## Related
 

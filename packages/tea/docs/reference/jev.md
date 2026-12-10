@@ -254,15 +254,14 @@ function createClassifyBatch<I, C extends string>(
   }>;
   /**
    * Resume a State loaded from a store that holds only the State: ask again for
-   * every batch in `running`, and launch whatever waits for a slot that is free.
+   * saved work up to the current concurrency cap.
    * PURE.
    *
    * A loaded State's `running` batches have no Cmd behind them: it died with the
    * process, and no settle will come to free the slot. Each batch is asked under
    * the launch number it already has, so its answer is taken as the first one
-   * would have been, and the State itself does not change for it. A batch that
-   * was waiting for a slot launches as it would after a settle, which matters
-   * when the restart runs with more `concurrency` than the last process had.
+   * would have been. Excess running batches go back to the front of the queue
+   * in their original order. Free slots take previously pending batches.
    *
    * Call it from `init` on a loaded State. A store with a log re-issues what it
    * owes on its own and never calls `init` on a wake, so there it is not called,
@@ -279,7 +278,10 @@ function createClassifyBatch<I, C extends string>(
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
   /** The starting slice: an empty window, nothing in flight, nothing answered. */
   init: () => State;
-  /** Your handler's outcome with no network — the configured `fallback`. */
+  /**
+   * Your handler's outcome with no network, from the configured `fallback`.
+   * Answers for unrequested keys cause a `malformed_body` error.
+   */
   offline: (
     request: JevRequest<Readonly<Record<string, ItemQuestion<C>>>>,
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
@@ -297,9 +299,9 @@ function createClassifyBatch<I, C extends string>(
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
-   * standing failure mark, and the freed slot is backfilled — so the returned
-   * Cmds are the next batches' asks.
+   * Answers for the matched batch are kept until `msg.at + ttlMs` and clear
+   * their keys' failure marks. Foreign keys are ignored. The freed slot is
+   * backfilled, so the returned Cmds are the next batches' asks.
    *
    * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or
@@ -324,7 +326,8 @@ function createClassifyBatch<I, C extends string>(
   onEvict: (state: State, at: number) => readonly [State, Cmds];
   /**
    * A window's timer fired: flush whatever is buffered, if the open window is
-   * the one the timer was armed for. PURE.
+   * the one the timer was armed for. Pass the same namespace used by
+   * `subs` or `subEntries` when it differs from the default. PURE.
    *
    * `fired` is the Msg the timer sent, whose `id` names its window. A timer that
    * names another window changes nothing: it is the timer of a window that
@@ -332,7 +335,11 @@ function createClassifyBatch<I, C extends string>(
    * and flushing now would send the next window's items before their own timer
    * ran out. A timer whose `id` names no window changes nothing either.
    */
-  onWindow: (state: State, fired: { readonly id: string }) => readonly [State, Cmds];
+  onWindow: (
+    state: State,
+    fired: { readonly id: string },
+    id?: string,
+  ) => readonly [State, Cmds];
   /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /**

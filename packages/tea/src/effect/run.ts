@@ -20,6 +20,7 @@
 
 import {
   Cause,
+  Clock,
   Context,
   Effect,
   Exit,
@@ -28,6 +29,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { timerDeadline } from "../internal/engine/builtin-runners";
 import {
   builtinExtensions,
   refuseFencedRunWithoutSink,
@@ -243,9 +245,17 @@ export type EffectRunOptions<
 
 // === Built-in runners ===
 
-/** `timer`: emit `deps.msg` once, `deps.ms` after the Sub starts. */
+/** Emit the timer message once, after its deadline or relative delay. */
 function timer<M>(sub: TimerSub<M>): Stream.Stream<M> {
-  return Stream.fromEffect(Effect.as(Effect.sleep(sub.deps.ms), sub.deps.msg));
+  const { ms, msg } = sub.deps;
+  const deadlineAtMs = timerDeadline(sub.deps);
+  const delay =
+    deadlineAtMs === undefined
+      ? Effect.succeed(ms)
+      : Effect.map(Clock.currentTimeMillis, (now) =>
+          Math.max(0, deadlineAtMs - now),
+        );
+  return Stream.fromEffect(Effect.as(Effect.flatMap(delay, Effect.sleep), msg));
 }
 
 /** The Effect engine's built-in runners, keyed by the Sub type each runs. */

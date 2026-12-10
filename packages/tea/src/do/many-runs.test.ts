@@ -12,7 +12,7 @@
  *   - every copy of a post is answered with the same next step, or the same
  *     terminal output;
  *   - a run's results land in order, and a late copy of an old post, after the
- *     run is done, resumes nothing and still answers the terminal output;
+ *     run is done, resumes nothing and replays its original response;
  *   - a callId two runs share is settled in each.
  */
 
@@ -141,12 +141,15 @@ describe("stepHost — twelve runs of six steps, every post repeated", () => {
     }
   });
 
-  it("a late copy of an old post resumes nothing and still answers the terminal output", async () => {
+  it("replays late copies after completion and serves the terminal output to a fresh poll", async () => {
     const t = rig();
+    const original: Outcome[] = [];
     for (let step = 0; step < STEPS; step++) {
-      await t.host.handle(
-        t.request("r", { callId: `c${step}`, result: `r:c${step}` }),
-        step,
+      original.push(
+        await t.host.handle(
+          t.request("r", { callId: `c${step}`, result: `r:c${step}` }),
+          step,
+        ),
       );
     }
     const resumed = [...t.resumes.entries()];
@@ -158,8 +161,9 @@ describe("stepHost — twelve runs of six steps, every post repeated", () => {
         t.request("r", { callId: `c${step}`, result: `r:c${step}` }),
         100 + step,
       );
-      expect(answerOf(late)).toBe(done);
+      expect(late).toEqual(original[step]);
     }
+    expect(answerOf(await t.host.handle(t.request("r", null), 200))).toBe(done);
     expect([...t.resumes.entries()]).toEqual(resumed);
     expect(t.runOf("r").collected).toHaveLength(STEPS);
   });

@@ -221,6 +221,15 @@ describe("stepHost — wake → resume → hibernate", () => {
     expect(durable.cursor).toBe(1);
     expect(durable.settleCount).toBe(1);
     expect(b.body.step).toEqual(nextAfterFirst);
+
+    const c = await settledHost.handle(
+      { token, runId, posted: { callId: nextAfterFirst.callId, result: "Y" } },
+      12,
+    );
+    expect(c).not.toEqual(a);
+    expect(durable.cursor).toBe(2);
+    expect(await settledHost.handle({ token, runId, posted }, 13)).toEqual(a);
+    expect(durable.settleCount).toBe(2);
   });
 });
 

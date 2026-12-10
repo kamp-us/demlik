@@ -415,6 +415,7 @@ describe("eviction is a Msg", () => {
         "timer",
         {
           ms: 500,
+          deadlineAtMs: 1_500,
           msg: {
             _tag: "deadline_exceeded",
             id: "jev-classify-batch:window:1",
@@ -859,7 +860,7 @@ describe("the slice is plain data", () => {
 // and is not in flight, and it has to say so rather than read as never seen.
 // ---------------------------------------------------------------------------
 
-describe("a fallback that answers only some of a batch", () => {
+describe("batch fallback answer keys", () => {
   /** A classifier whose fallback answers the keys `answers` names, and no more. */
   function withFallback(
     answers: (keys: readonly string[]) => readonly string[],
@@ -891,6 +892,78 @@ describe("a fallback that answers only some of a batch", () => {
     if (outcome._tag !== "Ok") throw new Error("the fallback refused");
     return { _tag: MsgType.ResilientOk, cmd, value: outcome.value, at };
   }
+
+  it("keeps a live batch pending when another settle carries its key", () => {
+    const k = withFallback((keys) => [...keys, "m6", "unrequested"]);
+    const [state, cmds] = addAll(k, k.init(), txns(18), 0);
+    expect(cmds).toHaveLength(2);
+    const first = only(cmds.slice(0, 1));
+    const second = only(cmds.slice(1));
+    const reply = okFor(first, 10);
+    const polluted = {
+      ...reply,
+      value: {
+        ...reply.value,
+        answers: {
+          ...reply.value.answers,
+          m6: answerOf("groceries"),
+          m12: answerOf("groceries"),
+          unrequested: answerOf("groceries"),
+        },
+        source: "fallback" as const,
+      },
+    };
+
+    const [settled, backfill] = k.onBatchOk(state, polluted);
+
+    expect(k.answerFor(settled, "m6", 10)).toEqual({ status: "pending" });
+    expect(Object.keys(settled.answers)).toEqual(
+      Object.keys(first.input.questions),
+    );
+    expect(k.answerFor(settled, "unrequested", 10)).toEqual({
+      status: "absent",
+    });
+    expect(k.onBatchOk(settled, polluted)).toEqual([settled, []]);
+    expect(backfill).toHaveLength(1);
+
+    const [resumed, resumedCmds] = k.boot(structuredClone(settled));
+    expect(resumedCmds).toContainEqual(second);
+    const [failed] = k.onBatchErr(resumed, errFor(second, 20));
+    expect(k.answerFor(failed, "m6", 20)).toEqual({
+      status: "failed",
+      error: { _tag: "http_terminal", status: 401 },
+    });
+  });
+
+  it("reports unrequested keys through the fallback error outcome", () => {
+    const k = withFallback((keys) => [...keys, "m6", "unrequested"]);
+    const [state, cmds] = addAll(k, k.init(), txns(12), 0);
+    const first = only(cmds.slice(0, 1));
+    const outcome = k.offline(first.input);
+
+    expect(outcome).toEqual({
+      _tag: "Err",
+      error: {
+        _tag: "port_rejected",
+        jev: {
+          _tag: "malformed_body",
+          reason:
+            'Fallback returned answers for unrequested keys: ["m6","unrequested"]',
+        },
+      },
+    });
+    if (outcome._tag !== "Err") throw new Error("the fallback was accepted");
+    const [settled] = k.onBatchErr(state, {
+      ...errFor(first, 10),
+      error: outcome.error,
+    });
+    expect(k.answerFor(settled, "m0", 10)).toEqual({
+      status: "failed",
+      error: outcome.error.jev,
+    });
+    expect(k.answerFor(settled, "m6", 10)).toEqual({ status: "pending" });
+    expect(settled.answers).toEqual({});
+  });
 
   it("marks each key it left out failed, names it, and keeps the keys it answered", () => {
     const k = withFallback((keys) => keys.slice(0, 4));
@@ -961,4 +1034,57 @@ describe("a fallback that answers only some of a batch", () => {
     expect(state.running).toEqual([]);
     expect(state.pending).toEqual([]);
   });
+});
+
+it("accepts a numbered window timer only in its own namespace", () => {
+  const k = knob({ maxItems: 3 });
+  const [left] = k.add(k.init(), only(txns(1, "left")), 0);
+  const [right] = k.add(k.init(), only(txns(1, "right")), 50);
+  const timer = only(k.subs(left, "left"));
+  const fired = { id: timer.id };
+  expect(k.onWindow(right, fired)).toEqual([right, []]);
+  expect(k.onWindow(right, fired, "right")).toEqual([right, []]);
+  expect(k.onWindow(left, fired, "left")[1]).toHaveLength(1);
+});
+
+it("classifies prototype-named keys through restore, failure, and retry", () => {
+  const keys = ["constructor", "toString", "__proto__"];
+  const items = keys.map((merchant) => ({ merchant, cents: 1 }));
+  const k = knob({ maxItems: items.length });
+  const initial = structuredClone(k.init());
+  for (const key of keys) {
+    expect(k.answerFor(initial, key, 0)).toEqual({ status: "absent" });
+  }
+  const [running, first] = addAll(k, initial, items, 0);
+  expect(Object.keys(only(first).input.questions)).toEqual(keys);
+  const [failed] = k.onBatchErr(running, errFor(only(first), 1));
+  for (const key of keys) {
+    expect(k.answerFor(failed, key, 1).status).toBe("failed");
+  }
+  const [retrying, second] = addAll(k, failed, items, 2);
+  const cmd = only(second);
+  const outcome = k.decode(cmd.input, {
+    status: 200,
+    body: {
+      answers: Object.fromEntries(keys.map((key) => [key, answerOf("dining")])),
+      model: "jev-latest",
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  });
+  expect(outcome._tag).toBe("Ok");
+  if (outcome._tag !== "Ok") throw new Error("expected a decoded answer");
+  const [settled] = k.onBatchOk(retrying, {
+    _tag: MsgType.ResilientOk,
+    cmd,
+    value: outcome.value,
+    at: 3,
+  });
+  const restored = structuredClone(settled);
+  for (const key of keys) {
+    expect(k.answerFor(restored, key, 3)).toEqual({
+      status: "answered",
+      answer: answerOf("dining"),
+    });
+    expect(k.answerFor(restored, key, 60_003)).toEqual({ status: "absent" });
+  }
 });
