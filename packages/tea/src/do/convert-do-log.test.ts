@@ -385,6 +385,126 @@ describe("convertDoLog — a recording across a restart", () => {
   });
 });
 
+describe("convertDoLog — the recording's provenance and the caller's", () => {
+  const msgs = msgsFor(12, 0);
+  const birthOf = async (storage: DurableObjectStorage) =>
+    (await openNew(storage).readLog()).records[0]?.record;
+
+  it("keeps the provenance option for a recording that kept none", async () => {
+    const { storage } = objectWith(oldRecording(counter, msgs, undefined));
+
+    await convertDoLog(storage, counter, {
+      ...options,
+      provenance: { run: "from-the-caller" },
+    });
+
+    expect(await birthOf(storage)).toMatchObject({
+      _tag: "birth",
+      provenance: { run: "from-the-caller" },
+    });
+  });
+
+  it("keeps the recording's own provenance over the option", async () => {
+    const { storage } = objectWith(
+      oldRecording(counter, msgs, { run: "recorded" }),
+    );
+
+    await convertDoLog(storage, counter, {
+      ...options,
+      provenance: { run: "from-the-caller" },
+    });
+
+    expect(await birthOf(storage)).toMatchObject({
+      _tag: "birth",
+      provenance: { run: "recorded" },
+    });
+  });
+});
+
+describe("convertDoLog — a conversion that stopped while it deleted the old cells", () => {
+  const msgs = [...msgsFor(40, 0), ...msgsFor(9, 40)];
+
+  /** An object whose `delete` runs its first `allow` calls whole, then deletes only `keep` keys of the next and stops. */
+  const stoppingDelete = (
+    storage: DurableObjectStorage,
+    allow: number,
+    keep: number,
+  ) => {
+    const remove = storage.delete.bind(storage) as (
+      keys: string | string[],
+    ) => Promise<unknown>;
+    const restore = storage.delete;
+    let calls = 0;
+    (storage as { delete: unknown }).delete = async (
+      keys: string | string[],
+    ) => {
+      calls += 1;
+      if (calls <= allow) return remove(keys);
+      if (Array.isArray(keys)) await remove(keys.slice(0, keep));
+      throw new Error("the object was evicted");
+    };
+    return () => {
+      (storage as { delete: unknown }).delete = restore;
+    };
+  };
+
+  const finish = async (
+    storage: DurableObjectStorage,
+    backing: Map<string, string>,
+  ) => {
+    expect(await convertDoLog(storage, counter, options)).toEqual({
+      _tag: "converted",
+      steps: 49,
+    });
+    expect([...backing.keys()].filter((k) => k.startsWith("@@es/"))).toEqual(
+      [],
+    );
+    expect(await convertDoLog(storage, counter, options)).toEqual({
+      _tag: "none",
+    });
+    const { state, handled } = await bootNew(storage);
+    expect(state).toEqual(foldMsgs(counter, fresh, msgs));
+    expect(handled).not.toHaveBeenCalled();
+    const log = await openNew(storage).readLog();
+    expect(logUpdates(counter, log).map((u) => u.event)).toEqual(msgs);
+  };
+
+  it("answers every step it moved, not the old cells that were left, when every event cell is gone", async () => {
+    const { storage, backing } = objectWith(
+      golden.liveRecording as [string, string][],
+    );
+    // The events go in the first call; the next one, for the snapshot, stops.
+    const restore = stoppingDelete(storage, 1, 0);
+    await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+      "evicted",
+    );
+    restore();
+    expect(backing.has("@@es/meta")).toBe(true);
+    expect([...backing.keys()].some((k) => k.startsWith("@@es/evt/"))).toBe(
+      false,
+    );
+
+    await finish(storage, backing);
+  });
+
+  it("answers every step it moved when only some of the event cells are gone", async () => {
+    const { storage, backing } = objectWith(
+      golden.liveRecording as [string, string][],
+    );
+    // The first call deletes 20 of the event cells and stops.
+    const restore = stoppingDelete(storage, 0, 20);
+    await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+      "evicted",
+    );
+    restore();
+    const left = [...backing.keys()].filter((k) => k.startsWith("@@es/evt/"));
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.length).toBeLessThan(51);
+
+    await finish(storage, backing);
+  });
+});
+
 describe("convertDoLog — a long recording whose every step differs under today's code", () => {
   // 430 steps over a State of about 27 KB. Since the recording was written,
   // `inc` adds one more, so today's `update` never gives a State the old store
