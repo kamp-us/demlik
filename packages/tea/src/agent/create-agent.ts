@@ -134,7 +134,12 @@ import {
 } from "./machine";
 import { type AgentModel, brainHandler, compactHandler } from "./model";
 import { createMonitoredRun } from "./run";
-import { isMidRun, isSettled, requireAwaiting } from "./status-table";
+import {
+  isAwaitingRetry,
+  isMidRun,
+  isSettled,
+  requireAwaiting,
+} from "./status-table";
 import type {
   AnyToolDef,
   ToolCmd,
@@ -176,6 +181,8 @@ import {
  *     agent, exactly like the brain call's `payloadOf`.
  */
 export interface CompactionPolicy<R> {
+  /** Consecutive failed summarize attempts allowed in one run. Default 3. */
+  readonly maxConsecutiveFailures?: number;
   /** PURE trigger: how many OLDEST turns to fold (`0` = skip). No clock/RNG. */
   readonly planCompaction: (conversation: Conversation<R>) => number;
   /** Build the summarize call's prompt payload from the turns being folded. Omit → `null`. */
@@ -538,6 +545,15 @@ export function createAgent<T extends AnyToolDef, D = never>(
   /** The per-tool effect Cmd the router emits. */
   type TC = ToolCmd<T>;
   const concurrency = config.toolConcurrency ?? 1;
+  const maxCompactionFailures = config.compaction?.maxConsecutiveFailures ?? 3;
+  if (
+    !Number.isSafeInteger(maxCompactionFailures) ||
+    maxCompactionFailures < 1
+  ) {
+    throw new RangeError(
+      "compaction.maxConsecutiveFailures must be a positive integer",
+    );
+  }
 
   const run = createMonitoredRun({
     ...(config.deadlineMs !== undefined
@@ -551,6 +567,12 @@ export function createAgent<T extends AnyToolDef, D = never>(
   const invokeBrain = brainHandler(config.model);
 
   type State = AgentStateOf<R, D>;
+
+  function resetCompactionFailures(s: State): State {
+    return s.compactionFailures === undefined
+      ? s
+      : { ...s, compactionFailures: { consecutive: 0, disabled: false } };
+  }
 
   /** The starting slice — every brick's `init`, no conversation yet. */
   function init(): State {
@@ -836,7 +858,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     const [runSlice] = run.start(s.run, runId, at);
     const conversation = freshConversation<R>();
     const withRun: State = {
-      ...s,
+      ...resetCompactionFailures(s),
       run: runSlice,
       conversation,
       // A new run has cost nothing yet (#332).
@@ -899,7 +921,8 @@ export function createAgent<T extends AnyToolDef, D = never>(
     if (result.toolCalls.length === 0) {
       const answered: State = { ...counted, conversation: withTurn };
       const text = config.continueWhen?.(answered) ?? null;
-      if (text === null) return finish(answered, kept, at);
+      if (text === null)
+        return atTurnBoundary(answered, at, () => finish(answered, kept, at));
       const nudge = { turn: withTurn.turns.length - 1, text };
       return nextTurn(
         stepDomain(noted(answered, { kind: "nudge_recorded", text, at }), {
@@ -1062,14 +1085,14 @@ export function createAgent<T extends AnyToolDef, D = never>(
         awaiting: { kind: "llm" },
       },
     };
-    const stopped = stopConditions(turned, at);
-    if (stopped !== null) return stopped;
-    const drained: State = { ...turned, tools: emptyLedger() };
-    const compacting = maybeCompact(drained, at);
-    if (compacting !== null) return compacting;
-    const [runSlice] = run.progress(drained.run, at);
-    const [fired, llmCmds] = fireBrainCall({ ...drained, run: runSlice }, at);
-    return [fired, [...launchCmds, ...llmCmds]];
+    return atTurnBoundary(turned, at, () => {
+      const drained: State = { ...turned, tools: emptyLedger() };
+      const compacting = maybeCompact(drained, at);
+      if (compacting !== null) return compacting;
+      const [runSlice] = run.progress(drained.run, at);
+      const [fired, llmCmds] = fireBrainCall({ ...drained, run: runSlice }, at);
+      return [fired, [...launchCmds, ...llmCmds]];
+    });
   }
 
   /**
@@ -1098,7 +1121,8 @@ export function createAgent<T extends AnyToolDef, D = never>(
   ): readonly [State, readonly AgentCmd<TC>[]] | null {
     const policy = config.compaction;
     const conv = s.conversation;
-    if (policy === undefined || conv === null) return null;
+    if (policy === undefined || conv === null || s.compactionFailures?.disabled)
+      return null;
     const requested = policy.planCompaction(conv);
     // Nothing to gain: a fold of 0 or 1 turns cannot shrink the transcript
     // (`turns[0..N]` → one summary turn only shrinks when N >= 2).
@@ -1125,10 +1149,8 @@ export function createAgent<T extends AnyToolDef, D = never>(
 
   /**
    * The turn boundary's three stop conditions, consulted in declaration order
-   * on the state a drained batch just folded. Returns the terminal result when
-   * one trips, or `null` for "the loop goes on" — so the caller reads one
-   * branch rather than three, and a fourth guard lands here rather than in the
-   * middle of the drain.
+   * before accepting an answer, advancing the loop, or resuming it after
+   * compaction. The continuation runs only once every guard has passed.
    *
    *   - `maxTurns`      → `failure { turn_limit }`. The count the loop keeps.
    *   - `maxElapsedMs`  → `failure { elapsed_limit }`. `at - run.startedAt`,
@@ -1141,10 +1163,11 @@ export function createAgent<T extends AnyToolDef, D = never>(
    *
    * PURE — `at` is the only clock, and `stopWhen` is required pure by contract.
    */
-  function stopConditions(
+  function atTurnBoundary(
     s: State,
     at: number,
-  ): readonly [State, readonly AgentCmd<TC>[]] | null {
+    proceed: () => readonly [State, readonly AgentCmd<TC>[]],
+  ): readonly [State, readonly AgentCmd<TC>[]] {
     const turnCount = s.conversation?.turnCount ?? 0;
     if (config.maxTurns !== undefined && turnCount >= config.maxTurns) {
       return [{ ...s, failure: { reason: "turn_limit", at } }, []];
@@ -1156,7 +1179,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       return [{ ...s, failure: { reason: "elapsed_limit", at } }, []];
     }
     if (config.stopWhen?.(s) === true) return cancel(s, at);
-    return null;
+    return proceed();
   }
 
   // === Verb: succeed / fail (brain-call resilient settles) =================
@@ -1293,7 +1316,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     //    the fold clears that until the next brain turn reports one.
     const spent = msg.result.output.usage;
     const settledRetry: State = {
-      ...s,
+      ...resetCompactionFailures(s),
       compaction: settleOk(s.compaction, key, msg.result),
       usage: spent === undefined ? s.usage : addUsage(s.usage, spent),
     };
@@ -1316,23 +1339,13 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // The summary was a model call the run paid for, and the turn boundary's
     // stops were read before it: read them again, so a budget the summary
     // took the run past stops it here rather than after one more brain call.
-    const stopped = stopConditions(folded, at);
-    if (stopped !== null) return stopped;
-    // Resume the loop: fire the next brain call on the shrunk transcript.
-    return fireBrainCall(folded, at);
+    return atTurnBoundary(folded, at, () => fireBrainCall(folded, at));
   }
 
   /**
-   * Record a compaction FAILURE (#85). Back off via the compaction slice's
-   * retry (re-arming the `$compact` retry timer), or — when retry is
-   * exhausted / absent — PROCEED WITHOUT COMPACTING: flip `awaiting` back to
-   * `llm` and fire the brain call on the (un-compacted) transcript. Compaction is
-   * an OPTIMIZATION, not correctness: a failed summarize must not wedge or fail
-   * the whole run (errors are data). This is the chosen option of design B1's
-   * `compact_err` fork — it is strictly weaker than failing the run, and the
-   * brain call's OWN retry / the deadline watchdog still bound the
-   * un-compacted continuation. A consumer that wants compaction failure to be
-   * terminal can detect it on the `compaction` slice's `failed` phase. PURE.
+   * Back off after a failed summarize attempt while both the retry policy and
+   * the run's failure streak allow it. When compaction ends without a summary,
+   * the agent keeps the transcript and returns to the turn boundary. PURE.
    */
   function compactErr(
     s: State,
@@ -1347,16 +1360,18 @@ export function createAgent<T extends AnyToolDef, D = never>(
     if (conv === null || s.compaction.calls[key]?.phase !== "running") {
       return [s, []];
     }
+    const consecutive = (s.compactionFailures?.consecutive ?? 0) + 1;
+    const disabled = consecutive >= maxCompactionFailures;
     const compaction = settleErr(
       s.compaction,
       key,
       msg.error,
       msg.at,
-      config.retry,
+      disabled ? undefined : config.retry,
       seedOf(s),
     );
     const settledRetry: State = noted(
-      { ...s, compaction },
+      { ...s, compaction, compactionFailures: { consecutive, disabled } },
       attemptFailed(s, key, s.compaction, compaction, msg.error, at),
     );
 
@@ -1371,19 +1386,19 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // The summarize call has ended, so its backoff counter ends with it, as a
     // success's does: the next compaction is a new call, starting at attempt 1
     // with its whole retry budget.
-    const resumedConv: Conversation<R> = { ...conv, awaiting: { kind: "llm" } };
-    const [fired, llmCmds] = fireBrainCall(
-      {
-        ...settledRetry,
-        compaction: {
-          ...compaction,
-          retry: without(compaction.retry, key),
-        },
-        conversation: resumedConv,
-      },
-      at,
-    );
-    return [fired, llmCmds];
+    const resumed: State = {
+      ...settledRetry,
+      compaction: { ...compaction, retry: without(compaction.retry, key) },
+      conversation: { ...conv, awaiting: { kind: "llm" } },
+    };
+    const next = disabled
+      ? noted(resumed, {
+          kind: "compaction_disabled",
+          consecutiveFailures: consecutive,
+          at,
+        })
+      : resumed;
+    return atTurnBoundary(next, at, () => fireBrainCall(next, at));
   }
 
   // === Verb: onTimer =======================================================
@@ -1872,7 +1887,12 @@ export function createAgent<T extends AnyToolDef, D = never>(
       transition(s, at, (e) => compactErr(e, key, msg, at)),
     onTimer: (s: State, msg: AgentTimerMsg) =>
       transition(s, msg.atMs, (e) => onTimer(e, msg)),
-    boot: (s: State, at: number) => transition(s, at, (e) => boot(e, at)),
+    boot: (s: State, at: number): Entered => {
+      // Restored subscriptions already use the saved retryAtMs. Leave the wait
+      // (and its watchdog) intact on both cold wake and duplicate boot.
+      if (isAwaitingRetry(s)) return [s, []];
+      return transition(s, at, (e) => boot(e, at));
+    },
   };
 
   return {

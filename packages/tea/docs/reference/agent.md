@@ -148,7 +148,7 @@ These are the ones to read first:
 ### `AGENT_EVENT_TYPES`
 
 ```ts
-const AGENT_EVENT_TYPES: readonly ["BrainStarted", "BrainFailed", "CompactionSettled", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
+const AGENT_EVENT_TYPES: readonly ["BrainStarted", "BrainFailed", "CompactionSettled", "CompactionDisabled", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
 ```
 
 <a id="agentBootMsg"></a>
@@ -335,6 +335,11 @@ type AgentEvent<R> =
     readonly usage?: TurnUsage;
   }
   | AgentEventHead & {
+    /** Compaction reached its consecutive failure limit and stopped for this run. */
+    readonly _tag: "CompactionDisabled";
+    readonly consecutiveFailures: number;
+  }
+  | AgentEventHead & {
     readonly _tag: "TurnSettled";
     /** Feedback issued for this empty turn, when the caller refused its finish. */
     readonly nudge?: string;
@@ -454,6 +459,11 @@ type AgentLifecycleNote =
     readonly call: ToolCall;
     readonly failure: ToolFailure;
     readonly kind: "tool_failed";
+  }
+  | {
+    readonly at: number;
+    readonly consecutiveFailures: number;
+    readonly kind: "compaction_disabled";
   }
   | {
     readonly at: number;
@@ -596,6 +606,14 @@ interface AgentState<R> {
    * plain-data record, durable and replayable.
    */
   readonly compaction: CallSlice<LlmCall<"$compact">, LlmOk<"$compact", CompactionOutputs>>;
+  /**
+   * Failed summarize attempts since the last success and whether compaction
+   * stopped for this run. Absent on older saves and before a failure.
+   */
+  readonly compactionFailures?: {
+    readonly consecutive: number;
+    readonly disabled: boolean;
+  };
   readonly conversation: Conversation<R> | null;
   readonly failure: AgentFailure | null;
   /**
@@ -916,10 +934,17 @@ interface DefineAgentCompaction {
    * the whole transcript folds into the summary.
    *
    * A fold worth fewer than two turns is skipped by the agent itself — one turn
-   * replaced by one summary shrinks nothing — so a `keepTurns` within one of
-   * the turn count `compactWhen` waits for is a policy that never fires.
+   * replaced by one summary shrinks nothing. With `keepTurns: 19` and a
+   * predicate true at 20 turns and above, the first eligible fold is at 21.
    */
   readonly keepTurns?: number;
+  /**
+   * Positive integer, default 3. After this many consecutive failed summarize
+   * attempts (including retries), compaction is disabled for the rest of the
+   * run and emits one `CompactionDisabled` event. A successful summary resets
+   * the streak. The streak and disabled state survive a resume.
+   */
+  readonly maxConsecutiveFailures?: number;
 }
 ```
 

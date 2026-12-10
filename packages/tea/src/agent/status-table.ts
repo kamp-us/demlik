@@ -10,6 +10,7 @@
  * them can disagree about a run.
  */
 
+import { COMPACTION_PURPOSE } from "./compaction";
 import {
   type AgentEndedStatus,
   type AgentState,
@@ -108,4 +109,15 @@ export function requireAwaiting<R, K extends Awaiting["kind"]>(
   const conv = s.conversation;
   if (conv === null || conv.awaiting.kind !== kind) return null;
   return conv as Conversation<R> & { readonly awaiting: AwaitingOf<K> };
+}
+
+/** Whether the pending model call is waiting for its saved retry deadline. */
+export function isAwaitingRetry<R>(state: AgentState<R>): boolean {
+  const awaiting = state.conversation?.awaiting.kind;
+  return (
+    (awaiting === "llm" &&
+      state.resilience.calls.act?.phase === "waiting_retry") ||
+    (awaiting === "compacting" &&
+      state.compaction.calls[COMPACTION_PURPOSE]?.phase === "waiting_retry")
+  );
 }

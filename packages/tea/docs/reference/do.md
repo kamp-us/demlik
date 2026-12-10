@@ -1106,7 +1106,7 @@ class SseFrameError extends Error {
 function sseFromAgentEvents<R, Frame>(
   runtime: {
     on<
-      K extends "BrainFailed" | "BrainStarted" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
+      K extends "BrainFailed" | "BrainStarted" | "CompactionDisabled" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
     >(
       type: K,
       handler: (
@@ -1135,6 +1135,10 @@ function sseFromAgentEvents<R, Frame>(
           readonly summary: string;
           /** The usage the provider reported for the summarize call. Absent → none reported. */
           readonly usage?: TurnUsage;
+        }, { _tag: K }> | Extract<AgentEventHead & {
+          /** Compaction reached its consecutive failure limit and stopped for this run. */
+          readonly _tag: "CompactionDisabled";
+          readonly consecutiveFailures: number;
         }, { _tag: K }> | Extract<AgentEventHead & {
           readonly _tag: "TurnSettled";
           /** Feedback issued for this empty turn, when the caller refused its finish. */
