@@ -14,3 +14,5 @@ Faults found in review of this release's agent, Jev and Durable Object code, eac
 `LoggedStore.checkpoint()` documents what it answers: `true` when the log has a birth, a step has been applied since its newest checkpoint and no earlier call is still waiting, and `false` otherwise. It never meant "newly requested" when nothing was applied. Nothing about it changed.
 
 `./testing/effect` no longer reaches `vitest`: the loop both `drive`s share stepped through a module that imports its `expect`, so a test of an Effect machine under another runner could not load the entry. It needs `effect` and nothing else, as `./testing/pbt` needs only `fast-check`. `driveLoop`, which is not exported, no longer takes the `ctx` it only passed along.
+
+Effect and fast-check users can import `foldEvents`, `Fold`, `Step`, `lawTrace`, `lawInvariant`, `lawTerminates` and `LawBreak` from their own testing entry with only their respective optional peer. The Effect law guide uses the Effect entry for the whole check.

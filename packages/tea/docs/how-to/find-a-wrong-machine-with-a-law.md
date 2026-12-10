@@ -17,7 +17,8 @@ This page finds an order machine that charges the wrong amount.
 [`MAINTAINING.md`](https://github.com/kamp-us/demlik/blob/main/packages/tea/MAINTAINING.md)
 promises nothing for an experimental name: it may change or disappear in any
 release, so a test built on them may need an edit when you upgrade. `foldEvents`
-keeps the `stable` promise of `@demlik/tea/testing`.
+keeps the `stable` promise of `@demlik/tea/testing/effect`. The generator, fold
+and laws are available there with `effect` as the only optional peer.
 
 The Cmds must be written with Effect Schema. `arbSchemaGuidedSequence` draws an
 answer from each Cmd's `ok` schema, so on a machine whose Cmds use zod, like the
@@ -110,7 +111,11 @@ place. The call returns a `Result`, since it refuses a machine it cannot draw
 for, and `Result.getOrThrow` unwraps it.
 
 ```ts
-import { arbSchemaGuidedSequence } from "@demlik/tea/testing/effect";
+import {
+  arbSchemaGuidedSequence,
+  foldEvents,
+  lawTrace,
+} from "@demlik/tea/testing/effect";
 import { Arbitrary, Result } from "effect";
 
 /** The Msg no Cmd answers for: someone placing an order. */
@@ -144,7 +149,6 @@ time.
 
 ```ts
 import type { Settled } from "@demlik/tea";
-import { foldEvents, lawTrace } from "@demlik/tea/testing";
 
 type Msg =
   | OrderMsg
@@ -265,8 +269,7 @@ it("draws lists that reach every Msg", async () => {
 ## See also
 
 - [`@demlik/tea/testing/effect`](../reference/testing-effect.md) for the
-  signatures and options of `arbSchemaGuidedSequence`, and
-  [`@demlik/tea/testing`](../reference/testing.md) for `foldEvents` and the laws.
+  signatures and options of `arbSchemaGuidedSequence`, `foldEvents` and the laws.
 - [ADR 0032](https://github.com/kamp-us/demlik/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)
   for why the lists are drawn from each Cmd's schema.
 - If your Cmds use zod, draw the lists with `arbGuidedSequence` and judge them

@@ -27,7 +27,7 @@
  *   - State scaffolding — `stateFactory` for typed phase-constructor APIs
  *     over discriminated-union State (state-factory.ts).
  *
- * Subpath separation rationale: every helper here depends on `vitest`. The
+ * The assertions make `vitest` a requirement for this entry. The
  * main `@demlik/tea` entry MUST stay vitest-free so production builds (service
  * workers, durable objects, Next.js worker runtimes) never accidentally pull
  * in test-only code. Promoting `vitest` to a peer dep on this package pins the
