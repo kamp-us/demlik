@@ -198,7 +198,9 @@ export const runProfileInTest = run(profile, {
 });
 ```
 
-The built-in `timer` is `Effect.sleep` for `deps.ms`, then `deps.msg`.
+The built-in `timer` sleeps for `deps.ms` by default, then emits `deps.msg`.
+The classifier’s window timer carries an absolute deadline, so the runner
+uses the Effect clock to wait only for the time remaining.
 
 ## 4. Turn a Sub's errors into Msgs
 

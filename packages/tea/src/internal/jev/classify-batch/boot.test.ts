@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineMachine } from "../../../index";
 import { memoryJournal, memoryStore } from "../../../mem";
 import { eventSourcedStore } from "../../../persistence/index";
@@ -318,4 +318,58 @@ describe("a plain Store host that boots the classifier", () => {
     expect(answered(second.getState().classify)).toBe(10);
     expect(second.getState().classify.running).toHaveLength(0);
   });
+});
+
+it("requeues excess running batches ahead of pending work after a lower-cap restart", () => {
+  const before = make(4, 1);
+  const { state, asks } = offer(before, before.init(), merchants(0, 6));
+  const after = make(2, 1);
+  const [booted, reissued] = after.boot(structuredClone(state));
+  expect(booted.running.map((batch) => batch.launch)).toEqual([1, 2]);
+  expect(booted.pending.map((batch) => batch.launch)).toEqual([3, 4, 5, 6]);
+  expect(reissued).toEqual(asks.slice(0, 2));
+  const first = reissued[0];
+  if (!first) throw new Error("expected a reissued ask");
+  const reply = after.decode(first.input, okFor(["m0"]));
+  if (reply._tag !== "Ok") throw new Error("expected a decoded answer");
+  const [settled, backfill] = after.onBatchOk(booted, {
+    _tag: "resilient_run_ok",
+    cmd: first,
+    value: reply.value,
+    at: 1,
+  });
+  expect(settled.running.map((batch) => batch.launch)).toEqual([2, 3]);
+  expect(backfill).toEqual(asks.slice(2, 3));
+});
+
+it.each([
+  15, 25,
+])("keeps the original window deadline when restored at %d ms", async (restoredAt) => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(restoredAt);
+    const classify = make(1);
+    const [buffered] = classify.add(classify.init(), { merchant: "m0" }, 0);
+    const issue = vi.fn(async (cmd: ClassifyBatchCmd<Line>) =>
+      classify.decode(cmd.input, okFor(["m0"])),
+    );
+    const runtime = await run(hostMachine(classify), {
+      store: memoryStore<Model>({ classify: buffered }),
+      interpret: { resilient_run: issue },
+      subscribe: classify.subscribers(),
+    } as never).ready;
+    try {
+      const remaining = Math.max(0, 20 - restoredAt);
+      if (remaining > 0) {
+        await vi.advanceTimersByTimeAsync(remaining - 1);
+        expect(issue).not.toHaveBeenCalled();
+      }
+      await vi.advanceTimersByTimeAsync(Math.min(remaining, 1));
+      expect(issue).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.stop();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
 });

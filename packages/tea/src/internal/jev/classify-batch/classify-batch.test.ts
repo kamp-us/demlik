@@ -415,6 +415,7 @@ describe("eviction is a Msg", () => {
         "timer",
         {
           ms: 500,
+          deadlineAtMs: 1_500,
           msg: {
             _tag: "deadline_exceeded",
             id: "jev-classify-batch:window:1",
@@ -1033,4 +1034,57 @@ describe("batch fallback answer keys", () => {
     expect(state.running).toEqual([]);
     expect(state.pending).toEqual([]);
   });
+});
+
+it("accepts a numbered window timer only in its own namespace", () => {
+  const k = knob({ maxItems: 3 });
+  const [left] = k.add(k.init(), only(txns(1, "left")), 0);
+  const [right] = k.add(k.init(), only(txns(1, "right")), 50);
+  const timer = only(k.subs(left, "left"));
+  const fired = { id: timer.id };
+  expect(k.onWindow(right, fired)).toEqual([right, []]);
+  expect(k.onWindow(right, fired, "right")).toEqual([right, []]);
+  expect(k.onWindow(left, fired, "left")[1]).toHaveLength(1);
+});
+
+it("classifies prototype-named keys through restore, failure, and retry", () => {
+  const keys = ["constructor", "toString", "__proto__"];
+  const items = keys.map((merchant) => ({ merchant, cents: 1 }));
+  const k = knob({ maxItems: items.length });
+  const initial = structuredClone(k.init());
+  for (const key of keys) {
+    expect(k.answerFor(initial, key, 0)).toEqual({ status: "absent" });
+  }
+  const [running, first] = addAll(k, initial, items, 0);
+  expect(Object.keys(only(first).input.questions)).toEqual(keys);
+  const [failed] = k.onBatchErr(running, errFor(only(first), 1));
+  for (const key of keys) {
+    expect(k.answerFor(failed, key, 1).status).toBe("failed");
+  }
+  const [retrying, second] = addAll(k, failed, items, 2);
+  const cmd = only(second);
+  const outcome = k.decode(cmd.input, {
+    status: 200,
+    body: {
+      answers: Object.fromEntries(keys.map((key) => [key, answerOf("dining")])),
+      model: "jev-latest",
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
+  });
+  expect(outcome._tag).toBe("Ok");
+  if (outcome._tag !== "Ok") throw new Error("expected a decoded answer");
+  const [settled] = k.onBatchOk(retrying, {
+    _tag: MsgType.ResilientOk,
+    cmd,
+    value: outcome.value,
+    at: 3,
+  });
+  const restored = structuredClone(settled);
+  for (const key of keys) {
+    expect(k.answerFor(restored, key, 3)).toEqual({
+      status: "answered",
+      answer: answerOf("dining"),
+    });
+    expect(k.answerFor(restored, key, 60_003)).toEqual({ status: "absent" });
+  }
 });

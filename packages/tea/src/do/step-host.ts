@@ -30,8 +30,8 @@
  *
  * The WS push carrier keeps a socket open across steps; if the DO evicts, the
  * socket dies (or, with #91's `acceptDurableCommandSocket`, survives but still
- * holds an in-flight round-trip the heap forgot). The pull carrier holds NO
- * cross-step state in the heap. Every `/step` POST is a FRESH request that:
+ * holds an in-flight round-trip the heap forgot). The pull carrier needs no
+ * cross-step state in the heap to advance the run. Every `/step` POST:
  *
  *   1. **validates** the per-run capability token (constant-time compare),
  *   2. **re-arms** the eviction-safe give-up alarm via `ctx.storage.setAlarm`
@@ -41,8 +41,8 @@
  *      may answer with the terminal response itself, and then nothing below
  *      runs for this request,
  *   4. **settles** the posted tool result IDEMPOTENTLY through a per-run
- *      ledger of settled `callId`s — a re-POSTed result is absorbed exactly
- *      once and the duplicate replays the same next step,
+ *      ledger of settled `callId`s — inline duplicates within one activation
+ *      replay the first successful response after admission,
  *   5. **resumes** the run from its durable checkpoint (the #68 event-sourced
  *      store / #91 in-flight ledger) by dispatching the settle and running to
  *      DISPATCH-QUIESCENCE,
@@ -429,19 +429,18 @@ function workingBody(retryAfterMs?: number): StepWorking {
  * waits for the run's earlier requests to settle, then runs the whole turn: the
  * alarm re-arm, the admission hook, the settle (or the deferred probe and
  * enqueue), and the read of the next step or the output. So a duplicate POST that
- * arrives while the first is still resuming waits, and then reads the State that
- * resume produced, never one from the middle of it. A turn that throws is
- * released, and its caller gets that error. Runs do not wait for each other.
+ * arrives during resume waits for that turn to finish. A turn that throws
+ * releases the queue and rejects its caller. Runs proceed independently.
  * This holds for one `stepHost` instance, which is one activation. Two hosts or
  * two processes over the same run are not ordered by it, and it cannot interrupt
  * a model call that is already running.
  *
  * The handler is STATELESS between calls except for its ledger of settled
- * `callId`s, kept per run (two runs may reuse a `callId`). The ledger is in the
- * heap and dedupes re-POSTs within one activation (the common "the hands' POST
- * timed out and got retried" case); the underlying `resume` is itself
- * idempotent against the durable checkpoint, so a re-POST that crosses an
- * eviction re-settles harmlessly.
+ * `callId`s and their first successful inline responses, kept per run. An
+ * admitted inline duplicate replays that response within the same activation.
+ * After eviction a re-POST settles idempotently against the durable checkpoint
+ * and reads the current step. Deferred requests also read the current
+ * checkpoint once their posted result is settled.
  *
  * @param ctx    the DO state slice (alarm-bearing storage)
  * @param engine the run-specific operations
@@ -485,14 +484,10 @@ export function stepHost<R, I, O>(
   const deferResume: DeferResumeHook<R> | null =
     "deferResume" in config ? config.deferResume : null;
 
-  // The receive-once settle ledger: per run, the `callId`s whose `resume` has
-  // RETURNED. A re-POST of one of them is a duplicate and settles nothing; a
-  // `callId` whose `resume` threw is not in the set, so the same post is tried
-  // again. A `callId` only has to be unique inside its run, so two runs share
-  // no ledger. It lives in this isolate for this activation: a plain heap set,
-  // gone on eviction, so across a cold wake the engine's own durable checkpoint
-  // is what makes the settle safe to ask for twice.
-  const resumed = new Map<string, Set<string>>();
+  // A ledger entry records a completed resume even if reading the response
+  // fails. The next duplicate can retry the read without resuming again.
+  type Receipt = { response?: StepResponse<I, O> };
+  const resumed = new Map<string, Map<string, Receipt>>();
 
   // The tail of each run's queue, private to this instance. A tail never
   // rejects: a failed turn settles it too, so the next request still runs, while
@@ -557,21 +552,19 @@ export function stepHost<R, I, O>(
     //     nothing to settle). Two shapes, chosen by whether the defer-resume
     //     hook is engaged:
     const posted = request.posted;
+    let receipt: Receipt | undefined;
     if (posted !== null) {
       if (deferResume === null) {
-        // INLINE (default, unchanged) — settle + resume idempotently INSIDE the
-        // held request. A callId not yet in the ledger runs `resume` exactly
-        // once; a duplicate does not re-settle. Either way step 5 re-reads the
-        // next step off the durable checkpoint, so a duplicate POST returns the
-        // SAME next step.
-        // The turn holds the run's queue, so no other request of this run reads
-        // the ledger while `resume` is awaited. The ledger takes the callId only
-        // once `resume` has returned: a throw leaves it new, so the same post is
-        // tried again instead of being treated as settled.
-        const ledger = resumed.get(request.runId) ?? new Set<string>();
-        if (!ledger.has(posted.callId)) {
+        const ledger = resumed.get(request.runId) ?? new Map<string, Receipt>();
+        receipt = ledger.get(posted.callId);
+        if (receipt === undefined) {
           await engine.resume(request.runId, posted);
-          resumed.set(request.runId, ledger.add(posted.callId));
+          receipt = {};
+          ledger.set(posted.callId, receipt);
+          resumed.set(request.runId, ledger);
+        }
+        if (receipt.response !== undefined) {
+          return { status: 200, body: receipt.response };
         }
       } else {
         // DEFER (opt-in) — resume runs OUT of the held request. Readiness is the
@@ -591,15 +584,14 @@ export function stepHost<R, I, O>(
       }
     }
 
-    // 5 — RETURN the next step, or the terminal output. Read off the resumed
-    //     run's durable state — NOT off any warm loop. The DO hibernates after
-    //     this response; the checkpoint is the continuation.
+    // 5 — Read the checkpoint and retain the first successful inline response.
     const next = await engine.nextStep(request.runId);
-    if (next === null) {
-      const output = await engine.terminalOutput(request.runId);
-      return { status: 200, body: { done: true, output } };
-    }
-    return { status: 200, body: { done: false, step: next } };
+    const body: StepResponse<I, O> =
+      next === null
+        ? { done: true, output: await engine.terminalOutput(request.runId) }
+        : { done: false, step: next };
+    if (receipt !== undefined) receipt.response = body;
+    return { status: 200, body };
   }
 
   return { handle };
