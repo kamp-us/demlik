@@ -203,7 +203,6 @@ export async function convertDoLog<
   let held: Step | undefined;
   for await (const frame of frames()) {
     if (frame._tag === "refused") {
-      if (frame.reason === "event") continue;
       return { _tag: "refused", seq: frame.seq, reason: frame.reason };
     }
     if (frame._tag === "init") {

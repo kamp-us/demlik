@@ -624,6 +624,45 @@ describe("convertDoLog — a long recording whose every step differs under today
 });
 
 describe("convertDoLog — a log of bare Msgs", () => {
+  it.each([
+    { count: 1, interrupted: false },
+    { count: 4, interrupted: true },
+  ])("keeps all source cells when Msg $count is unreadable (interrupted: $interrupted)", async ({
+    count,
+    interrupted,
+  }) => {
+    const cells: [string, string][] = [
+      ["@@es/meta", JSON.stringify({ lastSeq: count })],
+      ["@@es/snapshot", JSON.stringify({ seq: count, state: fresh })],
+      ...msgsFor(count, 0).map((msg, at): [string, string] => [
+        `@@es/evt/${String(at + 1).padStart(16, "0")}`,
+        JSON.stringify(at === count - 1 ? { type: "inc", by: 1 } : msg),
+      ]),
+    ];
+    const { storage, backing } = objectWith(cells);
+
+    if (interrupted) {
+      const write = storage.transactionSync;
+      const transaction = vi.spyOn(storage, "transactionSync");
+      transaction.mockImplementationOnce(write).mockImplementationOnce(() => {
+        throw new Error("the object was evicted");
+      });
+      await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+        "evicted",
+      );
+      transaction.mockRestore();
+      expect([...backing]).toEqual(cells);
+    }
+
+    for (const attempt of [1, 2]) {
+      const result = await convertDoLog(storage, counter, options);
+      expect({ result, cells: [...backing] }, `attempt ${attempt}`).toEqual({
+        result: { _tag: "refused", seq: count, reason: "event" },
+        cells,
+      });
+    }
+  });
+
   it("folds the Msgs again and moves every step", async () => {
     const msgs = [...msgsFor(20, 0), ...msgsFor(5, 20)];
     const { storage } = objectWith(golden.liveMessages as [string, string][]);

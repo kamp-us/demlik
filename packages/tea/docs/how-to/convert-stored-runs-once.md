@@ -16,8 +16,8 @@ the State after each earlier step, or any step's Cmds. One State per step grew a
 If you want the step-by-step history, write it out before you upgrade, with the
 tea release you run today. It still exports `doEventLogReader` and `readTrace`,
 which read each step's Msg, State and Cmds from the old cells. Keep one file per
-run, somewhere that outlives the object. After `convertDoLog` the old cells are
-deleted, and nothing in tea reads them.
+run, somewhere that outlives the object. After a successful conversion the old
+cells are deleted.
 
 ## 2. Convert every stored run, not each at its first wake
 
@@ -35,9 +35,12 @@ each one:
 
 Keep your own list of run ids to visit. The call is safe to repeat. It answers
 `none` for an object with no old log, and a call cut off part way carries on from
-the last step written. A `refused` answer leaves the old cells as they are: a
-step the old store wrote as an oversized marker has lost its Msg. Export what
-you can of that run and decide whether to drop it.
+the last step written. If any step cannot be decoded, including a bare Msg
+with a legacy `type` discriminant, the converter answers `refused` and
+preserves every old cell. The new log may contain a partial conversion, so
+wait for a successful conversion before opening it with `run`. If the old
+store wrote an oversized marker, export what you can of that run and decide
+whether to drop it.
 
 ## 3. Verify every run
 
