@@ -5,19 +5,16 @@
  *
  * This is a "pure state + ops" module: a state type plus pure transition
  * functions, storage- and host-agnostic, that a consumer wires into their own
- * reducer / interpret. Nothing here reads the clock or the RNG on its own behalf —
- * randomness is *injected* (`rng`) and time is *computed by the caller* from
- * the millisecond delays this module returns. That keeps every function
- * deterministic and unit-testable, and keeps the substrate's purity invariants
- * intact when the result is threaded through `update` (invariant 2) and the
- * delay is realized as a `Cmd` the runtime performs (invariant 3).
+ * reducer / interpret. Time comes from the caller. Reducers pass a
+ * seed to `nextDelayMs` for deterministic jitter (invariant 2), and the
+ * runtime waits for the delay (invariant 3).
  *
  * Typical wiring:
  *
  *   // in `update`, on a failure Msg:
  *   const retry = recordFailure(state.retry, msg.error);
  *   if (!shouldRetry(retry, policy)) return [toGaveUp(state), []];
- *   const delayMs = nextDelayMs(retry, policy);              // pure: rng injected at call site
+ *   const delayMs = nextDelayMs(retry, policy, msg.retrySeed);
  *   return [{ ...state, retry }, [{ _tag: "ScheduleRetry", delayMs, into: TimerFiredRetry }]];
  *
  * and the same wiring under a wall-clock outage budget, where the failure Msg
@@ -27,10 +24,8 @@
  *   const retry = recordFailure(state.retry, msg.error, msg.at);
  *   if (!shouldRetry(retry, policy, msg.at)) return [toGaveUp(state, retryElapsedMs(retry, msg.at)), []];
  *
- * The reducer stays pure: `nextDelayMs` is called with the runtime's RNG only
- * at the emit boundary (or the caller defers the whole delay computation to the
- * `interpret` handler and passes `rng` there). Either way the substrate never
- * sees `Math.random()` inside a transition body.
+ * Pass a seed from State or Msg data in a reducer. Effect handlers can pass
+ * `defaultRng` when they need a fresh random draw.
  *
  * NOT a substrate primitive: it depends on nothing from `../index`. It is a
  * leaf utility consumers reach via the `@demlik/tea/retry-backoff` subpath.
@@ -265,7 +260,7 @@ export const defaultRetryPolicy: RetryPolicy = {
 /**
  * Compute the delay for a given 0-based `attempt` under `policy`.
  *
- * PURE. The exponential is `baseMs * factor ** attempt`, clamped to `capMs`,
+ * The exponential is `baseMs * factor ** attempt`, clamped to `capMs`,
  * then jittered. `rng` is injected so the result is deterministic in tests —
  * pass an `rng` returning a fixed value to pin the jitter; the production
  * default reads `Math.random` only when the caller omits it (at the effect
@@ -450,16 +445,30 @@ export function shouldRetry(
 }
 
 /**
- * The delay to wait before the next attempt, given the current state. PURE.
+ * The delay to wait before the next attempt, given the current state.
  *
- * Bridges `RetryState` → `backoffDelay` by using `state.attempt` as the 0-based
- * attempt index, so the delay grows with each recorded failure. `rng` is
- * injected for determinism, same contract as `backoffDelay`.
+ * A string seed and the attempt determine the jitter, so reducers can replay
+ * the same delay. Effect handlers can explicitly supply an {@link Rng}.
  */
 export function nextDelayMs(
   state: RetryState,
   policy: BackoffCurve,
-  rng: Rng = defaultRng,
+  seed: string | Rng,
 ): number {
+  const rng =
+    typeof seed === "function"
+      ? seed
+      : asRng(() => seededJitter(`${state.attempt}:${seed}`));
   return backoffDelay(state.attempt, policy, rng);
+}
+
+/** Mix a UTF-16 seed with FNV-1a and the Murmur3 finalizer. */
+function seededJitter(seed: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    hash = Math.imul(hash ^ seed.charCodeAt(i), 0x01000193);
+  }
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return ((hash ^ (hash >>> 16)) >>> 0) / 0x1_0000_0000;
 }

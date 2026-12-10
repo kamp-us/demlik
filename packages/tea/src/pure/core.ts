@@ -1884,17 +1884,24 @@ export function desiredSub<S>(entry: SubEntry<S>, state: S): Sub | null {
 
 /**
  * Every Sub `machine` wants at `state`, keyed by id. Two entries that derive
- * one id are one Sub. Throws what `deps` throws; the engine's reconcile calls
- * `desiredSub` per entry instead, to keep a Sub running when its read fails.
+ * one id are one Sub, with the last successful descriptor winning. The
+ * engine can handle individual read errors and keep reconciling other entries.
+ * Without an error handler, the first read error propagates.
  */
 export function desiredSubs<S>(
   machine: { readonly subs?: ReadonlyArray<SubEntry<S>> },
   state: S,
+  onReadError?: (error: unknown, entry: SubEntry<S>) => void,
 ): ReadonlyMap<string, Sub> {
   const desired = new Map<string, Sub>();
   for (const entry of machine.subs ?? []) {
-    const sub = desiredSub(entry, state);
-    if (sub !== null && !desired.has(sub.id)) desired.set(sub.id, sub);
+    try {
+      const sub = desiredSub(entry, state);
+      if (sub !== null) desired.set(sub.id, sub);
+    } catch (error) {
+      if (onReadError === undefined) throw error;
+      onReadError(error, entry);
+    }
   }
   return desired;
 }

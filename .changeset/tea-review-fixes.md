@@ -14,3 +14,13 @@ Faults found in review of this release's agent, Jev and Durable Object code, eac
 `LoggedStore.checkpoint()` documents what it answers: `true` when the log has a birth, a step has been applied since its newest checkpoint and no earlier call is still waiting, and `false` otherwise. It never meant "newly requested" when nothing was applied. Nothing about it changed.
 
 `./testing/effect` no longer reaches `vitest`: the loop both `drive`s share stepped through a module that imports its `expect`, so a test of an Effect machine under another runner could not load the entry. It needs `effect` and nothing else, as `./testing/pbt` needs only `fast-check`. `driveLoop`, which is not exported, no longer takes the `ctx` it only passed along.
+
+**Breaking:** `nextDelayMs` requires an explicit third argument. Pass a stable seed
+from State or a Msg in a reducer. Effect handlers can pass `defaultRng` to keep
+using fresh random jitter.
+
+The resilient fetch example correlates replies and timer ticks with the active
+attempt and retries non-OK HTTP responses. Effect drive uses the same last
+descriptor per subscription ID as the live engine. Replay and State diffs
+agree on the index of added or removed array entries, and Mermaid diagrams
+keep phases with colliding sanitized names distinct.

@@ -77,6 +77,7 @@ import { driveToDone, run } from "../promise";
 import {
   type AnyRetryPolicy,
   defaultRetryPolicy,
+  defaultRng,
   initRetry,
   nextDelayMs,
   type RetryState,
@@ -1165,7 +1166,7 @@ export async function runStepLoop<R, I, O>(
       return { _tag: "slept", ms };
     },
     back_off: async ({ retry, policy }) => {
-      const ms = nextDelayMs(retry, policy, rng);
+      const ms = nextDelayMs(retry, policy, rng ?? defaultRng);
       await sleep(ms, signal);
       return { _tag: "slept", ms };
     },

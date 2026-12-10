@@ -55,7 +55,7 @@ import type { DeliveryId, Dispose, Sub, SubEntry } from "../../pure/core";
 import {
   __DEV__,
   deliveryId,
-  desiredSub,
+  desiredSubs,
   detachWork,
   followUps,
   type Owed,
@@ -809,18 +809,12 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     const remember = (err: unknown): void => {
       if (firstError === null) firstError = err;
     };
-    const desired = new Map<string, Sub>();
     // Types whose entry could not be read this pass: keep what is running.
     const unreadTypes = new Set<string>();
-    for (const entry of config.subs) {
-      try {
-        const sub = desiredSub(entry, state as S);
-        if (sub !== null) desired.set(sub.id, sub);
-      } catch (err) {
-        remember(err);
-        unreadTypes.add(entry._tag);
-      }
-    }
+    const desired = desiredSubs(config, state as S, (err, entry) => {
+      remember(err);
+      unreadTypes.add(entry._tag);
+    });
 
     stopSubs(
       [...subRegistry].flatMap(([id, running]) =>
