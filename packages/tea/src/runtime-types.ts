@@ -818,6 +818,11 @@ export interface LogRead<S, M, C> {
   readonly version: number;
   readonly records: readonly PersistedLogRecord<LogRecord<S, M, C>>[];
   readonly snapshot: { readonly through: number; readonly state: S } | null;
+  /** Decoded checkpoints, ordered by the admission position they cover. */
+  readonly checkpoints?: readonly {
+    readonly through: number;
+    readonly state: S;
+  }[];
   readonly timers: readonly LoggedTimer<M>[];
 }
 /** The canonical admission and whether it was newly appended. */

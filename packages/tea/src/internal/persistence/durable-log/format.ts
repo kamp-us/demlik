@@ -167,9 +167,10 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
 /**
  * Every applied message in commit order, with the State after it and the Cmds
  * that step started. The log keeps messages, so the States come from running
- * them through the machine's `update` from the latest State before each (ADR
- * 0049). The Cmds are the ones the log recorded for the step, read as written
- * and never run again, so a machine that changed since still shows what the
+ * them through the machine's `update` from birth and resuming at each stored
+ * checkpoint State (ADR 0049). A checkpoint row uses its decoded State.
+ * The Cmds are the ones the log recorded for the step, read as written and
+ * never run again, so a machine that changed since still shows what the
  * run asked for; a step that asked for nothing has none, and so has every step
  * `convertDoLog` wrote. Positions are gap-free and start at 1, rather
  * than keeping journal positions.
@@ -184,40 +185,59 @@ export function logUpdates<S, M extends { _tag: string }, C>(
   readonly state: S;
   readonly cmds: readonly C[];
 }[] {
-  const admitted = new Map<string, M>();
+  const admitted = new Map<string, { readonly seq: number; readonly msg: M }>();
+  const checkpoints = new Map(
+    (log.checkpoints ?? (log.snapshot === null ? [] : [log.snapshot])).map(
+      (checkpoint) => [checkpoint.through, checkpoint],
+    ),
+  );
   const transitions: {
     readonly event: M;
     readonly state: S;
     readonly cmds: readonly C[];
   }[] = [];
   let state: { readonly value: S } | null = null;
+  let admissionSeq = 0;
   const readers: Cases<LogRecord<S, M, C>, void> = {
     birth: (record) => {
       state = { value: record.state };
     },
     message: (record) => {
-      admitted.set(record.id, record.msg);
+      admitted.set(record.id, { seq: admissionSeq, msg: record.msg });
     },
     applied: (record) => {
-      const event = admitted.get(record.sourceId);
-      if (event === undefined)
+      const source = admitted.get(record.sourceId);
+      if (source === undefined)
         throw new Error(`A step's message is missing: ${record.sourceId}`);
       admitted.delete(record.sourceId);
       if (state === null)
         throw new Error("The log has no State to replay its steps from");
-      state = { value: applyCell(machine, state.value, event)[0] };
+      const checkpoint = checkpoints.get(source.seq);
+      state = {
+        value:
+          checkpoint === undefined
+            ? applyCell(machine, state.value, source.msg)[0]
+            : checkpoint.state,
+      };
       transitions.push({
-        event,
+        event: source.msg,
         state: state.value,
         cmds: record.owed.map(({ effect }) => effect),
       });
     },
     receipt: (record) => {
+      const source = admitted.get(record.sourceId);
+      const checkpoint =
+        source === undefined ? undefined : checkpoints.get(source.seq);
+      if (checkpoint !== undefined) state = { value: checkpoint.state };
       admitted.delete(record.sourceId);
     },
     confirmed: () => {},
   };
-  for (const { record } of log.records) visit(record, readers);
+  for (const { seq, record } of log.records) {
+    admissionSeq = seq;
+    visit(record, readers);
+  }
   return transitions
     .map(({ event, state, cmds }, i) => ({ seq: i + 1, event, state, cmds }))
     .filter(

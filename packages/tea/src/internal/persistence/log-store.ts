@@ -106,6 +106,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const every = options.snapshotEvery ?? 100;
   if (!Number.isSafeInteger(every) || every < 1)
     throw new Error("snapshotEvery must be a positive safe integer");
+  const checkpoints = recovery === "full" ? new Map<number, S>() : undefined;
   let projection: Projection<S, M, C> = emptyProjection();
   let readModel = emptyModel();
   let stored = emptyStored();
@@ -245,13 +246,34 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     return { ...input, snapshot: checkpointInput(frame.snapshot.value) };
   };
   const apply = (inputs: Iterable<FoldInput<S, M, C> | LogRefusal>): void => {
-    [projection] = requireVerb(fold(projection, inputs, boundary));
+    [projection] = requireVerb(
+      fold(projection, inputs, boundary, ({ through, state }) => {
+        checkpoints?.set(through, state);
+      }),
+    );
   };
   const acceptLegacyCheckpoint = (bytes: string): void => {
     const checkpoint = checkpointInput(requireValue(decodeCheckpoint(bytes)));
-    projection = requireVerb(
+    const next = requireVerb(
       installCheckpoint(projection, checkpoint, boundary),
     );
+    // Full reads retain older sibling checkpoints for history as well.
+    if (checkpoints !== undefined && checkpoint !== null) {
+      const historical =
+        next === projection &&
+        checkpoint.through < (projection.snapshot?.through ?? 0)
+          ? requireVerb(
+              installCheckpoint(
+                { ...projection, snapshot: null },
+                checkpoint,
+                boundary,
+              ),
+            )
+          : next;
+      if (historical !== projection && historical.snapshot !== null)
+        checkpoints.set(historical.snapshot.through, historical.snapshot.state);
+    }
+    projection = next;
   };
   const edge = (refusal: JournalRefusal | JournalConflict): never => {
     if (refusal._tag === "journal_conflict") {
@@ -282,6 +304,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     projection = emptyProjection();
     readModel = emptyModel();
     stored = emptyStored();
+    checkpoints?.clear();
   };
   const trim = (
     through: number,
@@ -584,6 +607,13 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       version: projection.version,
       records: [...readModel.rows.values()],
       snapshot: projection.snapshot,
+      ...(checkpoints === undefined
+        ? {}
+        : {
+            checkpoints: [...checkpoints]
+              .sort(([a], [b]) => a - b)
+              .map(([through, state]) => ({ through, state })),
+          }),
       timers: projection.timers,
     };
   };

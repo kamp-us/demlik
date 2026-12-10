@@ -1900,6 +1900,8 @@ interface LogMessage<M> {
 
 ```ts
 interface LogRead<S, M, C> {
+  /** Decoded checkpoints, ordered by the admission position they cover. */
+  readonly checkpoints?: readonly { readonly state: S; readonly through: number }[];
   readonly records: readonly PersistedLogRecord<LogRecord<S, M, C>>[];
   readonly snapshot: { readonly state: S; readonly through: number } | null;
   readonly timers: readonly LoggedTimer<M>[];

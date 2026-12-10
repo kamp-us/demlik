@@ -14,3 +14,6 @@ Faults found in review of this release's agent, Jev and Durable Object code, eac
 `LoggedStore.checkpoint()` documents what it answers: `true` when the log has a birth, a step has been applied since its newest checkpoint and no earlier call is still waiting, and `false` otherwise. It never meant "newly requested" when nothing was applied. Nothing about it changed.
 
 `./testing/effect` no longer reaches `vitest`: the loop both `drive`s share stepped through a module that imports its `expect`, so a test of an Effect machine under another runner could not load the entry. It needs `effect` and nothing else, as `./testing/pbt` needs only `fast-check`. `driveLoop`, which is not exported, no longer takes the `ctx` it only passed along.
+
+- Wake starts from the newest valid checkpoint, including legacy side-stream checkpoints, and refuses when the deployed identity would discard a previously applied message it must replay. `logUpdates` uses decoded checkpoint States and replays the steps between them.
+- **Additive (declaration only):** `LogRead` gains an optional `checkpoints` field. Full reads from `eventSourcedStore` include the decoded checkpoint States for history inspection.

@@ -217,7 +217,7 @@ export type LoopRunner<Ctx, M> = (
 export interface LoopConfig<S, M extends { _tag: string }, C, Ctx> {
   readonly init: (loaded: S | null, ctx: Ctx) => Transition<S, C>;
   /** The innermost fold: the machine's own `update`. */
-  readonly reduce: (state: S, msg: M) => Transition<S, C>;
+  readonly reduce: (state: S, msg: M) => Transition<S, C> | null;
   readonly subs: readonly SubEntry<S>[];
   readonly runnerFor: (type: string) => LoopRunner<Ctx, M> | undefined;
   /**

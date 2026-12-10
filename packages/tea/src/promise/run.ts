@@ -32,7 +32,7 @@ import type {
   RunHandlers,
   Sub,
 } from "../pure/core";
-import { applyCell, type Cmd } from "../pure/core";
+import { applyCellOrIgnore, type Cmd } from "../pure/core";
 import type {
   BootingRuntime,
   CtxArg,
@@ -271,7 +271,7 @@ export function run<
 
   const handle = startLoop<S, M, C, Ctx>({
     init: machine.init,
-    reduce: (state, msg) => applyCell<S, M, C>(machine, state, msg),
+    reduce: (state, msg) => applyCellOrIgnore<S, M, C>(machine, state, msg),
     subs: machine.subs ?? [],
     runnerFor,
     gate: subGateOf(opts),

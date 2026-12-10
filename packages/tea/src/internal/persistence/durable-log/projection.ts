@@ -219,6 +219,21 @@ function checkpointFields<S, M, C>(
   return ok(checkpointCases[outcome.value._tag](outcome.value as never));
 }
 
+function checkpointPoint<S, M>(
+  fields: CheckpointFields<S>,
+  rawState: unknown,
+  applied: number,
+  replay: readonly LogMessage<M>[],
+) {
+  const tail = applied - fields.baseline;
+  return {
+    ...fields,
+    state: fields.snapshot.state,
+    storedState: rawState,
+    replay: replay.slice(replay.length - tail),
+  };
+}
+
 export function installCheckpoint<S, M, C>(
   p: Projection<S, M, C>,
   checkpoint: CheckpointInput<S, M, C> | null,
@@ -226,7 +241,17 @@ export function installCheckpoint<S, M, C>(
 ): Projection<S, M, C> | LogRefusal {
   const fields = checkpointFields(p, checkpoint, boundary);
   if (fields._tag !== "ok") return fields;
-  return fields.value === null ? p : { ...p, ...fields.value };
+  return fields.value === null
+    ? p
+    : {
+        ...p,
+        ...checkpointPoint(
+          fields.value,
+          checkpoint?.rawState,
+          p.applied,
+          p.replay,
+        ),
+      };
 }
 
 export type FoldInput<S, M, C> = {
@@ -243,6 +268,7 @@ export function fold<S, M, C>(
   p: Projection<S, M, C>,
   inputs: Iterable<FoldInput<S, M, C> | LogRefusal>,
   boundary: FoldBoundary<S>,
+  onCheckpoint?: (snapshot: CheckpointFields<S>["snapshot"]) => void,
 ): readonly [Projection<S, M, C>, readonly never[]] | LogRefusal {
   type Mutable<T> = { -readonly [K in keyof T]: T[K] };
   type Draft = Omit<
@@ -380,9 +406,16 @@ export function fold<S, M, C>(
       const checkpoint = checkpointFields(draft, input.snapshot, boundary);
       if (checkpoint._tag !== "ok") return checkpoint;
       if (checkpoint.value !== null) {
-        Object.assign(draft, checkpoint.value);
-        // A checkpoint stores the State after its own frame's step: a State point.
-        statePoint(checkpoint.value.snapshot.state, input.snapshot.rawState);
+        Object.assign(
+          draft,
+          checkpointPoint(
+            checkpoint.value,
+            input.snapshot.rawState,
+            draft.applied,
+            draft.replay,
+          ),
+        );
+        onCheckpoint?.(checkpoint.value.snapshot);
       }
     }
   }
