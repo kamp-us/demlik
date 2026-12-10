@@ -279,7 +279,10 @@ function createClassifyBatch<I, C extends string>(
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
   /** The starting slice: an empty window, nothing in flight, nothing answered. */
   init: () => State;
-  /** Your handler's outcome with no network — the configured `fallback`. */
+  /**
+   * Your handler's outcome with no network, from the configured `fallback`.
+   * Answers for unrequested keys cause a `malformed_body` error.
+   */
   offline: (
     request: JevRequest<Readonly<Record<string, ItemQuestion<C>>>>,
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
@@ -297,9 +300,9 @@ function createClassifyBatch<I, C extends string>(
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
-   * standing failure mark, and the freed slot is backfilled — so the returned
-   * Cmds are the next batches' asks.
+   * Answers for the matched batch are kept until `msg.at + ttlMs` and clear
+   * their keys' failure marks. Foreign keys are ignored. The freed slot is
+   * backfilled, so the returned Cmds are the next batches' asks.
    *
    * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or

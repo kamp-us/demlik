@@ -859,7 +859,7 @@ describe("the slice is plain data", () => {
 // and is not in flight, and it has to say so rather than read as never seen.
 // ---------------------------------------------------------------------------
 
-describe("a fallback that answers only some of a batch", () => {
+describe("batch fallback answer keys", () => {
   /** A classifier whose fallback answers the keys `answers` names, and no more. */
   function withFallback(
     answers: (keys: readonly string[]) => readonly string[],
@@ -891,6 +891,78 @@ describe("a fallback that answers only some of a batch", () => {
     if (outcome._tag !== "Ok") throw new Error("the fallback refused");
     return { _tag: MsgType.ResilientOk, cmd, value: outcome.value, at };
   }
+
+  it("keeps a live batch pending when another settle carries its key", () => {
+    const k = withFallback((keys) => [...keys, "m6", "unrequested"]);
+    const [state, cmds] = addAll(k, k.init(), txns(18), 0);
+    expect(cmds).toHaveLength(2);
+    const first = only(cmds.slice(0, 1));
+    const second = only(cmds.slice(1));
+    const reply = okFor(first, 10);
+    const polluted = {
+      ...reply,
+      value: {
+        ...reply.value,
+        answers: {
+          ...reply.value.answers,
+          m6: answerOf("groceries"),
+          m12: answerOf("groceries"),
+          unrequested: answerOf("groceries"),
+        },
+        source: "fallback" as const,
+      },
+    };
+
+    const [settled, backfill] = k.onBatchOk(state, polluted);
+
+    expect(k.answerFor(settled, "m6", 10)).toEqual({ status: "pending" });
+    expect(Object.keys(settled.answers)).toEqual(
+      Object.keys(first.input.questions),
+    );
+    expect(k.answerFor(settled, "unrequested", 10)).toEqual({
+      status: "absent",
+    });
+    expect(k.onBatchOk(settled, polluted)).toEqual([settled, []]);
+    expect(backfill).toHaveLength(1);
+
+    const [resumed, resumedCmds] = k.boot(structuredClone(settled));
+    expect(resumedCmds).toContainEqual(second);
+    const [failed] = k.onBatchErr(resumed, errFor(second, 20));
+    expect(k.answerFor(failed, "m6", 20)).toEqual({
+      status: "failed",
+      error: { _tag: "http_terminal", status: 401 },
+    });
+  });
+
+  it("reports unrequested keys through the fallback error outcome", () => {
+    const k = withFallback((keys) => [...keys, "m6", "unrequested"]);
+    const [state, cmds] = addAll(k, k.init(), txns(12), 0);
+    const first = only(cmds.slice(0, 1));
+    const outcome = k.offline(first.input);
+
+    expect(outcome).toEqual({
+      _tag: "Err",
+      error: {
+        _tag: "port_rejected",
+        jev: {
+          _tag: "malformed_body",
+          reason:
+            'Fallback returned answers for unrequested keys: ["m6","unrequested"]',
+        },
+      },
+    });
+    if (outcome._tag !== "Err") throw new Error("the fallback was accepted");
+    const [settled] = k.onBatchErr(state, {
+      ...errFor(first, 10),
+      error: outcome.error,
+    });
+    expect(k.answerFor(settled, "m0", 10)).toEqual({
+      status: "failed",
+      error: outcome.error.jev,
+    });
+    expect(k.answerFor(settled, "m6", 10)).toEqual({ status: "pending" });
+    expect(settled.answers).toEqual({});
+  });
 
   it("marks each key it left out failed, names it, and keeps the keys it answered", () => {
     const k = withFallback((keys) => keys.slice(0, 4));

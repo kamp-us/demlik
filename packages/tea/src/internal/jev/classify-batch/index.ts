@@ -15,7 +15,8 @@
  *     R1.2) — the item array IS the request `state`, and `questions` holds one
  *     `choice` question per item, keyed by `keyOf(item)`. There is no
  *     `{ transactions }` envelope of any kind.
- *   - Every settled answer is written to `answers` with the instant it expires.
+ *   - A settled answer for a key in its batch is written to `answers` with
+ *     the instant it expires.
  *     A key whose batch failed is marked in `failed`; a failure is not an
  *     answer, so nothing is cached and the key stays re-addable. So is a key
  *     the settled answers leave out, which a `fallback` that answers part of a
@@ -110,7 +111,12 @@
  */
 
 import { type ReadStep, readInOrder } from "../../../compose";
-import type { DepKeyedSub, Sub, TimerSub } from "../../../index";
+import {
+  type DepKeyedSub,
+  Outcome,
+  type Sub,
+  type TimerSub,
+} from "../../../index";
 import { fromInterval } from "../../../subs";
 import {
   type deadline,
@@ -125,6 +131,8 @@ import {
   type JevFailMsg,
   type JevFallback,
   type JevHttpReply,
+  type JevOk,
+  type JevRejected,
   type JevSucceedMsg,
   jevAskCmdDef,
   jevAskErrOf,
@@ -559,9 +567,9 @@ export function createClassifyBatch<I, C extends string>(
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
-   * standing failure mark, and the freed slot is backfilled — so the returned
-   * Cmds are the next batches' asks.
+   * Answers for the matched batch are kept until `msg.at + ttlMs` and clear
+   * their keys' failure marks. Foreign keys are ignored. The freed slot is
+   * backfilled, so the returned Cmds are the next batches' asks.
    *
    * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or
@@ -589,12 +597,13 @@ export function createClassifyBatch<I, C extends string>(
     if (batch === undefined) return [state, []];
     const answers = { ...state.answers };
     const failed: Record<string, JevAskErr> = { ...state.failed };
+    const batchKeys = new Set(batch.items.map(config.keyOf));
     for (const [key, answer] of Object.entries(msg.value.answers)) {
+      if (!batchKeys.has(key)) continue;
       answers[key] = { answer, expiresAtMs: msg.at + config.ttlMs };
       delete failed[key];
     }
-    for (const item of batch.items) {
-      const key = config.keyOf(item);
+    for (const key of batchKeys) {
       if (!Object.hasOwn(msg.value.answers, key)) {
         failed[key] = { _tag: "missing_answer", id: key };
       }
@@ -769,9 +778,30 @@ export function createClassifyBatch<I, C extends string>(
       decodeJevReply(request, reply),
     /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
     rejected: jevCallThrew,
-    /** Your handler's outcome with no network — the configured `fallback`. */
-    offline: (request: JevRequest<ItemQuestions<C>>) =>
-      offlineJevAnswer(request, config.fallback),
+    /**
+     * Your handler's outcome with no network, from the configured `fallback`.
+     * Answers for unrequested keys cause a `malformed_body` error.
+     */
+    offline: (
+      request: JevRequest<ItemQuestions<C>>,
+    ): Outcome<JevOk<ItemQuestions<C>>, JevRejected> => {
+      const outcome = offlineJevAnswer<ItemQuestions<C>>(
+        request,
+        config.fallback,
+      );
+      if (outcome._tag === "Err") return outcome;
+      const foreignKeys = Object.keys(outcome.value.answers).filter(
+        (key) => !Object.hasOwn(request.questions, key),
+      );
+      if (foreignKeys.length === 0) return outcome;
+      return Outcome.err({
+        _tag: "port_rejected",
+        jev: {
+          _tag: "malformed_body",
+          reason: `Fallback returned answers for unrequested keys: ${JSON.stringify(foreignKeys)}`,
+        },
+      });
+    },
   };
 }
 
