@@ -1746,7 +1746,7 @@ describe("defineAgent — the toolConcurrency knob (#149, ADR 0018 option (c))",
     expect(log).toEqual(["start:a", "end:a", "start:b", "end:b"]);
   });
 
-  it("settles fold in Cmd-emission order however the calls finish", async () => {
+  it("settles within a turn fold in Cmd-emission order however the calls finish", async () => {
     // `b` is an order of magnitude faster, so completion order is b-then-a…
     const { log, msgs, seen } = await twoSlowCalls(2, { a: 60, b: 5 });
     expect(log).toEqual(["start:a", "start:b", "end:b", "end:a"]);
