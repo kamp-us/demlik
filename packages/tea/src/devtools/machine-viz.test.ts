@@ -240,13 +240,13 @@ describe("toMermaid — a machine whose __form tag contradicts its shape (#275)"
       init: () => [{ _tag: "red" }, []],
       update,
     };
-    // Stamped by hand: `defineMachine` falls back to the structural heuristic
-    // this machine defeats, and keeps a tag that is already there.
+    // Stamped by hand, as `defineMachine` would at its typed construction
+    // boundary: its own fallback IS the structural heuristic this machine defeats.
     Object.defineProperty(def, "__form", {
       value: "transitions",
       enumerable: false,
     });
-    return defineMachine(def);
+    return def;
   };
 
   it("is the shape the tag exists for: the tag says transitions, the shape says reducer", () => {
