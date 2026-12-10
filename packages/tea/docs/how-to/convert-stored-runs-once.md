@@ -19,12 +19,15 @@ which read each step's Msg, State and Cmds from the old cells. Keep one file per
 run, somewhere that outlives the object. After a successful conversion the old
 cells are deleted.
 
-For a log that contains only Msgs, `convertDoLog` reconstructs State with the
-machine's current identity filter. An agent's model or summary answer without
-a call id is skipped during that fold. If an older bare log contains these
-answers, use the conversion message schema to restore an id when the original
-call can be identified. A recording with per-step State already has the State
-the converter needs.
+For a log that contains only Msgs, a wake rebuilds State by running them
+through the machine. An agent's tool, model or summary answer written by an
+earlier version carries no call id, and today's agent does not accept an
+answer that names no call. So a run converted while such a call was in flight
+refuses to wake, with a `StoreRefusedError` that names the record; nothing is
+skipped and nothing is lost. Let in-flight runs finish before you upgrade, or
+restore the id in the conversion message schema when the original call can be
+identified. A recording with per-step State already has the State the
+converter needs.
 
 ## 2. Convert every stored run, not each at its first wake
 
