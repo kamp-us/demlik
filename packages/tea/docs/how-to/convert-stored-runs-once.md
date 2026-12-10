@@ -42,6 +42,17 @@ wait for a successful conversion before opening it with `run`. If the old
 store wrote an oversized marker, export what you can of that run and decide
 whether to drop it.
 
+For a bare-message log that starts at a moved snapshot, the snapshot supplies
+the new birth State and wake folds the retained tail. A snapshot with an empty
+tail still becomes the birth State. If a later snapshot already covers some
+retained messages, conversion also puts that State at the old snapshot
+boundary. It keeps the earlier messages in history and wake folds only the
+messages after the snapshot.
+
+Use an empty destination. A retry can continue a conversion that wrote to the
+destination itself. A destination occupied by another run causes a refusal
+and leaves the source cells in place.
+
 ## 3. Verify every run
 
 For each object, check three things before you delete the exported history:
@@ -50,8 +61,10 @@ For each object, check three things before you delete the exported history:
    old cells are gone.
 2. The State a woken run starts from is the State the exported history ends
    with. `logState(machine, eventSourcedStore(doJournal(storage), options))`
-   reads it without waking the run: the converter stores the old run's last
-   State as the newest checkpoint, and that read starts there.
+   reads it without waking the run. For a recording, the converter stores the
+   last recorded State as the newest checkpoint. For bare messages, the read
+   folds from the moved snapshot when present, or from the machine's initial
+   State otherwise.
 3. A run that stopped in a tool call or a model call resumes with the same
    outstanding call. Wake it as your host does, and compare the call it issues
    with the one the exported history ends on. The converter writes no Cmd, so
