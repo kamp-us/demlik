@@ -227,7 +227,7 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 // and the reported path for a real mismatch is reproducible run-to-run).
 //
 // The path grammar (`typeOf`, `indexPath`/`keyPath` segments, `unionKeys`
-// order) is shared with devtools' `diffState` via `./state-walk`, so the two
+// order) is shared with `@demlik/tea/devtools`' `diffState` via `./state-walk`, so the two
 // walkers print the SAME path for the same cell by construction. Only the leaf
 // policy differs, on purpose: first-hit here, collect-all there.
 //

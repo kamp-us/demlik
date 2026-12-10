@@ -65,7 +65,7 @@ function changeRow(c: StateChange) {
  * Presentational diff of two states. Renders {@link diffState}'s output as a
  * color-coded list (added / removed / changed), reusing the devtools `tea-dt-*`
  * class convention so it inherits the same design tokens as `<StateInspector>`
- * and `<MsgLog>` (see ./styles.css). No state, no subscription — pass the two
+ * and `<MsgLog>` (see ../styles.css). No state, no subscription — pass the two
  * states as props, exactly like the rest of these views.
  *
  * When the states are deeply equal the list is empty; a tiny "no changes" hint

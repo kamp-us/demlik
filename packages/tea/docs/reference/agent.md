@@ -236,7 +236,7 @@ type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   /**
    * Which summarize call this is: the run, the turn it is for and the attempt.
    * The settle Msgs echo it, so a late summary is told from the one in flight.
-   * Absent only in a run logged before calls had ids.
+   * Absent only on a Cmd built by hand.
    */
   readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;
@@ -1426,7 +1426,7 @@ function isTurnUsage(value: unknown): value is TurnUsage
 interface LlmCall<P extends string> {
   /** The per-purpose prompt payload the model reads. Opaque to the agent. */
   readonly payload: unknown;
-  /** The stage selector — also the call's key on the slice. */
+  /** What the call is for, such as `act` or `$compact` — also the call's key on the slice. */
   readonly purpose: P;
 }
 ```

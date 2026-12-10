@@ -523,6 +523,7 @@ type DoLogConversion =
   | { readonly _tag: "none" }
   | {
     readonly _tag: "converted";
+    /** Every step now in the new log, also when an earlier call moved some or all of them. */
     readonly steps: number;
   }
   | {

@@ -52,14 +52,14 @@ export interface Schema<T> {
 /**
  * One model call request, carried on the run Cmd as plain data — no closures,
  * so it survives persistence and replay. Purpose-discriminated: a `purpose`
- * naming the stage, and the opaque per-purpose `payload` the handler's model
- * reads.
+ * naming what the call is for, and the opaque per-purpose `payload` the
+ * handler's model reads.
  *
  * `key` is the `purpose`, so one in-flight call per purpose is tracked on the
  * slice.
  */
 export interface LlmCall<P extends string> {
-  /** The stage selector — also the call's key on the slice. */
+  /** What the call is for, such as `act` or `$compact` — also the call's key on the slice. */
   readonly purpose: P;
   /** The per-purpose prompt payload the model reads. Opaque to the agent. */
   readonly payload: unknown;

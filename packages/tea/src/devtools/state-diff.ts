@@ -13,7 +13,7 @@
 // replay result indexes straight into this module's `StateChange[]`.
 //
 // Pure + zero-dep on purpose — runs in Node, in tests, in a Worker. The React
-// view (`./state-diff.tsx`) is the only React-touching layer.
+// view (`./react/state-diff-view.tsx`) is the only React-touching layer.
 // ---------------------------------------------------------------------------
 
 import {

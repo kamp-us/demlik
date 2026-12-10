@@ -873,7 +873,11 @@ export interface LoggedStore<S, M, C> extends Store<S> {
   commitStep(step: LogStep<S, M, C>): Promise<LogCommit<S, C>>;
   confirmEffect(id: DeliveryId): Promise<LogConfirmation>;
   /**
-   * Request a checkpoint with the next applied commit; resolves true when newly requested.
+   * Request a checkpoint with the next applied commit. Resolves true when the log
+   * has a birth, a step has been applied since its newest checkpoint, and no
+   * earlier call has requested one that is still waiting; false otherwise, so a
+   * call that asks for a checkpoint with nothing new to keep answers false and
+   * requests nothing.
    * Writes nothing by itself. A crash before that commit loses the request.
    * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
    */
