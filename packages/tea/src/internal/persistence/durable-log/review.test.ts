@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { defineMachine, logUpdates } from "../../../index";
+import { defineMachine, logState, logUpdates } from "../../../index";
 import { memoryJournal } from "../../../mem";
 import { eventSourcedStore } from "../../../persistence";
 import { run } from "../../../promise";
@@ -127,4 +127,56 @@ it("replays only the tail after a legacy side-stream checkpoint on each wake", a
       (row) => row.state.count,
     ),
   ).toEqual([10, 2, 12, 22, 32, 42, 52]);
+});
+
+it("logState sees a fenced writer's commits on subsequent reads", async () => {
+  const journal = memoryJournal({ fenced: true });
+  const open = () =>
+    eventSourcedStore(journal, { ...options, fenced: true, snapshotEvery: 2 });
+  const reader = open();
+  const machine = counter();
+  const writer = await run(machine, {
+    store: open(),
+    onError: (error) => {
+      throw error;
+    },
+  }).ready;
+  try {
+    await writer.dispatch(inc);
+    expect(await logState(machine, reader)).toMatchObject({ count: 1 });
+    await writer.dispatch(inc);
+    await writer.dispatch(inc);
+    expect(
+      logUpdates(machine, await reader.readLog()).at(-1)?.state.count,
+    ).toBe(3);
+    expect(await logState(machine, reader)).toMatchObject({ count: 3 });
+  } finally {
+    await writer.stop();
+  }
+});
+
+it("logUpdates returns an earlier range before an incompatible message", async () => {
+  const store = eventSourcedStore(memoryJournal(), options);
+  const writer = await run(counter(), { store }).ready;
+  for (const msg of [inc, inc, inc]) await writer.dispatch(msg);
+  await writer.stop();
+  const deployed = counter();
+  const incompatible = {
+    ...deployed,
+    update: {
+      counting: {
+        inc: (s: typeof initial) => {
+          if (s.count >= 2) throw new Error("old format");
+          return [{ ...s, count: s.count + 1 }, []] as const;
+        },
+      },
+    },
+  };
+  const log = await store.readLog();
+  expect(
+    logUpdates(incompatible, log, { fromSeq: 2, toSeq: 2 }).map(
+      (row) => row.state.count,
+    ),
+  ).toEqual([2]);
+  expect(() => logUpdates(incompatible, log)).toThrow("old format");
 });

@@ -520,10 +520,10 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
   const bound = bindMachine(machine, {} as object);
 
   // The brain-call success settle Msg the engine mints from `brainHandlers`' outcome.
-  const ok = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
+  const ok = (output: AgentTurn): AgentLlmOkMsg => ({
     _tag: "resilient_run_ok",
-    cmd: brainRunCmd(purpose),
-    value: { key: purpose, purpose, output },
+    cmd: issued("r", 0),
+    value: { key: "act", purpose: "act", output },
     at: 0,
   });
 
@@ -540,7 +540,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
         { _tag: "agent_start", runId: "r", at: 0 },
         // The minted brain-call success — `succeed` resets retry AND folds the
         // parsed turn (one tool) in ONE Msg.
-        ok("act", turnWith(tool("c1"))),
+        ok(turnWith(tool("c1"))),
         // The tool resolves.
         settledOk("c1", "r1", 20),
       ],
@@ -561,7 +561,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
     const { state } = bound.replay({
       msgs: [
         { _tag: "agent_start", runId: "r", at: 0 },
-        ok("act", turnWith()), // the minted settle → done
+        ok(turnWith()), // the minted settle → done
       ],
     });
     expect(state.run.phase).toBe("done");

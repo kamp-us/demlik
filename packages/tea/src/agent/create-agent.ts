@@ -94,7 +94,7 @@ import {
   subscribeDeadline,
 } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
-import { without } from "../pure/core";
+import { missingAnswerIdentity, without } from "../pure/core";
 import type { RetryPolicy } from "../retry-backoff";
 import {
   brainRun,
@@ -1696,12 +1696,12 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
     const toolCell: ToolCell = (s, m) =>
       transition(s, m.at, (entered) => foldTool(entered, m));
-    // `null` is "addressed to no one": it equals no id, so the engine drops it.
-    // `undefined` is "not an answer", and goes through.
-    const addressedId = (m: M): string | null | undefined => {
-      if (isModelSettle(m)) return settledCallId(m);
+    const addressedId = (m: M) => {
+      if (isModelSettle(m)) return settledCallId(m) ?? missingAnswerIdentity;
       const settled = tools.outcomeOf(m);
-      return settled === null ? undefined : (settled.id ?? null);
+      return settled === null
+        ? undefined
+        : (settled.id ?? missingAnswerIdentity);
     };
     const toolCells: Record<string, ToolCell> = {};
     for (const def of tools.defs) {
@@ -1755,9 +1755,9 @@ export function createAgent<T extends AnyToolDef, D = never>(
       // never reaches a verb, even when a model reuses a call id. A tool answer
       // whose Cmd names no turn is addressed to no turn, and is dropped as one
       // for another run is: the agent issues every tool Cmd with its turn, so
-      // such an answer was built by hand or comes from another producer. A Msg
-      // that answers no call (a start, a boot, a timer), or a model answer that
-      // names none, is not addressed and goes through to the verb's own guard.
+      // such an answer was built by hand or comes from an earlier producer.
+      // Model answers also require an id. A start, boot or timer goes through
+      // to its own guard.
       identity: { ofState: awaitedId, ofMsg: addressedId },
       subs: [deadlinesSub(subs)],
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the

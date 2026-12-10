@@ -51,7 +51,13 @@
  * `stop()` gives up on the queue (ADR 0025), never backwards.
  */
 
-import type { DeliveryId, Dispose, Sub, SubEntry } from "../../pure/core";
+import type {
+  CellResult,
+  DeliveryId,
+  Dispose,
+  Sub,
+  SubEntry,
+} from "../../pure/core";
 import {
   __DEV__,
   deliveryId,
@@ -77,11 +83,10 @@ import {
   QuiescenceTimeoutError,
   RuntimeDiscardedError,
   RuntimeDiscardNotice,
-  StoreRefusedError,
 } from "../../runtime-types";
 import { integer } from "../persistence/durable-log/codec";
 import type { OwedEffect } from "../persistence/durable-log/durable-effects";
-import { messageId } from "../persistence/durable-log/format";
+import { messageId, replayApplied } from "../persistence/durable-log/format";
 import type { AnswerDecision } from "../persistence/durable-log/operations";
 import { refusalMessage } from "../persistence/durable-log/refusals";
 import { deepEqual } from "../persistence/trace-replay";
@@ -217,7 +222,7 @@ export type LoopRunner<Ctx, M> = (
 export interface LoopConfig<S, M extends { _tag: string }, C, Ctx> {
   readonly init: (loaded: S | null, ctx: Ctx) => Transition<S, C>;
   /** The innermost fold: the machine's own `update`. */
-  readonly reduce: (state: S, msg: M) => Transition<S, C> | null;
+  readonly reduce: (state: S, msg: M) => CellResult<S, C>;
   readonly subs: readonly SubEntry<S>[];
   readonly runnerFor: (type: string) => LoopRunner<Ctx, M> | undefined;
   /**
@@ -658,7 +663,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // that ask for it. `reduceRight` makes the first extension the outermost.
   const update: Step<S, M, C> = extensions.reduceRight<Step<S, M, C>>(
     (next, ext) => (ext.update ? ext.update(next) : next),
-    config.reduce,
+    (state, msg) => {
+      const step = config.reduce(state, msg);
+      return typeof step === "symbol" ? null : step;
+    },
   );
   const interpret: InterpretStep<C, M> = extensions.reduceRight<
     InterpretStep<C, M>
@@ -1208,7 +1216,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       // that would answer differently there, in development, before it is logged.
       if (__DEV__ && transition !== null) {
         const again = config.reduce(state, source.msg);
-        if (again === null || !deepEqual(again[0], transition[0]))
+        if (
+          again === null ||
+          typeof again === "symbol" ||
+          !deepEqual(again[0], transition[0])
+        )
           throw new Error(
             `update is not pure: "${source.msg._tag}" gave two different States from one State and Msg. A wake replays it and would get another State`,
           );
@@ -1416,32 +1428,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     store === undefined ? config.init(null, config.ctx) : null;
   if (storeless !== null) state = storeless[0];
 
-  /**
-   * Run the messages applied after the log's latest State point through the
-   * machine's own fold (ADR 0049). No Cmd runs and no Sub starts: what is owed
-   * is on the log. A message the deployed code no longer folds refuses the wake.
-   */
-  function replayed(from: S, messages: readonly LogMessage<M>[]): S {
-    let at = from;
-    for (const message of messages) {
-      let next: Transition<S, C> | null;
-      try {
-        next = config.reduce(at, message.msg);
-      } catch (cause) {
-        throw new StoreRefusedError(
-          `the log could not be replayed: "${message.msg._tag}" threw (${String(cause)})`,
-          { cause },
-        );
-      }
-      if (next === null)
-        throw new StoreRefusedError(
-          `the log could not be replayed: "${message.msg._tag}" was applied, and update now ignores it`,
-        );
-      at = next[0];
-    }
-    return at;
-  }
-
   async function boot(): Promise<void> {
     // Boundary parse (invariant 8): `store.load()` returns `unknown`;
     // `store.migrate(raw)` is the required parse — `S` on a recognized shape,
@@ -1470,7 +1456,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         );
         return;
       }
-      state = replayed(recovered.state, recovered.replay);
+      state = replayApplied(recovered.state, recovered.replay, config.reduce);
       // Pending sources can owe new work; hand it out only after all sources are consumed.
       const surviving = [...recovered.owed];
       for (const source of recovered.pending)

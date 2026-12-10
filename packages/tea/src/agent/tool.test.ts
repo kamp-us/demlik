@@ -5,7 +5,7 @@ import { run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
-import { toolBatchIdOf } from "./call";
+import { callIdOf, toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
@@ -491,6 +491,7 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
       cmd: {
         _tag: "resilient_run",
         key: "act",
+        id: callIdOf("r", 0, "act", 0),
         input: { purpose: "act", payload: null },
       },
       value: {

@@ -18,6 +18,7 @@ import {
 import { isRefusal, type LogRefusal, ok, type Result } from "./refusals";
 
 export type Admission<M> = PersistedLogRecord<LogMessage<M>>;
+export type ReplayMessage<M> = LogMessage<M> & { readonly seq: number };
 export type Birth<S, M, C> = Extract<LogRecord<S, M, C>, { _tag: "birth" }>;
 export type SourceCommit<S, M, C> = Extract<
   LogRecord<S, M, C>,
@@ -31,7 +32,7 @@ export type Projection<S, M, C> = {
   readonly state: S | null;
   readonly storedState: unknown;
   /** The messages applied after that State point, in log order: a wake runs them through `update`. */
-  readonly replay: readonly LogMessage<M>[];
+  readonly replay: readonly ReplayMessage<M>[];
   readonly pending: readonly Admission<M>[];
   readonly owed: readonly OwedEffect<C>[];
   readonly high: DeliveryId;
@@ -223,7 +224,7 @@ function checkpointPoint<S, M>(
   fields: CheckpointFields<S>,
   rawState: unknown,
   applied: number,
-  replay: readonly LogMessage<M>[],
+  replay: readonly ReplayMessage<M>[],
 ) {
   const tail = applied - fields.baseline;
   return {
@@ -276,7 +277,7 @@ export function fold<S, M, C>(
     "pending" | "owed" | "replay"
   > & {
     pending: Admission<M>[];
-    replay: LogMessage<M>[];
+    replay: ReplayMessage<M>[];
     cursor: number;
     owed: Map<DeliveryId, C>;
   };
@@ -334,7 +335,7 @@ export function fold<S, M, C>(
     // A birth is a State point; a step is rebuilt by replaying its message (ADR 0049).
     if (record._tag === "birth") statePoint(record.state, storedState);
     else if (source === null) return { _tag: "invalid_source_receipt" };
-    else draft.replay.push(source.record);
+    else draft.replay.push({ ...source.record, seq: source.seq });
     draft.timers = record.timers;
   };
   type Tag = LogRecord<S, M, C>["_tag"];

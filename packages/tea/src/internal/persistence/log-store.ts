@@ -36,6 +36,7 @@ import {
 } from "./durable-log/codec";
 
 import {
+  type DurableView,
   durableView,
   durableViewOf,
   logStream,
@@ -592,15 +593,20 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   };
 
   // Keep these reads in the same serial slot as mutations, so preview and write share the index.
-  const view = durableViewOf<S, M, C>((use) =>
-    serial(async () => {
-      await read();
-      return use({
-        projection,
-        admitted: (id) => admittedAs(id)?.record ?? null,
-      });
-    }),
-  );
+  const view: DurableView<S, M, C> = {
+    ...durableViewOf<S, M, C>((use) =>
+      serial(async () => {
+        await read();
+        return use({
+          projection,
+          admitted: (id) => admittedAs(id)?.record ?? null,
+        });
+      }),
+    ),
+    // Inspect in a fresh anchored view without invalidating the writer's fence.
+    recoverCurrent: () =>
+      createLogStore(journal, options).store[durableView].recover(),
+  };
   const readFull = async (): Promise<LogRead<S, M, C>> => {
     await read();
     return {
