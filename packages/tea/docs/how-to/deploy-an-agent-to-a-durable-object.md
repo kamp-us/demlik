@@ -26,7 +26,14 @@ interface Env {
 }
 
 export class Notebook extends DurableObject<Env> {
+  private answer?: Promise<string | undefined>;
+
   async fetch(request: Request): Promise<Response> {
+    this.answer ??= this.run(request);
+    return Response.json({ answer: await this.answer });
+  }
+
+  private async run(request: Request): Promise<string | undefined> {
     const agent = defineAgent({
       model: anthropic([note], this.env.ANTHROPIC_API_KEY),
       tools: [note],
@@ -35,19 +42,21 @@ export class Notebook extends DurableObject<Env> {
     const final = await agent.run(await request.text(), {
       store: doStore(this.ctx.storage, (raw) => raw as DefinedAgentState<typeof note>),
     });
-    return Response.json({ answer: final.output?.content });
+    return final.output?.content;
   }
 }
 ```
 
 `doStore(storage, parse)` reads and writes one key of `DurableObjectStorage`;
 the `parse` is the same trust-the-file function as the tutorial's, because this
-DO is the only writer of that key.
+runtime is the only writer of that key. The instance saves the promise before
+awaiting it, so requests that arrive while the model is in flight share the
+same run. Each request gets its own response body.
 
 ## 2. Route a request at one DO per run
 
-One Durable Object instance is one run: its storage holds one Model, and
-`agent.run` reads it on every request. Name the instance by the run:
+One Durable Object instance serves one run. It loads the saved Model once per
+activation and shares the result across requests. Name the instance by the run:
 
 ```ts
 export default {
@@ -73,7 +82,8 @@ If the runtime evicts the DO while `agent.run` is awaiting the model, the Model
 in storage already holds every transition up to that call. The next request to
 the same instance runs the same `agent.run`, which boots the stored Model at its
 outstanding effect — same `runId`, the tool outcomes already folded — and
-finishes. A request to an instance whose run is `done` gets the stored answer
+finishes. A saved retry wait resumes at its original deadline. A request to an
+instance whose run is `done` gets the stored answer
 back without a model call; a fresh input needs a fresh instance name.
 
 ## 4. Compose the host yourself: wake, stop and deadline

@@ -16,7 +16,7 @@ import {
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
 } from "./compaction";
-import { endedStatus } from "./status-table";
+import { endedStatus, isAwaitingRetry } from "./status-table";
 import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
 import type {
   AgentEndedStatus,
@@ -242,6 +242,11 @@ export type AgentEvent<R> =
       readonly model?: string;
     })
   | (AgentEventHead & {
+      /** Compaction reached its consecutive failure limit and stopped for this run. */
+      readonly _tag: "CompactionDisabled";
+      readonly consecutiveFailures: number;
+    })
+  | (AgentEventHead & {
       readonly _tag: "TurnSettled";
       readonly turn: AgentTurn;
       /** Feedback issued for this empty turn, when the caller refused its finish. */
@@ -288,6 +293,7 @@ export const AGENT_EVENT_TYPES = [
   "BrainStarted",
   "BrainFailed",
   "CompactionSettled",
+  "CompactionDisabled",
   "TurnSettled",
   "ToolStarted",
   "ToolSettled",
@@ -357,6 +363,9 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   const projected = new WeakSet<readonly AgentLifecycleNote[]>();
   return (msg, state) => {
     const events: AgentEvent<R>[] = [];
+    // Boot leaves a retry wait untouched, including its saved outbox from the
+    // failure that armed it. A fresh projector must not publish that note again.
+    if (msg._tag === MsgType.AgentBoot && isAwaitingRetry(state)) return events;
     const run = state.run;
     const runId = run.phase === "idle" ? null : run.runId;
     if (runId === null) return events;
@@ -441,6 +450,13 @@ function projectNote<R>(
     case "tool_settled":
     case "compaction_settled":
       return null;
+    case "compaction_disabled":
+      return {
+        _tag: "CompactionDisabled",
+        runId,
+        at: note.at,
+        consecutiveFailures: note.consecutiveFailures,
+      };
     case "brain_started":
       return {
         _tag: "BrainStarted",

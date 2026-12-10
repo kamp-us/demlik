@@ -165,10 +165,13 @@ with no second image inventory to keep in sync.
 
 Configured thresholds use OR and request one fold together. This is a request
 to shrink the transcript, not a provider-limit guarantee: fewer than two folding
-turns are skipped, retained tails may still be too large, and summary failures
-continue with the existing transcript.
-
-Compaction keeps the prompt payable. Only a guard ends the run.
+turns are skipped and retained tails may still be too large. After a failed
+summary, the run can continue with the existing transcript, subject to the run
+guards. After three consecutive failed summarize attempts by default, including
+retries, the agent emits one `CompactionDisabled` event and stops compacting for
+that run. Set `compaction.maxConsecutiveFailures` to change the limit. A successful
+summary resets the streak. The streak and disabled state are saved with the run,
+so resuming it cannot refill the failure budget.
 
 ## See also
 

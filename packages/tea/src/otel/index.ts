@@ -378,6 +378,8 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
         run.tools.delete(event.callId);
         return;
       }
+      case "CompactionDisabled":
+        return;
       case "RunDone":
         closeRun(run, event.status, event.at, exported);
         runs.delete(event.runId);

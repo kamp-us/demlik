@@ -481,10 +481,17 @@ export interface DefineAgentCompaction {
    * the whole transcript folds into the summary.
    *
    * A fold worth fewer than two turns is skipped by the agent itself — one turn
-   * replaced by one summary shrinks nothing — so a `keepTurns` within one of
-   * the turn count `compactWhen` waits for is a policy that never fires.
+   * replaced by one summary shrinks nothing. With `keepTurns: 19` and a
+   * predicate true at 20 turns and above, the first eligible fold is at 21.
    */
   readonly keepTurns?: number;
+  /**
+   * Positive integer, default 3. After this many consecutive failed summarize
+   * attempts (including retries), compaction is disabled for the rest of the
+   * run and emits one `CompactionDisabled` event. A successful summary resets
+   * the streak. The streak and disabled state survive a resume.
+   */
+  readonly maxConsecutiveFailures?: number;
 }
 
 /**
@@ -883,6 +890,9 @@ function compactionPolicyOf<R>(
 ): CompactionPolicy<R> {
   const keep = knob.keepTurns ?? 0;
   return {
+    ...(knob.maxConsecutiveFailures === undefined
+      ? {}
+      : { maxConsecutiveFailures: knob.maxConsecutiveFailures }),
     planCompaction: (conversation) =>
       knob.compactWhen(compactionFactsOf(conversation, partsOf))
         ? Math.max(0, conversation.turns.length - keep)

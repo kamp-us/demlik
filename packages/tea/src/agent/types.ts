@@ -390,6 +390,14 @@ export interface AgentState<R> {
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
   /**
+   * Failed summarize attempts since the last success and whether compaction
+   * stopped for this run. Absent on older saves and before a failure.
+   */
+  readonly compactionFailures?: {
+    readonly consecutive: number;
+    readonly disabled: boolean;
+  };
+  /**
    * What THIS transition started, failed or ended (#331) — the outbox the
    * event projector reads. Cleared on entry to every verb, so it only ever
    * holds the one transition's facts.
@@ -673,6 +681,11 @@ export type AgentLifecycleNote =
       readonly kind: "tool_failed";
       readonly call: ToolCall;
       readonly failure: ToolFailure;
+      readonly at: number;
+    }
+  | {
+      readonly kind: "compaction_disabled";
+      readonly consecutiveFailures: number;
       readonly at: number;
     }
   | { readonly kind: "turn_settled"; readonly at: number }
