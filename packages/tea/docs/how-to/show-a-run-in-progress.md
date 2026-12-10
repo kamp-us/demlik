@@ -25,20 +25,24 @@ const final = await agent.run(input, {
 });
 ```
 
-Six events arrive in the order the kernel produces them, each carrying the run's
+Eight events arrive in the order the kernel produces them, each carrying the run's
 `runId` and the `at` of the transition behind it:
 
 | Event | When | Carries |
 | --- | --- | --- |
-| `BrainStarted` | a brain call went out for a turn | `turn`, the request's `purpose` and `payload` |
-| `TurnSettled` | the model produced a turn | `turn` — the narration and the tool calls it asked for — and `usage` when the provider reported it |
+| `BrainStarted` | a model call attempt went out | `turn`, the request's `purpose` (`act`, or `$compact` for a summary) and `payload`, and `attempt` from 1 |
+| `BrainFailed` | that attempt failed | `turn`, `purpose`, `attempt`, the `error`, and `retrying` |
+| `TurnSettled` | the model produced a turn | `turn` — the narration, the tool calls it asked for, and `model` when the provider named it — and `usage` when the provider reported it |
+| `CompactionSettled` | a summary replaced the oldest turns | `folded`, the `summary`, and its `usage` and `model` when reported |
 | `ToolStarted` | a tool call went out | `callId`, `name`, `args` |
 | `ToolSettled` | a tool call came back OK | `callId`, and `result` typed against your tool set |
 | `ToolFailed` | a tool call ended on a failure | `callId`, `name`, and the `failure` the model reads |
 | `RunDone` | the run ended, however it ended | `status` — `done` with `output`, `failed` with `failure`, or `cancelled` |
 
-A retry is not a new start: `BrainStarted` fires once per turn, however many
-attempts the retry ladder spends.
+Each attempt is its own start. A turn whose model call fails twice and then
+answers reads `BrainStarted`, `BrainFailed`, `BrainStarted`, `BrainFailed`,
+`BrainStarted`, `TurnSettled`, with `attempt` 1, 2 and 3. To count turns, count
+`TurnSettled`, or read `turn` off a start.
 
 They are the same `AgentEvent`s `run(wired.machine, { ...wired, ctx })` projects
 to `runtime.on(...)`, because `agent.machine(input)` carries its own `events`

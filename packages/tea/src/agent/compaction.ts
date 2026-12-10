@@ -12,6 +12,7 @@ import type { Cmd } from "../index";
 import type { MsgType } from "../protocol";
 import type { LlmCall, LlmErr, LlmOk, Schema } from "./call";
 import { schemaFromGuard } from "./schema";
+import { isTurnUsage, type TurnUsage } from "./types";
 
 /**
  * The reserved purpose the compaction round-trip runs under. Compaction
@@ -39,13 +40,19 @@ export interface CompactionOutputs extends Record<CompactionPurpose, unknown> {
 /**
  * Narrow an unknown to a {@link CompactionSummary} — the runtime witness for the
  * compaction call's structured output. Checks the one load-bearing field
- * (`summary` is a string). PURE — allocates no Error.
+ * (`summary` is a string), and the reported `usage` and `model` when present.
+ * PURE — allocates no Error.
  */
 export function isCompactionSummary(
   value: unknown,
 ): value is CompactionSummary {
   if (value === null || typeof value !== "object") return false;
-  return typeof (value as { summary?: unknown }).summary === "string";
+  const v = value as { summary?: unknown; usage?: unknown; model?: unknown };
+  return (
+    typeof v.summary === "string" &&
+    (v.usage === undefined || isTurnUsage(v.usage)) &&
+    (v.model === undefined || typeof v.model === "string")
+  );
 }
 
 /**
@@ -68,6 +75,10 @@ export const compactionSummarySchema: Schema<CompactionSummary> =
 export interface CompactionSummary {
   /** The model's summary of the folded-away (oldest) turns + their tool records. */
   readonly summary: string;
+  /** The token usage the provider reported for the summarize call. Omit → none reported. */
+  readonly usage?: TurnUsage;
+  /** The model that wrote the summary, as the provider named it. Omit → not reported. */
+  readonly model?: string;
 }
 
 /**
@@ -83,7 +94,7 @@ export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   /**
    * Which summarize call this is: the run, the turn it is for and the attempt.
    * The settle Msgs echo it, so a late summary is told from the one in flight.
-   * Absent only in a run logged before calls had ids.
+   * Absent only on a Cmd built by hand.
    */
   readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;

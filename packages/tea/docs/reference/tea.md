@@ -1562,8 +1562,12 @@ type HandlersFor<F extends HandlerFamily, M, C, U, Ctx> = (F & {
 ### `historyTracker`
 
 ```ts
-function historyTracker<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
+function historyTracker<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(
+  runtime: BootingRuntime<S, M, E>,
   size: number,
 ): HistoryTracker<S, M>
 ```
@@ -1834,9 +1838,11 @@ interface LoggedStore<S, M, C> extends Store<S> {
   readonly logged: true;
   appendMessage(message: LogMessage<M>): Promise<LogAppend<M>>;
   /**
-   * Request a checkpoint with the next applied commit. Resolves true when newly requested, and
-   * false when there is nothing to request: the log has no birth yet, no message has been applied
-   * since the last State point, or a request is already pending.
+   * Request a checkpoint with the next applied commit. Resolves true when the log
+   * has a birth, a step has been applied since its newest checkpoint, and no
+   * earlier call has requested one that is still waiting; false otherwise, so a
+   * call that asks for a checkpoint with nothing new to keep answers false and
+   * requests nothing.
    * Writes nothing by itself. A crash before that commit loses the request.
    * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
    */

@@ -17,7 +17,9 @@
  *     `{ transactions }` envelope of any kind.
  *   - Every settled answer is written to `answers` with the instant it expires.
  *     A key whose batch failed is marked in `failed`; a failure is not an
- *     answer, so nothing is cached and the key stays re-addable. A settle that
+ *     answer, so nothing is cached and the key stays re-addable. So is a key
+ *     the settled answers leave out, which a `fallback` that answers part of a
+ *     batch does: it is marked `missing_answer` under its own id. A settle that
  *     does not name a running launch (a copy, or a reply that came after the
  *     batch was refused or asked again) changes nothing.
  *
@@ -36,10 +38,30 @@
  *
  * ## The slice is plain data, and time arrives as `at`
  *
- * {@link ClassifyBatchState} survives a `Store` rehydrate unchanged. Every
- * transition is a Msg through the verbs (`add`, `onWindow`, `onBatchOk`,
+ * {@link ClassifyBatchState} serializes into a `Store` and loads back as it was.
+ * Every transition is a Msg through the verbs (`add`, `onWindow`, `onBatchOk`,
  * `onBatchErr`, `onEvict`); no verb reads a clock — a settled batch carries the
  * `at` the engine stamped.
+ *
+ * ## A batch in flight when the process dies
+ *
+ * What a State holds is not what is running: a batch in `running` has a Cmd out,
+ * and the Cmd does not survive the process. What happens next depends on the
+ * store.
+ *
+ *   - A store with a log (`eventSourcedStore`) logs each Cmd before it runs and
+ *     hands the ones that never settled to their handler again on a wake. The
+ *     batch is asked again with nothing from you, and `init` is not called.
+ *   - A store that holds only the State (`fileStore`, `memoryStore`, `doStore`)
+ *     loads a State whose `running` batches have no Cmd behind them. Nothing
+ *     settles them, so each holds its slot for good, and at `concurrency: 1` the
+ *     classifier never answers again. `boot` re-issues
+ *     them: call it from `init` on a loaded State, and the engine runs the Cmds it
+ *     returns after it saves the State.
+ *
+ * Wire `boot` on the first and it is never called; wire it on the second and a
+ * restart picks up where the last process stopped. A host that passes
+ * `boot: "restored"` to `run` says the Cmds already ran, and none of `init`'s run.
  *
  * ## What this module deliberately does not decide
  *
@@ -60,6 +82,12 @@
  *   });
  *
  *   cmds: [classify.ask],
+ *   // A store that holds only the State loads batches with no Cmd behind them:
+ *   // re-issue them. A store with a log never calls `init` on a wake.
+ *   init: (loaded) =>
+ *     loaded === null
+ *       ? [{ classify: classify.init() }, []]
+ *       : lift(loaded, classify.boot(loaded.classify)),
  *   update: {
  *     classify_add: (s, m) => lift(s, classify.add(s.classify, m.item, m.at)),
  *     deadline_exceeded: (s, m) => lift(s, classify.onWindow(s.classify, m)),
@@ -387,15 +415,39 @@ export function createClassifyBatch<I, C extends string>(
         pending: state.pending.slice(free),
         running: [...state.running, ...launched],
       },
-      launched.map((batch) =>
-        askCmd({ key: cmdKeyOf(batch), input: requestFor(batch) }),
-      ),
+      launched.map(askFor),
     ];
+  }
+
+  /**
+   * Resume a State loaded from a store that holds only the State: ask again for
+   * every batch in `running`, and launch whatever waits for a slot that is free.
+   * PURE.
+   *
+   * A loaded State's `running` batches have no Cmd behind them: it died with the
+   * process, and no settle will come to free the slot. Each batch is asked under
+   * the launch number it already has, so its answer is taken as the first one
+   * would have been, and the State itself does not change for it. A batch that
+   * was waiting for a slot launches as it would after a settle, which matters
+   * when the restart runs with more `concurrency` than the last process had.
+   *
+   * Call it from `init` on a loaded State. A store with a log re-issues what it
+   * owes on its own and never calls `init` on a wake, so there it is not called,
+   * and a host that also called it from a Msg after boot would ask twice.
+   */
+  function boot(state: State): readonly [State, Cmds] {
+    const [launched, started] = launch(state);
+    return [launched, [...state.running.map(askFor), ...started]];
   }
 
   /** The `key` of the Cmd that asks `batch`: its launch and its keys. PURE. */
   function cmdKeyOf(batch: Batch<I>): string {
     return `${batch.launch}:${batch.id}`;
+  }
+
+  /** The Cmd that asks `batch`, under the launch number it was flushed with. PURE. */
+  function askFor(batch: Batch<I>): ClassifyBatchCmd<C> {
+    return askCmd({ key: cmdKeyOf(batch), input: requestFor(batch) });
   }
 
   /**
@@ -520,6 +572,14 @@ export function createClassifyBatch<I, C extends string>(
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
    * request `state` array and the answers map.
+   *
+   * A key of the batch the answers do not name is marked failed with
+   * `missing_answer` and its own id, as a reply that left a question out is. A
+   * reply decoded from Jev's response always names every question, so this is a
+   * `fallback` that answered some of a batch: its map is keyed by the caller's
+   * own item keys, which no type can hold it to. The key is neither answered nor
+   * in flight once the batch settles, so unmarked it would read as never seen,
+   * and a host polling it would wait for work that is not coming.
    */
   function onBatchOk(
     state: State,
@@ -532,6 +592,12 @@ export function createClassifyBatch<I, C extends string>(
     for (const [key, answer] of Object.entries(msg.value.answers)) {
       answers[key] = { answer, expiresAtMs: msg.at + config.ttlMs };
       delete failed[key];
+    }
+    for (const item of batch.items) {
+      const key = config.keyOf(item);
+      if (!Object.hasOwn(msg.value.answers, key)) {
+        failed[key] = { _tag: "missing_answer", id: key };
+      }
     }
     return settle({ ...state, answers, failed }, batch);
   }
@@ -690,6 +756,7 @@ export function createClassifyBatch<I, C extends string>(
     onBatchOk,
     onBatchErr,
     onEvict,
+    boot,
     answerFor,
     subs,
     subEntries,

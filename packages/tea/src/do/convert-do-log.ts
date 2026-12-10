@@ -17,7 +17,9 @@
  * Safe to repeat, before `run`. With no old log it reads one cell and returns
  * `none`. A conversion that stops part way leaves the old cells
  * in place, and the next call carries on from the last step written. The old
- * cells are deleted only once every step is in the new log.
+ * cells are deleted only once every step is in the new log, newest first, so a
+ * call that stops while it deletes leaves the start of the old log, which still
+ * reads, and the next call finishes the deletion.
  */
 import { applyCell, type Cmd, type Machine, type Sub } from "../index";
 import { viewOf } from "../internal/persistence/durable-log/format";
@@ -62,7 +64,11 @@ export interface ConvertDoLogOptions<S, M, C, Ctx>
  */
 export type DoLogConversion =
   | { readonly _tag: "none" }
-  | { readonly _tag: "converted"; readonly steps: number }
+  | {
+      readonly _tag: "converted";
+      /** Every step now in the new log, also when an earlier call moved some or all of them. */
+      readonly steps: number;
+    }
   | {
       readonly _tag: "refused";
       /** The old cell that could not be read, when one is to blame. */
@@ -85,7 +91,8 @@ const META = "@@es/meta";
  *
  * - **What it keeps.** Every step's Msg, a recording's `provenance`, its first
  *   State as the birth State, and the State the run stopped at, stored as the
- *   log's newest checkpoint. The last step's State is the recorded one, not
+ *   log's newest checkpoint. A recording that kept no `provenance` takes the
+ *   `provenance` option; one that kept its own keeps it over the option. The last step's State is the recorded one, not
  *   today's `update` run over the Msgs: a wake and every read of the current
  *   State start from it and fold only the Msgs written after it, so no old Msg
  *   is run through `update` again. That holds where today's `update` refuses
@@ -149,7 +156,12 @@ export async function convertDoLog<
       ...options,
       ...(snapshotEvery === undefined ? {} : { snapshotEvery }),
       fenced: true,
-      ...(first?._tag === "init" ? { provenance: first.provenance } : {}),
+      // The reader gives `null` for a recording that kept none.
+      ...(first?._tag === "init" &&
+      first.provenance !== undefined &&
+      first.provenance !== null
+        ? { provenance: first.provenance }
+        : {}),
     }) as LoggedStore<S, M, C>;
   const store = open();
 
@@ -248,7 +260,9 @@ export async function convertDoLog<
   if (held !== undefined) await write(held, true);
 
   await deleteOldLog(storage, metaKey, options.oldKeys);
-  return { _tag: "converted", steps };
+  // A call that finds the old cells part deleted reads only those left, and every
+  // step was written before the first cell was deleted: what `written` holds.
+  return { _tag: "converted", steps: Math.max(steps, written) };
 }
 
 function parse<T>(schema: Schema<T>, raw: unknown): T | undefined {
@@ -264,7 +278,12 @@ function rejected(seq: number, what: string): DoLogConversion {
   };
 }
 
-/** Delete every cell of the old log; the meta cell last, so a stop part way leaves it to find. */
+/**
+ * Delete every cell of the old log, the newest first and the meta cell last, so a
+ * stop part way leaves the meta cell to find and a start of the log that reads:
+ * a recording's frames are deltas, and a frame whose earlier ones are gone
+ * cannot be read.
+ */
 async function deleteOldLog(
   storage: DurableObjectStorage,
   metaKey: string,
@@ -275,7 +294,7 @@ async function deleteOldLog(
     keys?.parts ?? "@@es/part/",
   ]) {
     for (;;) {
-      const page = await storage.list({ prefix, limit: 128 });
+      const page = await storage.list({ prefix, limit: 128, reverse: true });
       if (page.size === 0) break;
       await storage.delete([...page.keys()]);
     }

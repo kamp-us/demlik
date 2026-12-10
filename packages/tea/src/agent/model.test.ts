@@ -52,6 +52,8 @@ describe("brainHandler — the model and the structured-output parse", () => {
     if (out._tag === "Err") {
       expect(out.error._tag).toBe("port_rejected");
       expect((out.error.cause as Error).message).toBe(NOT_A_TURN);
+      // A trace reads it as the model's bad answer, not a provider failure.
+      expect(out.error.type).toBe("malformed_result");
     }
   });
 
@@ -63,7 +65,13 @@ describe("brainHandler — the model and the structured-output parse", () => {
     expect(await handle(cmdOf({ purpose: "act", payload: 0 }))).toEqual({
       _tag: "Err",
       // The reason is the text the log keeps; the cause is `{}` once logged.
-      error: { _tag: "port_rejected", cause: boom, reason: "provider 503" },
+      // A bare `Error` names no class, so its type is the fallback.
+      error: {
+        _tag: "port_rejected",
+        cause: boom,
+        reason: "provider 503",
+        type: "_OTHER",
+      },
     });
   });
 });

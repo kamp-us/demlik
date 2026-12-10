@@ -3,15 +3,38 @@
  * @demlik/tea/otel — an agent run as OpenTelemetry spans.
  *
  * `traceAgent(runtime, { tracer })` listens to an agent runtime's semantic
- * events and writes one span tree per run: a run span, a brain-call span per
- * turn and a tool span per tool call, the brain and tool spans children of the
- * run. Nothing here touches the reducer: the spans are a projection of the
+ * events and writes one span tree per run: a run span, a `chat` span per model
+ * call with a `chat.attempt` child per attempt, and a tool span per tool call.
+ * Nothing here touches the reducer: the spans are a projection of the
  * `AgentEvent` stream.
  *
  * The attributes follow the OpenTelemetry GenAI semantic conventions
- * (`gen_ai.*`), plus Langfuse's observation attributes (`langfuse.*`), so
- * Langfuse renders the run as an agent with generations and tool calls without
- * tea depending on any Langfuse package. Any OTel backend reads the same spans.
+ * (`gen_ai.*`, `client-inference.md` in `open-telemetry/semantic-conventions-genai`),
+ * plus Langfuse's observation attributes (`langfuse.*`), so Langfuse renders
+ * the run as an agent with generations and tool calls without tea depending on
+ * any Langfuse package. Any OTel backend reads the same spans.
+ *
+ * ## One call, its attempts beneath it
+ *
+ * The GenAI inference span covers the logical call as its caller sees it,
+ * automatic retries included, until the answer arrives or the call fails or is
+ * cancelled. So the `chat` span opens on a call's first attempt and closes on
+ * its answer or its last failure, with the backoff waits inside it. It carries
+ * the usage, the final status and `gen_ai.response.model`, and Langfuse reads
+ * it as the generation. Its name is `chat <request model>` when
+ * {@link TraceAgentOptions.model | model} names one, else `chat`: the agent's
+ * call carries no model id, and the conventions name the span for the model
+ * asked for, never the one that answered.
+ *
+ * Under it, each attempt is a `chat.attempt` client span, as the HTTP client
+ * conventions draw a retried request: one span per attempt over the wire. It
+ * carries `tea.agent.attempt`, from 1, and no `gen_ai.*` attribute or usage, so
+ * nothing counts a call twice. A failed attempt ends in error with an
+ * `error.type` — `deadline_exceeded`, `malformed_result`, the provider's status
+ * or code, the thrown error's class, or `_OTHER` — and `tea.agent.retrying`.
+ *
+ * The summarize call a compaction makes has the same shape, with
+ * `tea.agent.purpose` `$compact` where the agent's own turns have `act`.
  *
  * `@opentelemetry/api` is an optional peer. Only this entry imports it.
  *
@@ -56,6 +79,19 @@ import {
   type ToolFailure,
   type TurnUsage,
 } from "../agent/index";
+
+// The GenAI inference span's name: `{gen_ai.operation.name}
+// {gen_ai.request.model}`, or the bare operation when no request model is
+// known.
+const chatName = (model: string | undefined): string =>
+  model === undefined ? "chat" : `chat ${model}`;
+
+// One attempt of a model call, under the call's span.
+const ATTEMPT_SPAN = "chat.attempt";
+
+// OpenTelemetry's `error.type` fallback.
+const OTHER_ERROR = "_OTHER";
+
 import { sha256Hex } from "./sha256";
 
 /**
@@ -80,6 +116,13 @@ export interface TraceAgentOptions {
    * Langfuse's trace name. Omit → `"agent"`.
    */
   readonly name?: string;
+  /**
+   * The model the agent asks for: every `chat` span's `gen_ai.request.model`,
+   * and its name, `chat <model>`. Omit → the span is named `chat`. The model
+   * that answered, when the turn reports it as `AgentTurn.model`, goes on
+   * `gen_ai.response.model` either way.
+   */
+  readonly model?: string;
   /**
    * The trace id a run writes into, from its `runId`. Omit → {@link runTraceId}.
    * Must return 32 lowercase hex characters, not all zero. Not called when
@@ -187,7 +230,7 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
   const mask = opts.mask ?? maskBase64DataUris;
   const name = opts.name ?? "agent";
   const traceIdOf = opts.traceIdOf ?? runTraceId;
-  const { parent } = opts;
+  const { parent, model: requested } = opts;
   const parentOf = (runId: string): Context =>
     parent ?? detachedParent(traceIdOf(runId), runId);
   const runs = new Map<string, OpenRun>();
@@ -221,7 +264,7 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
     const opened: OpenRun = {
       span,
       context: trace.setSpan(parent, span),
-      brain: null,
+      call: null,
       tools: new Map(),
       lastAt: at,
     };
@@ -234,44 +277,61 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
     run.lastAt = event.at;
     switch (event._tag) {
       case "BrainStarted": {
-        // A boot in the same process re-issues the call already open.
-        if (run.brain !== null) return;
-        run.brain = startSpan(
+        // A boot in the same process re-issues the attempt already open.
+        if (run.call !== null && run.call.attempt !== null) return;
+        const call = run.call ?? openCall(run, event);
+        call.attempt = startSpan(
           tracer,
-          "chat",
+          ATTEMPT_SPAN,
           event.at,
           {
             kind: SpanKind.CLIENT,
             attributes: {
-              "gen_ai.operation.name": "chat",
-              "langfuse.observation.type": "generation",
-              "langfuse.observation.input": exported(event.payload),
-              "tea.agent.turn": event.turn,
-              "tea.agent.purpose": event.purpose,
+              "langfuse.observation.type": "span",
+              "tea.agent.attempt": event.attempt,
             },
           },
-          run.context,
+          call.context,
+        );
+        call.attempts += 1;
+        return;
+      }
+      case "BrainFailed": {
+        const call = run.call;
+        if (call === null) return;
+        const type = event.error.type ?? OTHER_ERROR;
+        if (call.attempt !== null) {
+          call.attempt.setAttributes({
+            "langfuse.observation.output": exported(event.error),
+            "tea.agent.retrying": event.retrying,
+          });
+          failed(call.attempt, event.error.reason, type);
+          endSpan(call.attempt, event.at);
+          call.attempt = null;
+        }
+        // A retry follows: the call goes on, and its span with it.
+        if (event.retrying) return;
+        call.span.setAttributes({
+          "langfuse.observation.output": exported(event.error),
+          "tea.agent.attempts": call.attempts,
+        });
+        failed(call.span, event.error.reason, type);
+        endSpan(call.span, event.at);
+        run.call = null;
+        return;
+      }
+      case "TurnSettled":
+        settleCall(run, event.at, event.turn, event.usage, event.turn.model);
+        return;
+      case "CompactionSettled":
+        settleCall(
+          run,
+          event.at,
+          { summary: event.summary, folded: event.folded },
+          event.usage,
+          event.model,
         );
         return;
-      }
-      case "TurnSettled": {
-        const brain =
-          run.brain ??
-          startSpan(
-            tracer,
-            "chat",
-            event.at,
-            { kind: SpanKind.CLIENT },
-            run.context,
-          );
-        brain.setAttributes({
-          "langfuse.observation.output": exported(event.turn),
-          ...usageAttributes(event.usage),
-        });
-        endSpan(brain, event.at);
-        run.brain = null;
-        return;
-      }
       case "ToolStarted": {
         if (run.tools.has(event.callId)) return;
         run.tools.set(
@@ -325,6 +385,77 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
     }
   };
 
+  // The span of one logical model call, open from its first attempt to its
+  // answer or its last failure, every retry and wait inside it.
+  const openCall = (
+    run: OpenRun,
+    started: {
+      readonly at: number;
+      readonly turn: number;
+      readonly purpose: string;
+      readonly payload: unknown;
+    },
+  ): OpenCall => {
+    const span = startSpan(
+      tracer,
+      chatName(requested),
+      started.at,
+      {
+        kind: SpanKind.CLIENT,
+        attributes: {
+          "gen_ai.operation.name": "chat",
+          ...(requested === undefined
+            ? {}
+            : { "gen_ai.request.model": requested }),
+          "langfuse.observation.type": "generation",
+          "langfuse.observation.input": exported(started.payload),
+          "tea.agent.turn": started.turn,
+          "tea.agent.purpose": started.purpose,
+        },
+      },
+      run.context,
+    );
+    const call: OpenCall = {
+      span,
+      context: trace.setSpan(run.context, span),
+      attempt: null,
+      attempts: 0,
+    };
+    run.call = call;
+    return call;
+  };
+
+  // End the open call on the answer it got: what it said, what it cost and,
+  // when the model reported it, which model answered. The name stays the
+  // request's: the conventions name the span for the model asked for.
+  const settleCall = (
+    run: OpenRun,
+    at: number,
+    output: unknown,
+    usage: TurnUsage | undefined,
+    answered: string | undefined,
+  ): void => {
+    const call = run.call;
+    const span =
+      call?.span ??
+      startSpan(
+        tracer,
+        chatName(requested),
+        at,
+        { kind: SpanKind.CLIENT },
+        run.context,
+      );
+    if (call !== null && call.attempt !== null) endSpan(call.attempt, at);
+    span.setAttributes({
+      ...(answered === undefined ? {} : { "gen_ai.response.model": answered }),
+      "langfuse.observation.output": exported(output),
+      ...(call === null ? {} : { "tea.agent.attempts": call.attempts }),
+      ...usageAttributes(usage),
+    });
+    endSpan(span, at);
+    run.call = null;
+  };
+
   const end = (at?: number): void => {
     for (const run of runs.values()) {
       const endAt = at ?? run.lastAt;
@@ -366,7 +497,8 @@ const STRIPPED_DATA_URI = "[base64 data URI stripped before export]";
 interface OpenRun {
   readonly span: Span;
   readonly context: Context;
-  brain: Span | null;
+  /** The model call in flight: brain and summarize calls never overlap. */
+  call: OpenCall | null;
   readonly tools: Map<string, Span>;
   /** The `at` of the last event this run folded — where a detach ends it. */
   lastAt: number;
@@ -418,8 +550,25 @@ function detachedParent(traceId: string, runId: string): Context {
   });
 }
 
+interface OpenCall {
+  readonly span: Span;
+  /** Where the call's attempts hang. */
+  readonly context: Context;
+  /** The attempt out now; `null` while a retry waits. */
+  attempt: Span | null;
+  /** How many attempts this process saw start. */
+  attempts: number;
+}
+
+// A child is listed before its parent, so an ending walks inside out.
 function openChildren(run: OpenRun): readonly Span[] {
-  return [...(run.brain === null ? [] : [run.brain]), ...run.tools.values()];
+  const call = run.call;
+  return [
+    ...(call === null
+      ? []
+      : [...(call.attempt === null ? [] : [call.attempt]), call.span]),
+    ...run.tools.values(),
+  ];
 }
 
 // End the run span and whatever it still holds open, with the ending the run

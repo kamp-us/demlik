@@ -44,9 +44,13 @@ const id = z.string().min(1);
 const purpose = z.literal("act");
 const compact = z.literal("$compact");
 const turn = z.custom<AgentTurn>(isAgentTurn);
+// A Cmd's `id` names the call it starts, and the settle Msg carries the Cmd back.
+// A schema that drops it leaves a replayed settle with no call to answer, and the
+// run drops it, so every Cmd below keeps its `id`.
 const brainCmd = z.object({
   _tag: z.literal("resilient_run"),
   key: purpose,
+  id,
   // An older record also carries `model`, always null; the schema drops it.
   input: z.object({ purpose, payload: z.json() }),
 });
@@ -58,6 +62,7 @@ const malformedResult = z.object({
 const searchCmd = z.object({
   _tag: z.literal("search"),
   callId: id,
+  id,
   args: searchArgsSchema,
 });
 
@@ -102,6 +107,7 @@ const msgSchema: z.ZodType<Msg> = z.discriminatedUnion("_tag", [
   z.object({
     _tag: z.literal("compact_ok"),
     key: compact,
+    id,
     result: z.object({
       key: compact,
       purpose: compact,
@@ -112,6 +118,7 @@ const msgSchema: z.ZodType<Msg> = z.discriminatedUnion("_tag", [
   z.object({
     _tag: z.literal("compact_err"),
     key: compact,
+    id,
     error: z.object({
       key: compact,
       purpose: compact,

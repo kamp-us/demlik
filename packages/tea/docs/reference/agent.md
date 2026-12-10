@@ -148,7 +148,7 @@ These are the ones to read first:
 ### `AGENT_EVENT_TYPES`
 
 ```ts
-const AGENT_EVENT_TYPES: readonly ["BrainStarted", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
+const AGENT_EVENT_TYPES: readonly ["BrainStarted", "BrainFailed", "CompactionSettled", "TurnSettled", "ToolStarted", "ToolSettled", "ToolFailed", "RunDone"]
 ```
 
 <a id="agentBootMsg"></a>
@@ -236,7 +236,7 @@ type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   /**
    * Which summarize call this is: the run, the turn it is for and the attempt.
    * The settle Msgs echo it, so a late summary is told from the one in flight.
-   * Absent only in a run logged before calls had ids.
+   * Absent only on a Cmd built by hand.
    */
   readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;
@@ -308,9 +308,31 @@ type AgentEndedStatus = Extract<AgentStatus, {
 type AgentEvent<R> =
   | AgentEventHead & {
     readonly _tag: "BrainStarted";
+    /** Which attempt of this call, from 1. */
+    readonly attempt: number;
     readonly payload: unknown;
     readonly purpose: string;
     readonly turn: number;
+  }
+  | AgentEventHead & {
+    readonly _tag: "BrainFailed";
+    /** Which attempt of this call failed, from 1. */
+    readonly attempt: number;
+    readonly error: LlmErr<string>;
+    readonly purpose: string;
+    /** Whether another attempt of this call follows. */
+    readonly retrying: boolean;
+    readonly turn: number;
+  }
+  | AgentEventHead & {
+    readonly _tag: "CompactionSettled";
+    /** How many of the oldest turns the summary replaced. */
+    readonly folded: number;
+    /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+    readonly model?: string;
+    readonly summary: string;
+    /** The usage the provider reported for the summarize call. Absent → none reported. */
+    readonly usage?: TurnUsage;
   }
   | AgentEventHead & {
     readonly _tag: "TurnSettled";
@@ -403,9 +425,24 @@ type AgentLifecycleNote =
   }
   | {
     readonly at: number;
+    readonly attempt: number;
     readonly kind: "brain_started";
     readonly purpose: string;
     readonly turn: number;
+  }
+  | {
+    readonly at: number;
+    readonly attempt: number;
+    readonly error: LlmErr<string>;
+    readonly kind: "brain_failed";
+    readonly purpose: string;
+    readonly retrying: boolean;
+    readonly turn: number;
+  }
+  | {
+    readonly at: number;
+    readonly folded: number;
+    readonly kind: "compaction_settled";
   }
   | {
     readonly at: number;
@@ -606,8 +643,9 @@ interface AgentState<R> {
   readonly run: MonitoredRunState;
   readonly tools: ToolLedger<R>;
   /**
-   * The run's running usage total (#332, #354): every brain turn of this RUN
-   * that reported usage, summed field by field. It is what the run cost, so it
+   * The run's running usage total (#332, #354): every model call of this RUN
+   * that reported usage — each brain turn and each compaction's summarize
+   * call — summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
    * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a
@@ -682,6 +720,8 @@ type AgentTimerMsg = deadline.Exceeded
 interface AgentTurn {
   /** Free-text narration the model produced this turn (folded into the conversation). */
   readonly content: string;
+  /** The model that answered, as the provider named it. Omit → not reported. */
+  readonly model?: string;
   /** Provider-opaque blocks to echo back verbatim next turn. tea never reads it. */
   readonly provider?: unknown;
   /** The tools the model asked us to run; empty = the run is done. */
@@ -761,8 +801,12 @@ type CompactionPurpose = "$compact"
 
 ```ts
 interface CompactionSummary {
+  /** The model that wrote the summary, as the provider named it. Omit → not reported. */
+  readonly model?: string;
   /** The model's summary of the folded-away (oldest) turns + their tool records. */
   readonly summary: string;
+  /** The token usage the provider reported for the summarize call. Omit → none reported. */
+  readonly usage?: TurnUsage;
 }
 ```
 
@@ -1382,7 +1426,7 @@ function isTurnUsage(value: unknown): value is TurnUsage
 interface LlmCall<P extends string> {
   /** The per-purpose prompt payload the model reads. Opaque to the agent. */
   readonly payload: unknown;
-  /** The stage selector — also the call's key on the slice. */
+  /** What the call is for, such as `act` or `$compact` — also the call's key on the slice. */
   readonly purpose: P;
 }
 ```
@@ -1399,6 +1443,17 @@ interface LlmErr<P extends string> {
   readonly purpose: P;
   /** A human-readable cause (model throw, retry-exhaustion, or schema parse). */
   readonly reason: string;
+  /**
+   * A low-cardinality class of the failure — what a trace writes as
+   * `error.type`: `deadline_exceeded`, `malformed_result` (the model answered
+   * something that is not a turn or a summary), the provider's HTTP status or
+   * error code when the thrown error carries one (`529`, `ECONNRESET`), the
+   * thrown error's class name when it is not a bare `Error`, and `_OTHER`
+   * otherwise. Written where the failure is caught, because the cause does not
+   * survive the log. Absent on a failure logged before it existed; read it as
+   * `_OTHER`.
+   */
+  readonly type?: string;
 }
 ```
 

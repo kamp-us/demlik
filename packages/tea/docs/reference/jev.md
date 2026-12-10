@@ -242,6 +242,7 @@ function createClassifyBatch<I, C extends string>(
   answerFor: (state: State, key: string, at: number) => KeyAnswer<C>;
   /** The ask Cmd def — list it in the machine's `cmds`. */
   ask: CmdDef<"resilient_run", {
+    readonly id?: string;
     readonly input: JevRequest;
     readonly key: string;
   }, JevOk<Readonly<Record<string, ItemQuestion<C>>>>, {
@@ -251,6 +252,23 @@ function createClassifyBatch<I, C extends string>(
     readonly [detail: string]: unknown;
     readonly _tag: "port_rejected";
   }>;
+  /**
+   * Resume a State loaded from a store that holds only the State: ask again for
+   * every batch in `running`, and launch whatever waits for a slot that is free.
+   * PURE.
+   *
+   * A loaded State's `running` batches have no Cmd behind them: it died with the
+   * process, and no settle will come to free the slot. Each batch is asked under
+   * the launch number it already has, so its answer is taken as the first one
+   * would have been, and the State itself does not change for it. A batch that
+   * was waiting for a slot launches as it would after a settle, which matters
+   * when the restart runs with more `concurrency` than the last process had.
+   *
+   * Call it from `init` on a loaded State. A store with a log re-issues what it
+   * owes on its own and never calls `init` on a wake, so there it is not called,
+   * and a host that also called it from a Msg after boot would ask twice.
+   */
+  boot: (state: State) => readonly [State, Cmds];
   /**
    * Your handler's outcome for Jev's reply to one batch — `../ask`'s
    * `decodeJevReply`, parsing against the questions the batch carried.
@@ -292,6 +310,14 @@ function createClassifyBatch<I, C extends string>(
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
    * request `state` array and the answers map.
+   *
+   * A key of the batch the answers do not name is marked failed with
+   * `missing_answer` and its own id, as a reply that left a question out is. A
+   * reply decoded from Jev's response always names every question, so this is a
+   * `fallback` that answered some of a batch: its map is keyed by the caller's
+   * own item keys, which no type can hold it to. The key is neither answered nor
+   * in flight once the batch settles, so unmarked it would read as never seen,
+   * and a host polling it would wait for work that is not coming.
    */
   onBatchOk: (state: State, msg: ClassifyBatchOkMsg<C>) => readonly [State, Cmds];
   /** The eviction tick fired: drop every answer expired at `at`. PURE. */
@@ -377,6 +403,11 @@ function createJevAsk<
    *
    * The slice's `failed` phase stores the typed JevAskErr, never the
    * JevRejected carrier.
+   *
+   * Only the call that is out can fail. A failure that arrives while a retry
+   * waits, after the call settled, or for an attempt the call has since retried,
+   * answers a call that is no longer the live one, and folding it would end a
+   * call that is only backing off, or spend an attempt the next one is owed.
    */
   fail: (s: State, msg: JevFailMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** The starting slice: nothing in flight. */
@@ -384,12 +415,18 @@ function createJevAsk<
   name: N;
   /** Your handler's outcome with no network — offlineJevAnswer. */
   offline: (request: JevRequest<Q>) => Outcome<JevOk<Q>, JevRejected>;
-  /** A retry timer fired. PURE — the waiting call goes back to running and is re-issued. */
+  /**
+   * A retry timer fired. PURE — the call it was armed for goes back to running
+   * and is re-issued. A fire that names another wait, or a call that is not
+   * waiting, changes nothing, the instant included: a stale timer is no
+   * transition.
+   */
   onTimer: (s: State, msg: JevTimerMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** Your handler's outcome when the call threw — jevCallThrew. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /** The `Cmd.define`d run Cmd — list it in the machine's `cmds`. */
   run: CmdDef<`${N}_run`, {
+    readonly id?: string;
     readonly input: JevRequest;
     readonly key: string;
   }, JevOk<Q>, {
@@ -399,7 +436,10 @@ function createJevAsk<
     readonly [detail: string]: unknown;
     readonly _tag: "port_rejected";
   }>;
-  /** Record a settled answer. PURE. */
+  /**
+   * Record a settled answer. PURE. A settle that is not for the call out for its
+   * key changes nothing.
+   */
   succeed: (
     s: State,
     msg: JevSucceedMsg<Q, N>,
@@ -530,6 +570,7 @@ function jevAskCmdDef<
 >(
   name?: N,
 ): CmdDef<`${N}_run`, {
+  readonly id?: string;
   readonly input: JevRequest;
   readonly key: string;
 }, JevOk<Q>, {
@@ -892,6 +933,12 @@ interface JevScoreQuestion {
 
 ```ts
 interface JevSlice<Q extends JevQuestionMap> extends CallSlice<JevRequest<Q>, JevOk<Q>> {
+  /**
+   * How many times each key has been asked. With the key's failure count it
+   * names the call that is out, so a settle of an earlier ask of the key is told
+   * from the live one. Never reset: a key asked again is a new call.
+   */
+  readonly asks: Readonly<Record<string, number>>;
   /** The `at` of the latest `attempt`, settle or timer fire. `0` until the first. */
   readonly clockMs: number;
 }

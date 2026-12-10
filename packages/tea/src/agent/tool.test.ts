@@ -5,6 +5,7 @@ import { run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
+import { toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
@@ -507,7 +508,11 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
         { _tag: "agent_start", runId: "r", at: 0 },
         brainOk,
         search.ok(
-          search({ callId: "c1", args: { q: "tea" } }),
+          search({
+            callId: "c1",
+            id: toolBatchIdOf("r", 0),
+            args: { q: "tea" },
+          }),
           { snippet: "s" },
           20,
         ),

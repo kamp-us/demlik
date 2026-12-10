@@ -851,3 +851,114 @@ describe("the slice is plain data", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// A fallback answers the questions it is given, and nothing makes it answer all
+// of them: its answers are `Record<string, ...>`, keyed by the caller's own item
+// keys, so a map that stops short type-checks. A key it left out is not answered
+// and is not in flight, and it has to say so rather than read as never seen.
+// ---------------------------------------------------------------------------
+
+describe("a fallback that answers only some of a batch", () => {
+  /** A classifier whose fallback answers the keys `answers` names, and no more. */
+  function withFallback(
+    answers: (keys: readonly string[]) => readonly string[],
+  ) {
+    return createClassifyBatch<Txn, Line>({
+      keyOf: (t) => t.merchant,
+      criteria,
+      maxItems: 6,
+      maxMs: 2_000,
+      concurrency: 2,
+      ttlMs: 60_000,
+      fallback: (request) =>
+        Object.fromEntries(
+          answers(Object.keys(request.questions)).map((key) => [
+            key,
+            answerOf("groceries"),
+          ]),
+        ),
+    });
+  }
+
+  /** The OK settle Msg of the fallback's reply to `cmd`, as a keyless handler returns it. */
+  function offlineOk(
+    k: ReturnType<typeof withFallback>,
+    cmd: ClassifyBatchCmd<Line>,
+    at: number,
+  ): ClassifyBatchOkMsg<Line> {
+    const outcome = k.offline(cmd.input);
+    if (outcome._tag !== "Ok") throw new Error("the fallback refused");
+    return { _tag: MsgType.ResilientOk, cmd, value: outcome.value, at };
+  }
+
+  it("marks each key it left out failed, names it, and keeps the keys it answered", () => {
+    const k = withFallback((keys) => keys.slice(0, 4));
+    const items = txns(6);
+    const [s1, cmds] = addAll(k, k.init(), items, 0);
+    const cmd = only(cmds);
+
+    const [s2, next] = k.onBatchOk(s1, offlineOk(k, cmd, 10));
+
+    expect(next).toEqual([]);
+    for (const item of items.slice(0, 4)) {
+      expect(k.answerFor(s2, item.merchant, 10)).toEqual({
+        status: "answered",
+        answer: answerOf("groceries"),
+      });
+    }
+    for (const item of items.slice(4)) {
+      expect(k.answerFor(s2, item.merchant, 10)).toEqual({
+        status: "failed",
+        error: { _tag: "missing_answer", id: item.merchant },
+      });
+    }
+    // Nothing was cached for a key that has no answer, and the slot is free.
+    expect(Object.keys(s2.answers)).toEqual(
+      items.slice(0, 4).map((t) => t.merchant),
+    );
+    expect(s2.running).toEqual([]);
+  });
+
+  it("lets a key that was left out be asked again", () => {
+    const k = withFallback((keys) => keys.slice(0, 5));
+    const items = txns(6);
+    const [s1, cmds] = addAll(k, k.init(), items, 0);
+    const [s2] = k.onBatchOk(s1, offlineOk(k, only(cmds), 10));
+    const left = items[5] as Txn;
+    expect(k.answerFor(s2, left.merchant, 10).status).toBe("failed");
+
+    const [s3] = k.add(s2, left, 20);
+
+    expect(k.answerFor(s3, left.merchant, 20)).toEqual({ status: "pending" });
+  });
+
+  it("fails only the keys the fallback skipped across a run of several batches", () => {
+    // Twenty items in windows of six, two slots: four batches over three
+    // settles. The fallback answers every key but the ones ending in 3.
+    const k = withFallback((keys) => keys.filter((key) => !key.endsWith("3")));
+    const items = txns(20);
+    const [s1, cmds] = addAll(k, k.init(), items, 0);
+    const [s2, tail] = k.onWindow(s1, armedTimer(k, s1));
+    let state = s2;
+    const queue = [...cmds, ...tail];
+    let at = 10;
+    while (queue.length > 0) {
+      const cmd = queue.shift();
+      if (cmd === undefined) break;
+      at += 1;
+      const [after, launched] = k.onBatchOk(state, offlineOk(k, cmd, at));
+      state = after;
+      queue.push(...launched);
+    }
+
+    const left = items.filter((t) => t.merchant.endsWith("3"));
+    expect(left.map((t) => t.merchant)).toEqual(["m3", "m13"]);
+    for (const item of items) {
+      const status = k.answerFor(state, item.merchant, at).status;
+      expect(status).toBe(left.includes(item) ? "failed" : "answered");
+    }
+    expect(state.running).toEqual([]);
+    expect(state.pending).toEqual([]);
+  });
+});

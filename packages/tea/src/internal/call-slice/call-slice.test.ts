@@ -35,6 +35,9 @@ const policy: RetryPolicy = {
 
 const running = (): Slice => attempt(initCalls<Call, string>(), "act", call);
 
+/** The Msg a retry timer fires: its `id`, and the instant it was armed for. */
+const fire = (id: string, atMs: number) => ({ id, atMs });
+
 describe("the call slice", () => {
   it("starts with nothing in flight and no retry counted", () => {
     expect(initCalls()).toEqual({ retry: {}, calls: {} });
@@ -165,22 +168,54 @@ describe("the retry timer", () => {
   });
 
   it("firing puts the waiting call back to running and hands back what to re-issue", () => {
-    const [s, due] = onRetryTimer(waiting(), "resilient:retry:act");
+    const [s, due] = onRetryTimer(
+      waiting(),
+      fire("resilient:retry:act", 1_200),
+    );
     expect(s.calls.act).toEqual({ phase: "running", input: call });
     expect(due).toEqual({ key: "act", input: call });
   });
 
   it("a stale fire, or another slice's timer, changes nothing", () => {
     const before = waiting();
-    expect(onRetryTimer(running(), "resilient:retry:act")).toEqual([
-      running(),
-      null,
-    ]);
-    expect(onRetryTimer(before, "resilient:retry:$compact")).toEqual([
+    expect(onRetryTimer(running(), fire("resilient:retry:act", 1_200))).toEqual(
+      [running(), null],
+    );
+    expect(
+      onRetryTimer(before, fire("resilient:retry:$compact", 1_200)),
+    ).toEqual([before, null]);
+    expect(onRetryTimer(before, fire("monitored:safety", 1_200))).toEqual([
       before,
       null,
     ]);
-    expect(onRetryTimer(before, "monitored:safety")).toEqual([before, null]);
+  });
+
+  it("a fire for an earlier wait of the same call changes nothing", () => {
+    // The call waited until 1_200, ran again, failed again and now waits until
+    // 21_400. The first wait's timer arrives a second time.
+    let s = waiting();
+    s = onRetryTimer(s, fire("resilient:retry:act", 1_200))[0];
+    s = settleErr(s, "act", "boom", 21_000, policy, "r");
+    const second = s.calls.act;
+    expect(second?.phase === "waiting_retry" && second.retryAtMs).toBe(21_400);
+
+    expect(onRetryTimer(s, fire("resilient:retry:act", 1_200))).toEqual([
+      s,
+      null,
+    ]);
+    const [again, due] = onRetryTimer(s, fire("resilient:retry:act", 21_400));
+    expect(again.calls.act).toEqual({ phase: "running", input: call });
+    expect(due).toEqual({ key: "act", input: call });
+  });
+
+  it("a fire that is early or late for its wait is not that wait's timer", () => {
+    const before = waiting();
+    for (const atMs of [0, 1_199, 1_201, 9_999]) {
+      expect(onRetryTimer(before, fire("resilient:retry:act", atMs))).toEqual([
+        before,
+        null,
+      ]);
+    }
   });
 });
 
@@ -208,11 +243,15 @@ describe("a named slice", () => {
     expect(retryTimerId("act", "judge")).toBe("judge:retry:act");
     expect(retryTimerId("act")).toBe("resilient:retry:act");
 
-    const [s, due] = onRetryTimer(waiting(), "judge:retry:act", "judge");
+    const [s, due] = onRetryTimer(
+      waiting(),
+      fire("judge:retry:act", 1_200),
+      "judge",
+    );
     expect(s.calls.act).toEqual({ phase: "running", input: call });
     expect(due).toEqual({ key: "act", input: call });
     expect(
-      onRetryTimer(waiting(), "resilient:retry:act", "judge")[1],
+      onRetryTimer(waiting(), fire("resilient:retry:act", 1_200), "judge")[1],
     ).toBeNull();
   });
 
@@ -246,7 +285,15 @@ describe("the slice as data", () => {
             else if (step === "err")
               s = settleErr(before, "act", "boom", at, policy, seed);
             else if (step === "timer")
-              s = onRetryTimer(before, "resilient:retry:act")[0];
+              s = onRetryTimer(
+                before,
+                fire(
+                  "resilient:retry:act",
+                  before.calls.act?.phase === "waiting_retry"
+                    ? before.calls.act.retryAtMs
+                    : at,
+                ),
+              )[0];
             else s = attempt(before, "act", call);
             expect(JSON.stringify(before)).toBe(frozen);
             expect(JSON.parse(JSON.stringify(s))).toEqual(s);

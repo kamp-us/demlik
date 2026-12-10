@@ -54,10 +54,13 @@ const navigateWith = (onRun: (id: string) => void = () => {}) =>
 const navigate = navigateWith();
 const tools = toolRouter([navigate]);
 
-// The Msg the router's own edge mints when `navigate` settles `ok` / `err`.
-const settledOk = (callId: string, value: string, at: number) => ({
+// The Msg the router's own edge mints when `navigate` settles `ok` / `err`, for a
+// call the agent issued in run `r`'s `turn`th turn: its Cmd names that turn.
+const settledOk = (callId: string, value: string, at: number, turn = 0) => ({
   _tag: "navigate_ok" as const,
-  cmd: tools.toolOf(tool(callId)) as ReturnType<typeof navigate>,
+  cmd: tools.toolOf(tool(callId), toolBatchIdOf("r", turn)) as ReturnType<
+    typeof navigate
+  >,
   value,
   at,
 });
@@ -980,7 +983,13 @@ describe("createAgent — the brain call's outcome", () => {
     expect(outcome).toEqual({
       _tag: "Err",
       // The reason is the text the log keeps; the cause is `{}` once logged.
-      error: { _tag: "port_rejected", cause: boom, reason: "provider 503" },
+      // A bare `Error` names no class, so its type is the fallback.
+      error: {
+        _tag: "port_rejected",
+        cause: boom,
+        reason: "provider 503",
+        type: "_OTHER",
+      },
     });
   });
 
@@ -1217,6 +1226,8 @@ describe("createAgent — properties", () => {
       purpose: "act",
       reason: "provider 503",
       error: "provider 503",
+      // A failure that names no class reads as OpenTelemetry's fallback.
+      type: "_OTHER",
     };
     const roundTrips = (s: unknown) =>
       expect(JSON.parse(JSON.stringify(s))).toEqual(s);
@@ -1296,6 +1307,7 @@ describe("createAgent — status (the typed lifecycle channel, #49)", () => {
     purpose: "act",
     reason: "boom",
     error: "boom",
+    type: "_OTHER",
   };
 
   it("running, not awaiting tools → { kind: 'running' }", () => {

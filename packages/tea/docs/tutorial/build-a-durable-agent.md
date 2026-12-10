@@ -132,6 +132,8 @@ export function anthropic(
         (b) => b.type !== "text" && b.type !== "tool_use",
       ),
       usage: usageOf(response.usage),
+      // The model that answered: a trace names and prices the call by it.
+      model: response.model,
     };
   };
 }
@@ -250,7 +252,7 @@ tea saves whatever the adapter puts there with the turn and hands it back on the
 replays carries the blocks Anthropic requires beside its text and tool calls.
 
 The turn's `usage` is the opposite kind of slot: tea does read it. It adds each
-turn's usage to the run's running total, `state.usage`, and keeps the last
+turn's usage, and each summary's, to the run's running total, `state.usage`, and keeps the last
 turn's size as the conversation's context size, which is what a token budget
 or a size-based compaction reads. The numbers are the ones Anthropic reported,
 saved with the turn, so a resumed run adds up to the same total as one that was

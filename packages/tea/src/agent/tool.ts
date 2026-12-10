@@ -187,9 +187,11 @@ function isTagged(value: unknown): value is Tagged {
  * it on every Cmd it issues and the settle Msg carries the Cmd back, so the
  * agent can tell an answer to this turn's call from an answer to an earlier
  * turn's call that has the same `callId`. A model may reuse a `callId` across
- * turns, so `callId` alone does not say which. The agent always sets it; the
- * type leaves it optional because a run logged before calls had ids carries
- * none, and such a Msg answers the call of its `callId` that is in flight.
+ * turns, so `callId` alone does not say which. The agent always sets it, and an
+ * agent run takes no tool answer whose Cmd carries none: it is addressed to no
+ * turn, so it is dropped as an answer for another run is. The type leaves it
+ * optional because a router can be used without an agent, and its Cmds then
+ * name no turn.
  */
 export type ToolInput<Args> = {
   readonly callId: string;
@@ -442,7 +444,7 @@ export type ToolFailureOf<T extends AnyToolDef> = TaggedFailure<ToolError<T>>;
 
 /**
  * One settled tool, read back off a `ToolMsg` by `outcomeOf`. `id` is the turn
- * id the Cmd carried (see {@link ToolInput}), absent on a Msg logged before it.
+ * id the Cmd carried (see {@link ToolInput}), absent when the Cmd named none.
  */
 export type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;

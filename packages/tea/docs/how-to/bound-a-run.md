@@ -153,6 +153,8 @@ the provider reported for each call. The tutorial's Anthropic adapter
 [maps them](../tutorial/build-a-durable-agent.md#give-the-agent-a-brain).
 
 Write the budget as a `stopWhen` over `state.usage`, the run's running total.
+It counts every model call that reported usage, the summarize call a fold makes
+included, so a fold's cost counts against the budget too.
 Set `compaction.compactWhen` to a predicate that is true once the transcript is
 too big: `(f) => f.contextTokens >= 8_000` folds the oldest turns into a summary
 once the last call's size reaches 8k. `keepTurns` is how many of the newest turns

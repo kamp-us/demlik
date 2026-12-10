@@ -28,6 +28,18 @@
  *   - `retry: RetryPolicy` — how a transient failure backs off. Omit it and the
  *     first transient failure is terminal.
  *
+ * ## A settle answers the one call it was issued for
+ *
+ * Every Cmd `attempt` and `onTimer` emit carries an `id`, and the settle Msg
+ * carries the Cmd back. `succeed` and `fail` take a settle only when its Cmd is
+ * the one that is out for its key now: the call is `running`, and the `id` is the
+ * one its latest launch and latest attempt were given. A second copy of a
+ * settle, the answer of an earlier ask of a key that was asked again, the failure
+ * of an attempt the call has since retried, and a settle that names no call are
+ * all dropped, and change nothing. The same holds for a timer: `onTimer` takes
+ * only the one that names the wait the call is in. The slice keeps the count of
+ * asks per key that makes two asks of one key differ.
+ *
  * ## Which failures back off and which do not
  *
  * `classifyStatus` (the protocol child, the single reading of the error table)
@@ -297,6 +309,12 @@ export interface JevAskConfig<
  */
 export interface JevSlice<Q extends JevQuestionMap>
   extends CallSlice<JevRequest<Q>, JevOk<Q>> {
+  /**
+   * How many times each key has been asked. With the key's failure count it
+   * names the call that is out, so a settle of an earlier ask of the key is told
+   * from the live one. Never reset: a key asked again is a new call.
+   */
+  readonly asks: Readonly<Record<string, number>>;
   /** The `at` of the latest `attempt`, settle or timer fire. `0` until the first. */
   readonly clockMs: number;
 }
@@ -403,17 +421,26 @@ export function offlineJevAnswer<Q extends JevQuestionMap>(
 // ===========================================================================
 
 /**
- * The Cmd def behind a knob's run Cmd: `<name>_run`, carrying the call's `key`
- * and its input as plain data (no closure, invariant 3). `Cmd.define`d, so the
- * handler returns an outcome and the engine mints `<name>_run_ok` /
+ * The Cmd def behind a knob's run Cmd: `<name>_run`, carrying the call's `key`,
+ * its `id` and its input as plain data (no closure, invariant 3). `Cmd.define`d,
+ * so the handler returns an outcome and the engine mints `<name>_run_ok` /
  * `<name>_run_err` from it (ADR 0021). `port_rejected` is the call failing;
  * `deadline_exceeded` is a handler that timed the call out itself. Either one
  * settles as `<name>_run_err`; any other failure is a contract breach and goes
  * to the error sink.
+ *
+ * `id` names the call: the verbs of {@link createJevAsk} always set it, and
+ * the settle Msg carries the Cmd back, so a settle says which call it answers.
+ * The type leaves it optional because the batch classifier shares this def and
+ * names its calls by `key` alone.
  */
 function runCmdDef<I, R, N extends string>(name: N) {
   return Cmd.define(`${name}_run` as `${N}_run`, {
-    input: unchecked<{ readonly key: string; readonly input: I }>(),
+    input: unchecked<{
+      readonly key: string;
+      readonly id?: string;
+      readonly input: I;
+    }>(),
     ok: unchecked<R>(),
     err: ["port_rejected", "deadline_exceeded"],
   });
@@ -524,14 +551,46 @@ export function createJevAsk<
     return undefined;
   }
 
-  /** The slice after a transition at `at`: its calls, and `at` as the latest instant. */
-  function stamped(calls: Calls, at: number): State {
-    return { retry: calls.retry, calls: calls.calls, clockMs: at };
+  /**
+   * The slice after a transition at `at`: `from`'s ask counts, the calls the
+   * transition left, and `at` as the latest instant.
+   */
+  function stamped(from: State, calls: Calls, at: number): State {
+    return {
+      asks: from.asks,
+      retry: calls.retry,
+      calls: calls.calls,
+      clockMs: at,
+    };
   }
 
   /** The starting slice: nothing in flight. */
   function init(): State {
-    return { retry: {}, calls: {}, clockMs: 0 };
+    return { asks: {}, retry: {}, calls: {}, clockMs: 0 };
+  }
+
+  /**
+   * The identity of the call `key` is on now: its latest ask and the failures
+   * since the call last succeeded, which is the attempt. The Cmd that starts
+   * the call carries it, and the settle Msg carries the Cmd back. Two Cmds of one
+   * key never share one: an ask is counted, and a retry follows a failure. PURE.
+   */
+  function callIdFor(s: State, key: string): string {
+    return `${s.asks[key] ?? 0}.${s.retry[key]?.attempt ?? 0}:${key}`;
+  }
+
+  /**
+   * Is `cmd` the Cmd of the call that is out for its key now? A call that is
+   * not `running` has no Cmd out, and a Cmd that names no id, or another call's,
+   * is a settle this slice has moved past. PURE.
+   */
+  function isOut(
+    s: State,
+    cmd: { readonly key: string; readonly id?: string },
+  ): boolean {
+    return (
+      s.calls[cmd.key]?.phase === "running" && cmd.id === callIdFor(s, cmd.key)
+    );
   }
 
   /**
@@ -550,18 +609,27 @@ export function createJevAsk<
       model,
       questions: config.questions,
     };
+    const asked = stamped(
+      { ...s, asks: { ...s.asks, [key]: (s.asks[key] ?? 0) + 1 } },
+      attemptCall(s, key, request),
+      at,
+    );
     return [
-      stamped(attemptCall(s, key, request), at),
-      [runCmd({ key, input: request })],
+      asked,
+      [runCmd({ key, id: callIdFor(asked, key), input: request })],
     ];
   }
 
-  /** Record a settled answer. PURE. */
+  /**
+   * Record a settled answer. PURE. A settle that is not for the call out for its
+   * key changes nothing.
+   */
   function succeed(
     s: State,
     msg: JevSucceedMsg<Q, N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
-    return [stamped(settleOk(s, msg.cmd.key, msg.value), msg.at), []];
+    if (!isOut(s, msg.cmd)) return [s, []];
+    return [stamped(s, settleOk(s, msg.cmd.key, msg.value), msg.at), []];
   }
 
   /**
@@ -579,9 +647,9 @@ export function createJevAsk<
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
     const decided = offlineJevAnswer(request, fallback);
     if (decided._tag === "Err") {
-      return [stamped(settleFailed(s, key, decided.error.jev), at), []];
+      return [stamped(s, settleFailed(s, key, decided.error.jev), at), []];
     }
-    return [stamped(settleOk(s, key, decided.value), at), []];
+    return [stamped(s, settleOk(s, key, decided.value), at), []];
   }
 
   /**
@@ -601,15 +669,21 @@ export function createJevAsk<
    *
    * The slice's `failed` phase stores the typed {@link JevAskErr}, never the
    * {@link JevRejected} carrier.
+   *
+   * Only the call that is out can fail. A failure that arrives while a retry
+   * waits, after the call settled, or for an attempt the call has since retried,
+   * answers a call that is no longer the live one, and folding it would end a
+   * call that is only backing off, or spend an attempt the next one is owed.
    */
   function fail(
     s: State,
     msg: JevFailMsg<N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
+    if (!isOut(s, msg.cmd)) return [s, []];
     const { key } = msg.cmd;
     const error = jevAskErrOf(msg.error);
     if (!isTransientJevAskErr(error)) {
-      return [stamped(settleFailed(s, key, error), msg.at), []];
+      return [stamped(s, settleFailed(s, key, error), msg.at), []];
     }
     const request = liveRequest(s, key);
     const backedOff = settleErr(s, key, error, msg.at, config.retry, name);
@@ -618,20 +692,33 @@ export function createJevAsk<
       config.fallback === undefined ||
       request === undefined
     ) {
-      return [stamped(backedOff, msg.at), []];
+      return [stamped(s, backedOff, msg.at), []];
     }
     return settleFromFallback(s, key, request, config.fallback, msg.at);
   }
 
-  /** A retry timer fired. PURE — the waiting call goes back to running and is re-issued. */
+  /**
+   * A retry timer fired. PURE — the call it was armed for goes back to running
+   * and is re-issued. A fire that names another wait, or a call that is not
+   * waiting, changes nothing, the instant included: a stale timer is no
+   * transition.
+   */
   function onTimer(
     s: State,
     msg: JevTimerMsg<N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
-    const [next, due] = onRetryTimer(s, msg.id, name);
+    const [next, due] = onRetryTimer(s, msg, name);
+    if (due === null) return [s, []];
+    const reissued = stamped(s, next, msg.atMs);
     return [
-      stamped(next, msg.atMs),
-      due === null ? [] : [runCmd({ key: due.key, input: due.input })],
+      reissued,
+      [
+        runCmd({
+          key: due.key,
+          id: callIdFor(reissued, due.key),
+          input: due.input,
+        }),
+      ],
     ];
   }
 

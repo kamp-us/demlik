@@ -16,7 +16,6 @@ import {
   type Msg,
   retry,
   retryTimer,
-  settledTool,
   settledView,
   start,
   type Tools,
@@ -141,7 +140,7 @@ const endings: readonly Ending[] = [
       const last = issued.at(-1);
       if (last === undefined) throw new Error("no brain call in flight");
       run.send(brainOk(last, answer("all done"), 90));
-      return { run, issued, lateTool: settledTool("t2b", 91) };
+      return { run, issued, lateTool: run.settledTool("t2b", 91) };
     },
   },
   {
@@ -149,7 +148,7 @@ const endings: readonly Ending[] = [
     build: () => {
       const run = drive({ retry, deadlineMs, maxTurns: 3 });
       const { issued } = advance(run, 3);
-      return { run, issued, lateTool: settledTool("t2b", 91) };
+      return { run, issued, lateTool: run.settledTool("t2b", 91) };
     },
   },
   {
@@ -158,9 +157,9 @@ const endings: readonly Ending[] = [
       const run = drive({ retry, deadlineMs, maxElapsedMs: 50 });
       const first = brainCmdOf(start(run, "run-1", 0).cmds);
       run.send(brainOk(first, ask(0), 10));
-      run.send(settledTool("t0a", 20));
-      run.send(settledTool("t0b", 60));
-      return { run, issued: [first], lateTool: settledTool("t0b", 61) };
+      run.send(run.settledTool("t0a", 20));
+      run.send(run.settledTool("t0b", 60));
+      return { run, issued: [first], lateTool: run.settledTool("t0b", 61) };
     },
   },
   {
@@ -179,7 +178,7 @@ const endings: readonly Ending[] = [
         );
       }
       expect(status(run.state).kind).toBe("failed");
-      return { run, issued, lateTool: settledTool("t1b", 91) };
+      return { run, issued, lateTool: run.settledTool("t1b", 91) };
     },
   },
   {
@@ -188,13 +187,13 @@ const endings: readonly Ending[] = [
       const run = drive({ retry, deadlineMs: 1_000 });
       const first = brainCmdOf(start(run, "run-1", 0).cmds);
       run.send(brainOk(first, ask(0), 10));
-      run.send(settledTool("t0a", 20));
+      run.send(run.settledTool("t0a", 20));
       // The second tool is still out when the no-progress deadline fires.
       const [sub] = run.agent.subs(run.state);
       if (sub === undefined) throw new Error("no deadline armed");
       run.send({ _tag: "deadline_exceeded", id: sub.id, atMs: sub.atMs });
       expect(status(run.state).kind).toBe("failed");
-      return { run, issued: [first], lateTool: settledTool("t0b", 2_000) };
+      return { run, issued: [first], lateTool: run.settledTool("t0b", 2_000) };
     },
   },
   {
@@ -203,10 +202,10 @@ const endings: readonly Ending[] = [
       const run = drive({ retry, deadlineMs });
       const first = brainCmdOf(start(run, "run-1", 0).cmds);
       run.send(brainOk(first, ask(0), 10));
-      run.send(settledTool("t0a", 20));
+      run.send(run.settledTool("t0a", 20));
       run.send({ _tag: "agent_cancel", at: 30 });
       expect(status(run.state).kind).toBe("cancelled");
-      return { run, issued: [first], lateTool: settledTool("t0b", 40) };
+      return { run, issued: [first], lateTool: run.settledTool("t0b", 40) };
     },
   },
 ];

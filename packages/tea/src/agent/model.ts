@@ -12,7 +12,13 @@
 import { describeError } from "../describe-error";
 import { Outcome } from "../index";
 import { MsgType } from "../protocol";
-import type { BrainOutputs, LlmCall, LlmOk, LlmRunCmd } from "./call";
+import {
+  type BrainOutputs,
+  errorTypeOf,
+  type LlmCall,
+  type LlmOk,
+  type LlmRunCmd,
+} from "./call";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,
@@ -20,6 +26,10 @@ import {
   COMPACTION_PURPOSE,
 } from "./compaction";
 import { agentTurnSchema } from "./types";
+
+// An answer that is not a turn: the same name the kernel gives a result its
+// schema refuses.
+const MALFORMED = "malformed_result";
 
 /**
  * The model the user supplies: one async function from the messages the model
@@ -59,28 +69,40 @@ export function brainHandler(model: AgentModel): (
       readonly _tag: "port_rejected";
       readonly cause: unknown;
       readonly reason: string;
+      readonly type: string;
     }
   >
 > {
   return async (cmd) => {
-    try {
-      const output = agentTurnSchema.parse(await model(cmd.input));
-      return Outcome.ok({ key: cmd.key, purpose: "act", output });
-    } catch (cause) {
-      // `reason` is the cause as text, written here because `cause` does not
-      // survive the log: an `Error` is `{}` once it has been through JSON.
-      return Outcome.err({
-        _tag: "port_rejected",
+    // `reason` is the cause as text and `type` its class, both written here
+    // because `cause` does not survive the log: an `Error` is `{}` once it has
+    // been through JSON.
+    const rejected = (cause: unknown, type: string) =>
+      Outcome.err({
+        _tag: "port_rejected" as const,
         cause,
         reason: describeError(cause),
+        type,
       });
+    let answer: unknown;
+    try {
+      answer = await model(cmd.input);
+    } catch (cause) {
+      return rejected(cause, errorTypeOf(cause));
+    }
+    try {
+      const output = agentTurnSchema.parse(answer);
+      return Outcome.ok({ key: cmd.key, purpose: "act", output });
+    } catch (cause) {
+      return rejected(cause, MALFORMED);
     }
   };
 }
 
 /**
  * The `compact_run` cell: one summarize attempt with the agent's own model. The
- * summary is the content of the turn the model answers with. A throw, or an
+ * summary is the content of the turn the model answers with, and the usage and
+ * model name it reported ride beside it for the trace. A throw, or an
  * answer that is not a turn, settles `compact_err`; the agent's reducer owns the
  * retry. `clock` stamps the settle.
  */
@@ -90,9 +112,32 @@ export function compactHandler(
 ): (
   cmd: AgentCompactRunCmd,
 ) => Promise<AgentCompactOkMsg | AgentCompactErrMsg> {
+  const failed = (
+    cmd: AgentCompactRunCmd,
+    cause: unknown,
+    type: string,
+  ): AgentCompactErrMsg => ({
+    _tag: MsgType.CompactErr,
+    key: COMPACTION_PURPOSE,
+    ...(cmd.id === undefined ? {} : { id: cmd.id }),
+    error: {
+      key: COMPACTION_PURPOSE,
+      purpose: COMPACTION_PURPOSE,
+      reason: describeError(cause),
+      error: cause,
+      type,
+    },
+    at: clock(),
+  });
   return async (cmd) => {
+    let answer: unknown;
     try {
-      const turn = agentTurnSchema.parse(await model(cmd.input));
+      answer = await model(cmd.input);
+    } catch (cause) {
+      return failed(cmd, cause, errorTypeOf(cause));
+    }
+    try {
+      const turn = agentTurnSchema.parse(answer);
       return {
         _tag: MsgType.CompactOk,
         key: COMPACTION_PURPOSE,
@@ -100,23 +145,16 @@ export function compactHandler(
         result: {
           key: COMPACTION_PURPOSE,
           purpose: COMPACTION_PURPOSE,
-          output: { summary: turn.content },
+          output: {
+            summary: turn.content,
+            ...(turn.usage === undefined ? {} : { usage: turn.usage }),
+            ...(turn.model === undefined ? {} : { model: turn.model }),
+          },
         },
         at: clock(),
       };
     } catch (cause) {
-      return {
-        _tag: MsgType.CompactErr,
-        key: COMPACTION_PURPOSE,
-        ...(cmd.id === undefined ? {} : { id: cmd.id }),
-        error: {
-          key: COMPACTION_PURPOSE,
-          purpose: COMPACTION_PURPOSE,
-          reason: describeError(cause),
-          error: cause,
-        },
-        at: clock(),
-      };
+      return failed(cmd, cause, MALFORMED);
     }
   };
 }

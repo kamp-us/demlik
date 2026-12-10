@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { IdentityDropNotice } from "../index";
+import { run as runMachine } from "../promise";
+import { createAgent } from "./create-agent";
 import {
   answer,
   brainCmdOf,
@@ -7,12 +10,14 @@ import {
   drive,
   type Msg,
   type SearchCmd,
-  settledTool,
   settledView,
   start,
+  type Tools,
   toolCmdsOf,
   toolErr,
   toolOk,
+  tools,
+  unaddressedTool,
 } from "./fixtures/by-hand";
 import { type AgentTurn, status, type ToolCall } from "./index";
 
@@ -166,23 +171,133 @@ describe("a model that reuses a call id in every turn", () => {
     ]);
   });
 
-  it("still takes a settle logged before calls carried an identity", () => {
+  it("drops a tool settle whose Cmd names no turn, and takes the call's own answer after it", () => {
     const run = drive();
     const brain = brainCmdOf(start(run, "run-1", 0).cmds);
-    run.send(brainOk(brain, askAgain(0, 1), run.tick()));
+    const [asked] = toolCmdsOf(
+      run.send(brainOk(brain, askAgain(0, 1), run.tick())).cmds,
+    );
+    if (asked === undefined) throw new Error("no tool");
 
-    // `settledTool` builds its Cmd from the call alone, as an old log has it.
-    const old = settledTool("call_0", run.tick());
-    expect(old.cmd).toEqual({
+    // `unaddressedTool` builds its Cmd from the call alone, as a Msg written by
+    // hand has it. It says which call it is, and not which turn.
+    const unnamed = unaddressedTool("call_0", run.tick());
+    expect(unnamed.cmd).toEqual({
       _tag: "search",
       callId: "call_0",
       args: { q: "call_0" },
     });
-    const next = run.send(old);
+    expectIgnored(run, unnamed);
+    expect(run.state.conversation?.awaiting.kind).toBe("tools");
+    expect(run.state.tools.running.map((c) => c.callId)).toEqual(["call_0"]);
 
+    const next = run.send(toolOk(asked, resultOf(asked), run.tick()));
     expect(brainCmdOf(next.cmds)).toBeDefined();
-    expect(records(run)).toHaveLength(1);
+    expect(records(run).map((r) => r.outcome)).toEqual([
+      { kind: "ok", result: "result 0:0" },
+    ]);
     expect(run.seen.filter((e) => e._tag === "ToolSettled")).toHaveLength(1);
+  });
+
+  it("drops a tool failure whose Cmd names no turn the same way", () => {
+    const run = drive();
+    const brain = brainCmdOf(start(run, "run-1", 0).cmds);
+    run.send(brainOk(brain, askAgain(0, 1), run.tick()));
+    const unnamed = unaddressedTool("call_0", run.tick());
+
+    expectIgnored(run, {
+      _tag: "search_err",
+      cmd: unnamed.cmd,
+      error: { _tag: "thrown", message: "no turn" },
+      at: unnamed.at,
+    });
+    expect(run.state.tools.running).toHaveLength(1);
+  });
+
+  it("does not fold a result of the run that was replaced into the run that asked the same call id", () => {
+    const run = drive();
+    const brainA = brainCmdOf(start(run, "run-a", 0).cmds);
+    run.send(brainOk(brainA, askAgain(0, 1), run.tick()));
+    // Run A's `call_0` is out when run B replaces it and asks for its own.
+    const brainB = brainCmdOf(start(run, "run-b").cmds);
+    const [own] = toolCmdsOf(
+      run.send(brainOk(brainB, askAgain(0, 1), run.tick())).cmds,
+    );
+    if (own === undefined) throw new Error("no tool");
+
+    // A late result for run A's arguments, carrying no turn.
+    expectIgnored(run, {
+      ...unaddressedTool("call_0", run.tick()),
+      value: "RESULT-OF-RUN-A",
+    });
+
+    expect(records(run)).toEqual([]);
+    run.send(toolOk(own, resultOf(own), run.tick()));
+    expect(records(run).map((r) => r.outcome)).toEqual([
+      { kind: "ok", result: "result 0:0" },
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Every path that issues a tool Cmd names the turn on it, so every answer that
+// comes back is for a turn. Dropping the answers that name none is only safe if
+// the agent never issues one.
+// ---------------------------------------------------------------------------
+
+describe("every tool Cmd the agent issues names its turn", () => {
+  it("a launch, a backfill and a boot's re-fire each carry the turn's id", () => {
+    const run = drive();
+    const brain = brainCmdOf(start(run, "run-1", 0).cmds);
+    // Two calls at serial concurrency: the first launches now, the second on a settle.
+    const [launch] = toolCmdsOf(
+      run.send(brainOk(brain, askAgain(0, 2), run.tick())).cmds,
+    );
+    if (launch === undefined) throw new Error("no tool");
+    const [backfill] = toolCmdsOf(
+      run.send(toolOk(launch, resultOf(launch), run.tick())).cmds,
+    );
+    if (backfill === undefined) throw new Error("no backfill");
+    // The run is lost with the second tool out, and wakes.
+    const [refired] = toolCmdsOf(run.send({ _tag: "agent_boot", at: 50 }).cmds);
+    if (refired === undefined) throw new Error("no re-fire");
+
+    expect(launch.id).toBe("run-1:0:tools");
+    expect(backfill.id).toBe("run-1:0:tools");
+    expect(refired.id).toBe("run-1:0:tools");
+    // The re-fired Cmd's answer lands, and the run goes on.
+    const next = run.send(toolOk(refired, resultOf(refired), run.tick()));
+    expect(brainCmdOf(next.cmds)).toBeDefined();
+    expect(records(run)).toHaveLength(2);
+  });
+
+  it("a run under the engine takes the answers its own interpreter settles, and drops nothing", async () => {
+    const turns: AgentTurn[] = [askAgain(0, 3), askAgain(1, 2), answer("done")];
+    const agent = createAgent<Tools>({
+      model: async () => turns.shift() ?? answer("out of turns"),
+      tools,
+      toolConcurrency: 2,
+    });
+    const wired = agent.toMachine();
+    const dropped: unknown[] = [];
+    const rt = await runMachine(wired.machine, {
+      ctx: {},
+      interpret: wired.interpret,
+      subscribe: wired.subscribe,
+      terminal: (s) => agent.isSettled(s),
+      onError: (error, { phase }) => {
+        if (phase === "identity-drop") dropped.push(error);
+      },
+    }).ready;
+    void rt.dispatch({ _tag: "agent_start", runId: "run-1", at: 1 });
+
+    const final = await rt.done();
+    await rt.stop();
+
+    const ended = status(final);
+    expect(ended.kind === "done" && ended.output?.content).toBe("done");
+    expect(dropped.filter((e) => e instanceof IdentityDropNotice)).toEqual([]);
+    expect(turns).toEqual([]);
   });
 });
 

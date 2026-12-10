@@ -24,7 +24,27 @@ describe("errOf", () => {
       purpose: "act",
       reason: "provider 503",
       error: boom,
+      // Logged before the handler wrote a type: the fallback.
+      type: "_OTHER",
     });
+  });
+
+  it("reads the failure's class: the handler's type, or the kernel's own tag", () => {
+    const written: LlmFailMsg<"act"> = {
+      ...fail("x"),
+      error: { _tag: "port_rejected", cause: "x", reason: "x", type: "429" },
+    };
+    const late: LlmFailMsg<"act"> = {
+      ...fail("x"),
+      error: { _tag: "deadline_exceeded" },
+    };
+    const malformed: LlmFailMsg<"act"> = {
+      ...fail("x"),
+      error: { _tag: "malformed_result", issues: [] },
+    };
+    expect(errOf(written).type).toBe("429");
+    expect(errOf(late).type).toBe("deadline_exceeded");
+    expect(errOf(malformed).type).toBe("malformed_result");
   });
 });
 
