@@ -946,10 +946,8 @@ describe("a fallback that answers only some of a batch", () => {
     while (queue.length > 0) {
       const cmd = queue.shift();
       if (cmd === undefined) break;
-      const [after, launched] = k.onBatchOk(
-        state,
-        offlineOk(k, cmd, (at += 1)),
-      );
+      at += 1;
+      const [after, launched] = k.onBatchOk(state, offlineOk(k, cmd, at));
       state = after;
       queue.push(...launched);
     }
