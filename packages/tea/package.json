@@ -21,7 +21,9 @@
   "license": "MIT",
   "author": "Can Sirin",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "files": [
     "dist",
     "docs",
@@ -93,6 +95,15 @@
       "types": "./dist/otel/index.d.ts",
       "import": "./dist/otel/index.js"
     },
+    "./devtools": {
+      "types": "./dist/devtools/index.d.ts",
+      "import": "./dist/devtools/index.js"
+    },
+    "./devtools/react": {
+      "types": "./dist/devtools/react/index.d.ts",
+      "import": "./dist/devtools/react/index.js"
+    },
+    "./devtools/styles.css": "./dist/devtools/styles.css",
     "./package.json": "./package.json"
   },
   "scripts": {

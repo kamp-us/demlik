@@ -40,9 +40,9 @@
  *   3. **admits** the pull through the engine's optional `beforeResume` — it
  *      may answer with the terminal response itself, and then nothing below
  *      runs for this request,
- *   4. **settles** the posted tool result IDEMPOTENTLY through
- *      `idempotent-intake` — a re-POSTed result is absorbed exactly once and
- *      the duplicate replays the same next step,
+ *   4. **settles** the posted tool result IDEMPOTENTLY through a per-run
+ *      ledger of settled `callId`s — a re-POSTed result is absorbed exactly
+ *      once and the duplicate replays the same next step,
  *   5. **resumes** the run from its durable checkpoint (the #68 event-sourced
  *      store / #91 in-flight ledger) by dispatching the settle and running to
  *      DISPATCH-QUIESCENCE,
@@ -54,9 +54,6 @@
  *
  * ## It is ASSEMBLY over bricks tea already ships
  *
- *   - `idempotent-intake` (`createIntake`) — the dedupe-by-key receive-once
- *     settle. The posted result's `callId` is the idempotency key, so a
- *     re-POST lands as a duplicate and replays the cached decision.
  *   - `poller` primitives (`retry-backoff`) — the hands-side {@link runStepLoop}
  *     pull loop: absolute deadline + backoff + dedupe-by-callId.
  *   - the durable checkpoint — read by the consumer's `resume` callback (it
@@ -76,7 +73,6 @@ import {
   type Transitions,
 } from "../index";
 import { defaultOnError } from "../internal/engine/loop";
-import { createIntake } from "../internal/idempotency/idempotent-intake/index";
 import { driveToDone, run } from "../promise";
 import {
   type AnyRetryPolicy,
@@ -286,8 +282,8 @@ export interface StepEngine<R, I, O> {
    * `await runtime.dispatch(settleMsg)` — dispatch drains the follow-up chain
    * by default, #50). `stepHost` calls it once per distinct `callId` of a run
    * for as long as this host instance lives, because it runs one request of a
-   * run at a time and dedupes a re-POST through `idempotent-intake` BEFORE
-   * calling this. A resume that throws or rejects does not count: the same
+   * run at a time and dedupes a re-POST through its settled-`callId` ledger
+   * BEFORE calling this. A resume that throws or rejects does not count: the same
    * `callId` posted again calls it again, so it must be safe to run twice. A
    * new host instance (an evicted object waking up) has an empty ledger and
    * settles a re-POST once more, which the durable checkpoint absorbs. On the
@@ -320,7 +316,7 @@ export interface StepEngine<R, I, O> {
    * keeps for the run (a stop it recorded, say), acts on it (dispatches the run's
    * cancel Msg through its own runtime), and answers. `stepHost` owns only the
    * order and the short-circuit. A throw or a rejection propagates out of
-   * `handle` before the intake is touched, so the same result posted again is
+   * `handle` before the ledger is touched, so the same result posted again is
    * still new. It bounds this pull only: a step already started, or a stop that
    * arrives after the hook returned, is outside it, and a worker that runs queued
    * work later must check again. It runs inside the run's turn, so it must not
@@ -364,9 +360,9 @@ export interface DeferResumeHook<R> {
    * SETTLE-AND-ENQUEUE the posted result to resume OUT of the held request:
    * durably record it and schedule the compute (e.g. `ctx.storage.setAlarm` or a
    * queue) so a returning activation runs `engine.resume`. MUST return promptly —
-   * it never awaits the step compute. Called at most once per distinct `callId`
-   * (`stepHost` dedupes re-POSTs through `idempotent-intake` first), so a re-POST
-   * of the same step does not re-enqueue.
+   * it never awaits the step compute. Called for every post whose resume has not
+   * landed yet, one request of the run at a time, so a re-POST of the same step
+   * calls it again: it must be idempotent per `callId`.
    */
   enqueue(runId: string, posted: StepResult<R>): void | Promise<void>;
   /**
@@ -440,12 +436,10 @@ function workingBody(retryAfterMs?: number): StepWorking {
  * two processes over the same run are not ordered by it, and it cannot interrupt
  * a model call that is already running.
  *
- * The handler is STATELESS between calls except for its `idempotent-intake`
- * dedupe ledger, kept per run and per `callId` (two runs may reuse a `callId`).
- * The consumer should itself persist it alongside the run's checkpoint if
- * cross-eviction dedupe of an identical re-POST is required; the in-isolate
- * ledger here dedupes re-POSTs within one activation (the common "the hands'
- * POST timed out and got retried" case), and the underlying `resume` is itself
+ * The handler is STATELESS between calls except for its ledger of settled
+ * `callId`s, kept per run (two runs may reuse a `callId`). The ledger is in the
+ * heap and dedupes re-POSTs within one activation (the common "the hands' POST
+ * timed out and got retried" case); the underlying `resume` is itself
  * idempotent against the durable checkpoint, so a re-POST that crosses an
  * eviction re-settles harmlessly.
  *
@@ -491,20 +485,14 @@ export function stepHost<R, I, O>(
   const deferResume: DeferResumeHook<R> | null =
     "deferResume" in config ? config.deferResume : null;
 
-  // The receive-once settle ledger. Key = the posted result's `callId`, so a
-  // re-POST of the SAME step lands as a duplicate and replays the cached
-  // decision instead of re-settling. `R = "settled"` — the cached value is just
-  // a marker that this callId's settle already happened; the actual next step is
-  // re-read off the (idempotent) durable checkpoint either way.
-  const intake = createIntake<StepResult<R>, "settled">({
-    keyOf: (posted) => posted.callId,
-  });
-  // One intake slice per run, in the isolate for this activation: a `callId`
-  // only has to be unique inside its run, so two runs share no ledger. Each is
-  // a plain serializable value (the consumer MAY persist it next to its
-  // checkpoint for cross-eviction dedupe); within one activation it absorbs the
-  // duplicate POST so `resume` fires at most once per callId of a run here.
-  const intakes = new Map<string, ReturnType<typeof intake.init>>();
+  // The receive-once settle ledger: per run, the `callId`s whose `resume` has
+  // RETURNED. A re-POST of one of them is a duplicate and settles nothing; a
+  // `callId` whose `resume` threw is not in the set, so the same post is tried
+  // again. A `callId` only has to be unique inside its run, so two runs share
+  // no ledger. It lives in this isolate for this activation: a plain heap set,
+  // gone on eviction, so across a cold wake the engine's own durable checkpoint
+  // is what makes the settle safe to ask for twice.
+  const resumed = new Map<string, Set<string>>();
 
   // The tail of each run's queue, private to this instance. A tail never
   // rejects: a failed turn settles it too, so the next request still runs, while
@@ -557,8 +545,8 @@ export function stepHost<R, I, O>(
 
     // 3 — ADMIT the pull. The optional engine hook runs for every authenticated
     //     pull, before any resume work; a terminal answer from it ends the
-    //     request here, with no intake, resume, readiness probe, enqueue or
-    //     step read. A rejection propagates before the intake is touched.
+    //     request here, with no ledger, resume, readiness probe, enqueue or
+    //     step read. A rejection propagates before the ledger is touched.
     const admitted =
       engine.beforeResume === undefined
         ? null
@@ -572,34 +560,18 @@ export function stepHost<R, I, O>(
     if (posted !== null) {
       if (deferResume === null) {
         // INLINE (default, unchanged) — settle + resume idempotently INSIDE the
-        // held request. `intake.receive` decides new-vs-duplicate and emits the
-        // decision as a Cmd; a genuinely-new callId runs `resume` exactly once, a
-        // duplicate replays (no re-settle). Either way step 5 re-reads the next
-        // step off the durable checkpoint, so a duplicate POST returns the SAME
-        // next step.
+        // held request. A callId not yet in the ledger runs `resume` exactly
+        // once; a duplicate does not re-settle. Either way step 5 re-reads the
+        // next step off the durable checkpoint, so a duplicate POST returns the
+        // SAME next step.
         // The turn holds the run's queue, so no other request of this run reads
-        // the ledger while `resume` is awaited. The ledger takes the result only
-        // once `resume` has returned: a throw leaves the callId new, so the same
-        // post is tried again instead of being treated as settled.
-        const [received, cmds] = intake.receive(
-          intakes.get(request.runId) ?? intake.init(),
-          posted,
-          now,
-          posted.callId,
-        );
-        for (const cmd of cmds) {
-          if (cmd._tag === "intake:process") {
-            await engine.resume(request.runId, posted);
-            const [completed] = intake.complete(
-              received,
-              cmd.key,
-              "settled",
-              now,
-            );
-            intakes.set(request.runId, completed);
-          }
-          // `intake:replay` (a duplicate) needs no action: `resume` already ran
-          // for this callId, and step 5 re-derives the next step below.
+        // the ledger while `resume` is awaited. The ledger takes the callId only
+        // once `resume` has returned: a throw leaves it new, so the same post is
+        // tried again instead of being treated as settled.
+        const ledger = resumed.get(request.runId) ?? new Set<string>();
+        if (!ledger.has(posted.callId)) {
+          await engine.resume(request.runId, posted);
+          resumed.set(request.runId, ledger.add(posted.callId));
         }
       } else {
         // DEFER (opt-in) — resume runs OUT of the held request. Readiness is the
@@ -609,7 +581,7 @@ export function stepHost<R, I, O>(
         // returning activation and return the WORKING arm — the held request
         // never awaits the step compute (the same production incident). The
         // per-callId enqueue is idempotent host-side, so re-POSTs across cold
-        // wakes do not re-enqueue; the in-isolate `intake` ledger is not used on
+        // wakes do not re-enqueue; the in-isolate ledger is not used on
         // this path because it cannot survive the eviction between pulls.
         const ready = await deferResume.settled(request.runId, posted.callId);
         if (!ready) {

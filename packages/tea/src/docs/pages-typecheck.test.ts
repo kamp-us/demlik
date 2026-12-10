@@ -204,10 +204,7 @@ describe("pages typecheck from their own text", { timeout: 120_000 }, () => {
   }) => {
     const page = pageOf("docs/how-to/handle-a-tool-failure.md");
     const markdown = await read(page);
-    const handlers = [
-      "async ({ key }, _ctx, { ok, fail }) =>",
-      "async ({ pair }, _ctx, { ok, fail }) =>",
-    ];
+    const handlers = ["async ({ key }, _ctx, { ok, fail }) =>"];
     for (const handler of handlers) expect(markdown).toContain(handler);
 
     const edited = handlers.reduce(

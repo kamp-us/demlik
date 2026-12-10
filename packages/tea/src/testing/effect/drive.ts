@@ -171,7 +171,6 @@ export function drive<
         machine,
         initial,
         msg,
-        options.ctx as Ctx,
         options.maxRounds ?? DEFAULT_MAX_ROUNDS,
         {
           contract: driveContractOf(machine, options.clock ?? Date.now),

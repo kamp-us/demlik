@@ -12,17 +12,20 @@
  *   (`parseAnswers`, `classifyStatus`) and no I/O. A `choice` question's
  *   `criteria` keys ARE its answer's `choice` domain, so writing the rubric
  *   once buys the narrowing at the call site.
- * - `ask` — one `Cmd.define`d Cmd over `internal/resilience/resilient-call`,
- *   the pure functions that turn Jev's HTTP reply into that Cmd's outcome, and
- *   a pure `JevFallback` behind it. The HTTP call is the handler you write; the
- *   subpath owns no key, no clock, no I/O and no retry loop of its own.
- * - `classify-batch` — a stream of items turned into Jev calls by wiring
- *   `flow/batch-window`, `flow/fan-out` and `resilience/cache` around `ask`.
- *   It writes no chunker, cache, limiter or retry; it is the wiring.
+ * - `ask` — one `Cmd.define`d Cmd over the call slice the agent's model call
+ *   also keeps (`internal/call-slice`), the pure functions that turn Jev's HTTP
+ *   reply into that Cmd's outcome, and a pure `JevFallback` behind it. The HTTP
+ *   call is the handler you write; the subpath owns no key, no clock, no I/O
+ *   and no retry loop of its own. A retry's jitter is drawn from the knob's
+ *   name, the call's key and the attempt, so a replay waits as the run did.
+ * - `classify-batch` — a stream of items turned into Jev calls: a window
+ *   that flushes at `maxItems` or after `maxMs`, at most `concurrency` batches
+ *   asked at once through `ask`, and each answer kept for `ttlMs`. Plain State
+ *   and Msgs; it has no timer, clock or retry of its own.
  *
  * No name is declared twice behind this subpath, so every module is starred and
  * nothing is enumerated by hand. The slice `ask` keeps in your Model is
- * `resilientCall.State`, from `@demlik/tea/resilience`.
+ * `JevSlice<Questions>`, named from this subpath.
  *
  * `battery` tier (MAINTAINING.md): a published named pattern over the kernel,
  * which may break in a minor provided the changelog for that minor says so.

@@ -40,13 +40,12 @@ records:
 | `_tag` | When | Carries |
 | --- | --- | --- |
 | `turn` | a model turn settled | `turn`: the `AgentTurn`, with its `usage` and `provider` |
-| `tool` | a tool call settled, including a ladder `timeout` | `call` and its `outcome` |
+| `tool` | a tool call settled | `call` and its `outcome` |
 | `nudge` | `continueWhen` answered an empty turn | `nudge`: its `turn` index and `text` |
 | `compaction` | the oldest turns were folded into a summary | `folded`, the count, and `summary` |
 
-Every arm carries `at`, the transition's clock. A brain retry, a re-fired boot,
-a failed compaction and a tool's late result after its timeout fold nothing, so
-`step` sees none of them.
+Every arm carries `at`, the transition's clock. A brain retry, a re-fired boot
+and a failed compaction fold nothing, so `step` sees none of them.
 
 `step` must be pure. Read `event.at` rather than a clock, read no randomness,
 and return new objects rather than changing the slice. In dev the slice `step`
@@ -122,9 +121,8 @@ run's `output` and in the brain call's settled result. Every later prompt and
 resilient input is rendered from the kept transcript, so keep only what the
 model must read again. A settle that folds nothing, such as a late result for
 a call that already settled, projects nothing. The `TurnSettled` and
-`ToolSettled` events carry the turn and result whole, as they settled, so a
-`transcript` collected live holds the whole ones, and one seeded from a resumed
-model holds the projections.
+`ToolSettled` events carry the turn and result whole, as they settled; the
+saved Model holds the projections.
 
 ## Saves made before you added `domain`
 

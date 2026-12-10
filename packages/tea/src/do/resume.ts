@@ -119,7 +119,7 @@ export function agentIsResumable<R>(state: AgentState<R>): boolean {
  * `now` is injected (the host's only clock read for boot) so a test can pin it.
  */
 export async function autoBoot<R, E extends { _tag: string } = never>(
-  booting: RunHandle<AgentState<R>, AgentMachineMsg<R>, E>,
+  booting: RunHandle<AgentState<R>, AgentMachineMsg, E>,
   now: () => number = Date.now,
 ): Promise<void> {
   await bootResume(booting, agentBootPort(), now);
@@ -130,10 +130,7 @@ export async function autoBoot<R, E extends { _tag: string } = never>(
  * agent-owned `agentBootMsg`. `autoBoot` and `createAgentHost` both read it, so
  * the pairing is written once.
  */
-export function agentBootPort<R>(): ResumePort<
-  AgentState<R>,
-  AgentMachineMsg<R>
-> {
+export function agentBootPort<R>(): ResumePort<AgentState<R>, AgentMachineMsg> {
   return { isResumable: agentIsResumable, resumeMsg: agentBootMsg };
 }
 

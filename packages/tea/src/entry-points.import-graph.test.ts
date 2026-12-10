@@ -21,7 +21,12 @@
 //      `fast-check`;
 //   6. nothing reachable from `./testing/pbt` imports `effect` or reaches
 //      `src/effect/` or `src/testing/effect/`;
-//   7. nothing reachable from `./testing/pbt` imports `vitest`.
+//   7. nothing reachable from `./testing/pbt` imports `vitest`;
+//   8. nothing reachable from `./testing/effect` imports `vitest`.
+//
+// A test of an Effect machine runs under whatever test runner its author chose,
+// and `vitest` is an optional peer: `./testing/effect` needs `effect` and nothing
+// else, so rule 8 holds the same line as rule 7 does for `./testing/pbt`.
 //
 // The walk is the one `src/pure/import-graph.test.ts` uses: every `from "…"`
 // and bare `import "…"` specifier, relative ones followed. Type-only imports
@@ -61,6 +66,11 @@ type Violation =
     }
   | {
       readonly rule: "pbt-imports-vitest";
+      readonly file: string;
+      readonly specifier: string;
+    }
+  | {
+      readonly rule: "testing-effect-imports-vitest";
       readonly file: string;
       readonly specifier: string;
     };
@@ -137,7 +147,7 @@ const isVitest = (spec: string): boolean =>
   spec.startsWith("vitest/") ||
   spec.startsWith("@vitest/");
 
-/** Every way `tree` breaks the seven entry-point rules. Empty means clean. */
+/** Every way `tree` breaks the eight entry-point rules. Empty means clean. */
 function entryPointViolations(tree: Tree): Violation[] {
   const out: Violation[] = [];
 
@@ -196,6 +206,14 @@ function entryPointViolations(tree: Tree): Violation[] {
       }
       if (isVitest(specifier)) {
         out.push({ rule: "pbt-imports-vitest", file, specifier });
+      }
+    }
+  }
+
+  for (const file of graphOf(tree, TESTING_EFFECT)) {
+    for (const specifier of specifiers(tree.get(file) ?? "")) {
+      if (isVitest(specifier)) {
+        out.push({ rule: "testing-effect-imports-vitest", file, specifier });
       }
     }
   }
@@ -416,6 +434,43 @@ describe("each testing entry loads only its own peer (#749)", () => {
       {
         rule: "pbt-imports-vitest",
         file: "testing/assertions.ts",
+        specifier: VITEST,
+      },
+    ]);
+  });
+});
+
+describe("./testing/effect needs `effect` and no test runner", () => {
+  it("lets ./testing/effect reach the engine-neutral modules ./testing shares", () => {
+    const tree = clean();
+    tree.set("testing/drive-loop.ts", 'import { x } from "../pure/core";');
+    tree.set(TESTING_EFFECT, `import "../../effect";\nimport "./drive-loop";`);
+    tree.set("pure/core.ts", "export const x = 1;");
+    expect(entryPointViolations(tree)).toEqual([]);
+  });
+
+  it("fails when ./testing/effect reaches a module that imports vitest", () => {
+    const tree = clean();
+    tree.set(TESTING_EFFECT, `import "../../effect";\nimport "../assertions";`);
+    expect(entryPointViolations(tree)).toEqual([
+      {
+        rule: "testing-effect-imports-vitest",
+        file: "testing/assertions.ts",
+        specifier: VITEST,
+      },
+    ]);
+  });
+
+  it("fails when ./testing/effect imports vitest itself", () => {
+    const tree = clean();
+    tree.set(
+      TESTING_EFFECT,
+      `import { Effect } from "${EFFECT_PACKAGE}";\nimport { expect } from "${VITEST}";`,
+    );
+    expect(entryPointViolations(tree)).toEqual([
+      {
+        rule: "testing-effect-imports-vitest",
+        file: TESTING_EFFECT,
         specifier: VITEST,
       },
     ]);

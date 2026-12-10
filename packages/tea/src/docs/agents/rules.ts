@@ -78,6 +78,14 @@ export const rules: readonly Rule[] = [
       "a second pending-work list; read logLedger(await store.readLog()).surviving()",
   },
   {
+    when: "Read a stored run's current State without waking it",
+    use: "logState",
+    from: "@demlik/tea",
+    page: "docs/how-to/make-durable.md#5-end-each-call-and-return-the-next-alarm",
+    instead:
+      "folding await store.readLog() from birth, which costs the whole history and runs messages today's update may refuse; logState(machine, store) starts at the newest checkpoint",
+  },
+  {
     when: "The host must wake the machine at its next deadline after the call ends",
     use: "deadline.subs, deadline.exceeded",
     from: "@demlik/tea/resilience",

@@ -5,12 +5,11 @@
 // The contract: a run on a fenced store must be given an `onError`, on every way
 // of starting one. An unfenced store, or no store, still leaves it optional.
 
-import { z } from "zod";
-import type { AgentMachineMsg, AgentState } from "../agent/index";
-import {
-  agentTool,
-  type DefinedAgent,
-  type DefinedAgentState,
+import type {
+  AgentMachineMsg,
+  AgentState,
+  DefinedAgent,
+  DefinedAgentState,
 } from "../agent/index";
 import { type DoStoreOptions, doStore } from "../do";
 import { type AgentHostConfig, createAgentHost } from "../do/host";
@@ -173,7 +172,7 @@ export function Component() {
 // ── createAgentHost ──────────────────────────────────────────────────────────
 
 type HostState = AgentState<unknown>;
-type HostMsg = AgentMachineMsg<unknown>;
+type HostMsg = AgentMachineMsg;
 type HostConfig = AgentHostConfig<unknown, never>;
 
 declare const hostRun: HostConfig["run"];
@@ -194,7 +193,7 @@ createAgentHost({ ...hostWiring, store: hostFenced });
 // @ts-expect-error the host still needs a store
 createAgentHost({ ...hostWiring, onError });
 
-// ── defineAgent's `run` and agentTool ────────────────────────────────────────
+// ── defineAgent's `run` ──────────────────────────────────────────────────────
 
 type NoTools = never;
 declare const agent: DefinedAgent<NoTools>;
@@ -206,17 +205,3 @@ agent.run("go", { store: agentPlain });
 agent.run("go", { store: agentFenced, onError });
 // @ts-expect-error a fenced store with no `onError`
 agent.run("go", { store: agentFenced });
-
-const toolSpec = {
-  description: "",
-  input: z.object({}),
-  ok: z.object({}),
-  agent,
-  prompt: () => "",
-  result: () => ({}),
-  namespace: () => "",
-};
-agentTool("plain", { ...toolSpec, store: () => agentPlain });
-agentTool("fenced", { ...toolSpec, store: () => agentFenced, onError });
-// @ts-expect-error a fenced child store with no `onError`
-agentTool("refused", { ...toolSpec, store: () => agentFenced });

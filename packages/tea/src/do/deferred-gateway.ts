@@ -17,9 +17,8 @@ import type {
 // settle-on-reply. A tool's interpret cell calls `gateway.await(callId, send,
 // deadlineMs)`: the gateway registers the round-trip, fires `send`, and returns
 // a Promise the transport settles via `gateway.settle(callId, result)` (or that
-// the deadline rejects). The cell awaits it and maps Ok/Err to
-// `agent_tool_ok` / `agent_tool_err` — that is ALL the consumer's tool cell does
-// after this.
+// the deadline rejects). The cell awaits it and returns the outcome (`ok` or
+// `fail`) — that is ALL the consumer's tool cell does after this.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** A single in-flight tool round-trip, keyed by `callId`. */
@@ -30,8 +29,8 @@ interface PendingCall<R> {
 }
 
 /**
- * The deferred-tool gateway. `R` is the consumer's tool-result type (what
- * `agent_tool_ok` carries).
+ * The deferred-tool gateway. `R` is the consumer's tool-result type (what the
+ * tool's `ok` carries).
  *
  *   - `await(callId, send, deadlineMs)` — register the round-trip, fire `send`,
  *     return the Promise the reply (or the deadline) settles. Idempotent per
@@ -46,8 +45,8 @@ interface PendingCall<R> {
  *   - `inFlight()` — the callIds with an open round-trip (tests / introspection).
  *
  * The deadline → reject path is what makes "timeout is data": the tool cell's
- * `catch` maps the rejection to `agent_tool_err`, recorded on the conversation,
- * never a hang.
+ * `catch` maps the rejection to a `fail`, recorded on the conversation, never a
+ * hang.
  */
 export interface DeferredGateway<R> {
   await(callId: string, send: () => void, deadlineMs: number): Promise<R>;
@@ -226,8 +225,8 @@ export function durableDeferredGateway<R>(
  * tool round-trip is also a durable owed effect.
  *
  * A consumer's tool interpret cell still calls `carrier.await(callId, send,
- * deadlineMs)` and awaits the Promise (mapping Ok/Err to `agent_tool_ok` /
- * `agent_tool_err`) — the SAME fast path as the volatile gateway. The addition
+ * deadlineMs)` and awaits the Promise (returning `ok` or `fail`) — the SAME
+ * fast path as the volatile gateway. The addition
  * is durability: `await` hands the consumer an `effect_owed` event (via
  * `recordOwed`) to PERSIST before the send, and `settle`/`fail` hand it an
  * `effect_confirmed` (via `recordConfirmed`) to persist. On the next activation

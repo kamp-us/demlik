@@ -58,9 +58,12 @@ call settled.
 
 Read the verdict off the slice after the knob's verb ran, never off the Msg.
 That way a call that is still backing off has no verdict yet, and an answer the
-fallback gave on a spent budget books like any other. A call that runs out of
-its deadline settles `failed` inside the slice with no settle Msg at all, so
-the `deadline_exceeded` cell reads the slice too.
+fallback gave on a spent budget books like any other. The `deadline_exceeded`
+cell reads the slice too: it is the retry timer, which the built-in `timer` Sub
+fires when a backoff wait is over, and its cell asks the waiting call again. A
+call has no deadline of its own, and nothing ends one that never answers. A
+handler that must give up on a slow request times it out itself and returns
+`ask.rejected(cause)`, which backs off like a dropped socket.
 
 The confidence branch is the part that is yours. `JevOk` hands back the
 confidence and decides nothing with it, on purpose: what counts as confident
@@ -161,7 +164,7 @@ export function expenseMachine(ask: Ask) {
         settle(s, m.cmd.key, ask.succeed(s.resilience, m)),
       resilient_run_err: (s, m) =>
         settle(s, m.cmd.key, ask.fail(s.resilience, m)),
-      // A retry fires, or a deadline settles a call `failed` in the slice.
+      // A retry timer fires: the call that waited is asked again.
       deadline_exceeded: (s, m) => {
         const [resilience, cmds] = ask.onTimer(s.resilience, m);
         const verdicts = { ...s.verdicts };
@@ -474,12 +477,17 @@ is unchanged, so a machine with a single knob needs none of this.
 ## Classifying many items at once
 
 One `ask` per item is the wrong shape past a handful. `createClassifyBatch`,
-from the same subpath, wires
-a batch window and fan-out plus a TTL
-cache around `ask`: you call `add(item, at)` and it coalesces, bounds
-concurrency, and never re-asks about a key it has cached. It writes no chunker,
-limiter, cache or retry of its own — its knob is in
+from the same subpath, keeps a batch window, the batches in flight and the
+answers it has, all in your State: you call `add(item, at)` and it coalesces,
+bounds concurrency, and never re-asks about a key it has an answer for. It has
+no timer, clock or retry of its own — its knob is in
 [the reference page](../reference/jev.md).
+
+If your store keeps only the State (`memoryStore`, `fileStore`, `doStore`), a
+restart loads batches that were in flight with nothing left to answer them.
+Call `classify.boot(loaded.classify)` from `init` on a loaded State, and the
+batches are asked again. A store with a log (`eventSourcedStore`) re-hands
+those calls itself, and never calls `init` on a wake.
 
 ## Related
 

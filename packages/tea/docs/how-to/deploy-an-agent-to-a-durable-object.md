@@ -148,9 +148,10 @@ The store is fenced: a run that loads the log takes it. A `reset()` whose
 `stop()` gave up on a save at `disposeTimeoutMs` cannot then write over the run
 that replaced it, so the new run's State stays. A fenced store needs `onError`.
 
-An object that ran on the removed `doEventSourcedStore` calls
-[`convertDoLog`](../reference/do.md#convertDoLog) with the same options before it
-builds the host, and its old run moves into this log once.
+An object that ran on the removed `doEventSourcedStore` has its old run moved into
+this log once, by [`convertDoLog`](../reference/do.md#convertDoLog) with the same
+options. Do it for every stored run in one pass, before the host builds:
+[Convert every stored run once](./convert-stored-runs-once.md).
 
 ### Stop: the run's signal
 

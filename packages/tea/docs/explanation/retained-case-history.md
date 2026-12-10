@@ -21,7 +21,7 @@ the runtime's shutdown save, do not append another message. The reducer performs
 no storage, clock reads, or publication.
 
 The [host](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/retained-case/host.ts) derives the review view with
-`agentEvents`, retaining settled turns, successful tools, failed tools, and
+the agent's `events` projector, retaining settled turns, successful tools, failed tools, and
 terminal outcomes. It also records successful context compactions. Started
 work and partial tokens are not retained outcomes. `read()` exposes the Model
 and view together as plain data; connection handles belong to the host.

@@ -51,7 +51,7 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
 // createAgentHost — the runtime+events+autoBoot assembly + the test seam, ONCE
 // (issue #53).
 //
-// Every DO that drives a `createAgent` runtime hand-rolls the SAME ordered
+// Every DO that drives a `defineAgent` runtime hand-rolls the SAME ordered
 // wiring inside its `getRuntime()`: build the machine → `doStore` → `run(...)`
 // with `terminal` + `events: agentEvents()` → wire `sseFromAgentEvents` →
 // `autoBoot` → `await ready` → cache. And every one re-exposes the SAME
@@ -85,7 +85,7 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
  * an erased `any` here cost consumers all checking on this layer — #278).
  *
  * `M` carries the machine's message union, including registered tools' settle
- * messages. The wired machine must accept `AgentMachineMsg<R> | M`,
+ * messages. The wired machine must accept `AgentMachineMsg | M`,
  * so the host can always send the agent protocol. It defaults to that protocol.
  *
  * `store` is required, and a fenced one needs an `onError` (see
@@ -97,7 +97,7 @@ export type AgentHostConfig<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > = AgentHostWiring<R, Frame, C, U, Ctx, M, D> &
   StoreAndOnError<AgentStateOf<R, D>> & {
@@ -112,7 +112,7 @@ export interface AgentHostWiring<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
@@ -122,7 +122,7 @@ export interface AgentHostWiring<
    */
   readonly run: EngineRun<
     AgentStateOf<R, D>,
-    AgentMachineMsg<R> | NoInfer<M>,
+    AgentMachineMsg | NoInfer<M>,
     C,
     U,
     Ctx,
@@ -132,16 +132,29 @@ export interface AgentHostWiring<
    * Build the wired agent machine and the handlers it runs under — its
    * `interpret` table and `subscribe` runners (a machine carries none — #278,
    * #279). Called once per host build (per activation), AFTER the previous
-   * runtime — if any — was torn down. The consumer wires its per-tool interpret
-   * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
+   * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
+   * returns exactly this.
+   *
+   * The wired machine may carry `events`, the projector for its own run, and
+   * `defineAgent`'s does: the host runs the machine under it, and that is how
+   * a settled tool reaches `toSseFrame` as `ToolSettled`. A machine without one
+   * is projected with no tool router, so it reports no `ToolSettled`.
    */
   readonly buildMachine: () => Wired<
     AgentStateOf<R, D>,
-    AgentMachineMsg<R> | M,
+    AgentMachineMsg | M,
     C,
     U,
     Ctx
-  >;
+  > & {
+    // Named so this is not a weak type, of only optional members, which a
+    // `Wired` would not be assignable to.
+    readonly machine: unknown;
+    readonly events?: (
+      msg: NoInfer<AgentMachineMsg | M>,
+      state: NoInfer<AgentStateOf<R, D>>,
+    ) => readonly AgentEvent<R>[];
+  };
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /**
@@ -173,7 +186,7 @@ export interface AgentHostWiring<
 export interface AgentHost<
   R,
   Frame,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
@@ -193,7 +206,7 @@ export interface AgentHost<
    * @throws {HostOverlapError} While a `reset()` is still stopping the run.
    */
   runtime(): Promise<
-    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>
+    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg | M, AgentEvent<R>>
   >;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
@@ -295,13 +308,13 @@ export function createAgentHost<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 >(
   config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
 ): AgentHost<R, Frame, M, D> {
   type S = AgentStateOf<R, D>;
-  type Msg = AgentMachineMsg<R> | M;
+  type Msg = AgentMachineMsg | M;
   type E = AgentEvent<R>;
 
   const sse = sseHub<Frame>();
@@ -375,7 +388,9 @@ export function createAgentHost<
     const { signal } = mine.abort;
     // `run()` hands back a `RunHandle` synchronously (#45). Wire the SEMANTIC
     // event projector (#47) so `runtime.on(...)` lights up, then drive the SSE
-    // hub off that named stream (never the private-Msg firehose).
+    // hub off that named stream (never the private-Msg firehose). The machine
+    // brings the projector that knows its tool router; one that brings none
+    // gets a projector without one.
     const wired = config.buildMachine();
     // `ctx` goes in as its own `CtxArg<Ctx>`: over a generic `Ctx` that
     // conditional stays deferred, and tsc relates it only to itself, not to an
@@ -389,7 +404,7 @@ export function createAgentHost<
       ...ctxArg,
       store: config.store,
       onError: config.onError,
-      events: agentEvents<R>(),
+      events: wired.events ?? agentEvents<R>(),
     } as RunOptions<S, Msg, C, U, Ctx, E>);
     // Held from the moment `run` returns it, before any await, so `reset()`
     // can stop this run whatever its boot is waiting on. Until then the table

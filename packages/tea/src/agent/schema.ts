@@ -9,11 +9,11 @@
  * helper stays internal).
  */
 
-import type { Schema } from "../internal/llm-call";
+import type { Schema } from "./call";
 
 /**
  * Build a `Schema<T>` from a type guard — the zod-style `parse` throw-wrapper the
- * llm-call handler relies on, factored so tea's two owned structured-output
+ * brain handler relies on, factored so tea's two owned structured-output
  * schemas ({@link agentTurnSchema}, {@link compactionSummarySchema}) share one
  * shape. On a
  * value the guard rejects it throws `structured-output parse failed: not <name>`

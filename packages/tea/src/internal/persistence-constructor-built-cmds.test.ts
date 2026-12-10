@@ -1,16 +1,13 @@
 /**
- * Every Cmd the persistence / observability modules and the three agent-side
- * leaves emit is constructor-built (#49, ADR 0014). `recorder` and
- * `trace-replay` live under `src/internal/persistence/`; `journal` and
- * `llm-call` each live under `src/internal/` as their own folder. The scanner
- * and its reasoning live in `./constructor-built-scan`, this file is the
- * folders' expectation.
+ * Every Cmd the persistence / observability modules emit is constructor-built
+ * (#49, ADR 0014). `recorder` and `trace-replay` live under
+ * `src/internal/persistence/`; `journal` lives under `src/internal/` as its own
+ * folder. The scanner and its reasoning live in `./constructor-built-scan`, this
+ * file is the folders' expectation.
  *
- * None of them mints a Cmd of its own. `llm-call` emits the `resilient_run` Cmd
- * it inherits from `resilience/resilient-call` (declared and proven there);
- * `recorder`, `trace-replay` and `journal` emit no Cmd at all — so the defined
- * set below is empty, and the two literal checks still cover every file in the
- * four folders.
+ * None of them mints a Cmd of its own: `recorder`, `trace-replay` and `journal`
+ * emit no Cmd at all — so the defined set below is empty, and the two literal
+ * checks still cover every file in the three folders.
  */
 
 import { fileURLToPath } from "node:url";
@@ -22,7 +19,6 @@ const FOLDERS = [
   "persistence/recorder",
   "persistence/trace-replay",
   "journal",
-  "llm-call",
 ] as const;
 
 const files = FOLDERS.flatMap((folder) =>

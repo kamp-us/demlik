@@ -1,17 +1,17 @@
 /**
  * @packageDocumentation
- * internal/jev/ask — one Cmd that asks Jev a question map, over
- * `../../resilience/resilient-call`, with a pure fallback behind it. Internal
- * since #217 — not published on any subpath; `../protocol` is the wire contract
- * it speaks.
+ * internal/jev/ask — one Cmd that asks Jev a question map, over the call slice
+ * the agent's model call also keeps (`../../call-slice`), with a pure fallback
+ * behind it. `../protocol` is the wire contract it speaks.
  *
- * This is `../../llm-call` for Jev: a config object, the resilient-call slice
- * it INHERITS, the `Cmd.define`d run Cmd, and the pure functions that turn an
- * HTTP reply into that Cmd's outcome. It ships no I/O (ADR 0021, 0022): the
- * HTTP call is the handler YOU write, in your engine's style, and it hands the
- * reply to `decode`. `init`, `attempt`, `succeed`, `onTimer`, `deadlines` and
- * `timer` are resilient-call's verbs forwarded; there is no retry loop and no
- * clock read in any verb here.
+ * It is a config object, the call slice (with the instant of its last
+ * transition, so the built-in `timer` Sub can count down), the `Cmd.define`d
+ * run Cmd, and the pure functions that turn an HTTP reply into that Cmd's
+ * outcome. It ships no I/O (ADR 0021, 0022): the HTTP call is the handler YOU
+ * write, in your engine's style, and it hands the reply to `decode`. There is
+ * no retry loop and no clock read in any verb here, and the retry's jitter is
+ * drawn from the knob's name, the call's key and the attempt, never from
+ * `Math.random`, so a replay waits as the run did.
  *
  * ## The handler you write, and the one policy
  *
@@ -21,12 +21,24 @@
  *     config: this module never reads an env var or holds a key.
  *   - `fallback?: (request) => JevAnswers<Q> | JevErr` — a PURE deterministic
  *     decider. It answers on the two paths where the network cannot: a handler
- *     with no key returns `ask.offline(cmd.input)`, and the resilient retry
- *     budget is spent. Pure is the requirement, not a preference — the
+ *     with no key returns `ask.offline(cmd.input)`, and the retry budget is
+ *     spent. Pure is the requirement, not a preference — the
  *     exhaustion path calls it inside the `fail` verb, so a fallback that read
  *     a clock or a socket would break replay.
- *   - `retry: RetryPolicy` — handed straight to resilient-call. Omit it and the
- *     first transient failure is terminal, exactly as resilient-call documents.
+ *   - `retry: RetryPolicy` — how a transient failure backs off. Omit it and the
+ *     first transient failure is terminal.
+ *
+ * ## A settle answers the one call it was issued for
+ *
+ * Every Cmd `attempt` and `onTimer` emit carries an `id`, and the settle Msg
+ * carries the Cmd back. `succeed` and `fail` take a settle only when its Cmd is
+ * the one that is out for its key now: the call is `running`, and the `id` is the
+ * one its latest launch and latest attempt were given. A second copy of a
+ * settle, the answer of an earlier ask of a key that was asked again, the failure
+ * of an attempt the call has since retried, and a settle that names no call are
+ * all dropped, and change nothing. The same holds for a timer: `onTimer` takes
+ * only the one that names the wait the call is in. The slice keeps the count of
+ * asks per key that makes two asks of one key differ.
  *
  * ## Which failures back off and which do not
  *
@@ -36,11 +48,11 @@
  *   - `ok` → parse. A body that disagrees with the questions asked settles
  *     `resilient_run_err` carrying the protocol's own {@link JevErr} —
  *     terminal, because the same request will produce the same body.
- *   - `retry` (429 / 529) → a TRANSIENT {@link JevAskErr}. `fail` feeds it to
- *     resilient-call's backoff, so the call waits and re-issues.
+ *   - `retry` (429 / 529) → a TRANSIENT {@link JevAskErr}. `fail` backs the call
+ *     off, so it waits and re-issues.
  *   - `terminal` (401 / 422 / anything else non-2xx) → a terminal
- *     {@link JevAskErr}. `fail` settles it through `settleFailed`: the call
- *     ends now, the breaker is not tripped and the handler is NOT run again.
+ *     {@link JevAskErr}. `fail` settles it at once: the call ends now, its
+ *     retry count is untouched and the handler is NOT run again.
  *
  * Every failure crosses the handler as the run Cmd's one declared tag,
  * `port_rejected`, with the typed {@link JevAskErr} riding on `jev`
@@ -79,8 +91,7 @@
  *
  * Two unnamed knobs both speak `resilient_run` / `resilient_run_ok` /
  * `resilient_run_err`, so their handlers and settle cells collide. `name`
- * renames the whole family for one knob. It is resilient-call's own `name`,
- * forwarded:
+ * renames the whole family for one knob:
  *
  *   const judge = createJevAsk({ questions: judgeQuestions, name: "judge" });
  *   const sort = createJevAsk({ questions: sortQuestions, name: "sort" });
@@ -98,14 +109,26 @@
 
 import { liftSlice } from "../../../compose";
 import { describeError } from "../../../describe-error";
-import { type Cmd, Outcome } from "../../../index";
-import type { RetryPolicy } from "../../../retry-backoff";
-import type { deadline } from "../../resilience/deadline";
 import {
-  createResilientCall,
-  type resilientCall,
-  runCmdDef,
-} from "../../resilience/resilient-call";
+  Cmd,
+  type CmdOf,
+  type MalformedResult,
+  Outcome,
+  type TaggedError,
+} from "../../../index";
+import type { RetryPolicy } from "../../../retry-backoff";
+import {
+  attempt as attemptCall,
+  type CallSlice,
+  deadlines as callDeadlines,
+  DEFAULT_CALL_NAME,
+  onRetryTimer,
+  settleErr,
+  settleFailed,
+  settleOk,
+} from "../../call-slice";
+import { type deadline, nextTimer } from "../../resilience/deadline";
+import { unchecked } from "../../schema";
 import {
   classifyStatus,
   isJevErr,
@@ -231,6 +254,20 @@ export function jevAskErrOf(error: unknown): JevAskErr {
 /** The model the ask uses when config names none. */
 export const DEFAULT_JEV_MODEL = "jev-latest";
 
+/**
+ * The name an unnamed knob speaks: `resilient_run` / `resilient_run_ok` /
+ * `resilient_run_err`, with `deadline_exceeded` as the timer Msg. The types
+ * below default to it, and `createJevAsk` reads the same literal.
+ */
+type DefaultName = typeof DEFAULT_CALL_NAME;
+
+/**
+ * The name a knob's timer carries: none for the default family, so it keeps
+ * dispatching the bare `deadline_exceeded` literal, and the name itself
+ * otherwise (`<name>_deadline`).
+ */
+type DeadlineNameOf<N extends string> = N extends DefaultName ? undefined : N;
+
 /** No tokens were spent — what a fallback answer's usage is. */
 const NO_USAGE: JevUsage = { input_tokens: 0, output_tokens: 0 };
 
@@ -241,7 +278,7 @@ const NO_USAGE: JevUsage = { input_tokens: 0, output_tokens: 0 };
  */
 export interface JevAskConfig<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
+  N extends string = DefaultName,
 > {
   /** The question map every request carries; its keys type the answers. */
   readonly questions: Q;
@@ -255,7 +292,7 @@ export interface JevAskConfig<
   readonly name?: N;
   /** The pure decider for the no-key and budget-spent paths. Absent → those settle as an error. */
   readonly fallback?: JevFallback<Q>;
-  /** Backoff policy, composed into `../../resilience/resilient-call`. Omit → no backoff. */
+  /** Backoff policy for a transient failure. Omit → the first one is terminal. */
   readonly retry?: RetryPolicy;
   /** The model id asked for. Defaults to {@link DEFAULT_JEV_MODEL}. */
   readonly model?: string;
@@ -264,11 +301,23 @@ export interface JevAskConfig<
 /**
  * The slice a jev ask owns in your Model, kept under `resilience`. Name it in
  * your State as `readonly resilience: JevSlice<Questions>`.
+ *
+ * Each call's phase by key and each key's backoff counter, plus `clockMs`: the
+ * instant of the latest transition the slice saw. `timer` counts the soonest
+ * retry down from it, so the built-in `timer` Sub gets a relative `ms` without
+ * anything reading a clock.
  */
-export type JevSlice<Q extends JevQuestionMap> = resilientCall.State<
-  JevRequest<Q>,
-  JevOk<Q>
->;
+export interface JevSlice<Q extends JevQuestionMap>
+  extends CallSlice<JevRequest<Q>, JevOk<Q>> {
+  /**
+   * How many times each key has been asked. With the key's failure count it
+   * names the call that is out, so a settle of an earlier ask of the key is told
+   * from the live one. Never reset: a key asked again is a new call.
+   */
+  readonly asks: Readonly<Record<string, number>>;
+  /** The `at` of the latest `attempt`, settle or timer fire. `0` until the first. */
+  readonly clockMs: number;
+}
 
 /**
  * The settled answer carried on `resilient_run_ok`.
@@ -372,78 +421,126 @@ export function offlineJevAnswer<Q extends JevQuestionMap>(
 // ===========================================================================
 
 /**
+ * The Cmd def behind a knob's run Cmd: `<name>_run`, carrying the call's `key`,
+ * its `id` and its input as plain data (no closure, invariant 3). `Cmd.define`d,
+ * so the handler returns an outcome and the engine mints `<name>_run_ok` /
+ * `<name>_run_err` from it (ADR 0021). `port_rejected` is the call failing;
+ * `deadline_exceeded` is a handler that timed the call out itself. Either one
+ * settles as `<name>_run_err`; any other failure is a contract breach and goes
+ * to the error sink.
+ *
+ * `id` names the call: the verbs of {@link createJevAsk} always set it, and
+ * the settle Msg carries the Cmd back, so a settle says which call it answers.
+ * The type leaves it optional because the batch classifier shares this def and
+ * names its calls by `key` alone.
+ */
+function runCmdDef<I, R, N extends string>(name: N) {
+  return Cmd.define(`${name}_run` as `${N}_run`, {
+    input: unchecked<{
+      readonly key: string;
+      readonly id?: string;
+      readonly input: I;
+    }>(),
+    ok: unchecked<R>(),
+    err: ["port_rejected", "deadline_exceeded"],
+  });
+}
+
+/**
  * The one effect this knob emits: run the ask for `key` with the plain-data
  * {@link JevRequest} (ADR 0014 — a Cmd is DECLARED, so its input, ok and err
- * channels are types on the constructor rather than a convention). It is
- * resilient-call's `runCmdDef` specialized to this module's input and result, the
- * same way `../../idempotency/idempotent-intake` mints its defs per knob: `Q` is
- * a type parameter, so the def is a factory and not a module constant. `name`
- * is the knob's name; omit it for the `resilient` family.
+ * channels are types on the constructor rather than a convention). `Q` is a
+ * type parameter, so the def is a factory and not a module constant. `name` is
+ * the knob's name; omit it for the `resilient` family.
  */
 export function jevAskCmdDef<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
+  N extends string = DefaultName,
 >(name?: N) {
-  return runCmdDef<JevRequest<Q>, JevOk<Q>, N>(name);
+  return runCmdDef<JevRequest<Q>, JevOk<Q>, N>(
+    name ?? (DEFAULT_CALL_NAME as N),
+  );
 }
+
+/** The run Cmd of the `N` family, whose handler answers with an `R`. */
+type RunCmd<I, R, N extends string> = CmdOf<
+  ReturnType<typeof runCmdDef<I, R, N>>
+>;
 
 /** The Cmd the verbs emit — `<name>_run` carrying the request. */
 export type JevAskCmd<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>;
+  N extends string = DefaultName,
+> = RunCmd<JevRequest<Q>, JevOk<Q>, N>;
 
-/** The success settle Msg — resilient-call's, with `value` narrowed to {@link JevOk}. */
+/** The run Cmd a settle Msg carries back, whatever it asked. */
+type SettledCmd<N extends string> = RunCmd<unknown, unknown, N>;
+
+/** The success settle Msg the engine mints, with `value` narrowed to {@link JevOk}. */
 export type JevSucceedMsg<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
-> = resilientCall.SucceedMsg<JevOk<Q>, N>;
+  N extends string = DefaultName,
+> = {
+  readonly _tag: `${N}_run_ok`;
+  readonly cmd: SettledCmd<N>;
+  readonly value: JevOk<Q>;
+  readonly at: number;
+};
 
 /**
- * The failure settle Msg the engine mints — resilient-call's. Its `error` is a
- * {@link JevRejected} when your handler used this module's builders; `fail`
- * reads it with {@link jevAskErrOf}.
+ * The failure settle Msg the engine mints. Its `error` is a {@link JevRejected}
+ * when your handler used this module's builders; `fail` reads it with
+ * {@link jevAskErrOf}.
  */
-export type JevFailMsg<N extends string = resilientCall.DefaultName> =
-  resilientCall.FailMsg<N>;
+export type JevFailMsg<N extends string = DefaultName> = {
+  readonly _tag: `${N}_run_err`;
+  readonly cmd: SettledCmd<N>;
+  readonly error:
+    | TaggedError<"port_rejected" | "deadline_exceeded">
+    | MalformedResult;
+  readonly at: number;
+};
 
 /**
- * The retry / deadline timer Msg — resilient-call's. `deadline_exceeded` for an
- * unnamed knob, `<name>_deadline` for a named one.
+ * The retry timer Msg. `deadline_exceeded` for an unnamed knob,
+ * `<name>_deadline` for a named one.
  */
-export type JevTimerMsg<N extends string = resilientCall.DefaultName> =
-  resilientCall.TimerMsg<N>;
+export type JevTimerMsg<N extends string = DefaultName> = deadline.Exceeded<
+  DeadlineNameOf<N>
+>;
 
 // ===========================================================================
 // The knob factory.
 // ===========================================================================
 
 /**
- * Build a jev-ask knob from `config`. `rng` is injected for the inherited retry
- * jitter (pass a fixed `() => 0` in tests to pin backoff; defaults to
- * `Math.random`, read only at resilient-call's verb boundary).
+ * Build a jev-ask knob from `config`.
  *
- * The slice and most verbs are resilient-call's, forwarded. `fail` is the one
- * composed verb — it reads the {@link JevAskErr} back off the settled Msg and
- * routes on it (see its docblock); it reimplements no backoff. `decode`,
- * `rejected` and `offline` are the pure outcome builders your handler returns.
+ * The slice and its verbs are `../../call-slice`'s. `fail` is the one composed
+ * verb: it reads the {@link JevAskErr} back off the settled Msg and routes on it
+ * (see its docblock); it computes no delay itself. `decode`, `rejected` and
+ * `offline` are the pure outcome builders your handler returns.
+ *
+ * The retry's jitter is fixed by the knob's name, the call's key and the
+ * attempt, so the same failure replayed waits the same. Name two knobs apart
+ * and they spread out from each other.
  */
 export function createJevAsk<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
->(config: JevAskConfig<Q, N>, rng: () => number = Math.random) {
-  const resilientConfig: resilientCall.Config<N> = {
-    ...(config.name === undefined ? {} : { name: config.name }),
-    ...(config.retry === undefined ? {} : { retry: config.retry }),
-  };
-  const rc = createResilientCall<JevRequest<Q>, JevOk<Q>, N>(
-    resilientConfig,
-    rng,
-  );
+  N extends string = DefaultName,
+>(config: JevAskConfig<Q, N>) {
+  const name = config.name ?? (DEFAULT_CALL_NAME as N);
+  const runCmd = runCmdDef<JevRequest<Q>, JevOk<Q>, N>(name);
   const model = config.model ?? DEFAULT_JEV_MODEL;
+  // The name each retry timer carries, which fixes the Msg tag it dispatches.
+  // `undefined` for the default family: an unnamed knob keeps the bare
+  // `deadline_exceeded` literal.
+  const timerName = (
+    name === DEFAULT_CALL_NAME ? undefined : name
+  ) as DeadlineNameOf<N>;
 
-  /** The slice this knob owns — resilient-call's slice verbatim. */
-  type State = resilientCall.State<JevRequest<Q>, JevOk<Q>>;
+  type State = JevSlice<Q>;
+  type Calls = CallSlice<JevRequest<Q>, JevOk<Q>>;
 
   /** The request a call under `key` is live with, or `undefined` if it is not live. */
   function liveRequest(s: State, key: string): JevRequest<Q> | undefined {
@@ -454,15 +551,52 @@ export function createJevAsk<
     return undefined;
   }
 
-  /** The starting slice — resilient-call's. */
+  /**
+   * The slice after a transition at `at`: `from`'s ask counts, the calls the
+   * transition left, and `at` as the latest instant.
+   */
+  function stamped(from: State, calls: Calls, at: number): State {
+    return {
+      asks: from.asks,
+      retry: calls.retry,
+      calls: calls.calls,
+      clockMs: at,
+    };
+  }
+
+  /** The starting slice: nothing in flight. */
   function init(): State {
-    return rc.init();
+    return { asks: {}, retry: {}, calls: {}, clockMs: 0 };
+  }
+
+  /**
+   * The identity of the call `key` is on now: its latest ask and the failures
+   * since the call last succeeded, which is the attempt. The Cmd that starts
+   * the call carries it, and the settle Msg carries the Cmd back. Two Cmds of one
+   * key never share one: an ask is counted, and a retry follows a failure. PURE.
+   */
+  function callIdFor(s: State, key: string): string {
+    return `${s.asks[key] ?? 0}.${s.retry[key]?.attempt ?? 0}:${key}`;
+  }
+
+  /**
+   * Is `cmd` the Cmd of the call that is out for its key now? A call that is
+   * not `running` has no Cmd out, and a Cmd that names no id, or another call's,
+   * is a settle this slice has moved past. PURE.
+   */
+  function isOut(
+    s: State,
+    cmd: { readonly key: string; readonly id?: string },
+  ): boolean {
+    return (
+      s.calls[cmd.key]?.phase === "running" && cmd.id === callIdFor(s, cmd.key)
+    );
   }
 
   /**
    * Ask the configured questions about `content` under `key`. PURE — it builds
    * the plain-data request (no closures: `state`, `model` and `questions` are
-   * all values) and delegates straight to resilient-call's gate.
+   * all values), marks the call running and emits its run Cmd.
    */
   function attempt(
     s: State,
@@ -475,24 +609,34 @@ export function createJevAsk<
       model,
       questions: config.questions,
     };
-    return rc.attempt(s, key, request, at);
+    const asked = stamped(
+      { ...s, asks: { ...s.asks, [key]: (s.asks[key] ?? 0) + 1 } },
+      attemptCall(s, key, request),
+      at,
+    );
+    return [
+      asked,
+      [runCmd({ key, id: callIdFor(asked, key), input: request })],
+    ];
   }
 
-  /** Record a settled answer. PURE — resilient-call's `settle`. */
+  /**
+   * Record a settled answer. PURE. A settle that is not for the call out for its
+   * key changes nothing.
+   */
   function succeed(
     s: State,
     msg: JevSucceedMsg<Q, N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
-    const { call, cmds } = rc.settle(s, msg);
-    return [call, cmds];
+    if (!isOut(s, msg.cmd)) return [s, []];
+    return [stamped(s, settleOk(s, msg.cmd.key, msg.value), msg.at), []];
   }
 
   /**
    * Settle `key` from the fallback, as if the fallback's answer were the
-   * response. PURE — the fallback is a pure decider, and `settle` /
-   * `settleFailed` are resilient-call's own settle verbs. `s` is the state
-   * BEFORE the failing attempt was recorded, so the call is still live and
-   * `settle` closes it normally.
+   * response. PURE — the fallback is a pure decider. `s` is the state BEFORE the
+   * failing attempt was recorded, so the call is still live and settles
+   * normally.
    */
   function settleFromFallback(
     s: State,
@@ -503,26 +647,20 @@ export function createJevAsk<
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
     const decided = offlineJevAnswer(request, fallback);
     if (decided._tag === "Err") {
-      return rc.settleFailed(s, key, decided.error.jev, at);
+      return [stamped(s, settleFailed(s, key, decided.error.jev), at), []];
     }
-    const { call, cmds } = rc.settle(s, {
-      cmd: { key },
-      value: decided.value,
-      at,
-    });
-    return [call, cmds];
+    return [stamped(s, settleOk(s, key, decided.value), at), []];
   }
 
   /**
-   * Record a failure. PURE. The backoff itself is resilient-call's — nothing
-   * here recomputes a delay, counts an attempt or reads a clock. What this verb
+   * Record a failure. PURE. The backoff itself is the call slice's — nothing
+   * here computes a delay, counts an attempt or reads a clock. What this verb
    * adds is the routing the typed error makes possible, and it is two
    * decisions:
    *
-   *   1. A TERMINAL error settles through `settleFailed`, which ends the call
-   *      without touching the breaker or the retry counter. Handing a 401 or a
-   *      parse failure to `settle` instead would re-issue the identical request
-   *      and trip a breaker over a backend that is perfectly healthy.
+   *   1. A TERMINAL error settles the call at once and leaves its retry
+   *      counter alone. Handing a 401 or a parse failure to the backoff
+   *      instead would re-issue the identical request.
    *   2. When the transient path EXHAUSTS the retry budget and a `fallback` is
    *      configured, the fallback answers instead of the call settling failed.
    *      This is the one place that can be observed — exhaustion is a fact of
@@ -531,55 +669,76 @@ export function createJevAsk<
    *
    * The slice's `failed` phase stores the typed {@link JevAskErr}, never the
    * {@link JevRejected} carrier.
+   *
+   * Only the call that is out can fail. A failure that arrives while a retry
+   * waits, after the call settled, or for an attempt the call has since retried,
+   * answers a call that is no longer the live one, and folding it would end a
+   * call that is only backing off, or spend an attempt the next one is owed.
    */
   function fail(
     s: State,
     msg: JevFailMsg<N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
+    if (!isOut(s, msg.cmd)) return [s, []];
     const { key } = msg.cmd;
     const error = jevAskErrOf(msg.error);
     if (!isTransientJevAskErr(error)) {
-      return rc.settleFailed(s, key, error, msg.at);
+      return [stamped(s, settleFailed(s, key, error), msg.at), []];
     }
     const request = liveRequest(s, key);
-    const { call, cmds, outcome } = rc.settle(s, { ...msg, error });
+    const backedOff = settleErr(s, key, error, msg.at, config.retry, name);
     if (
-      outcome.kind !== "failed" ||
+      backedOff.calls[key]?.phase !== "failed" ||
       config.fallback === undefined ||
       request === undefined
     ) {
-      return [call, cmds];
+      return [stamped(s, backedOff, msg.at), []];
     }
     return settleFromFallback(s, key, request, config.fallback, msg.at);
   }
 
-  /** A retry / deadline timer fired. PURE — resilient-call's `onTimer`. */
+  /**
+   * A retry timer fired. PURE — the call it was armed for goes back to running
+   * and is re-issued. A fire that names another wait, or a call that is not
+   * waiting, changes nothing, the instant included: a stale timer is no
+   * transition.
+   */
   function onTimer(
     s: State,
     msg: JevTimerMsg<N>,
   ): readonly [State, readonly JevAskCmd<Q, N>[]] {
-    return rc.onTimer(s, msg);
+    const [next, due] = onRetryTimer(s, msg, name);
+    if (due === null) return [s, []];
+    const reissued = stamped(s, next, msg.atMs);
+    return [
+      reissued,
+      [
+        runCmd({
+          key: due.key,
+          id: callIdFor(reissued, due.key),
+          input: due.input,
+        }),
+      ],
+    ];
   }
 
-  /** The call's deadlines — resilient-call's retry and deadline timers. */
-  function deadlines(
-    s: State,
-  ): readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[] {
-    return rc.deadlines(s);
+  /** The retry timers this slice is waiting on, one per call backing off. */
+  function deadlines(s: State): readonly deadline.Sub<DeadlineNameOf<N>>[] {
+    return callDeadlines(s, timerName);
   }
 
   return {
-    name: rc.name,
+    name,
     /** The `Cmd.define`d run Cmd — list it in the machine's `cmds`. */
-    run: rc.run,
+    run: runCmd,
     init,
     attempt,
     succeed,
     fail,
     onTimer,
     deadlines,
-    /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
-    timer: rc.timer,
+    /** The built-in `timer` Sub's deps: the soonest retry, counted down from the slice's `clockMs`. */
+    timer: (s: State) => nextTimer(deadlines(s), s.clockMs),
     /** Your handler's outcome for an HTTP reply — {@link decodeJevReply}. */
     decode: (request: JevRequest<Q>, reply: JevHttpReply) =>
       decodeJevReply(request, reply),
@@ -599,25 +758,24 @@ export function createJevAsk<
  */
 export type JevCmd<
   Q extends JevQuestionMap,
-  N extends string = resilientCall.DefaultName,
+  N extends string = DefaultName,
 > = JevAskCmd<Q, N>;
 
 /**
  * Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice
- * lives at `state.resilience` — resilient-call's convenience, re-typed for this
- * module's slice so a consumer wires one import. Pure.
+ * lives at `state.resilience`, so a consumer wires one import. Pure.
  *
- * The record rebuild is `liftSlice` from the root entry (#231), the same helper
- * `liftResilience` is expressed over — this stays as the named, pre-keyed
- * convenience for this module, unchanged in name, signature and subpath.
+ * The record rebuild is `liftSlice` from the root entry (#231) — this stays as
+ * the named, pre-keyed convenience for this module, unchanged in name,
+ * signature and subpath.
  */
 export function liftJevAsk<
-  S extends { resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>> },
+  S extends { resilience: JevSlice<Q> },
   Q extends JevQuestionMap,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [resilientCall.State<JevRequest<Q>, JevOk<Q>>, readonly C[]],
+  result: readonly [JevSlice<Q>, readonly C[]],
 ): readonly [S, readonly C[]] {
   return liftSlice("resilience", state, result);
 }

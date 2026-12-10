@@ -15,7 +15,7 @@
  *      mismatch is `parse`'s to answer with `refuse(reason)` (#316).
  *
  *   2. `deferredGateway` + `createAgentHost` (from `./host`) — THE transport for
- *      a DO-hosted agent. A `createAgent().toMachine()` machine owns exactly one
+ *      a DO-hosted agent. A `defineAgent(...).machine(input)` machine owns exactly one
  *      Sub type, `deadline.Subs` (the agent's own retry + watchdog timers); it has
  *      no DO-native Sub variant to compose, and it needs none. The gateway owns
  *      each deferred tool round-trip as a Promise the interpret cell awaits:
@@ -66,7 +66,7 @@ export {
   type DurableTimerConfig,
   durableTimer,
 } from "./durable-timer";
-// The minimum-viable DO HOST for a `createAgent` runtime — the deferred-tool
+// The minimum-viable DO HOST for a `defineAgent` runtime — the deferred-tool
 // gateway, auto-boot, WS accept + inbound bridge, runtime→SSE plumbing, the
 // terminal-output capture. Kept in a sibling file so this
 // module stays the durability + subs surface; the host re-exports through the

@@ -5,6 +5,7 @@ import { run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
+import { toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
@@ -12,7 +13,6 @@ import {
   type AgentTurn,
   agentEvents,
   isReservedToolName,
-  type Schema,
   type ToolCall,
   type ToolConstructors,
   type ToolRecord,
@@ -186,7 +186,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
   const declare = (name: string) => () => tool(name, spec, noop);
 
   it.each([
-    "agent_tool",
     "resilient",
     "compact",
     "tool_rejected",
@@ -316,39 +315,27 @@ describe("toolRouter() — toolOf is total and parses args at the edge", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The wired loop: `toMachine({ tools })` folds the router's settles into the
-// conversation exactly as `agent_tool_ok` / `agent_tool_err` would.
+// The wired loop: the agent folds the router's settles into the conversation.
 // ---------------------------------------------------------------------------
 
 type Turns = readonly AgentTurn[];
 
 function fakeModel(turns: Turns) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async () => {
-          const t = turns[i] ?? { content: "", toolCalls: [] };
-          i += 1;
-          return t as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const t = turns[i] ?? { content: "", toolCalls: [] };
+    i += 1;
+    return t;
+  };
 }
 
 async function drive(turns: Turns) {
-  const agent = createAgent<
-    { snippet: string } | number,
-    ReturnType<typeof tools.toolOf>,
-    unknown
-  >({
+  const agent = createAgent<typeof search | typeof count>({
     model: fakeModel(turns),
-    toolOf: tools.toolOf,
+    tools,
     toolConcurrency: 8,
-    rng: () => 0,
   });
-  const { machine, interpret, subscribe } = agent.toMachine({ tools });
+  const { machine, interpret, subscribe } = agent.toMachine();
   const events: AgentEvent<{ snippet: string } | number>[] = [];
   let clock = 100;
   const runtime = await run(machine, {
@@ -480,37 +467,31 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
   });
 
   // #72 — the regression the last-wins spread would hide: with a router wired,
-  // the agent's own `agent_tool_ok` / `resilient_run_ok` / `compact_ok` cells are
-  // still the agent's verbs, not the router's fold (which returns `[s, []]`
-  // for any Msg outside its own `<name>_ok` / `<name>_err`).
+  // the agent's own `resilient_run_ok` / `compact_ok` cells are still the
+  // agent's verbs, not the router's fold (which returns `[s, []]` for any Msg
+  // outside its own `<name>_ok` / `<name>_err`).
   it("the agent's own settle cells survive the router merge", () => {
-    const agent = createAgent<
-      { snippet: string } | number,
-      ReturnType<typeof tools.toolOf>,
-      unknown
-    >({
+    const agent = createAgent<typeof search | typeof count>({
       model: fakeModel([]),
-      toolOf: tools.toolOf,
-      rng: () => 0,
+      tools,
     });
-    const { machine } = agent.toMachine({ tools });
+    const { machine } = agent.toMachine();
 
     // The router's two cells per def are one fold; the agent's cells are not it.
     const fold = machine.update.search_ok;
     expect(machine.update.search_err).toBe(fold);
-    expect(machine.update.agent_tool_ok).not.toBe(fold);
     expect(machine.update.resilient_run_ok).not.toBe(fold);
     expect(machine.update.compact_ok).not.toBe(fold);
 
     // And they still fold the loop: the brain settle folds the turn and fans
-    // the tool out, the legacy tool settle folds the record and re-fires the
-    // brain. Under the router's fold both would have been no-ops.
+    // the tool out, the router's settle folds the record and re-fires the
+    // brain. Under the router's fold the brain settle would have been a no-op.
     const brainOk: AgentLlmOkMsg = {
       _tag: "resilient_run_ok",
       cmd: {
         _tag: "resilient_run",
         key: "act",
-        input: { purpose: "act", model: null, payload: null },
+        input: { purpose: "act", payload: null },
       },
       value: {
         key: "act",
@@ -526,12 +507,15 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
       msgs: [
         { _tag: "agent_start", runId: "r", at: 0 },
         brainOk,
-        {
-          _tag: "agent_tool_ok",
-          callId: "c1",
-          result: { snippet: "s" },
-          at: 20,
-        },
+        search.ok(
+          search({
+            callId: "c1",
+            id: toolBatchIdOf("r", 0),
+            args: { q: "tea" },
+          }),
+          { snippet: "s" },
+          20,
+        ),
       ],
     });
     expect(state.conversation?.turnCount).toBe(1);

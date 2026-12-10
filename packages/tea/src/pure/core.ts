@@ -108,9 +108,8 @@ export function assertPureResult(result: unknown, msgType: string): void {
  * omitted, leaving the input untouched. The immutable-record-key-drop the L2
  * resilience bricks reach for whenever a settled/restarted call must forget its
  * per-key bookkeeping (a retry counter, a parked input). A plain
- * object-rest spread, lifted here so `resilient-call` and `authed-call` share
- * one definition instead of open-coding `const { [key]: _drop, ...rest } = rec`
- * at each site.
+ * object-rest spread, lifted here so its callers share one definition instead
+ * of open-coding `const { [key]: _drop, ...rest } = rec` at each site.
  */
 export function without<V>(
   rec: Readonly<Record<string, V>>,

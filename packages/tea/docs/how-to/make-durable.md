@@ -10,8 +10,8 @@ Choose the storage seam your database already supports:
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
   On a Durable Object you write none: `doJournal(ctx.storage)` from
   `@demlik/tea/do` keeps the log in the object's own SQLite storage.
-  An object that ran on the removed `doEventSourcedStore` calls `convertDoLog`
-  first: see [step 7](#7-move-a-durable-object-off-the-old-log).
+  An object that ran on the removed `doEventSourcedStore` has its run moved once
+  with `convertDoLog`: see [step 7](#7-move-a-durable-object-off-the-old-log).
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
   [6](#6-hand-long-work-to-an-external-owner) show the logged path across calls.
 - **It only keeps the latest State:** give `run` a persistent `Store`. This
@@ -245,9 +245,9 @@ host may still be writing to a shared volume, so restoring a folder onto a new
 machine can end the first write in a `FileLockTimeoutError` naming the file. Once
 you know the old machine is gone, delete that file and run again.
 
-`doStore` and `memoryStore` take the same `{ fenced: true }`. `chromeStorageStore`
-does not — `chrome.storage` cannot compare-and-swap atomically, so it stays
-unfenced rather than pretending. Leave fencing off and single-writer is a
+`doStore` and `memoryStore` take the same `{ fenced: true }`. A `Store` you write
+over storage that cannot compare-and-swap atomically, such as `chrome.storage`,
+stays unfenced rather than pretending. Leave fencing off and single-writer is a
 precondition you keep yourself; see
 [What durability actually promises](../explanation/durability-model.md).
 
@@ -295,8 +295,13 @@ the same State. In development each live step runs `update` twice and refuses a 
 whose two States differ. A wake runs the code deployed now, so keep a Msg's case in
 `update` while a running run still has that Msg after its newest checkpoint; a wake
 that meets a Msg `update` no longer handles is refused. A log store does not hold the
-current State: `load()` refuses, and `logUpdates(machine, await store.readLog())` folds
-the whole log into the State after each step.
+current State: `load()` refuses. To read a stored run's State without waking it, call
+`logState(machine, store)`: it reads what a wake reads, the newest checkpoint and the
+records after it, so it costs the same on a log of ten steps and of ten thousand, and
+answers `null` for a log nothing has written to. Messages admitted and not yet applied are
+not in it. `logUpdates(machine, await store.readLog())` folds the whole log into one row
+per step instead: its Msg, the State after it, and the Cmds the log recorded for it (what
+the run asked for then, not what `update` would ask for now).
 
 ## 6. Hand long work to an external owner
 
@@ -357,7 +362,7 @@ import {
 } from "@demlik/tea/do";
 import { eventSourcedStore } from "@demlik/tea/persistence";
 
-// On every activation of the object, before `run`.
+// Inside each stored object, once, before `run`.
 async function openDownload(
   storage: ConvertDoLogStorage,
   schemas: {
@@ -378,14 +383,20 @@ async function openDownload(
 }
 ```
 
-Call it on every activation: with no old log it reads one cell and answers
-`none`, so no object needs a pause or a global job. Each step goes through the
-new store's own calls and passes its schemas, so a schema that reads an old shape
+`convertDoLog` is temporary: a later release removes it. Export each old run's
+history first, then convert every stored run once, in one pass, as
+[Convert every stored run once](./convert-stored-runs-once.md) lays out. The
+call answers `none` where there is no old log, so it is safe to repeat. Each
+step goes through the new store's own calls and passes its schemas, so a schema
+that reads an old shape
 (see [Read a logged run whose shape changed](./migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed))
-reads the converted run too. A recording keeps its `provenance` and each step's
-State and Cmds; a log of bare Msgs is folded again with `machine`. The Cmds it
-converts ran under the old store, so they are confirmed and no handler runs them
-again.
+reads the converted run too.
+
+The converted run keeps every Msg, a recording's `provenance` and the State the
+run stopped at. It does not keep the State after each earlier step or any
+step's Cmds, so a run stays about the size of its Msgs. The Cmds ran under the
+old store, so no handler is handed one again; a run that stopped mid-call
+resumes from its State. A log of bare Msgs is folded again with `machine`.
 
 A conversion cut off part way leaves the old cells, and the next call carries on
 from the last step written. The old cells are deleted once every step is in the

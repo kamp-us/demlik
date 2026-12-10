@@ -64,7 +64,7 @@ export function investigation(ports: Ports) {
     tools: [search],
     instructions: INSTRUCTIONS,
     maxTurns: MAX_MODEL_TURNS,
-    compaction: { afterTurns: 6, keepTurns: 1 },
+    compaction: { compactWhen: (f) => f.turns >= 6, keepTurns: 1 },
   });
   const wired = agent.machine(INPUT);
 
@@ -112,6 +112,7 @@ export function investigation(ports: Ports) {
     machine,
     interpret: wired.interpret,
     subscribe: wired.subscribe,
+    events: wired.events,
   };
 }
 

@@ -5,7 +5,7 @@
 // its `ok` schema and its `err` tags, so nobody writes its answers a second time.
 //
 // The lists are drawn as blind events and folded through the machine by the
-// same rule `arbGuidedSequence` uses (`src/pbt/arbitraries/guided-fold.ts`), so
+// same rule `arbGuidedSequence` uses (`src/testing/pbt/arbitraries/guided-fold.ts`), so
 // every answer answers a Cmd that was sent and not yet answered. Only the
 // generator differs: Effect's `Arbitrary` here, fast-check there. Nothing here
 // imports fast-check, and nothing here runs a check: the caller runs

@@ -9,9 +9,10 @@
  */
 
 import type { Cmd } from "../index";
-import type { LlmCall, LlmErr, LlmOk, Schema } from "../internal/llm-call";
 import type { MsgType } from "../protocol";
+import type { LlmCall, LlmErr, LlmOk, Schema } from "./call";
 import { schemaFromGuard } from "./schema";
+import { isTurnUsage, type TurnUsage } from "./types";
 
 /**
  * The reserved purpose the compaction round-trip runs under. Compaction
@@ -39,19 +40,25 @@ export interface CompactionOutputs extends Record<CompactionPurpose, unknown> {
 /**
  * Narrow an unknown to a {@link CompactionSummary} — the runtime witness for the
  * compaction call's structured output. Checks the one load-bearing field
- * (`summary` is a string). PURE — allocates no Error.
+ * (`summary` is a string), and the reported `usage` and `model` when present.
+ * PURE — allocates no Error.
  */
 export function isCompactionSummary(
   value: unknown,
 ): value is CompactionSummary {
   if (value === null || typeof value !== "object") return false;
-  return typeof (value as { summary?: unknown }).summary === "string";
+  const v = value as { summary?: unknown; usage?: unknown; model?: unknown };
+  return (
+    typeof v.summary === "string" &&
+    (v.usage === undefined || isTurnUsage(v.usage)) &&
+    (v.model === undefined || typeof v.model === "string")
+  );
 }
 
 /**
  * The `Schema<CompactionSummary>` the compaction call binds — tea's own parse
  * target for the summarize round-trip (it OWNS the `$compact` purpose's output).
- * Throws on a non-summary (the zod-style `parse` contract the llm-call handler
+ * Throws on a non-summary (the zod-style `parse` contract the brain handler
  * relies on), so a malformed summary is a `compact_err` (errors are data), never
  * a corrupt fold-back.
  */
@@ -68,6 +75,10 @@ export const compactionSummarySchema: Schema<CompactionSummary> =
 export interface CompactionSummary {
   /** The model's summary of the folded-away (oldest) turns + their tool records. */
   readonly summary: string;
+  /** The token usage the provider reported for the summarize call. Omit → none reported. */
+  readonly usage?: TurnUsage;
+  /** The model that wrote the summary, as the provider named it. Omit → not reported. */
+  readonly model?: string;
 }
 
 /**
@@ -80,6 +91,12 @@ export interface CompactionSummary {
  */
 export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   readonly key: CompactionPurpose;
+  /**
+   * Which summarize call this is: the run, the turn it is for and the attempt.
+   * The settle Msgs echo it, so a late summary is told from the one in flight.
+   * Absent only on a Cmd built by hand.
+   */
+  readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;
 };
 
@@ -87,6 +104,8 @@ export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
 export type AgentCompactOkMsg = {
   readonly _tag: typeof MsgType.CompactOk;
   readonly key: CompactionPurpose;
+  /** The {@link AgentCompactRunCmd.id} of the call this settles. */
+  readonly id?: string;
   readonly result: LlmOk<CompactionPurpose, CompactionOutputs>;
   readonly at: number;
 };
@@ -95,6 +114,8 @@ export type AgentCompactOkMsg = {
 export type AgentCompactErrMsg = {
   readonly _tag: typeof MsgType.CompactErr;
   readonly key: CompactionPurpose;
+  /** The {@link AgentCompactRunCmd.id} of the call this settles. */
+  readonly id?: string;
   readonly error: LlmErr<CompactionPurpose>;
   readonly at: number;
 };

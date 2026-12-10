@@ -1,8 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { Interpret } from "../index";
+import { z } from "zod";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
+import { callIdOf, toolBatchIdOf } from "./call";
 import { type CompactionPolicy, createAgent } from "./create-agent";
 import {
   type AgentCompactErrMsg,
@@ -14,14 +15,16 @@ import {
   COMPACTION_PURPOSE,
   type CompactionSummary,
   compactionSummarySchema,
+  tool as declareTool,
   isCompactionSummary,
+  type LlmCall,
   type LlmErr,
   type LlmOk,
   type LlmRunCmd,
-  type Schema,
   status,
   type ToolCall,
   type ToolRecord,
+  toolRouter,
 } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -33,20 +36,35 @@ import {
 
 type Purpose = "act";
 
-type Message = { readonly role: string; readonly text: string };
-
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
+// The one tool every call here names. It answers `done:<id>`; `args` carries
+// the id because a handler is handed its args, not the call's id.
+const navigate = declareTool(
+  "navigate",
+  {
+    description: "Go to a page.",
+    input: z.object({ id: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ id }, _ctx, { ok }) => ok(`done:${id}`),
+);
+const tools = toolRouter([navigate]);
 
-const rngZero = () => 0;
+// The Msg the router's own edge mints when `navigate` settles `ok`, for a call
+// the agent issued in run `r`'s `turn`th turn: its Cmd names that turn.
+const settledOk = (callId: string, value: string, at: number, turn = 0) => ({
+  _tag: "navigate_ok" as const,
+  cmd: tools.toolOf(tool(callId), toolBatchIdOf("r", turn)) as ReturnType<
+    typeof navigate
+  >,
+  value,
+  at,
+});
+
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -62,15 +80,15 @@ const turnWith = (...calls: ToolCall[]): AgentTurn => ({
 const tool = (callId: string, name = "navigate"): ToolCall => ({
   callId,
   name,
-  args: {},
+  args: { id: callId },
 });
 
 // A compaction policy whose `planCompaction` returns a fixed N. `payloadOf` is
 // optional; when supplied it threads the conversation through the compact call.
 function policyFolding(
   n: number,
-  over?: Partial<CompactionPolicy<string, Message>>,
-): CompactionPolicy<string, Message> {
+  over?: Partial<CompactionPolicy<string>>,
+): CompactionPolicy<string> {
   return { planCompaction: () => n, ...over };
 }
 
@@ -79,32 +97,44 @@ function makeCompactingAgent(
   n: number,
   over?: {
     readonly maxTurns?: number;
-    readonly policy?: Partial<CompactionPolicy<string, Message>>;
+    readonly policy?: Partial<CompactionPolicy<string>>;
   },
 ) {
-  return createAgent<string, ToolCmd, Message>({
+  return createAgent<typeof navigate>({
     model: fakeModel(async () => ({ content: "", toolCalls: [] })),
     retry,
-    toolOf,
-    rng: rngZero,
+    tools,
     compaction: policyFolding(n, over?.policy),
     ...(over?.maxTurns !== undefined ? { maxTurns: over.maxTurns } : {}),
   });
 }
 
 // The brain-call run Cmd the agent emits for a purpose (payloadOf omitted).
-const brainRunCmd = (purpose: Purpose): LlmRunCmd<Purpose> => ({
+const brainRunCmd = (purpose: Purpose, id?: string): LlmRunCmd<Purpose> => ({
   _tag: "resilient_run",
   key: purpose,
-  input: { purpose, model: null, payload: null },
+  ...(id === undefined ? {} : { id }),
+  input: { purpose, payload: null },
 });
 
+// The brain call the agent issues for run `r`'s `turn`th turn.
+const issuedBrain = (turn: number) =>
+  brainRunCmd("act", callIdOf("r", turn, "act", 0));
+
 // The compaction run Cmd the agent emits (the re-keyed dedicated discriminant).
-const compactRunCmd = (payload: unknown = null): AgentCompactRunCmd => ({
+const compactRunCmd = (
+  payload: unknown = null,
+  id?: string,
+): AgentCompactRunCmd => ({
   _tag: "compact_run",
   key: COMPACTION_PURPOSE,
-  input: { purpose: COMPACTION_PURPOSE, model: null, payload },
+  ...(id === undefined ? {} : { id }),
+  input: { purpose: COMPACTION_PURPOSE, payload },
 });
+
+// The summarize call the agent issues for run `r` once `turn` turns have drained.
+const issuedCompact = (turn: number, payload: unknown = null) =>
+  compactRunCmd(payload, callIdOf("r", turn, COMPACTION_PURPOSE, 0));
 
 // The re-entered compaction success settle Msg (what the consumer's `compact_run`
 // cell returns).
@@ -125,7 +155,7 @@ const brainOk = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
   cmd: {
     _tag: "resilient_run",
     key: purpose,
-    input: { purpose, model: null, payload: null },
+    input: { purpose, payload: null },
   },
   value: { key: purpose, purpose, output },
   at: 0,
@@ -223,7 +253,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
       kind: "compacting",
       folding: 2,
     });
-    expect(cmds).toEqual([compactRunCmd()]);
+    expect(cmds).toEqual([issuedCompact(2)]);
     // No brain-call run Cmd in the batch (only the compaction round-trip).
     expect(cmds.filter((c) => c._tag === "resilient_run")).toEqual([]);
     // The compaction slice tracks the call running.
@@ -243,7 +273,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
     [s] = agent.turn(s, turnWith(tool("a")), 1);
     const [afterOne, cmds] = agent.toolOk(s, "a", "ra", 2); // turns 1 → skip
     expect(afterOne.conversation?.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(1)]);
   });
 
   it("payloadOf threads the conversation + folding count into the compact_run Cmd", () => {
@@ -258,7 +288,7 @@ describe("compaction — trigger fires compact_run instead of the brain call", (
     [s] = agent.toolOk(s, "a", "ra", 2);
     [s] = agent.turn(s, turnWith(tool("b")), 3);
     const [, cmds] = agent.toolOk(s, "b", "rb", 4);
-    expect(cmds).toEqual([compactRunCmd({ n: 2, folding: 2 })]);
+    expect(cmds).toEqual([issuedCompact(2, { n: 2, folding: 2 })]);
   });
 });
 
@@ -307,7 +337,7 @@ describe("compaction — fold-back invariant (design A1)", () => {
     expect(conv.toolRecords).toEqual([]);
     // awaiting flipped back to llm and the next brain call fired.
     expect(conv.awaiting).toEqual({ kind: "llm" });
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(3)]);
     // turnCount is UNCHANGED by compaction (decision C).
     expect(conv.turnCount).toBe(before.turnCount);
   });
@@ -391,11 +421,10 @@ describe("compaction — maxTurns untouched (decision C)", () => {
 
 describe("compaction — off-path emits no compact_run ever (#55 forbidden cell)", () => {
   it("an agent with no policy never emits a compact_run Cmd", () => {
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
       retry,
-      toolOf,
-      rng: rngZero,
+      tools,
       // no `compaction`
     });
     type Action =
@@ -442,10 +471,9 @@ describe("compaction — compact_err proceeds without compacting", () => {
   it("an exhausted-retry compact_err fires the brain call on the un-compacted transcript", () => {
     // No-retry agent so the first compact failure is terminal for the compact
     // slice → proceed without compacting.
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => ({ content: "", toolCalls: [] })),
-      toolOf,
-      rng: rngZero,
+      tools,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
     });
     let [s] = agent.start(agent.init(), "r", 0);
@@ -473,7 +501,7 @@ describe("compaction — compact_err proceeds without compacting", () => {
     // the transcript is UN-changed (not folded).
     expect(resumed.conversation?.awaiting).toEqual({ kind: "llm" });
     expect(resumed.conversation?.turns.length).toBe(turnsBefore);
-    expect(cmds).toEqual([brainRunCmd("act")]);
+    expect(cmds).toEqual([issuedBrain(2)]);
     // The run is NOT failed — compaction failure is an optimization miss.
     expect(agent.isSettled(resumed)).toBe(false);
   });
@@ -495,7 +523,7 @@ describe("compaction — boot reconcile re-fires the in-flight compaction", () =
     [s] = agent.toolOk(s, "b", "rb", 4); // → compacting
     expect(s.conversation?.awaiting.kind).toBe("compacting");
     const [, cmds] = agent.boot(s, 5000);
-    expect(cmds).toEqual([compactRunCmd()]);
+    expect(cmds).toEqual([issuedCompact(2)]);
   });
 });
 
@@ -509,8 +537,8 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
     policy: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
   });
   // The log carries the compaction settle, so no cell runs during replay.
-  type M = AgentMachineMsg<string>;
-  const { machine } = agent.toMachine<object>();
+  type M = AgentMachineMsg | ReturnType<typeof settledOk>;
+  const { machine } = agent.toMachine();
   const bound = bindMachine(machine, {} as object);
 
   // A Msg log that drives: a turn (1 tool) → tool settle → fold (turnCount 1,
@@ -519,9 +547,9 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
   const msgs: M[] = [
     { _tag: "agent_start", runId: "r", at: 0 },
     brainOk("act", turnWith(tool("c1"))),
-    { _tag: "agent_tool_ok", callId: "c1", result: "r1", at: 10 },
+    settledOk("c1", "r1", 10),
     brainOk("act", turnWith(tool("c2"))),
-    { _tag: "agent_tool_ok", callId: "c2", result: "r2", at: 20 },
+    settledOk("c2", "r2", 20, 1),
     // The 2nd drain fired compaction; resolve it.
     compactOk("SUM"),
   ];
@@ -553,8 +581,6 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
 // ---------------------------------------------------------------------------
 
 describe("compaction — WIRED machine drives a real compaction round-trip", () => {
-  type M = AgentMachineMsg<string>;
-
   it("the loop compacts mid-run and reaches terminal done with a clean slice", async () => {
     // Script the brain turns: two tool-turns (so the 2nd drain triggers a
     // fold), then an empty turn (→ done).
@@ -565,52 +591,32 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
     ];
     let invokeIdx = 0;
     let compactRuns = 0;
-    // The summarize call reaches the same model; its message says which call
-    // it is, and the summary is the content of the turn it answers.
-    const summarize: Message = { role: "system", text: "summarize" };
-    const model = () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return {
-          invoke: async (messages: readonly Message[]) => {
-            if (messages[0] === summarize) {
-              compactRuns += 1;
-              return turnWith() as T;
-            }
-            const t = turns[invokeIdx] ?? turnWith();
-            invokeIdx += 1;
-            return t as T;
-          },
-        };
-      },
-    });
+    // The summarize call reaches the same model; its request's purpose says
+    // which call it is, and the summary is the content of the turn it answers.
+    const model = async (call: LlmCall<string>) => {
+      if (call.purpose === COMPACTION_PURPOSE) {
+        compactRuns += 1;
+        return turnWith();
+      }
+      const t = turns[invokeIdx] ?? turnWith();
+      invokeIdx += 1;
+      return t;
+    };
 
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate>({
       model,
       retry,
-      toolOf,
-      rng: rngZero,
+      tools,
       compaction: {
         planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0),
-        loadMessages: async () => [summarize],
       },
     });
-
-    const toolInterpret: Interpret<M, ToolCmd, object> = {
-      run_tool: async (cmd) => ({
-        _tag: "agent_tool_ok",
-        callId: cmd.callId,
-        result: `done:${cmd.callId}`,
-        at: 0,
-      }),
-    };
 
     let resolveDone: () => void = () => {};
     const reachedDone = new Promise<void>((res) => {
       resolveDone = res;
     });
-    const { machine, interpret, subscribe } = agent.toMachine<object>({
-      toolInterpret,
-    });
+    const { machine, interpret, subscribe } = agent.toMachine();
     const runtime = await run(machine, {
       ctx: {} as object,
       interpret,
@@ -637,29 +643,25 @@ describe("compaction — WIRED machine drives a real compaction round-trip", () 
   });
 });
 
-// The agent owns the compact_run cell: a consumer's interpret names only its
-// tool Cmds, with or without a policy.
+// The agent owns the compact_run cell, with or without a policy.
 // ---------------------------------------------------------------------------
 
 describe("compaction — the agent owns the compact_run cell", () => {
   it("the wired table carries the agent's compact_run cell", () => {
     // The type side — a consumer cannot name the cell — is compaction.test-d.ts.
     const on = makeCompactingAgent(0);
-    expect(typeof on.toMachine<object>().interpret.compact_run).toBe(
-      "function",
-    );
+    expect(typeof on.toMachine().interpret.compact_run).toBe("function");
   });
 
   it("the wired cell settles compact_err when the model throws, and the run carries on", async () => {
-    const agent = createAgent<string, ToolCmd, Message>({
+    const agent = createAgent<typeof navigate>({
       model: fakeModel(async () => {
         throw new Error("provider down");
       }),
-      toolOf,
-      rng: rngZero,
+      tools,
       compaction: { planCompaction: () => 2 },
     });
-    const { interpret } = agent.toMachine<object>({ clock: () => 77 });
+    const { interpret } = agent.toMachine({ clock: () => 77 });
     const settled = await interpret.compact_run(
       compactRunCmd(),
       {} as never,

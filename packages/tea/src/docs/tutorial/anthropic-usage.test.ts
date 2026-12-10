@@ -72,6 +72,8 @@ describe("the tutorial adapter's usage mapping", () => {
     await expectPageMirrors(page, [regionMirror(self, "usage", "within")]);
     const markdown = await readFile(page, "utf8");
     expect(markdown).toContain("usage: usageOf(response.usage),");
+    // The model that answered, which a trace names and prices the call by.
+    expect(markdown).toContain("model: response.model,");
   });
 
   it("maps input_tokens / output_tokens onto a TurnUsage the agent accepts", () => {

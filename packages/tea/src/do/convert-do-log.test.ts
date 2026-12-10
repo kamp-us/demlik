@@ -3,13 +3,17 @@
  * a recording and a log of bare Msgs, each across a restart and past a
  * snapshot, moved into a `doJournal` log a new run boots from.
  */
+import { deflateRawSync } from "node:zlib";
+import { createDelta } from "fossil-delta";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
 import { fakeDoStorage } from "../__fixtures__/do-storage";
 import {
+  applyCell,
   defineMachine,
   foldMsgs,
+  logState,
   logUpdates,
   type Transitions,
 } from "../index";
@@ -80,6 +84,70 @@ function objectWith(cells: readonly (readonly [string, string])[]) {
   return { storage, backing, sql };
 }
 
+/** The journal positions of the applied steps whose frame stores a State. */
+function checkpointSeqs(sql: ReturnType<typeof fakeDoSqlStorage>): number[] {
+  const rows = sql.db
+    .prepare("SELECT record FROM tea_journal ORDER BY seq, part")
+    .all() as { record: Uint8Array | string }[];
+  return rows
+    .map(({ record }) =>
+      JSON.parse(
+        typeof record === "string" ? record : new TextDecoder().decode(record),
+      ),
+    )
+    .filter((f) => f.record?._tag === "applied" && f.snapshot)
+    .map((f) => f.seq);
+}
+
+/** What the old store kept in a Durable Object's cells for a recording of `machine` over `msgs`. */
+function oldRecording(
+  machine: typeof counter,
+  msgs: readonly Msg[],
+  provenance: unknown,
+): [string, string][] {
+  const utf8 = new TextEncoder();
+  const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const evidence = (state: Model, cmds: readonly Cmd[]) => {
+    const stateBytes = utf8.encode(JSON.stringify(state));
+    return {
+      full: base64(deflateRawSync(stateBytes)),
+      cmds: base64(createDelta(stateBytes, utf8.encode(JSON.stringify(cmds)))),
+    };
+  };
+  const key = (seq: number) => `@@es/evt/${String(seq).padStart(16, "0")}`;
+  let [state, cmds] = machine.init(null, undefined);
+  const cells: [string, string][] = [
+    [
+      key(1),
+      JSON.stringify({
+        tea: "recording/1",
+        frame: "init",
+        restored: false,
+        provenance,
+        evidence: evidence(state, cmds),
+      }),
+    ],
+  ];
+  msgs.forEach((msg, at) => {
+    [state, cmds] = applyCell(machine, state, msg);
+    cells.push([
+      key(at + 2),
+      JSON.stringify({
+        tea: "recording/1",
+        frame: "step",
+        msg,
+        evidence: evidence(state, cmds),
+      }),
+    ]);
+  });
+  cells.push(["@@es/meta", JSON.stringify({ lastSeq: msgs.length + 1 })]);
+  cells.push([
+    "@@es/snapshot",
+    JSON.stringify({ seq: msgs.length + 1, state }),
+  ]);
+  return cells;
+}
+
 const options = {
   state: model,
   message,
@@ -96,9 +164,12 @@ const openNew = (storage: DurableObjectStorage) =>
   });
 
 /** Boot a run on the new log, with handlers that record any Cmd handed to them. */
-async function bootNew(storage: DurableObjectStorage) {
+async function bootNew(
+  storage: DurableObjectStorage,
+  machine: typeof counter = counter,
+) {
   const handled = vi.fn(async () => {});
-  const rt = await run(counter, {
+  const rt = await run(machine, {
     store: openNew(storage),
     onError: (error) => {
       throw error;
@@ -144,6 +215,8 @@ describe("convertDoLog — a recording across a restart", () => {
     const updates = logUpdates(counter, log);
     expect(updates.map((u) => u.event)).toEqual(msgs);
     expect(updates.map((u) => u.state)).toEqual(statesAlong(msgs));
+    // Converted steps keep no Cmds: they ran under the old store.
+    expect(updates.map((u) => u.cmds)).toEqual(msgs.map(() => []));
     expect(log.records[0]?.record).toMatchObject({
       _tag: "birth",
       state: fresh,
@@ -159,8 +232,21 @@ describe("convertDoLog — a recording across a restart", () => {
     });
   });
 
-  it("carries on from the last step after a conversion that stopped part way", async () => {
-    const { storage, backing } = objectWith(
+  it.each([
+    2, 30, 98, 99,
+  ])("carries on from the last step after a conversion that stopped at write %i", async (stop) => {
+    // The first call is the birth; each step is a Msg and a step after it.
+    const changed = defineMachine({
+      types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
+      init: counter.init,
+      update: {
+        counting: {
+          ...update.counting,
+          reset: (s) => [{ ...s, count: 1 }, []],
+        },
+      } satisfies Transitions<Model, Msg, Cmd>,
+    });
+    const { storage, backing, sql } = objectWith(
       golden.liveRecording as [string, string][],
     );
     const write = storage.transactionSync;
@@ -169,28 +255,30 @@ describe("convertDoLog — a recording across a restart", () => {
       fn: () => T,
     ): T => {
       calls += 1;
-      if (calls === 30) throw new Error("the object was evicted");
+      if (calls === stop) throw new Error("the object was evicted");
       return write(fn);
     };
-    await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+    await expect(convertDoLog(storage, changed, options)).rejects.toThrow(
       "evicted",
     );
     expect(backing.has("@@es/meta")).toBe(true);
 
     (storage as { transactionSync: unknown }).transactionSync = write;
-    expect(await convertDoLog(storage, counter, options)).toEqual({
+    expect(await convertDoLog(storage, changed, options)).toEqual({
       _tag: "converted",
       steps: 49,
     });
     expect(
-      logUpdates(counter, await openNew(storage).readLog()).map((u) => u.event),
+      logUpdates(changed, await openNew(storage).readLog()).map((u) => u.event),
     ).toEqual(msgs);
-    const { state, handled } = await bootNew(storage);
+    // The one State the log stores is the last step's, however the first call stopped.
+    expect(checkpointSeqs(sql)).toEqual([1 + 49 * 2]);
+    const { state, handled } = await bootNew(storage, changed);
     expect(state).toEqual(foldMsgs(counter, fresh, msgs));
     expect(handled).not.toHaveBeenCalled();
   });
 
-  it("goes on from the old store's State when today's update gives another, and stores it only at the steps that differ", async () => {
+  it("goes on from the old store's State when today's update gives another, and stores it once, at the last step", async () => {
     // Since the recording was written, `reset` sets the count to 1, not 0.
     const changed = defineMachine({
       types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
@@ -210,22 +298,21 @@ describe("convertDoLog — a recording across a restart", () => {
       steps: 49,
     });
 
-    // Each reset step's frame stores the recorded State; every other step is its Msg.
-    const rows = sql.db
-      .prepare("SELECT record FROM tea_journal ORDER BY seq, part")
-      .all() as { record: Uint8Array | string }[];
-    const frames = rows.map(({ record }) =>
-      JSON.parse(
-        typeof record === "string" ? record : new TextDecoder().decode(record),
-      ),
+    // Every step after the first reset gives another State under today's update
+    // (the count it carries differs), and only the last step's frame stores one.
+    const old = statesAlong(msgs);
+    const diverging = msgs.filter(
+      (_, at) =>
+        JSON.stringify(foldMsgs(changed, fresh, msgs.slice(0, at + 1))) !==
+        JSON.stringify(old[at]),
     );
-    const stored = frames.filter(
-      (f) => f.record?._tag === "applied" && f.snapshot,
-    );
-    const resets = msgs.filter((m) => m._tag === "reset").length;
-    expect(resets).toBeGreaterThan(2);
-    expect(stored).toHaveLength(resets);
+    expect(diverging.length).toBeGreaterThan(30);
+    expect(checkpointSeqs(sql)).toEqual([1 + 49 * 2]);
 
+    // A read of the current State gives the same answer, without waking the run.
+    expect(await logState(changed, openNew(storage))).toEqual(
+      foldMsgs(counter, fresh, msgs),
+    );
     // A run on today's code boots where the old store stopped, not where today's update would.
     const rt = await run(changed, {
       store: openNew(storage),
@@ -237,6 +324,48 @@ describe("convertDoLog — a recording across a restart", () => {
     expect(rt.getState()).toEqual(foldMsgs(counter, fresh, msgs));
     expect(rt.getState()).not.toEqual(foldMsgs(changed, fresh, msgs));
     await rt.stop();
+  });
+
+  it("boots on code that no longer folds the old Msgs: it never runs them again", async () => {
+    // Today's `update` has no cell for `inc` any more.
+    const refusing = defineMachine({
+      types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
+      init: counter.init,
+      update: {
+        counting: {
+          inc: () => {
+            throw new Error("inc is gone");
+          },
+          reset: update.counting.reset,
+        },
+      } satisfies Transitions<Model, Msg, Cmd>,
+    });
+    const { storage } = objectWith(golden.liveRecording as [string, string][]);
+    expect(await convertDoLog(storage, refusing, options)).toEqual({
+      _tag: "converted",
+      steps: 49,
+    });
+
+    // The current State reads where the old store stopped, though `update` refuses every old Msg.
+    expect(await logState(refusing, openNew(storage))).toEqual(
+      foldMsgs(counter, fresh, msgs),
+    );
+    const rt = await run(refusing, {
+      store: openNew(storage),
+      onError: (error) => {
+        throw error;
+      },
+      interpret: { notify: async () => {}, hello: async () => {} },
+    }).ready;
+    expect(rt.getState()).toEqual(foldMsgs(counter, fresh, msgs));
+    await rt.dispatch({ _tag: "reset" });
+    expect(rt.getState().count).toBe(0);
+    await rt.stop();
+    // The Msgs are still on the log, as history.
+    const log = await openNew(storage).readLog();
+    expect(
+      log.records.filter(({ record }) => record._tag === "message"),
+    ).toHaveLength(50);
   });
 
   it("refuses a log with an oversized marker and leaves it as it is", async () => {
@@ -253,6 +382,244 @@ describe("convertDoLog — a recording across a restart", () => {
       seq: 12,
     });
     expect([...backing]).toEqual(cells);
+  });
+});
+
+describe("convertDoLog — the recording's provenance and the caller's", () => {
+  const msgs = msgsFor(12, 0);
+  const birthOf = async (storage: DurableObjectStorage) =>
+    (await openNew(storage).readLog()).records[0]?.record;
+
+  it("keeps the provenance option for a recording that kept none", async () => {
+    const { storage } = objectWith(oldRecording(counter, msgs, undefined));
+
+    await convertDoLog(storage, counter, {
+      ...options,
+      provenance: { run: "from-the-caller" },
+    });
+
+    expect(await birthOf(storage)).toMatchObject({
+      _tag: "birth",
+      provenance: { run: "from-the-caller" },
+    });
+  });
+
+  it("keeps the recording's own provenance over the option", async () => {
+    const { storage } = objectWith(
+      oldRecording(counter, msgs, { run: "recorded" }),
+    );
+
+    await convertDoLog(storage, counter, {
+      ...options,
+      provenance: { run: "from-the-caller" },
+    });
+
+    expect(await birthOf(storage)).toMatchObject({
+      _tag: "birth",
+      provenance: { run: "recorded" },
+    });
+  });
+});
+
+describe("convertDoLog — a conversion that stopped while it deleted the old cells", () => {
+  const msgs = [...msgsFor(40, 0), ...msgsFor(9, 40)];
+
+  /** An object whose `delete` runs its first `allow` calls whole, then deletes only `keep` keys of the next and stops. */
+  const stoppingDelete = (
+    storage: DurableObjectStorage,
+    allow: number,
+    keep: number,
+  ) => {
+    const remove = storage.delete.bind(storage) as (
+      keys: string | string[],
+    ) => Promise<unknown>;
+    const restore = storage.delete;
+    let calls = 0;
+    (storage as { delete: unknown }).delete = async (
+      keys: string | string[],
+    ) => {
+      calls += 1;
+      if (calls <= allow) return remove(keys);
+      if (Array.isArray(keys)) await remove(keys.slice(0, keep));
+      throw new Error("the object was evicted");
+    };
+    return () => {
+      (storage as { delete: unknown }).delete = restore;
+    };
+  };
+
+  const finish = async (
+    storage: DurableObjectStorage,
+    backing: Map<string, string>,
+  ) => {
+    expect(await convertDoLog(storage, counter, options)).toEqual({
+      _tag: "converted",
+      steps: 49,
+    });
+    expect([...backing.keys()].filter((k) => k.startsWith("@@es/"))).toEqual(
+      [],
+    );
+    expect(await convertDoLog(storage, counter, options)).toEqual({
+      _tag: "none",
+    });
+    const { state, handled } = await bootNew(storage);
+    expect(state).toEqual(foldMsgs(counter, fresh, msgs));
+    expect(handled).not.toHaveBeenCalled();
+    const log = await openNew(storage).readLog();
+    expect(logUpdates(counter, log).map((u) => u.event)).toEqual(msgs);
+  };
+
+  it("answers every step it moved, not the old cells that were left, when every event cell is gone", async () => {
+    const { storage, backing } = objectWith(
+      golden.liveRecording as [string, string][],
+    );
+    // The events go in the first call; the next one, for the snapshot, stops.
+    const restore = stoppingDelete(storage, 1, 0);
+    await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+      "evicted",
+    );
+    restore();
+    expect(backing.has("@@es/meta")).toBe(true);
+    expect([...backing.keys()].some((k) => k.startsWith("@@es/evt/"))).toBe(
+      false,
+    );
+
+    await finish(storage, backing);
+  });
+
+  it("answers every step it moved when only some of the event cells are gone", async () => {
+    const { storage, backing } = objectWith(
+      golden.liveRecording as [string, string][],
+    );
+    // The first call deletes 20 of the event cells and stops.
+    const restore = stoppingDelete(storage, 0, 20);
+    await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
+      "evicted",
+    );
+    restore();
+    const left = [...backing.keys()].filter((k) => k.startsWith("@@es/evt/"));
+    expect(left.length).toBeGreaterThan(0);
+    expect(left.length).toBeLessThan(51);
+
+    await finish(storage, backing);
+  });
+});
+
+describe("convertDoLog — a long recording whose every step differs under today's code", () => {
+  // 430 steps over a State of about 27 KB. Since the recording was written,
+  // `inc` adds one more, so today's `update` never gives a State the old store
+  // recorded: the case that made one checkpoint per step.
+  const STEPS = 430;
+  const msgs = msgsFor(STEPS, 0);
+  const written = defineMachine({
+    types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
+    init: (loaded) => [
+      loaded ?? {
+        _tag: "counting",
+        count: 0,
+        items: Array.from({ length: 1500 }, (_, at) => `item-number-${at}`),
+      },
+      [{ _tag: "hello" }],
+    ],
+    update,
+  });
+  const now = defineMachine({
+    types: { model: {} as Model, msg: {} as Msg, cmd: {} as Cmd },
+    init: written.init,
+    update: {
+      counting: {
+        ...update.counting,
+        inc: (s, m) => {
+          const count = s.count + m.by + 1;
+          return [
+            { ...s, count, items: [...s.items.slice(1), `item-${count}`] },
+            [{ _tag: "notify", count }],
+          ];
+        },
+      },
+    } satisfies Transitions<Model, Msg, Cmd>,
+  });
+  const stateBytes = JSON.stringify(written.init(null, undefined)[0]).length;
+  const recorded = foldMsgs(written, written.init(null, undefined)[0], msgs);
+
+  it("keeps the Msgs and one State at the end, and a run boots from it", async () => {
+    const { storage, sql, backing } = objectWith(
+      oldRecording(written, msgs, { run: "long" }),
+    );
+
+    expect(await convertDoLog(storage, now, options)).toEqual({
+      _tag: "converted",
+      steps: STEPS,
+    });
+    expect([...backing.keys()].filter((k) => k.startsWith("@@es/"))).toEqual(
+      [],
+    );
+
+    // A checkpoint every 100 steps, as any log keeps, and one at the last step:
+    // not one per step.
+    expect(checkpointSeqs(sql)).toHaveLength(Math.floor(STEPS / 100) + 1);
+    const bytes = (
+      sql.db
+        .prepare("SELECT sum(length(record)) AS bytes FROM tea_journal")
+        .get() as { bytes: number }
+    ).bytes;
+    expect(stateBytes).toBeGreaterThan(10_000);
+    // One State per step would be STEPS * stateBytes (11 MB here); this is 3%.
+    expect(bytes).toBeLessThan((STEPS * stateBytes) / 20);
+
+    const log = await openNew(storage).readLog();
+    expect(
+      log.records
+        .filter(({ record }) => record._tag === "message")
+        .map(({ record }) => (record._tag === "message" ? record.msg : null)),
+    ).toEqual(msgs);
+    expect(log.snapshot?.state).toEqual(recorded);
+
+    const { state, handled } = await bootNew(storage, now);
+    expect(state).toEqual(recorded);
+    expect(handled).not.toHaveBeenCalled();
+  });
+
+  // A request for a checkpoint straight after one, or before any step, is
+  // refused by the store: the last step must still store the recorded State.
+  it.each([
+    1, 2, 99, 100, 101, 201,
+  ])("stores the recorded State at the last of %i steps, whatever the cadence did just before", async (steps) => {
+    const few = msgsFor(steps, 0);
+    const { storage, sql } = objectWith(oldRecording(written, few, null));
+    expect(await convertDoLog(storage, now, options)).toEqual({
+      _tag: "converted",
+      steps,
+    });
+    const last = steps * 2 + 1;
+    expect(checkpointSeqs(sql).at(-1)).toBe(last);
+    const expected = foldMsgs(written, written.init(null, undefined)[0], few);
+    expect(expected).not.toEqual(
+      foldMsgs(now, now.init(null, undefined)[0], few),
+    );
+    expect((await openNew(storage).readLog()).snapshot?.state).toEqual(
+      expected,
+    );
+    expect((await bootNew(storage, now)).state).toEqual(expected);
+  });
+
+  it("answers none on a second call, and a run goes on from the last step", async () => {
+    const { storage } = objectWith(oldRecording(written, msgs, null));
+    await convertDoLog(storage, now, options);
+    expect(await convertDoLog(storage, now, options)).toEqual({ _tag: "none" });
+
+    const rt = await run(now, {
+      store: openNew(storage),
+      onError: (error) => {
+        throw error;
+      },
+      interpret: { notify: async () => {}, hello: async () => {} },
+    }).ready;
+    await rt.dispatch({ _tag: "inc", by: 5 });
+    expect(rt.getState().count).toBe(recorded.count + 6);
+    await rt.stop();
+    const rebooted = await bootNew(storage, now);
+    expect(rebooted.state.count).toBe(recorded.count + 6);
   });
 });
 

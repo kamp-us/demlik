@@ -6,7 +6,6 @@
 
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MsgType } from "../../protocol";
 import { scan, sourceFiles } from "../constructor-built-scan";
 
 const files = sourceFiles(fileURLToPath(new URL(".", import.meta.url)));
@@ -16,14 +15,6 @@ describe("resilience family — every emitted Cmd is constructor-built", () => {
 
   it("declares each Cmd the family emits through Cmd.define", () => {
     expect([...result.defined]).toEqual([]);
-  });
-
-  it("declares resilient-call's run Cmd as a NAME FAMILY, not one literal", () => {
-    // `createResilientCall` stamps `<name>_run`, so the def claims every name
-    // in the family (`resilient_run` unnamed, `jev_run` named) rather than one
-    // string. The suffix is what the literal check tests membership against.
-    expect([...result.definedSuffixes]).toEqual(["_run"]);
-    expect(MsgType.ResilientRun.endsWith("_run")).toBe(true);
   });
 
   it('carries no hand-written Cmd<"…"> type', () => {
@@ -42,14 +33,12 @@ describe("resilience family — every emitted Cmd is constructor-built", () => {
         [
           'const mint = { _tag: "mint_token" };',
           '/* a comment quoting { _tag: "mint_token" } is not a hit */',
-          "const run = { _tag: MsgType.ResilientRun, key, input };",
           'const mintToken = Cmd.define("mint_token", { input: schema });',
         ].join("\n"),
       ],
     ]);
     expect(drifted.literals).toEqual([
       { file: "drifted.ts", line: 1, name: "mint_token" },
-      { file: "drifted.ts", line: 3, name: MsgType.ResilientRun },
     ]);
   });
 });

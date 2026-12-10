@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (207)
+## Exports (208)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -126,8 +126,9 @@ import { … } from "@demlik/tea";
 | [`LogMessage`](#LogMessage) | Interface | stable | A canonical admitted message, saved before reduction. |
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
+| [`logState`](#logState) | Function | stable | The State a stored run stands for now, read in one call without waking it. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
-| [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it. |
+| [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it and the Cmds that step started. |
 | [`Machine`](#Machine) | Type | stable | A machine as plain data: `init`, `update`, and optionally `subs`, `cmds` and `identity`. |
 | [`MachineShape`](#MachineShape) | Type | stable | What `describeMachine` returns: the Msg types a machine handles and, for a transitions machine, its states and the Msg types each one accepts. |
 | [`MachineTypes`](#MachineTypes) | Type | stable | The `types` option: the slots of a machine's shape that no value in the object can imply, declared once as phantom values (`{} as Model`). |
@@ -1561,8 +1562,12 @@ type HandlersFor<F extends HandlerFamily, M, C, U, Ctx> = (F & {
 ### `historyTracker`
 
 ```ts
-function historyTracker<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
+function historyTracker<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(
+  runtime: BootingRuntime<S, M, E>,
   size: number,
 ): HistoryTracker<S, M>
 ```
@@ -1833,7 +1838,11 @@ interface LoggedStore<S, M, C> extends Store<S> {
   readonly logged: true;
   appendMessage(message: LogMessage<M>): Promise<LogAppend<M>>;
   /**
-   * Request a checkpoint with the next applied commit; resolves true when newly requested.
+   * Request a checkpoint with the next applied commit. Resolves true when the log
+   * has a birth, a step has been applied since its newest checkpoint, and no
+   * earlier call has requested one that is still waiting; false otherwise, so a
+   * call that asks for a checkpoint with nothing new to keep answers false and
+   * requests nothing.
    * Writes nothing by itself. A crash before that commit loses the request.
    * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
    */
@@ -1932,6 +1941,17 @@ type LogRecord<S, M, C> =
   }
 ```
 
+<a id="logState"></a>
+
+### `logState`
+
+```ts
+function logState<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
+  store: LoggedStore<S, M, C>,
+): Promise<S | null>
+```
+
 <a id="LogStep"></a>
 
 ### `LogStep`
@@ -1969,6 +1989,7 @@ function logUpdates<S, M extends { _tag: string }, C>(
     readonly toSeq?: number;
   },
 ): readonly {
+  readonly cmds: readonly C[];
   readonly event: M;
   readonly seq: number;
   readonly state: S;

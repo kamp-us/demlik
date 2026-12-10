@@ -317,7 +317,7 @@ The hardest rule for agents. **Sometimes the current pattern is correct.**
 - **The dependency is on a substrate contract pinned by a test.** Trust + test = sufficient. Adding a comment at the cell is fine; adding another test is noise.
 - **The Cmd is fire-and-forget.** Don't declare a failure for it (Rule 2).
 - **The duplication is < 3.** Don't extract helpers (Rule 3).
-- **The boundary parser silently falls back to a safe default.** Boundary parsers SHOULD be defensive — `parseBackgroundState` returning `null` for invalid input and `chromeStorageStore` booting fresh is correct.
+- **The boundary parser silently falls back to a safe default.** Boundary parsers SHOULD be defensive — a parser that returns `null` for invalid input, so the run boots fresh, is correct.
 - **The handler swallows errors that are genuinely benign.** Detach at teardown swallowing "already detached" IS correct; the fix is distinguishing benign from real (Rule 2), not removing the catch.
 - **The invariant is already pinned.** Don't add another property test for the same invariant.
 

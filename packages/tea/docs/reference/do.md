@@ -24,7 +24,7 @@ import { … } from "@demlik/tea/do";
 | [`broadcast`](#broadcast) | Function | stable | Broadcast a JSON frame to every connected command-runner socket. |
 | [`broadcastHibernatable`](#broadcastHibernatable) | Function | stable | Broadcast a JSON frame to every hibernatable command-runner socket. |
 | [`constantTimeEqual`](#constantTimeEqual) | Function | stable | Constant-time string equality. |
-| [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells. |
+| [`convertDoLog`](#convertDoLog) | Function | experimental | Move the run `doEventSourcedStore` kept in this Durable Object into the log `eventSourcedStore(doJournal(storage), options)` reads, then delete the old cells; temporary, a later release removes it. |
 | [`ConvertDoLogOptions`](#ConvertDoLogOptions) | Interface | experimental | Options for `convertDoLog`: the new store's options, and where the old log lives. |
 | [`ConvertDoLogStorage`](#ConvertDoLogStorage) | Type | experimental | The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`. |
 | [`createAgentHost`](#createAgentHost) | Function | stable | Build an AgentHost from the consumer's domain mappings. |
@@ -119,7 +119,7 @@ function acceptDurableCommandSocket(ctx: HibernatableCtx): Response
 ### `AgentHost`
 
 ```ts
-interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg<R>, D = never> {
+interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg, D = never> {
   /**
    * The SSE hub — the route (`host.sse.open()`) AND the test seam
    * (`host.sse.register(sink)`). The host drives `hub.emit` off the semantic
@@ -164,7 +164,7 @@ interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg<R>, D = never> 
    * it would deadlock. Read how far the run got from `getState()`, `subscribe` or
    * `status()`.
    */
-  runtime(): Promise<BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg<R> | M, AgentEvent<R>>>;
+  runtime(): Promise<BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg | M, AgentEvent<R>>>;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
    * instead of re-deriving `run.phase` / `awaiting` by hand. Ensures the runtime
@@ -188,7 +188,7 @@ type AgentHostConfig<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > = AgentHostWiring<R, Frame, C, U, Ctx, M, D> & StoreAndOnError<AgentStateOf<R, D>> & {
   /** The durable `Store` for the agent slice (typically `doStore(storage, parse)`). */
@@ -207,17 +207,30 @@ interface AgentHostWiring<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
    * Build the wired agent machine and the handlers it runs under — its
    * `interpret` table and `subscribe` runners (a machine carries none — #278,
    * #279). Called once per host build (per activation), AFTER the previous
-   * runtime — if any — was torn down. The consumer wires its per-tool interpret
-   * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
+   * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
+   * returns exactly this.
+   *
+   * The wired machine may carry `events`, the projector for its own run, and
+   * `defineAgent`'s does: the host runs the machine under it, and that is how
+   * a settled tool reaches `toSseFrame` as `ToolSettled`. A machine without one
+   * is projected with no tool router, so it reports no `ToolSettled`.
    */
-  readonly buildMachine: () => Wired<AgentStateOf<R, D>, M | AgentMachineMsg<R>, C, U, Ctx>;
+  readonly buildMachine: () => {
+    readonly machine: Machine<AgentStateOf<R, D>, AgentMachineMsg | M, C, U, Ctx>;
+  } & InterpretArg<AgentMachineMsg | M, C, Ctx> & SubscribeArg<AgentMachineMsg | M, U, Ctx> & {
+    readonly events?: (
+      msg: NoInfer<AgentMachineMsg | M>,
+      state: NoInfer<AgentStateOf<R, D>>,
+    ) => readonly AgentEvent<R>[];
+    readonly machine: unknown;
+  };
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /** Clock injected for `autoBoot` (the host's only boot clock read). */
@@ -227,7 +240,7 @@ interface AgentHostWiring<
    * host imports no engine; it boots the machine through this. `NoInfer` keeps
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
-  readonly run: EngineRun<AgentStateOf<R, D>, AgentMachineMsg<R> | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
+  readonly run: EngineRun<AgentStateOf<R, D>, AgentMachineMsg | NoInfer<M>, C, U, Ctx, AgentEvent<R>>;
   /**
    * The run-terminality predicate (#46) — what makes `result()` first-class.
    * Defaults to the agent's own ending: `done`, `failed` (a run `maxTurns`,
@@ -268,7 +281,7 @@ interface AlarmStorage {
 
 ```ts
 function autoBoot<R, E extends { _tag: string } = never>(
-  booting: RunHandle<AgentState<R>, AgentMachineMsg<R>, E>,
+  booting: RunHandle<AgentState<R>, AgentMachineMsg, E>,
   now?: () => number,
 ): Promise<void>
 ```
@@ -375,7 +388,7 @@ function createAgentHost<
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 >(
   config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
@@ -442,9 +455,9 @@ interface DeferResumeHook<R> {
    * SETTLE-AND-ENQUEUE the posted result to resume OUT of the held request:
    * durably record it and schedule the compute (e.g. `ctx.storage.setAlarm` or a
    * queue) so a returning activation runs `engine.resume`. MUST return promptly —
-   * it never awaits the step compute. Called at most once per distinct `callId`
-   * (`stepHost` dedupes re-POSTs through `idempotent-intake` first), so a re-POST
-   * of the same step does not re-enqueue.
+   * it never awaits the step compute. Called for every post whose resume has not
+   * landed yet, one request of the run at a time, so a re-POST of the same step
+   * calls it again: it must be idempotent per `callId`.
    */
   enqueue(runId: string, posted: StepResult<R>): void | Promise<void>;
   /**
@@ -510,6 +523,7 @@ type DoLogConversion =
   | { readonly _tag: "none" }
   | {
     readonly _tag: "converted";
+    /** Every step now in the new log, also when an earlier call moved some or all of them. */
     readonly steps: number;
   }
   | {
@@ -1091,16 +1105,35 @@ class SseFrameError extends Error {
 function sseFromAgentEvents<R, Frame>(
   runtime: {
     on<
-      K extends "BrainStarted" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
+      K extends "BrainFailed" | "BrainStarted" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
     >(
       type: K,
       handler: (
         event: Extract<AgentEventHead & {
           readonly _tag: "BrainStarted";
-          readonly model: string | null;
+          /** Which attempt of this call, from 1. */
+          readonly attempt: number;
           readonly payload: unknown;
           readonly purpose: string;
           readonly turn: number;
+        }, { _tag: K }> | Extract<AgentEventHead & {
+          readonly _tag: "BrainFailed";
+          /** Which attempt of this call failed, from 1. */
+          readonly attempt: number;
+          readonly error: LlmErr<string>;
+          readonly purpose: string;
+          /** Whether another attempt of this call follows. */
+          readonly retrying: boolean;
+          readonly turn: number;
+        }, { _tag: K }> | Extract<AgentEventHead & {
+          readonly _tag: "CompactionSettled";
+          /** How many of the oldest turns the summary replaced. */
+          readonly folded: number;
+          /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+          readonly model?: string;
+          readonly summary: string;
+          /** The usage the provider reported for the summarize call. Absent → none reported. */
+          readonly usage?: TurnUsage;
         }, { _tag: K }> | Extract<AgentEventHead & {
           readonly _tag: "TurnSettled";
           /** Feedback issued for this empty turn, when the caller refused its finish. */
@@ -1252,7 +1285,7 @@ interface StepEngine<R, I, O> {
    * keeps for the run (a stop it recorded, say), acts on it (dispatches the run's
    * cancel Msg through its own runtime), and answers. `stepHost` owns only the
    * order and the short-circuit. A throw or a rejection propagates out of
-   * `handle` before the intake is touched, so the same result posted again is
+   * `handle` before the ledger is touched, so the same result posted again is
    * still new. It bounds this pull only: a step already started, or a stop that
    * arrives after the hook returned, is outside it, and a worker that runs queued
    * work later must check again. It runs inside the run's turn, so it must not
@@ -1274,8 +1307,8 @@ interface StepEngine<R, I, O> {
    * `await runtime.dispatch(settleMsg)` — dispatch drains the follow-up chain
    * by default, #50). `stepHost` calls it once per distinct `callId` of a run
    * for as long as this host instance lives, because it runs one request of a
-   * run at a time and dedupes a re-POST through `idempotent-intake` BEFORE
-   * calling this. A resume that throws or rejects does not count: the same
+   * run at a time and dedupes a re-POST through its settled-`callId` ledger
+   * BEFORE calling this. A resume that throws or rejects does not count: the same
    * `callId` posted again calls it again, so it must be safe to run twice. A
    * new host instance (an evicted object waking up) has an empty ledger and
    * settles a re-POST once more, which the durable checkpoint absorbs. On the

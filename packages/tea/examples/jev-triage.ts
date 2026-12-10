@@ -48,7 +48,7 @@ type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 interface State {
-  /** The knob's slice — resilient-call's, so a rehydrate costs nothing. */
+  /** The knob's slice — plain data, so a rehydrate costs nothing. */
   readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }

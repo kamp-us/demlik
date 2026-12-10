@@ -941,37 +941,16 @@ const store = memoryStore<Model>({ count: 0 });
 const runtime = run(machine, { ctx, store });
 ```
 
-### 3.5 Domain library: the work queue (`src/internal/work-queue/`)
+### 3.5 Inspector
 
-The work queue is **internal** — it ships on no subpath of its own; the module
-lives at `src/internal/work-queue/`, and what reaches a consumer of it reaches
-them through the compositions built on it. The design is still worth reading,
-because it is the shape every domain library on top of the substrate takes.
-
-A work queue is a near-universal substrate need, and this one is
-substrate-agnostic by construction: it takes a `Store<QueueItem<I, O>[]>`
-and exposes `enqueue`, `claimNext`, `markDone`, `markFailed`, etc.
-
-```ts
-const queue = createQueue<AuditInput, AuditId>(store);
-await queue.enqueue({ url: "...", journeyId: "..." });
-const next = await queue.claimNext();  // marks status = "running"
-await queue.markDone(next.id, ...);
-```
-
-The pure ops in `src/internal/work-queue/ops.ts` are testable in
-isolation; the adapter binds them to a Store.
-
-### 3.6 Inspector
-
-The inspector lives beside tea, in `@demlik/tea-devtools`, built only on tea's
-public exports, the way `elm make --debug` sits beside Elm's core.
+The inspector is the `@demlik/tea/devtools` subpath (React views on
+`@demlik/tea/devtools/react`). It reads only what tea already publishes, the way
+`elm make --debug` reads only what Elm's core gives it.
 `useMsgHistory` records through `observe` (4.2), which hands a host every
 (msg, state) pair. `toMermaid` draws a machine by running its pure cells on
 sample states, which works only because cells are pure. `diffState` lists every
-cell two States differ at, on the path grammar `replayTrace` uses. A tool tea's
-public API cannot build is a missing seam in tea, not a reason to move the tool
-back in.
+cell two States differ at, on the path grammar `replayTrace` uses. A tool that needs a
+private part of tea to work points at a missing seam in tea's public API.
 
 ---
 
@@ -1198,7 +1177,7 @@ The canon was synthesized against:
   `packages/tea-do/src/index.ts`,
   `packages/tea-work-queue/src/{index,ops}.ts`,
   `packages/tea-mem/src/index.ts`,
-  `packages/tea-devtools/src/index.ts`,
+  `packages/tea/src/devtools/index.ts`,
   `docs/design-patterns.md`.
 
 Re-cloning the upstream sources is two commands:

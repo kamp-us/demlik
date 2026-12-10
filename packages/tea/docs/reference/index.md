@@ -43,6 +43,8 @@ defined in the [glossary](../glossary.md).
 
 ## Testing
 
+- [`@demlik/tea/devtools`](./devtools.md) — experimental
+- [`@demlik/tea/devtools/react`](./devtools-react.md) — experimental
 - [`@demlik/tea/testing`](./testing.md) — stable
 - [`@demlik/tea/testing/effect`](./testing-effect.md) — stable
 - [`@demlik/tea/testing/pbt`](./testing-pbt.md) — stable

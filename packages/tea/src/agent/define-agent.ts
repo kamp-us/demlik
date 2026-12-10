@@ -1,16 +1,15 @@
 /**
- * @demlik/tea/agent — `defineAgent`, the convenience layer over `createAgent`.
+ * @demlik/tea/agent — `defineAgent`, the one way to build an agent.
  *
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
- * stores the input on the Model, derives the tool handlers from `toolRouter`, renders the prompt off the Model, and absorbs
- * the drive loop through `driveToDone`. It hides wiring, never state (ADR
- * 0015): the Model it runs is the same `AgentState` a hand-wired `createAgent`
- * produces, under the same keys, and `machine(input)` is the way down to the
- * raw kernel `run`. Each hidden thing is a named helper below.
+ * stores the input on the Model, derives the tool handlers from `toolRouter`,
+ * renders the prompt off the Model, and absorbs the drive loop through
+ * `driveToDone`. It hides wiring, never state (ADR 0015): the Model it runs is
+ * plain `AgentState` data, and `machine(input)` is the way down to the raw
+ * kernel `run`. Each hidden thing is a named helper below.
  */
 
 import type { Machine, Subscribe } from "../index";
-import type { LlmCall } from "../internal/llm-call";
 import type { deadline } from "../internal/resilience/deadline";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
@@ -22,6 +21,8 @@ import {
   isLoggedStore,
   type StoreAndOnError,
 } from "../runtime-types";
+import type { LlmCall } from "./call";
+import { COMPACTION_PURPOSE } from "./compaction";
 import {
   type ContentPart,
   type MediaSource,
@@ -40,20 +41,19 @@ import {
   type AgentMachineMsg,
   agentBootMsg,
   agentCancelMsg,
-  agentEvents,
 } from "./machine";
-import type { MessageLoader, PlainModel } from "./model";
+import type { PlainModel } from "./model";
 import type { EndedRun } from "./run";
 import { isMidRun, isSettled } from "./status-table";
 import {
   type AnyToolDef,
   type ToolCmd,
   type ToolFailureOf,
+  type ToolMsg,
   type ToolResult,
   type ToolRouter,
   type ToolsCtx,
   toolRouter,
-  type WiredToolMsg,
 } from "./tool";
 import {
   type AgentDomain,
@@ -62,14 +62,10 @@ import {
   type AgentTurn,
   type Conversation,
   type DomainRequired,
-  isStreamingModel,
-  type ModelStream,
-  type StreamingModel,
   status,
   type ToolCall,
   type ToolOutcome,
   type ToolRecord,
-  type TurnChunk,
 } from "./types";
 
 // ===========================================================================
@@ -129,7 +125,7 @@ export interface AgentPrompt<R> {
   readonly conversation: Conversation<R>;
 }
 
-/** The Model a defined agent runs — a hand-wired `createAgent`'s, key for key. */
+/** The Model a defined agent runs — plain `AgentState` data. */
 export type DefinedAgentState<T extends AnyToolDef, D = never> = AgentStateOf<
   ToolResult<T>,
   D
@@ -160,8 +156,8 @@ export type DefinedAgentCtx<T extends AnyToolDef> = ToolsCtx<T>;
 
 /** The Msg union a defined agent's machine folds. */
 export type DefinedAgentMsg<T extends AnyToolDef> =
-  | AgentMachineMsg<ToolResult<T>>
-  | WiredToolMsg<T>;
+  | AgentMachineMsg
+  | ToolMsg<T>;
 
 /**
  * The Cmd union a defined agent's machine emits — one interpret cell per member.
@@ -193,8 +189,13 @@ export type DefinedAgentMachine<T extends AnyToolDef, D = never> = Machine<
 /**
  * The machine `defineAgent` builds per `input` beside the handlers it runs
  * under — the interpret table and the `deadline` runner (a machine carries
- * none — #278, #279). It is a `Wired`; feed it to the raw `run`:
- * `run(wired.machine, { ...wired, ctx })`.
+ * none — #278, #279) — and `events`, the projector that turns its transitions
+ * into {@link AgentEvent}s, tool results included. It is a `Wired`; feed it to
+ * the raw `run`: `run(wired.machine, { ...wired, ctx })` projects the events
+ * `runtime.on(...)` delivers.
+ *
+ * `events` holds the state of one run, so build one `machine(input)` per run
+ * and do not share it between two.
  */
 export type DefinedAgentWired<T extends AnyToolDef, D = never> = {
   readonly machine: DefinedAgentMachine<T, D>;
@@ -204,6 +205,10 @@ export type DefinedAgentWired<T extends AnyToolDef, D = never> = {
     deadline.Subs,
     DefinedAgentCtx<T>
   >;
+  readonly events: (
+    msg: DefinedAgentMsg<T>,
+    state: DefinedAgentState<T, D>,
+  ) => readonly DefinedAgentEvent<T>[];
 };
 
 /** `run`'s options for a defined agent's machine. */
@@ -219,27 +224,6 @@ type RunOptionsOf<T extends AnyToolDef, D = never> = Parameters<
 >[1];
 
 /**
- * The brain a defined agent runs, in either of its two shapes:
- *
- *   - `async (messages) => turn` — the plain port, and the common path.
- *   - `async (messages, { onChunk }) => turn` — the same call, plus a side
- *     channel it may write token deltas to while the turn is in flight.
- *
- * `defineAgent` takes one field for both and tells them apart by arity
- * (`isStreamingModel`), so there is no config flag saying which you passed and
- * no way for that flag to disagree with the function. Whichever shape you
- * write, the run's Model is the same: the turn it RESOLVES is what the reducer
- * folds, and the deltas end at the `onChunk` run option (see
- * {@link DefinedAgentRunOptions}).
- *
- * Both members are unions of one signature so a model written inline still gets
- * its `messages` parameter typed from the config field.
- */
-export type DefinedAgentModel =
-  | PlainModel<AgentMessage, AgentTurn>
-  | StreamingModel<AgentMessage, AgentTurn>;
-
-/**
  * What `defineAgent` takes: the model, the tools and the instructions, plus the
  * four optional guards that stop a run — `maxTurns`, `deadlineMs`,
  * `maxElapsedMs` and `stopWhen` — plus `retry`, the brain call's backoff
@@ -252,8 +236,12 @@ export type DefinedAgentModel =
  * which says how many of a turn's tool calls go out at once.
  */
 export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
-  /** The brain — either {@link DefinedAgentModel} shape. */
-  readonly model: DefinedAgentModel;
+  /**
+   * The brain: `async (messages) => turn`. The turn it resolves is what the
+   * reducer folds, and it is validated as an `AgentTurn` first, so a malformed
+   * turn is the run's `llm` failure, not a throw.
+   */
+  readonly model: PlainModel<AgentMessage, AgentTurn>;
   /** The `tool()`s the model may call. */
   readonly tools: readonly T[];
   /**
@@ -308,9 +296,9 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * The run's start time is on the durable Model, so a run killed and resumed
    * continues the ORIGINAL budget — the time it spent dead counts against it.
    *
-   * The same name on a `DurationRetryPolicy` (`retry`, and a tool's own) is the
-   * same idea one altitude down: that one bounds how long ONE call's retry
-   * ladder may keep climbing, this one how long the whole run may take.
+   * The same name on a `DurationRetryPolicy` (`retry`) is the same idea one
+   * altitude down: that one bounds how long ONE call's retry ladder may keep
+   * climbing, this one how long the whole run may take.
    */
   readonly maxElapsedMs?: number;
   /**
@@ -363,11 +351,6 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * Sub, which is what makes the wait durable and the attempt count survive a
    * reload.
    *
-   * The per-tool knob grows no lid option because a `tool()` is a spec object
-   * that declares its own policy (`ToolResilience.retry`). A
-   * `defineAgent` `model` is a bare function with no spec object, so the lid is
-   * the only declaration site a brain-call policy has.
-   *
    * Omit → NO backoff, exactly as before: one throw from `model` ends the run
    * after a single attempt. Nothing is defaulted on your behalf — a silent
    * default would change the failure timing of every existing caller.
@@ -408,20 +391,18 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    * before the next brain call, so a long run's prompt stops growing instead of
    * climbing until the provider rejects it.
    *
-   * The knob is a THRESHOLD, not a policy function — see
-   * {@link DefineAgentCompaction}. `compaction` is what a run tolerates, and the
-   * summarize round-trip that enforces it is wiring, so the lid takes the
-   * former and supplies the latter from the `model` it already has.
+   * `compactWhen` is ONE predicate over a few plain facts the agent measures
+   * before each brain call — see {@link DefineAgentCompaction}. It says only WHEN to
+   * fold; the summarize round-trip that carries the fold out is wiring, so the
+   * lid supplies it from the `model` it already has.
    *
-   * `afterTurns: 20` folds once the conversation holds twenty turns.
-   * `afterContextTokens: 8_000` folds once the last brain turn's reported
-   * `inputTokens + outputTokens` reaches eight thousand; the number is yours,
-   * because tea knows no model's window size. `afterInputTokens` folds when
-   * provider-reported input (cached tokens included) strictly exceeds its limit.
-   * `afterImageBytes` folds above its held payload byte limit; `afterImageCount`
-   * folds at its held image count. Each works alone; configured triggers use OR.
-   * `keepTurns` is how many of the newest turns survive the fold intact.
-   * It is not a guard: nothing fails, and the run goes on.
+   * `compactWhen: (f) => f.turns >= 20` folds once the conversation holds
+   * twenty turns. `(f) => f.contextTokens >= 8_000` folds once the last brain
+   * turn's reported `inputTokens + outputTokens` reaches eight thousand; the
+   * number is yours, because tea knows no model's window size. Combine facts
+   * with `||` and `&&` as you like. `keepTurns` is how many of the newest turns
+   * survive the fold intact. It is not a guard: nothing fails, and the run goes
+   * on.
    *
    * Omit → NO compaction, exactly as before: the transcript grows for as long
    * as the model keeps asking for tools. Nothing is defaulted on your behalf —
@@ -429,22 +410,10 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
    */
   readonly compaction?: DefineAgentCompaction;
   /**
-   * Retain images from the newest tool results in a stepwise window. Both
-   * numbers must be positive integers, with `floor < ceiling`.
-   * With ceiling 8 and floor 4, 1..13 image-bearing results show
-   * 1,2,3,4,5,6,7,4,5,6,7,4,5 results' images. Between drops the
-   * existing prompt prefix stays stable. Text and files always survive.
-   * Compaction image thresholds count only these visible image parts.
-   * Omit to render and count every projected image.
-   */
-  readonly media?: {
-    readonly retain: { readonly ceiling: number; readonly floor: number };
-  };
-  /**
    * How many of ONE turn's tool calls a transition launches at once. At the
    * default `1` a turn's calls go out one at a time, each waiting for the last
    * to settle; raise it and up to that many are launched together, so they are
-   * all in flight in the fan-out ledger rather than queued behind each other.
+   * all in flight in the tool ledger rather than queued behind each other.
    * A turn asking for more calls than this runs them in waves.
    *
    * Launched together means overlapping on the clock: a turn of two slow tools
@@ -461,79 +430,66 @@ export interface DefineAgentConfig<T extends AnyToolDef, D = never> {
 }
 
 /**
- * The lid's compaction budget: when a transcript is too long, and how much of
- * it survives the fold. Turn count, last-turn context or input tokens, and
- * held image bytes or count are independent triggers: whichever is reached
- * first requests one fold. At least one trigger is required.
+ * The lid's compaction budget: one predicate that says when a transcript is too
+ * long, and how much of it survives the fold.
  *
- * All triggers read durable facts through pure projections, so replay re-decides
- * identically. Token readings come from the provider, with no clock, token
- * estimate or model window registry (ADR 0004).
+ * `compactWhen` reads five facts, which come from durable data
+ * through pure projections, so a replay re-decides identically. Keep it pure:
+ * no clock, no counter, no I/O, and no throwing. Token readings come from the
+ * provider, with no token estimate or model window registry (ADR 0004).
  *
- * This is deliberately a threshold rather than the core's `planCompaction`
- * function: a policy function is a second place a lid agent would have to learn
- * the conversation shape, and the lid hides wiring, never state (ADR 0015). A
- * run that needs its own heuristic descends to `createAgent`, whose
- * `CompactionPolicy` this is built from.
+ * This is deliberately a predicate over facts rather than a policy function over
+ * the conversation: a policy function is a second place an agent would have to
+ * learn the conversation shape, and `defineAgent` hides wiring, never state
+ * (ADR 0015).
  */
-export type DefineAgentCompaction = {
-  [K in CompactionTriggerTag]: CompactionTriggers &
-    Required<Pick<CompactionTriggers, K>>;
-}[CompactionTriggerTag];
-
-type CompactionTriggerTag = Exclude<keyof CompactionTriggers, "keepTurns">;
-
-/** Independent thresholds and the retained tail of {@link DefineAgentCompaction}. */
-interface CompactionTriggers {
+export interface DefineAgentCompaction {
   /**
-   * Fold once the conversation holds at least this many turns, counted BEFORE
-   * the brain call about to fire. Must be at least `1`.
+   * `true` requests one fold, asked BEFORE the brain call about to fire, with
+   * five plain numbers the agent measures from the transcript that call would
+   * send.
    */
-  readonly afterTurns?: number;
-  /**
-   * Fold once the latest context size — `inputTokens + outputTokens` the
-   * provider reported for the most recent brain turn — reaches this many
-   * tokens, checked BEFORE the brain call about to fire (#332). The number is
-   * yours: tea keeps no per-model window registry.
-   *
-   * A turn that reported no usage never fires it, and a fold clears the
-   * reading, so one reading folds at most once: the next fold waits for a turn
-   * to report what the shrunk transcript costs. It needs a `model` whose turns
-   * carry `usage`; with one that never reports it, this trigger never fires.
-   */
-  readonly afterContextTokens?: number;
-  /**
-   * Fold when the latest brain turn's provider-reported `usage.inputTokens`
-   * strictly exceeds this number, including cached input. Output tokens and
-   * cumulative spend do not count. Missing usage and a fold clear the reading.
-   */
-  readonly afterInputTokens?: number;
-  /**
-   * Fold when held image payload bytes strictly exceed this number. Counts
-   * projected tool image parts: decoded base64 and byte views' byteLength.
-   * URLs contribute zero bytes, without fetching; files and text do not count.
-   */
-  readonly afterImageBytes?: number;
-  /**
-   * Fold when held projected tool image occurrences reach this number, including
-   * URL images and repeated images. Recomputed from surviving records after a fold.
-   */
-  readonly afterImageCount?: number;
+  readonly compactWhen: (facts: {
+    /** Turns the conversation holds now; a fold's summary counts as one. */
+    readonly turns: number;
+    /**
+     * `inputTokens + outputTokens` the provider reported for the most recent
+     * brain turn. `0` when that turn reported no usage, and after a fold until a
+     * brain turn reports again, so a reading drives at most one fold.
+     */
+    readonly contextTokens: number;
+    /**
+     * The most recent brain turn's provider-reported `inputTokens`, cached input
+     * included; output tokens and cumulative spend do not count. `0` exactly
+     * when `contextTokens` has no reading.
+     */
+    readonly inputTokens: number;
+    /**
+     * Decoded bytes of the image parts the tool results hold now. URLs count
+     * zero bytes, without fetching; files and text do not count.
+     */
+    readonly imageBytes: number;
+    /**
+     * How many image parts the tool results hold now, repeated images and URL
+     * images included. Recomputed from the surviving records after a fold.
+     */
+    readonly imageCount: number;
+  }) => boolean;
   /**
    * How many of the NEWEST turns survive the fold intact, beside the summary.
    * Everything older becomes the summary's one synthetic head turn. Omit → `0`:
    * the whole transcript folds into the summary.
    *
    * A fold worth fewer than two turns is skipped by the agent itself — one turn
-   * replaced by one summary shrinks nothing — so `keepTurns` within one of
-   * `afterTurns` is a policy that never fires.
+   * replaced by one summary shrinks nothing — so a `keepTurns` within one of
+   * the turn count `compactWhen` waits for is a policy that never fires.
    */
   readonly keepTurns?: number;
 }
 
 /**
  * Which call an `onToolError` failure belongs to: the model's `callId` — the
- * fan-out identity the outcome folds back on — and the tool `name` the model
+ * ledger's identity the outcome folds back on — and the tool `name` the model
  * asked for, which for an `unknown_tool` is the name it invented rather than
  * any declared tool.
  */
@@ -573,7 +529,7 @@ export type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<
      *
      * It forwards the runtime's existing semantic stream (`agentEvents()` /
      * `runtime.on`); it mints no vocabulary of its own, so a consumer folds the
-     * same {@link AgentEvent}s a hand-wired `run` would.
+     * same {@link AgentEvent}s `run(wired.machine, { ...wired, ctx })` would.
      *
      * The listener is CONTAINED: a throw is caught and warned, never allowed to
      * take the run down, and never observable in `run`'s resolution. Only
@@ -583,27 +539,6 @@ export type DefinedAgentRunOptions<T extends AnyToolDef, D = never> = CtxArg<
      * Omit → no projector is wired and the run behaves exactly as before.
      */
     readonly onEvent?: (event: DefinedAgentEvent<T>) => void;
-    /**
-     * Observe the token deltas of the turn being produced right now — the
-     * granularity below `onEvent`'s. Wired only when the configured `model` is
-     * the streaming shape (`async (messages, { onChunk }) => turn`); a plain
-     * model has no deltas to give, so passing this beside one is silent.
-     *
-     * Chunks ride a SIDE CHANNEL, never state. They are not projected off
-     * transitions like an {@link AgentEvent} is, because nothing about a chunk is
-     * a transition: it is never journaled, never written to the `Store`, and
-     * never folded into the Model. That is the whole rule this option obeys — a
-     * delta that has not settled is not an outcome, so a run that dies mid-turn
-     * loses its chunks and resumes from the last SETTLED turn, and a resumed run
-     * re-emits nothing it did not itself re-produce.
-     *
-     * The listener is CONTAINED exactly as `onEvent`'s is: a throw is caught and
-     * warned, never allowed to fail the model call it fired from.
-     *
-     * Omit → the streaming model is still invoked in its streaming shape, with a
-     * sink that drops every chunk.
-     */
-    readonly onChunk?: (chunk: TurnChunk) => void;
     /**
      * Stop the run from outside — the stop button's seam. On abort the run settles
      * on a CANCELLED terminal Model and `run` RESOLVES with it; it does not reject,
@@ -690,9 +625,8 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
    */
   readonly machine: (input: string) => DefinedAgentWired<T, D>;
   /**
-   * The ramp between the lid and `createAgent`: wrap ONE interpret cell of the
-   * machine this agent builds and get back a NEW defined agent that runs the
-   * wrapped table. The agent it is called on is untouched, and so is every cell
+   * Wrap ONE interpret cell of the machine this agent builds and get back a NEW
+   * defined agent that runs the wrapped table. The agent it is called on is untouched, and so is every cell
    * the overlay does not name.
    *
    *     const traced = agent.with({
@@ -709,8 +643,8 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
    * wraps — it returns whatever `next` returned — so the reducer folds the same
    * Msgs and a replay of a wrapped run is the unwrapped run's replay. That is
    * the whole contract: the wrapper is one over the effect boundary, never over
-   * the fold. A cell that must settle DIFFERENTLY is a different machine, and
-   * `createAgent` is still where you build one.
+   * the fold. A cell that must settle DIFFERENTLY is not an overlay: that is a
+   * different agent.
    *
    * `with` composes — `agent.with(a).with(b)` puts `b`'s wrapper OUTSIDE `a`'s,
    * so `b` is entered first and `a`'s cell is what its `next` calls. Naming a
@@ -735,82 +669,57 @@ export interface DefinedAgent<T extends AnyToolDef, D = never> {
  * the Model, so it is durable beside `instructions`, and the prompt is rendered from those two and the
  * conversation on every model call.
  *
- * One unusual requirement does not cost you the lid: `.with({ interpret })`
+ * One unusual requirement does not cost you the builder: `.with({ interpret })`
  * wraps one interpret cell of the machine this built and hands back another
- * defined agent, so `createAgent` is for a rebuild rather than for a detour.
+ * defined agent.
  */
 export function defineAgent<T extends AnyToolDef, D = never>(
   config: DefineAgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
 ): DefinedAgent<T, D> {
-  const retain = config.media?.retain;
-  if (
-    retain !== undefined &&
-    (!Number.isInteger(retain.ceiling) ||
-      !Number.isInteger(retain.floor) ||
-      retain.floor <= 0 ||
-      retain.floor >= retain.ceiling)
-  ) {
-    throw new Error(
-      "defineAgent media.retain requires positive integers with floor < ceiling",
-    );
-  }
   const router = toolRouter(config.tools);
   const { onToolError } = config;
   // No hook → the router is the plain one, so an omitted `onToolError` leaves
   // the interpret table the router always built.
   const tools =
     onToolError === undefined ? router : withToolErrorHook(router, onToolError);
-  return definedAgent(config, { router, tools }, []);
-}
-
-/** The wiring every agent in one `defineAgent`'s lineage shares. */
-interface LidWiring<T extends AnyToolDef> {
-  readonly router: ToolRouter<T>;
-  readonly tools: ToolRouter<T>;
+  return definedAgent(config, tools, []);
 }
 
 /**
- * The defined agent for one config's wiring and the overlays stacked on it so
+ * The defined agent for one config's tools and the overlays stacked on it so
  * far. `defineAgent` is this with none; `with` is this with one more, which is
  * why a wrapped agent is a whole agent (`run`, `machine`, `with` again) rather
  * than a second kind of thing, and why the agent it was called on never
  * changes.
  *
- * The wiring is passed IN rather than rebuilt, so a `with` derives an agent that
- * shares the router — and therefore the very interpret cells the overlay does
- * not name.
+ * The tool router is passed IN rather than rebuilt, so a `with` derives an agent
+ * that shares it — and therefore the very interpret cells the overlay does not
+ * name.
  */
 function definedAgent<T extends AnyToolDef, D = never>(
   config: DefineAgentConfig<T, D> & DomainRequired<D, ToolResult<T>>,
-  wiring: LidWiring<T>,
+  tools: ToolRouter<T>,
   overlays: readonly InterpretOverlay<T>[],
 ): DefinedAgent<T, D> {
-  const { router, tools } = wiring;
-  const { onToolError } = config;
   const machineWith = (
     input: string,
-    onChunk: ((chunk: TurnChunk) => void) | undefined,
     clock: () => number,
   ): DefinedAgentWired<T, D> => {
-    const brain = brainOf(config.model, onChunk);
     const fields: LidCoreFields<T, D> = {
       input,
-      model: brain,
+      // The one step between the Model and the user's function: render the
+      // call's prompt to the messages it reads. `async` also lets a function
+      // that returns a promise without being declared `async` run.
+      model: async (call) => config.model(messagesOf(call, tools.partsOf)),
       instructions: config.instructions,
       payloadOf: promptOf,
-      loadMessages: messagesOf(tools.partsOf, config.media),
-      toolOf: tools.toolOf,
-      // The per-tool timeout / retry knob (#117). The lid grows no option for
-      // it: the policy is declared on the `tool()` that needs it, and the
-      // router is what carries it down to the reducer that runs it.
-      toolResilienceOf: tools.resilienceOf,
-      // The BRAIN-call ladder (#146), which does grow one, because a bare
-      // `model` function has nowhere else to declare it. Forwarded only when
-      // set, so an omitted lid option leaves `AgentConfigCore.retry` unset
-      // and the brain call unbackedoff, byte for byte as before.
+      tools,
+      // The BRAIN-call ladder (#146). Forwarded only when set, so an omitted
+      // lid option leaves `AgentConfigCore.retry` unset and the brain call
+      // unbackedoff, byte for byte as before.
       ...(config.retry !== undefined ? { retry: config.retry } : {}),
       // Forwarded only when set, for the same reason: an omitted knob leaves
-      // `AgentConfigCore.toolConcurrency` unset and the fan-out at its serial
+      // `AgentConfigCore.toolConcurrency` unset and the tool ledger at its serial
       // default.
       ...(config.toolConcurrency !== undefined
         ? { toolConcurrency: config.toolConcurrency }
@@ -823,33 +732,27 @@ function definedAgent<T extends AnyToolDef, D = never>(
       ...(config.domain !== undefined ? { domain: config.domain } : {}),
     };
     const core = fields as LidCoreConfig<T, D>;
-    const agent = createAgent<ToolResult<T>, ToolCmd<T>, AgentMessage, D>({
+    const agent = createAgent<T, D>({
       ...core,
       ...(config.compaction !== undefined
         ? {
             compaction: compactionPolicyOf<ToolResult<T>>(
               config.compaction,
               tools.partsOf,
-              config.media,
             ),
           }
         : {}),
-    }).toMachine<DefinedAgentCtx<T>, T>({
-      tools,
-      clock,
-    }) as unknown as DefinedAgentWired<T, D>;
+    }).toMachine({ clock }) as unknown as DefinedAgentWired<T, D>;
     return overlaid(agent, overlays);
   };
-  // The public way down carries no chunk sink: `machine(input)` is handed to
-  // the raw kernel by a caller who has no run options to read one from.
   const machine = (input: string): DefinedAgentWired<T, D> =>
-    machineWith(input, undefined, () => Date.now());
+    machineWith(input, () => Date.now());
   const drive: DefinedAgent<T, D>["run"] = (input, ...[opts = noHost<T>()]) => {
-    const { onEvent, onChunk } = opts;
+    const { onEvent } = opts;
     // No listener → no projector, so an omitted `onEvent` leaves the run the
     // kernel wiring it always had.
     const clock = opts.clock ?? Date.now;
-    const wired = machineWith(input, onChunk, clock);
+    const wired = machineWith(input, clock);
     // The `interpret` table is checked where it is built; over the generic `T`
     // TS defers `run`'s conditional `InterpretArg` and cannot relate the two, so
     // the options are read at `run`'s own parameter type.
@@ -864,17 +767,9 @@ function definedAgent<T extends AnyToolDef, D = never>(
       interpret: wired.interpret,
       subscribe: wired.subscribe,
       terminal: isSettled,
-      events:
-        onEvent === undefined
-          ? undefined
-          : agentEvents<ToolResult<T>, T>({
-              tools,
-            }),
+      events: onEvent === undefined ? undefined : wired.events,
     } as unknown as RunOptionsOf<T, D>);
     if (onEvent !== undefined) forwardEvents(handle, onEvent);
-    if (onToolError !== undefined) {
-      forwardLadderErrors(handle, router, onToolError);
-    }
     const begin = (booted: DefinedAgentState<T, D>) => {
       const at = clock();
       return isMidRun(booted)
@@ -900,7 +795,7 @@ function definedAgent<T extends AnyToolDef, D = never>(
     machine,
     run: drive,
     with: (overlay) =>
-      definedAgent(config, wiring, [...overlays, overlay.interpret]),
+      definedAgent(config, tools, [...overlays, overlay.interpret]),
   };
 }
 
@@ -949,67 +844,10 @@ function overlaid<T extends AnyToolDef, D = never>(
 // ===========================================================================
 
 /**
- * The `ModelPort` `createAgent` is configured with, for either model shape.
- *
- * Both are wrapped in an `async` one-argument function. `createAgent` also
- * takes a model factory and tells the two apart by the `async` tag, and a
- * `defineAgent` model is never a factory — so wrapping it means a function that
- * returns a promise without being declared `async` still runs. A streaming
- * model's wrapper binds this run's sink, which is what makes the sink per-run
- * while `model` stays per-agent.
- *
- * The wrapper resolves whatever the streaming model resolves and adds nothing:
- * the turn still meets `agentTurnSchema` at the same seam, so the settled turn
- * — and therefore the Model — cannot depend on whether anyone watched.
- */
-function brainOf(
-  model: DefinedAgentModel,
-  onChunk: ((chunk: TurnChunk) => void) | undefined,
-): PlainModel<AgentMessage, AgentTurn> {
-  if (!isStreamingModel(model)) {
-    const plain = model as PlainModel<AgentMessage, AgentTurn>;
-    return async (messages) => plain(messages);
-  }
-  const streaming = model as StreamingModel<AgentMessage, AgentTurn>;
-  const stream: ModelStream = {
-    onChunk: onChunk === undefined ? dropChunk : contained("onChunk", onChunk),
-  };
-  return async (messages) => streaming(messages, stream);
-}
-
-/** The sink a streaming model gets when nobody is watching. PURE. */
-function dropChunk(): void {}
-
-/**
- * A caller's listener, wrapped so its defects stay its own: a throw is warned
- * about and swallowed rather than propagated into the run that fired it.
- *
- * The run's contract must not depend on the listener's. For `onEvent` the
- * runtime's own fanout is throw-isolated but routes to `OnError`, whose default
- * re-throws on a fresh macrotask; for `onChunk` there is no fanout at all — the
- * sink is called straight from the adapter, so an escaping throw would reject
- * the model call and settle a `resilient_run_err` for a defect in a progress bar.
- */
-function contained<E>(what: string, listener: (event: E) => void) {
-  return (event: E): void => {
-    try {
-      listener(event);
-    } catch (err) {
-      console.warn(`@demlik/tea: a run's ${what} listener threw`, err);
-    }
-  };
-}
-
-/**
  * The `createAgent` config `defineAgent` builds, apart from the compaction
  * policy it adds when the knob is set.
  */
-type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<
-  ToolResult<T>,
-  ToolCmd<T>,
-  AgentMessage,
-  D
->;
+type LidCoreFields<T extends AnyToolDef, D> = AgentConfigCore<T, D>;
 type LidCoreConfig<T extends AnyToolDef, D = never> = LidCoreFields<T, D> &
   DomainRequired<D, ToolResult<T>>;
 
@@ -1024,13 +862,13 @@ const SUMMARIZE_INSTRUCTION =
   "summary as your message content and request no tools.";
 
 /**
- * The core `CompactionPolicy` the lid's threshold knob builds — the whole of the
- * translation from "how long a transcript I tolerate" to "how many of the oldest
+ * The core `CompactionPolicy` the lid's `compactWhen` knob builds — the whole of
+ * the translation from "when I tolerate no more" to "how many of the oldest
  * turns to fold now".
  *
  * `planCompaction` is PURE and reads held turns, fresh provider usage and
  * projected image payloads, so a replay re-decides identically (design D).
- * Below every threshold it returns `0` and the agent fires
+ * While `compactWhen` is false it returns `0` and the agent fires
  * the brain call it was going to fire, which is what makes an unconfigured — and
  * an under-budget — run byte for byte the run it was before.
  *
@@ -1042,97 +880,44 @@ const SUMMARIZE_INSTRUCTION =
 function compactionPolicyOf<R>(
   knob: DefineAgentCompaction,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
-): CompactionPolicy<R, AgentMessage> {
+): CompactionPolicy<R> {
   const keep = knob.keepTurns ?? 0;
   return {
     planCompaction: (conversation) =>
-      isCompactionDue(knob, compactionFactsOf(conversation, partsOf, media))
+      knob.compactWhen(compactionFactsOf(conversation, partsOf))
         ? Math.max(0, conversation.turns.length - keep)
         : 0,
-    payloadOf: (conversation, folding): AgentPrompt<R> | AgentMessage[] => {
-      const prompt: AgentPrompt<R> = {
-        instructions: SUMMARIZE_INSTRUCTION,
-        input: null,
-        conversation: {
-          ...conversation,
-          turns: conversation.turns.slice(0, folding),
-          toolRecords: conversation.toolRecords.filter((r) => r.turn < folding),
-          nudges: conversation.nudges.filter((n) => n.turn < folding),
-        },
-      };
-      // Preserve the durable summarize payload for agents without a media window.
-      if (media === undefined) return prompt;
-      return renderProjectedPrompt(
-        prompt,
-        visibleToolRecords(conversation, partsOf, media).filter(
-          ({ record }) => record.turn < folding,
-        ),
-      );
-    },
-    // The messages the summarize call sends: the payload above, rendered when
-    // it is still a prompt, with media stripped — a summary is text.
-    loadMessages: async (call) =>
-      (media === undefined
-        ? renderPrompt(call.payload as AgentPrompt<unknown>, partsOf)
-        : (call.payload as readonly AgentMessage[])
-      ).map(withoutMedia),
+    payloadOf: (conversation, folding): AgentPrompt<R> => ({
+      instructions: SUMMARIZE_INSTRUCTION,
+      input: null,
+      conversation: {
+        ...conversation,
+        turns: conversation.turns.slice(0, folding),
+        toolRecords: conversation.toolRecords.filter((r) => r.turn < folding),
+        nudges: conversation.nudges.filter((n) => n.turn < folding),
+      },
+    }),
   };
 }
 
-interface CompactionFacts {
-  readonly turns: number;
-  readonly contextTokens: number | null;
-  readonly inputTokens: number | null;
-  readonly imageBytes: number;
-  readonly imageCount: number;
-}
-
-const COMPACTION_TRIGGER_RULES = {
-  afterTurns: (facts, n) => facts.turns >= n,
-  afterContextTokens: (facts, n) =>
-    facts.contextTokens !== null && facts.contextTokens >= n,
-  afterInputTokens: (facts, n) =>
-    facts.inputTokens !== null && facts.inputTokens > n,
-  afterImageBytes: (facts, n) => facts.imageBytes > n,
-  afterImageCount: (facts, n) => facts.imageCount >= n,
-} satisfies Record<
-  CompactionTriggerTag,
-  (facts: CompactionFacts, threshold: number) => boolean
->;
-
-/** Enabled rows request one fold; the planner owns how many turns. PURE. */
-function isCompactionDue(
-  knob: DefineAgentCompaction,
-  facts: CompactionFacts,
-): boolean {
-  return (Object.keys(COMPACTION_TRIGGER_RULES) as CompactionTriggerTag[]).some(
-    (tag) => {
-      const threshold = knob[tag];
-      return (
-        threshold !== undefined &&
-        COMPACTION_TRIGGER_RULES[tag](facts, threshold)
-      );
-    },
-  );
-}
+/** The facts `compactWhen` reads, named where the planner builds them. */
+type CompactionFacts = Parameters<DefineAgentCompaction["compactWhen"]>[0];
 
 /** Read only live prompt parts and usage fresh since the last fold. PURE. */
 function compactionFactsOf<R>(
   conversation: Conversation<R>,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
 ): CompactionFacts {
-  const parts = visibleToolRecords(conversation, partsOf, media).flatMap(
+  const parts = projectToolRecords(conversation, partsOf).flatMap(
     (record) => record.parts ?? [],
   );
   return {
     turns: conversation.turns.length,
-    contextTokens: conversation.contextTokens,
+    contextTokens: conversation.contextTokens ?? 0,
     inputTokens:
       conversation.contextTokens === null
-        ? null
-        : (conversation.turns.at(-1)?.usage?.inputTokens ?? null),
+        ? 0
+        : (conversation.turns.at(-1)?.usage?.inputTokens ?? 0),
     ...imageUsageOf(parts),
   };
 }
@@ -1186,16 +971,20 @@ function promptOf<R>(
 }
 
 /**
- * `loadMessages`: render the call's prompt to the messages the model reads.
- * The payload is what `promptOf` built for this same agent, so the narrowing is
- * an identity — the one place the `unknown` payload is read back typed.
+ * The messages the model reads for one call: the call's prompt, rendered. The
+ * payload is what `promptOf` (or the compaction policy) built for this same
+ * agent, so the narrowing is an identity — the one place the `unknown` payload
+ * is read back typed. The summarize call's messages carry media as text
+ * placeholders: a summary is text.
  */
 function messagesOf(
+  call: LlmCall<string>,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
-): MessageLoader<"act", AgentMessage> {
-  return async (call: LlmCall<"act">) =>
-    renderPrompt(call.payload as AgentPrompt<unknown>, partsOf, media);
+): AgentMessage[] {
+  const messages = renderPrompt(call.payload as AgentPrompt<unknown>, partsOf);
+  return call.purpose === COMPACTION_PURPOSE
+    ? messages.map(withoutMedia)
+    : messages;
 }
 
 /**
@@ -1207,24 +996,8 @@ function messagesOf(
 export function renderPrompt(
   prompt: AgentPrompt<unknown>,
   partsOf: ToolPartsOf = noParts,
-  media?: DefineAgentConfig<AnyToolDef>["media"],
 ): AgentMessage[] {
-  return renderProjectedPrompt(
-    prompt,
-    visibleToolRecords(prompt.conversation, partsOf, media),
-  );
-}
-
-interface ProjectedToolRecord<R> {
-  readonly record: ToolRecord<R>;
-  readonly parts: readonly ContentPart[] | null;
-}
-
-/** Render each projected occurrence beside its producing turn. PURE. */
-function renderProjectedPrompt(
-  prompt: AgentPrompt<unknown>,
-  records: readonly ProjectedToolRecord<unknown>[],
-): AgentMessage[] {
+  const records = projectToolRecords(prompt.conversation, partsOf);
   const head: AgentMessage[] = [];
   if (prompt.instructions !== null) {
     head.push({ role: "system", content: prompt.instructions });
@@ -1253,13 +1026,17 @@ function renderProjectedPrompt(
   return [...head, ...transcript];
 }
 
-/** Project once in prompt order; the same window feeds rendering and facts. PURE. */
-function visibleToolRecords<R>(
+interface ProjectedToolRecord<R> {
+  readonly record: ToolRecord<R>;
+  readonly parts: readonly ContentPart[] | null;
+}
+
+/** Each tool record in prompt order with the parts its call shows the model. PURE. */
+function projectToolRecords<R>(
   conversation: Conversation<R>,
   partsOf: ToolPartsOf,
-  media: DefineAgentConfig<AnyToolDef>["media"],
 ): readonly ProjectedToolRecord<R>[] {
-  const projected = conversation.turns.flatMap((_, turn) =>
+  return conversation.turns.flatMap((_, turn) =>
     conversation.toolRecords
       .filter((record) => record.turn === turn)
       .map((record) => ({
@@ -1267,20 +1044,6 @@ function visibleToolRecords<R>(
         parts: partsOf(record.call, record.outcome),
       })),
   );
-  if (media === undefined) return projected;
-  const imageIndices = projected.flatMap(({ parts }, index) =>
-    parts?.some((p) => p.type === "image") ? [index] : [],
-  );
-  const { ceiling, floor } = media.retain;
-  const n = imageIndices.length;
-  const visible = n < ceiling ? n : floor + ((n - ceiling) % (ceiling - floor));
-  const lastHidden = imageIndices[n - visible - 1] ?? -1;
-  return projected.map((entry, index) => {
-    if (index > lastHidden || !entry.parts?.some((p) => p.type === "image"))
-      return entry;
-    const parts = entry.parts.filter((p) => p.type !== "image");
-    return { ...entry, parts: parts.length === 0 ? null : parts };
-  });
 }
 
 /** The `partsOf` a render with no router gets: no call shows the model parts. PURE. */
@@ -1328,9 +1091,11 @@ function noHost<T extends AnyToolDef>(): DefinedAgentRunOptions<T> {
 /**
  * Forward the runtime's semantic events to the caller's `onEvent`, CONTAINED.
  *
- * `defineAgent` owns the containment (see {@link contained}): a throwing
- * listener is warned about and the run goes on to its terminal Model, so
- * `run`'s contract does not depend on the listener's.
+ * `defineAgent` owns the containment: a throwing listener is warned about and
+ * swallowed rather than propagated, and the run goes on to its terminal Model,
+ * so `run`'s contract does not depend on the listener's. The runtime's own
+ * fanout is throw-isolated but routes to `OnError`, whose default re-throws on a
+ * fresh macrotask.
  *
  * Ordering is the kernel's: one handler per type, all attached before the
  * drive's first dispatch, so events arrive in the order the projector emits
@@ -1340,75 +1105,21 @@ function noHost<T extends AnyToolDef>(): DefinedAgentRunOptions<T> {
 function forwardEvents<T extends AnyToolDef, D = never>(
   handle: BootingRuntime<
     DefinedAgentState<T, D>,
-    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
+    DefinedAgentMsg<T>,
     DefinedAgentEvent<T>
   >,
   onEvent: (event: DefinedAgentEvent<T>) => void,
 ): void {
-  const deliver = contained("onEvent", onEvent);
+  const deliver = (event: DefinedAgentEvent<T>): void => {
+    try {
+      onEvent(event);
+    } catch (err) {
+      console.warn("@demlik/tea: a run's onEvent listener threw", err);
+    }
+  };
   for (const type of AGENT_EVENT_TYPES) {
     handle.on(type, deliver);
   }
-}
-
-/**
- * Deliver a LADDERED call's one failure to `onToolError` (#117 meeting #115).
- *
- * `withToolErrorHook` below wraps interpret, and that is the right seam for a
- * call nothing else owns — but a tool declaring `timeoutMs` or `retry` settles
- * once per ATTEMPT there, and the attempts a ladder absorbs are not failures the
- * run produced: the model is shown none of them, and neither is the host. The
- * call's real ending is minted by the reducer (a timeout has no handler settle
- * at all — the call is over while its attempt is still running), so it is
- * readable only off the fold.
- *
- * So the two seams SPLIT on one question, `resilienceOf(call) !== null`, and
- * every call is announced by exactly one of them. That is what makes
- * once-per-call structural rather than a filter the caller writes: a laddered
- * call is silent at interpret and announced here, a bare call the other way
- * round, and neither can announce the other's.
- *
- * The cost is that a laddered call's failure is read AFTER its fold rather than
- * before it — there is nothing earlier to read. The two other clauses hold
- * unchanged: once per settled call (`fired`), and never re-announced on resume,
- * because the boot/start transition seeds `fired` with every record the `Store`
- * handed back and folds none of its own.
- */
-function forwardLadderErrors<T extends AnyToolDef, D = never>(
-  handle: BootingRuntime<
-    DefinedAgentState<T, D>,
-    AgentMachineMsg<ToolResult<T>> | WiredToolMsg<T>,
-    DefinedAgentEvent<T>
-  >,
-  router: ToolRouter<T>,
-  onToolError: NonNullable<DefineAgentConfig<T, D>["onToolError"]>,
-): void {
-  const fired = new Set<string>();
-  handle.observe((msg, state) => {
-    // `agent_start` and `agent_boot` are the run's first transition and fold no
-    // tool record of their own, so every record visible under one is history a
-    // `Store` handed back. Reading the Msg rather than "is this the first call"
-    // is what makes that a stated invariant instead of an assumed one.
-    const seeding =
-      msg._tag === MsgType.AgentStart || msg._tag === MsgType.AgentBoot;
-    for (const record of state.conversation?.toolRecords ?? []) {
-      const { outcome, call } = record;
-      if (outcome.kind !== "error") continue;
-      if (fired.has(call.callId)) continue;
-      fired.add(call.callId);
-      if (seeding) continue;
-      // A call no ladder owns was announced at the interpret boundary already.
-      if (router.resilienceOf(call) === null) continue;
-      void Promise.resolve(
-        onToolError(outcome as ToolFailureOf<T>, {
-          callId: call.callId,
-          name: call.name,
-        }),
-      ).catch((err: unknown) => {
-        console.warn("@demlik/tea: a run's onToolError hook threw", err);
-      });
-    }
-  });
 }
 
 /**
@@ -1427,12 +1138,6 @@ function forwardLadderErrors<T extends AnyToolDef, D = never>(
  *
  * `tool_rejected` is wrapped like any other handler, so `unknown_tool` and
  * `malformed_args` reach the hook exactly as a tool's own failure does.
- *
- * A LADDERED call is the one thing this seam stays silent about, because here it
- * is one settle per ATTEMPT and the absorbed ones are not failures the run
- * produced. `forwardLadderErrors` above announces those calls off the fold
- * instead; the two seams split on `resilienceOf` and every call belongs to
- * exactly one.
  */
 function withToolErrorHook<T extends AnyToolDef>(
   router: ToolRouter<T>,
@@ -1453,9 +1158,6 @@ function withToolErrorHook<T extends AnyToolDef>(
       if (typeof msg !== "object" || msg === null) return returned;
       const settled = router.outcomeOf(msg as { readonly _tag: string });
       if (settled === null || settled.outcome.kind === "ok") return returned;
-      // A laddered call is announced off its fold, once, by
-      // `forwardLadderErrors` — never per attempt from here.
-      if (ownedByLadder(router, cmd, settled.callId)) return returned;
       try {
         await onToolError(settled.outcome as ToolFailureOf<T>, {
           callId: settled.callId,
@@ -1471,21 +1173,6 @@ function withToolErrorHook<T extends AnyToolDef>(
     ...router,
     interpret: wrapped as unknown as ToolRouter<T>["interpret"],
   };
-}
-
-/**
- * Whether a ladder owns the call this Cmd is an attempt of — the one question
- * the two `onToolError` seams split on. Read off the same `resilienceOf` the
- * reducer runs the ladder from, so the two can never disagree about who
- * announces a call. A `tool_rejected` names no declared tool, so it is never
- * laddered and always announced at the interpret boundary. PURE.
- */
-function ownedByLadder<T extends AnyToolDef>(
-  router: ToolRouter<T>,
-  cmd: { readonly _tag: string },
-  callId: string,
-): boolean {
-  return router.resilienceOf({ name: cmd._tag, callId, args: {} }) !== null;
 }
 
 /**

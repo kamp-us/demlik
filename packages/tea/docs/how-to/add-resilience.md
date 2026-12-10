@@ -1,10 +1,10 @@
 # Add retry and backoff to a call
 
-> **Looking for a timeout or retry on an agent's tool?** You do not write any of
-> this. Declare `timeoutMs` / `retry` on the `tool()` spec and the agent's
-> reducer runs the ladder for you — see
-> [Bound a slow tool, or retry a flaky one](./handle-a-tool-failure.md#bound-a-slow-tool-or-retry-a-flaky-one).
-> This page is for retrying a call in a machine you wrote yourself.
+> **Looking for a retry on an agent's model call?** You do not write any of
+> this: `defineAgent`'s `retry` option runs the ladder for you. This page is for
+> retrying a call in a machine you wrote yourself. An agent's tool handler bounds
+> and retries itself — see
+> [A slow or flaky tool](./handle-a-tool-failure.md#a-slow-or-flaky-tool).
 
 To make a flaky call self-heal without your reducer authoring any timing logic,
 fold `@demlik/tea/retry-backoff`'s pure ops into `update` and let the failure Msg
@@ -266,3 +266,20 @@ The lid takes the count-bounded `RetryPolicy` the brain call has always taken,
 so step 5's outage bound is not available here: pick `maxAttempts` and `capMs`
 so the ladder's worst case still fits inside whatever patience the caller above
 the agent has.
+
+## 7. Stop retrying a failure that cannot succeed
+
+Some failures are not worth another attempt: a rejected credential, a request
+the server calls malformed. `runStepLoop` (from `@demlik/tea/do`), the loop a
+hand runs to drive a `/step` host, takes an optional
+`retryable: (error) => boolean`, which defaults to `() => true`. When it returns
+`false` for a failed POST, the loop ends at once with no backoff sleep and
+returns `gave_up` carrying that error. The failure spends no budget. A
+`retryable` that throws replaces the failure it was asked about, and its throw
+is what rejects the drive.
+
+`runStepLoop`'s `retry` also takes the duration bound of step 5,
+`maxElapsedMs`, measured on its `now()` from the first failed POST of a streak.
+A success ends the streak and resets the counter. In a reducer you write, the
+same choice is yours: when a failure cannot succeed, settle the call failed
+instead of passing the failure to `recordFailure`.

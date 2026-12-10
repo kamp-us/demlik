@@ -147,7 +147,7 @@ export function expenseMachine(ask: Ask) {
         settle(s, m.cmd.key, ask.succeed(s.resilience, m)),
       resilient_run_err: (s, m) =>
         settle(s, m.cmd.key, ask.fail(s.resilience, m)),
-      // A retry fires, or a deadline settles a call `failed` in the slice.
+      // A retry timer fires: the call that waited is asked again.
       deadline_exceeded: (s, m) => {
         const [resilience, cmds] = ask.onTimer(s.resilience, m);
         const verdicts = { ...s.verdicts };

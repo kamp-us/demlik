@@ -7,7 +7,6 @@ A pnpm workspace; every package under `packages/` publishes to npm on its own ve
 | [`packages/tea`](./packages/tea) — `@demlik/tea` | TEA / Elm-Architecture library for durable, replayable state machines — one pure reducer, every host adapter. |
 | [`packages/code-graph`](./packages/code-graph) — `@demlik/code-graph` | Agent-native TypeScript code-graph + smell CLI (oxc + tsgo → deterministic JSON). |
 | [`packages/structure-sweep`](./packages/structure-sweep) — `@demlik/structure-sweep` | Jev-judged feature/role sweep, collapse-pair verdicts, and the feature-folder mover. |
-| [`packages/tea-devtools`](./packages/tea-devtools) — `@demlik/tea-devtools` | Debugging tools for tea machines on tea's public API: Mermaid drawing, State diff, React views. |
 | [`packages/backlog-sweep`](./packages/backlog-sweep) — `@demlik/backlog-sweep` | Jev-judged "is this issue still needed" sweep over a GitHub backlog. |
 
 Each package's export map in its `package.json` **is** its contract. For tea,

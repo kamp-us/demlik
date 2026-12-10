@@ -11,16 +11,13 @@ import { z } from "zod";
 import { createAgent } from "../agent/create-agent";
 import {
   type AgentEvent,
-  type AgentMachineMsg,
   type AgentMessage,
   type AgentTurn,
   agentEvents,
   defineAgent,
-  type Schema,
-  type ToolCall,
   tool,
+  toolRouter,
 } from "../agent/index";
-import type { Interpret } from "../index";
 import { run } from "../promise";
 import {
   type AgentEventSource,
@@ -37,9 +34,6 @@ import { sha256Hex } from "./sha256";
 // GenAI + Langfuse attributes, the error status and the masking.
 // ---------------------------------------------------------------------------
 
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type M = AgentMachineMsg<string>;
-
 const SCREENSHOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
 const STRIPPED = "[base64 data URI stripped before export]";
 
@@ -55,31 +49,36 @@ const ANSWER: AgentTurn = { content: "the page is fine", toolCalls: [] };
 
 function scripted(turns: readonly (AgentTurn | Error)[]) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async (): Promise<T> => {
-          const next = turns[i++] ?? ANSWER;
-          if (next instanceof Error) throw next;
-          return next as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const next = turns[i++] ?? ANSWER;
+    if (next instanceof Error) throw next;
+    return next;
+  };
 }
 
 /** `screenshot` returns an image as a data URI; `fetch` fails. */
-const toolInterpret: Interpret<M, ToolCmd, object> = {
-  run_tool: async (cmd) =>
-    cmd.name === "fetch"
-      ? { _tag: "agent_tool_err", callId: cmd.callId, reason: "404", at: 0 }
-      : {
-          _tag: "agent_tool_ok",
-          callId: cmd.callId,
-          result: `captured ${SCREENSHOT}`,
-          at: 0,
-        },
-};
+const screenshot = tool(
+  "screenshot",
+  {
+    description: "Capture a page.",
+    input: z.object({ url: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async (_args, _ctx, { ok }) => ok(`captured ${SCREENSHOT}`),
+);
+const fetchPage = tool(
+  "fetch",
+  {
+    description: "Fetch a page.",
+    input: z.object({ url: z.string() }),
+    ok: z.string(),
+    err: ["404"],
+  },
+  async (_args, _ctx, { fail }) => fail({ _tag: "404" }),
+);
+const router = toolRouter([screenshot, fetchPage]);
+type Tools = typeof screenshot | typeof fetchPage;
 
 function exporterAndTracer() {
   const exporter = new InMemorySpanExporter();
@@ -101,16 +100,12 @@ async function traced(
   opts: Omit<TraceAgentOptions, "tracer"> = {},
 ) {
   const { exporter, tracer } = exporterAndTracer();
-  const agent = createAgent<string, ToolCmd>({
+  const agent = createAgent<Tools>({
     model: scripted(turns),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
-    modelId: "claude-test",
+    tools: router,
     payloadOf: () => ({ prompt: `look at ${SCREENSHOT}` }),
-    rng: () => 0,
   });
-  const { machine, interpret, subscribe } = agent.toMachine<object>({
-    toolInterpret,
-  });
+  const { machine, interpret, subscribe } = agent.toMachine();
   let clock = START;
   const runtime = await run(machine, {
     ctx: {},
@@ -121,7 +116,7 @@ async function traced(
       return clock;
     },
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string>(),
+    events: agentEvents<string, Tools>({ tools: router }),
   }).ready;
   const stop = traceAgent(runtime, { tracer, ...opts });
   await runtime.dispatch({ _tag: "agent_start", runId: "run-1", at: START });
@@ -149,8 +144,10 @@ describe("traceAgent — one run as one span tree", () => {
     const spans = await traced([ASK, ANSWER]);
 
     expect(spans.map((s) => s.name).sort()).toEqual([
-      "chat claude-test",
-      "chat claude-test",
+      "chat",
+      "chat",
+      "chat.attempt",
+      "chat.attempt",
       "execute_tool fetch",
       "execute_tool screenshot",
       "invoke_agent agent",
@@ -164,9 +161,14 @@ describe("traceAgent — one run as one span tree", () => {
       spanId: sha256Hex("run-1").slice(32, 48),
       isRemote: true,
     });
+    const calls = byName(spans, "chat").map((s) => s.spanContext().spanId);
     for (const span of spans) {
       expect(span.spanContext().traceId).toBe(runTraceId("run-1"));
-      if (span !== root) expect(parentOf(span)).toBe(root.spanContext().spanId);
+      // An attempt hangs under its call; everything else under the run.
+      if (span.name === "chat.attempt") expect(calls).toContain(parentOf(span));
+      else if (span !== root) {
+        expect(parentOf(span)).toBe(root.spanContext().spanId);
+      }
     }
   });
 
@@ -182,16 +184,14 @@ describe("traceAgent — one run as one span tree", () => {
       "langfuse.observation.output": JSON.stringify(ANSWER),
     });
 
-    const [first, second] = byName(spans, "chat claude-test").sort(
+    const [first, second] = byName(spans, "chat").sort(
       (a, b) =>
         Number(a.attributes["tea.agent.turn"]) -
         Number(b.attributes["tea.agent.turn"]),
     );
     expect(first?.attributes).toMatchObject({
       "gen_ai.operation.name": "chat",
-      "gen_ai.request.model": "claude-test",
       "langfuse.observation.type": "generation",
-      "langfuse.observation.model.name": "claude-test",
       "langfuse.observation.output": JSON.stringify(ASK),
       "tea.agent.turn": 0,
       "tea.agent.purpose": "act",
@@ -234,7 +234,8 @@ describe("traceAgent — one run as one span tree", () => {
       message: "404",
     });
     expect(fetch.attributes).toMatchObject({
-      "error.type": "tool_error",
+      // The tag the tool failed with.
+      "error.type": "404",
       "langfuse.observation.level": "ERROR",
       "langfuse.observation.status_message": "404",
     });
@@ -250,15 +251,19 @@ describe("traceAgent — one run as one span tree", () => {
     const spans = await traced([new Error("model down")]);
 
     expect(spans.map((s) => s.name).sort()).toEqual([
-      "chat claude-test",
+      "chat",
+      "chat.attempt",
       "invoke_agent agent",
     ]);
     for (const span of spans) {
       expect(span.status.code).toBe(SpanStatusCode.ERROR);
     }
+    // The run failed on its model call; the call and its one attempt say how.
     expect(one(spans, "invoke_agent agent").attributes["error.type"]).toBe(
       "llm",
     );
+    expect(one(spans, "chat").attributes["error.type"]).toBe("_OTHER");
+    expect(one(spans, "chat.attempt").attributes["error.type"]).toBe("_OTHER");
   });
 
   it("strips base64 data URIs from every exported input and output by default", async () => {
@@ -268,7 +273,7 @@ describe("traceAgent — one run as one span tree", () => {
     expect(shot.attributes["langfuse.observation.output"]).toBe(
       JSON.stringify(`captured ${STRIPPED}`),
     );
-    const [firstTurn] = byName(spans, "chat claude-test").filter(
+    const [firstTurn] = byName(spans, "chat").filter(
       (s) => s.attributes["tea.agent.turn"] === 0,
     );
     expect(firstTurn?.attributes["langfuse.observation.input"]).toBe(
@@ -297,7 +302,7 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
+      attempt: 1,
       payload: null,
     },
     { ...head(2), _tag: "TurnSettled", turn: ASK },
@@ -333,6 +338,22 @@ describe("agentSpans — the listener form", () => {
     ]);
   });
 
+  it("a failure with no tag — one a pre-0.13 Store hands back — reads as `tool_error`", () => {
+    const { exporter, tracer } = exporterAndTracer();
+    const spans = agentSpans<string>({ tracer });
+    for (const e of events) spans.onEvent(e);
+    spans.onEvent({
+      ...head(4),
+      _tag: "ToolFailed",
+      callId: "c1",
+      name: "screenshot",
+      failure: { kind: "error", reason: "404" },
+    });
+    expect(
+      one(exporter.getFinishedSpans(), "execute_tool screenshot").attributes,
+    ).toMatchObject({ "error.type": "tool_error" });
+  });
+
   it("a cancelled run closes its open spans as warnings, not errors", () => {
     const { exporter, tracer } = exporterAndTracer();
     const spans = agentSpans<string>({ tracer });
@@ -346,6 +367,7 @@ describe("agentSpans — the listener form", () => {
     const done = exporter.getFinishedSpans();
     expect(done.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool screenshot",
       "invoke_agent agent",
     ]);
@@ -362,7 +384,10 @@ describe("agentSpans — the listener form", () => {
     const { exporter, tracer } = exporterAndTracer();
     const spans = agentSpans<string>({ tracer, name: "auditor" });
     for (const e of events) spans.onEvent(e);
-    expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual(["chat"]);
+    expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual([
+      "chat.attempt",
+      "chat",
+    ]);
 
     spans.end();
     const done = exporter.getFinishedSpans();
@@ -394,7 +419,7 @@ describe("agentSpans — the listener form", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
+      attempt: 1,
       payload: null,
     });
 
@@ -404,6 +429,7 @@ describe("agentSpans — the listener form", () => {
       .filter((s) => s.attributes["tea.run.detached"] === true);
     expect(detached.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool fetch",
       "execute_tool screenshot",
       "invoke_agent agent",
@@ -563,7 +589,7 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
+      attempt: 1,
       payload: null,
     });
     spans.onEvent({ runId: "run-p", at: 2, _tag: "TurnSettled", turn: ANSWER });
@@ -576,7 +602,7 @@ describe("agentSpans — under a host's parent", () => {
 
     expect(calls).toBe(0);
     const done = exporter.getFinishedSpans();
-    expect(done).toHaveLength(2);
+    expect(done).toHaveLength(3);
     for (const span of done) {
       expect(span.spanContext().traceId).toBe(host.spanContext().traceId);
     }
@@ -594,7 +620,7 @@ describe("agentSpans — under a host's parent", () => {
       _tag: "BrainStarted",
       turn: 0,
       purpose: "act",
-      model: null,
+      attempt: 1,
       payload: null,
     });
     spans.onEvent({
@@ -610,6 +636,7 @@ describe("agentSpans — under a host's parent", () => {
     const done = exporter.getFinishedSpans();
     expect(done.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool lookup",
       "invoke_agent agent",
     ]);

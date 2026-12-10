@@ -21,7 +21,7 @@ library you already use (zod as it is, or Effect Schema through the
 `Cmd.make` that `@demlik/tea/effect` exports). The host and
 testing adapters ride on optional peers you add only for the surface you use:
 `react` / `react-dom` (the `./react` hooks), `ws` (Node WebSocket subs),
-`fast-check` (the `./pbt` property-testing helpers), `vitest` (the testing
+`fast-check` (the `./testing/pbt` property-testing helpers), `vitest` (the testing
 utilities), `effect` (the `./effect` engine), and `@opentelemetry/api` (the
 `./otel` spans).
 

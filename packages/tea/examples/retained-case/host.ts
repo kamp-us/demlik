@@ -1,10 +1,5 @@
 import { applyCell, refuse, type Store } from "@demlik/tea";
-import {
-  type AgentEndedStatus,
-  type AgentEvent,
-  agentEvents,
-  toolRouter,
-} from "@demlik/tea/agent";
+import type { AgentEndedStatus, AgentEvent } from "@demlik/tea/agent";
 import type { fileJournal } from "@demlik/tea/node";
 import { run } from "@demlik/tea/promise";
 import { investigation, type Ports, reason } from "./agent";
@@ -14,7 +9,6 @@ import {
   type Evidence,
   encodeRecord,
   runIdSchema,
-  search,
 } from "./source";
 
 export type CaseJournal = ReturnType<typeof fileJournal>;
@@ -136,9 +130,7 @@ export async function openCase(
 ): Promise<CaseHost> {
   runIdSchema.parse(runId);
   const wired = investigation(ports);
-  const events = agentEvents<Evidence, typeof search>({
-    tools: toolRouter([search]),
-  });
+  const { events } = wired;
   const initial: Committed = {
     model: wired.init(),
     view: {

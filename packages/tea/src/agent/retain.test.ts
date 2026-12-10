@@ -23,13 +23,12 @@ import {
   type AgentTurn,
   defineAgent,
   type LlmRunCmd,
-  type Schema,
   type ToolCall,
   tool,
+  toolRouter,
 } from "./index";
 
 type Purpose = "act";
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
 
 /** A tool result whose `screen` the slice takes over. */
 interface Read {
@@ -44,6 +43,17 @@ interface Screen {
 }
 
 const SCREEN: Screen = { screen: null, seen: [] };
+
+const readTool = tool(
+  "read",
+  {
+    description: "Read the screen.",
+    input: z.object({}),
+    ok: z.object({ screen: z.string().nullable(), note: z.string() }),
+    err: [],
+  },
+  async (_input, _ctx, { ok }) => ok({ screen: "S", note: "read S" }),
+);
 
 const call = (callId: string): ToolCall => ({
   callId,
@@ -60,7 +70,7 @@ const turnWith = (provider: unknown, ...calls: ToolCall[]): AgentTurn => ({
 const brainRunCmd: LlmRunCmd<Purpose> = {
   _tag: "resilient_run",
   key: "act",
-  input: { purpose: "act", model: null, payload: null },
+  input: { purpose: "act", payload: null },
 };
 
 const brainOk = (output: AgentTurn, at: number): AgentLlmOkMsg => ({
@@ -112,16 +122,11 @@ function makeAgent(opts: { readonly retry?: RetryPolicy } = {}) {
       },
     },
   };
-  const agent = createAgent<Read, ToolCmd, unknown, Screen>({
-    model: () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return { invoke: (async () => turnWith(null)) as () => Promise<T> };
-      },
-    }),
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+  const agent = createAgent<typeof readTool, Screen>({
+    model: async () => turnWith(null),
+    tools: toolRouter([readTool]),
     toolConcurrency: 2,
     domain,
-    rng: () => 0,
     ...(opts.retry !== undefined ? { retry: opts.retry } : {}),
   });
   return { agent, projected };
@@ -197,7 +202,7 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     const { agent, projected } = makeAgent();
     const [started] = agent.start(agent.init(), "r", 0);
     const [cancelled] = agent
-      .toMachine<object>()
+      .toMachine()
       .machine.update.agent_cancel(started, { _tag: "agent_cancel", at: 2 });
     const original = turnWith(BIG);
     const [late] = agent.succeed(cancelled, brainOk(original, 3), 3);
@@ -206,11 +211,9 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.conversation).toEqual(cancelled.conversation);
     expect(late.domain).toEqual(cancelled.domain);
     expect(late.run).toEqual(cancelled.run);
-    // The resilient call settles with the message exactly as it arrived.
-    expect(late.resilience.calls.act).toEqual({
-      phase: "succeeded",
-      result: { key: "act", purpose: "act", output: original },
-    });
+    // An answer for a run that is over leaves every slice as it was, the
+    // resilient call included.
+    expect(late.resilience).toEqual(cancelled.resilience);
   });
 
   it("a second success for a turn that already settled never calls turnProvider", () => {
@@ -230,10 +233,8 @@ describe("retain — a settle that folds nothing projects nothing", () => {
     expect(late.conversation).toEqual(first.conversation);
     expect(late.domain).toEqual(first.domain);
     expect(late.tools).toEqual(first.tools);
-    expect(late.resilience.calls.act).toEqual({
-      phase: "succeeded",
-      result: { key: "act", purpose: "act", output: replayed },
-    });
+    // The call keeps the answer it settled with; the second one rewrites nothing.
+    expect(late.resilience).toEqual(first.resilience);
   });
 
   it("an unknown or already-settled tool call never calls toolResult and changes nothing", () => {
@@ -329,23 +330,16 @@ describe("retain.toolResult", () => {
 });
 
 describe("retain through defineAgent", () => {
-  it("a retried tool is projected once, and the next prompt reads only the projection", async () => {
-    let attempts = 0;
+  it("a tool result is projected once, and the next prompt reads only the projection", async () => {
     const look = tool(
       "look",
       {
-        description: "reads the screen, failing the first time",
+        description: "reads the screen",
         input: z.object({}),
         ok: z.object({ screen: z.string().nullable(), note: z.string() }),
-        err: ["busy"],
-        retry: RETRY,
+        err: [],
       },
-      async (_input, _ctx, { ok, fail }) => {
-        attempts += 1;
-        return attempts === 1
-          ? fail({ _tag: "busy" })
-          : ok({ screen: "SCREEN", note: "looked" });
-      },
+      async (_input, _ctx, { ok }) => ok({ screen: "SCREEN", note: "looked" }),
     );
     const seen: (readonly AgentMessage[])[] = [];
     const turns: AgentTurn[] = [
@@ -387,7 +381,6 @@ describe("retain through defineAgent", () => {
     const final = await agent.run("go", { store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
-    expect(attempts).toBe(2);
     expect(rows).toBe(1);
     expect(final.domain).toEqual({ screen: "SCREEN" });
     expect(steps.filter((e) => e._tag === "tool")).toEqual([

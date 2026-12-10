@@ -13,6 +13,11 @@ guides use are each defined in the [glossary](../glossary.md).
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
   `@demlik/tea/testing`, and `store.migrate`'s `Refusal`.
 
+- [Convert every stored run once](./convert-stored-runs-once.md) — export each
+  old Durable Object run's history, move every stored run into the new log with
+  `convertDoLog` in one pass instead of at its first wake, verify, and expect
+  the converter to be removed in a later release.
+
 ## Adopt tea in existing code
 
 - [Turn an existing lifecycle into a machine](./turn-a-lifecycle-into-a-machine.md) —
@@ -62,8 +67,7 @@ guides use are each defined in the [glossary](../glossary.md).
 - [Show a run's progress while it runs](./show-a-run-in-progress.md) — pass
   `onEvent` to `agent.run` and observe each model call and [tool](../glossary.md#tool) call start and
   settle, and the run's one `RunDone`, as the run produces them, instead of
-  waiting on the one promise that resolves at the end, and `onChunk` for the
-  token deltas below a turn.
+  waiting on the one promise that resolves at the end.
 - [Trace an agent run in Langfuse](./trace-an-agent-run-in-langfuse.md) — hand
   `traceAgent` from `@demlik/tea/otel` a tracer whose provider exports through
   `LangfuseSpanProcessor`, and every run lands as one trace — a run span, a
@@ -77,7 +81,7 @@ guides use are each defined in the [glossary](../glossary.md).
 
 - [Supply the agent's model](./supply-the-agents-model.md) — the contract tea's
   model function, `async (messages) => AgentTurn`, holds you to (`toolCalls`, the `provider`
-  round-trip, the `async` requirement, the streaming arity form), and one
+  round-trip, the `async` requirement), and one
   adapter over the `openai` SDK that reaches every provider behind an
   OpenAI-compatible endpoint such as Cloudflare AI Gateway or OpenRouter.
 
@@ -96,12 +100,16 @@ guides use are each defined in the [glossary](../glossary.md).
   Effect Schema with `arbSchemaGuidedSequence` from `@demlik/tea/testing/effect`,
   and read the smallest list that breaks it when a machine charges the wrong
   amount.
+- [Draw a machine, diff two States, and watch a run](./debug-a-machine.md) —
+  draw a machine as a Mermaid diagram with `toMermaid`, list every cell two
+  States differ at with `diffState`, and watch a run's Msgs in React with
+  `@demlik/tea/devtools/react`.
 
 ## Build an agent
 
 - [Handle a tool failure](./handle-a-tool-failure.md) — declare an `err` tag, fail
   with it from the handler, and read the `ToolOutcome` the model gets back —
-  including the six failures you never declared.
+  including the four failures you never declared.
 - [Bound a `defineAgent` run](./bound-a-run.md) — stop a run that goes on too
   long by setting `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` one
   step at a time, then all four on one agent, with a token budget on the way.
@@ -112,11 +120,6 @@ guides use are each defined in the [glossary](../glossary.md).
   give `defineAgent` a `domain: { init, step }` that folds each settled turn,
   tool outcome, nudge and compaction into a slice `stopWhen` and
   `continueWhen` read as `state.domain`, saved and replayed with the run.
-- [Delegate to a sub-agent](./delegate-to-a-sub-agent.md) — wrap a child
-  `defineAgent` with `agentTool` so a parent agent calls it like a tool and
-  waits for its typed result, with the child's run under its own Store, so an
-  evicted parent resumes the child instead of restarting it. Covers the Promise
-  engine and a Durable Object.
 
 ## Compose batteries in one Model
 
@@ -131,8 +134,9 @@ guides use are each defined in the [glossary](../glossary.md).
 - [Add retry and backoff to a call](./add-resilience.md) — fold
   `@demlik/tea/retry-backoff`'s pure ops into [`update`](../glossary.md#update) so a flaky call schedules a
   backed-off retry without your `update` authoring any timing. Ends with the
-  one-field version for a `defineAgent` model call, and the policy to declare
-  against a provider 429/529.
+  one-field version for a `defineAgent` model call, the policy to declare
+  against a provider 429/529, and how the step loop stops retrying a failure
+  that cannot succeed.
 
 ## Classify something
 

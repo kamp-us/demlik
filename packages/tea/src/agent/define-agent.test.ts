@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import {
-  type Cmd,
-  DriveFailedError,
-  Refusal,
-  replay,
-  type Store,
-} from "../index";
+import { DriveFailedError, Refusal, replay, type Store } from "../index";
 import { memoryStore } from "../mem";
 import { driveToDone, run } from "../promise";
 import { createAgent } from "./create-agent";
@@ -22,22 +16,19 @@ import {
   type DefinedAgentState,
   defineAgent,
   isAgentTurn,
-  isStreamingModel,
   type LlmRunCmd,
-  type ModelStream,
   renderPrompt,
   status,
-  type TurnChunk,
+  type ToolMsg,
   tool,
   toolRouter,
-  type WiredToolMsg,
 } from "./index";
 
 // ---------------------------------------------------------------------------
 // #59 — `defineAgent({ model, tools, instructions })`: the lid. The spike's
 // assertions, ported: the three-line program reaches `done` on `/mem`, the
-// final Model round-trips JSON, and its slice keys equal a hand-wired
-// `createAgent`'s. Then `instructions` as durable state (ADR 0004): present at
+// final Model round-trips JSON, and its slice keys equal the `createAgent`
+// core's. Then `instructions` as durable state (ADR 0004): present at
 // `init`, untouched by a compaction fold, and what a replayed first model call
 // receives.
 // ---------------------------------------------------------------------------
@@ -64,9 +55,7 @@ const search = tool(
 );
 
 /** The Msg union the lid's machine folds — what a journal of its run records. */
-type LidMsg =
-  | AgentMachineMsg<{ snippet: string }>
-  | WiredToolMsg<typeof search>;
+type LidMsg = AgentMachineMsg | ToolMsg<typeof search>;
 
 /**
  * A Store that keeps no State and remembers each Msg the engine saved a State
@@ -122,7 +111,7 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
     expect(JSON.parse(JSON.stringify(final))).toEqual(final);
   });
 
-  it("its slice keys equal a hand-wired createAgent machine's over the same tools", async () => {
+  it("its slice keys equal the createAgent core's over the same tools", async () => {
     const { model } = scripted([ASK, ANSWER]);
     const agent = defineAgent({
       model,
@@ -131,18 +120,13 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
     });
     const final = await agent.run(INPUT, { ctx: { kb } });
 
-    const tools = toolRouter([search]);
-    const handWired = createAgent<
-      { snippet: string },
-      ReturnType<typeof tools.toolOf>,
-      AgentMessage
-    >({
-      model,
-      toolOf: tools.toolOf,
+    const core = createAgent<typeof search>({
+      model: async () => ANSWER,
+      tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });
     const keys = (s: object) => Object.keys(s).sort();
-    expect(keys(final)).toEqual(keys(handWired.init()));
+    expect(keys(final)).toEqual(keys(core.init()));
     expect(keys(final)).toEqual(
       [
         "run",
@@ -151,8 +135,6 @@ describe("defineAgent — the three-line program (ADR 0015's pass/fail test)", (
         "conversation",
         "usage",
         "compaction",
-        "toolResilience",
-        "refusedCalls",
         "lifecycle",
         "failure",
         "output",
@@ -429,20 +411,27 @@ describe("instructions live in the durable Model (ADR 0004)", () => {
     const [fromLid] = lid.machine(INPUT).machine.init(null, { kb });
     expect(fromLid.instructions).toBe(INSTRUCTIONS);
 
-    const bare = createAgent<never, never, AgentMessage>({
-      model,
-      toolOf: () => {
-        throw new Error("no tools");
-      },
+    const bare = createAgent<never>({
+      model: async () => ANSWER,
+      tools: toolRouter([]),
     });
     expect(bare.init().instructions).toBeNull();
   });
 
   it("is unchanged after a compaction fold — the fold touches only the conversation", () => {
-    const { model } = scripted([]);
-    const agent = createAgent<string, Cmd, AgentMessage>({
-      model,
-      toolOf: (call) => ({ _tag: "run_tool", callId: call.callId }),
+    const note = tool(
+      "t",
+      {
+        description: "Note a thing.",
+        input: z.object({}),
+        ok: z.string(),
+        err: [],
+      },
+      async (_args, _ctx, { ok }) => ok("noted"),
+    );
+    const agent = createAgent<typeof note>({
+      model: async () => ANSWER,
+      tools: toolRouter([note]),
       instructions: INSTRUCTIONS,
       compaction: { planCompaction: (c) => (c.turns.length >= 2 ? 2 : 0) },
     });
@@ -919,250 +908,6 @@ describe("onEvent — turn-level events off the lid (#122)", () => {
       (failed as DriveFailedError<DefinedAgentState<typeof search>>).state
         .failure?.reason,
     ).toBe("turn_limit");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// #123 — the streaming model port. `defineAgent` takes a second, optional brain
-// shape — `async (messages, { onChunk }) => turn` — and forwards its deltas to
-// the `onChunk` run option. The ruling these tests pin is "streaming is a side
-// channel, never state": a chunk never reaches the Model, so the settled turn is
-// the same whether or not anyone watched, a replay reproduces that Model, and a
-// resume re-emits nothing.
-// ---------------------------------------------------------------------------
-
-describe("onChunk — the streaming model port (#123)", () => {
-  const PINNED = {
-    ctx: { kb },
-    runId: "run-pinned",
-    clock: () => 0,
-  } as const;
-
-  /**
-   * The same scripted brain as `scripted`, in the STREAMING shape: it emits one
-   * chunk per word of the turn it is about to resolve, then resolves that exact
-   * turn. Written inline with no parameter annotations, so the config field's
-   * type is what makes `messages` and `onChunk` typed — a reader pastes this.
-   */
-  function streamed(turns: readonly AgentTurn[]) {
-    const seen: (readonly AgentMessage[])[] = [];
-    let i = 0;
-    const model = async (
-      messages: readonly AgentMessage[],
-      { onChunk }: ModelStream,
-    ) => {
-      seen.push(messages);
-      const turn = turns[i] ?? { content: "", toolCalls: [] };
-      i += 1;
-      for (const text of turn.content.split(" ")) onChunk({ text });
-      return turn;
-    };
-    return { model, seen };
-  }
-
-  const words = (turn: AgentTurn) => turn.content.split(" ");
-
-  it("forwards the model's deltas to onChunk, each before the turn it belongs to settles", async () => {
-    const { model } = streamed([ASK, ANSWER]);
-    const agent = defineAgent({
-      model,
-      tools: [search],
-      instructions: INSTRUCTIONS,
-    });
-    const trace: string[] = [];
-    const final = await agent.run(INPUT, {
-      ...PINNED,
-      onChunk: (chunk) => trace.push(`chunk:${chunk.text}`),
-      onEvent: (event) => trace.push(event._tag),
-    });
-
-    // Every delta the model wrote, in the order it wrote them.
-    expect(trace.filter((t) => t.startsWith("chunk:"))).toEqual(
-      [...words(ASK), ...words(ANSWER)].map((w) => `chunk:${w}`),
-    );
-    // And each turn's deltas arrive while that turn is still in flight — the
-    // whole point of the seam — so they land before its `TurnSettled`. Only
-    // that relation is asserted: how a chunk interleaves with an event of
-    // ANOTHER turn is the kernel's scheduling, not this seam's contract.
-    const settles = trace.flatMap((t, i) => (t === "TurnSettled" ? [i] : []));
-    const lastOf = (turn: AgentTurn) =>
-      trace.lastIndexOf(`chunk:${words(turn).at(-1)}`);
-    expect(lastOf(ASK)).toBeLessThan(settles[0] ?? -1);
-    expect(lastOf(ANSWER)).toBeLessThan(settles[1] ?? -1);
-    expect(trace.at(-1)).toBe("RunDone");
-    expect(final.output).toEqual(ANSWER);
-  });
-
-  it("the settled Model is identical whether or not the chunks were consumed", async () => {
-    const drive = (onChunk?: (chunk: TurnChunk) => void) =>
-      defineAgent({
-        model: streamed([ASK, ANSWER]).model,
-        tools: [search],
-        instructions: INSTRUCTIONS,
-      }).run(INPUT, { ...PINNED, onChunk });
-
-    const chunks: TurnChunk[] = [];
-    const watched = await drive((chunk) => chunks.push(chunk));
-    const unwatched = await drive();
-
-    // Chunks did flow — otherwise this asserts nothing.
-    expect(chunks.map((c) => c.text)).toEqual([
-      ...words(ASK),
-      ...words(ANSWER),
-    ]);
-    // And the durable Model does not record that they did — the two runs
-    // serialize to the same bytes. `run.lastProgressAt` is normalized away: it
-    // is the watchdog's wall clock, the run's timing rather than its contract.
-    const durable = (s: DefinedAgentState<typeof search>) =>
-      JSON.parse(
-        JSON.stringify({
-          ...s,
-          run: { ...s.run, lastProgressAt: 0 },
-          // The slice's clock is the engine-stamped `at` of the last settle,
-          // so it tracks the run's clock exactly as `lastProgressAt` does.
-          resilience: { ...s.resilience, clockMs: 0 },
-        }),
-      );
-    expect(durable(unwatched)).toEqual(durable(watched));
-  });
-
-  it("a replay of a streamed run reproduces the same Model, with no chunk in the journal", async () => {
-    const { model } = streamed([ASK, ANSWER]);
-    const agent = defineAgent({
-      model,
-      tools: [search],
-      instructions: INSTRUCTIONS,
-    });
-    const { machine, interpret, subscribe } = agent.machine(INPUT);
-    const { store, msgs } = recordedMsgs();
-    const handle = run(machine, {
-      ctx: { kb },
-      interpret,
-      subscribe,
-      store,
-    });
-    const live = await driveToDone(
-      handle,
-      { _tag: "agent_start", runId: "run-1", at: 0 },
-      (s) => s.run.phase === "done",
-    );
-
-    // Re-fold the recorded Msgs, purely. The replay makes no model call, so it
-    // produces no chunk — and it does not need one, because the log records
-    // the settled turns and a chunk was never a Msg to record.
-    const { state } = replay(machine, { msgs, ctx: { kb } });
-    expect(state.conversation).toEqual(live.conversation);
-    expect(state.output).toEqual(live.output);
-    expect(JSON.stringify(msgs)).not.toContain("onChunk");
-  });
-
-  it("a resumed run re-emits no chunk of a turn that already settled", async () => {
-    // Run 1 dies with the first turn and its tool settled — every delta of that
-    // turn is spent. A listener on run 2 must hear only run 2's own turn.
-    const first = streamed([ASK, ANSWER]);
-    const agent = defineAgent({
-      model: first.model,
-      tools: [search],
-      instructions: INSTRUCTIONS,
-    });
-    const { machine, interpret, subscribe } = agent.machine(INPUT);
-    const handle = run(machine, { ctx: { kb }, interpret, subscribe });
-    const runtime = await handle.ready;
-    let snapshot: DefinedAgentState<typeof search> | undefined;
-    const off = runtime.observe((_msg, s) => {
-      if (
-        snapshot === undefined &&
-        s.conversation?.awaiting.kind === "llm" &&
-        s.conversation.toolRecords.length === 1
-      ) {
-        snapshot = JSON.parse(JSON.stringify(s));
-      }
-    });
-    await driveToDone(
-      handle,
-      { _tag: "agent_start", runId: "run-1", at: 0 },
-      (s) => s.run.phase === "done",
-    );
-    off();
-    if (snapshot === undefined) throw new Error("run 1 never settled its tool");
-
-    const chunks: TurnChunk[] = [];
-    const final = await defineAgent({
-      model: streamed([ANSWER]).model,
-      tools: [search],
-      instructions: INSTRUCTIONS,
-    }).run(INPUT, {
-      ctx: { kb },
-      store: memoryStore(snapshot),
-      onChunk: (chunk) => chunks.push(chunk),
-    });
-
-    expect(final.run.phase).toBe("done");
-    expect(chunks.map((c) => c.text)).toEqual(words(ANSWER));
-  });
-
-  it("a plain model is invoked exactly as before: one argument, no chunks", async () => {
-    // `rest` is not counted by `Function.length`, so this reads as the plain
-    // shape — and it records what the port was actually handed.
-    const rests: number[] = [];
-    let i = 0;
-    const turns = [ASK, ANSWER];
-    const model = async (
-      _messages: readonly AgentMessage[],
-      ...rest: readonly unknown[]
-    ) => {
-      rests.push(rest.length);
-      const turn = turns[i] ?? ANSWER;
-      i += 1;
-      return turn;
-    };
-    const chunks: TurnChunk[] = [];
-    const final = await defineAgent({
-      model,
-      tools: [search],
-      instructions: INSTRUCTIONS,
-    }).run(INPUT, { ...PINNED, onChunk: (chunk) => chunks.push(chunk) });
-
-    expect(final.output).toEqual(ANSWER);
-    expect(rests).toEqual([0, 0]);
-    expect(chunks).toEqual([]);
-  });
-
-  it("a throwing onChunk is contained: the run still resolves, the throw is warned", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const final = await defineAgent({
-        model: streamed([ASK, ANSWER]).model,
-        tools: [search],
-        instructions: INSTRUCTIONS,
-      }).run(INPUT, {
-        ...PINNED,
-        onChunk: () => {
-          throw new Error("progress bar defect");
-        },
-      });
-
-      // The model call did not reject, so no `resilient_run_err` was settled for a
-      // defect in the listener — the run reached its terminal Model.
-      expect(final.run.phase).toBe("done");
-      expect(final.output).toEqual(ANSWER);
-      expect(warn).toHaveBeenCalledTimes(
-        words(ASK).length + words(ANSWER).length,
-      );
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  it("isStreamingModel reads the arity, so neither shape needs a config flag", () => {
-    expect(
-      isStreamingModel(async (_m: readonly AgentMessage[]) => ANSWER),
-    ).toBe(false);
-    expect(
-      isStreamingModel(
-        async (_m: readonly AgentMessage[], _s: ModelStream) => ANSWER,
-      ),
-    ).toBe(true);
   });
 });
 
@@ -1664,14 +1409,14 @@ function compactableModel(turns: readonly AgentTurn[]) {
 }
 
 describe("defineAgent — the compaction knob (#149)", () => {
-  it("without media preserves the AgentPrompt summarize payload bytes", async () => {
+  it("the summarize call carries the folding turns as an AgentPrompt", async () => {
     const brain = compactableModel([ASK, ASK_2, ASK_3, ANSWER]);
     const payloads: unknown[] = [];
     await defineAgent({
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     })
       .with({
         interpret: {
@@ -1717,7 +1462,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
@@ -1756,7 +1501,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 5 },
+      compaction: { compactWhen: (f) => f.turns >= 5 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(final.run.phase).toBe("done");
@@ -1770,7 +1515,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(brain.summaries()).toBe(1);
@@ -1799,7 +1544,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       tools: [search],
       instructions: INSTRUCTIONS,
       // Two turns, one kept → one turn to fold, which cannot shrink anything.
-      compaction: { afterTurns: 2, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 2, keepTurns: 1 },
     }).run(INPUT, { ctx: { kb }, store: memoryStore() });
 
     expect(brain.summaries()).toBe(0);
@@ -1831,7 +1576,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2, keepTurns: 0 },
+      compaction: { compactWhen: (f) => f.turns >= 2, keepTurns: 0 },
     }).run(INPUT, {
       ctx: { kb },
       store,
@@ -1855,7 +1600,7 @@ describe("defineAgent — the compaction knob (#149)", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 3, keepTurns: 1 },
+      compaction: { compactWhen: (f) => f.turns >= 3, keepTurns: 1 },
     }).machine(INPUT);
     const wall = vi.spyOn(Date, "now").mockReturnValue(4242);
     try {
@@ -1911,7 +1656,7 @@ const slow = tool(
 );
 
 /** The Msg union the two-`slow`-calls machine folds — `LidMsg`'s sibling. */
-type SlowMsg = AgentMachineMsg<{ id: string }> | WiredToolMsg<typeof slow>;
+type SlowMsg = AgentMachineMsg | ToolMsg<typeof slow>;
 
 const TWO_SLOW: AgentTurn = {
   content: "both, please",
@@ -2031,28 +1776,23 @@ describe("defineAgent — the toolConcurrency knob (#149, ADR 0018 option (c))",
 });
 
 describe("defineAgent — the knobs leave the durable Model's shape alone (#149)", () => {
-  it("an agent with both set has the same slice keys as a hand-wired createAgent", async () => {
+  it("an agent with both set has the same slice keys as the createAgent core", async () => {
     const brain = compactableModel([ASK, ASK_2, ANSWER]);
     const final = await defineAgent({
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
       toolConcurrency: 4,
     }).run(INPUT, { ctx: { kb } });
 
-    const tools = toolRouter([search]);
-    const handWired = createAgent<
-      { snippet: string },
-      ReturnType<typeof tools.toolOf>,
-      AgentMessage
-    >({
-      model: brain.model,
-      toolOf: tools.toolOf,
+    const core = createAgent<typeof search>({
+      model: async () => ANSWER,
+      tools: toolRouter([search]),
       instructions: INSTRUCTIONS,
     });
     const keys = (s: object) => Object.keys(s).sort();
-    expect(keys(final)).toEqual(keys(handWired.init()));
+    expect(keys(final)).toEqual(keys(core.init()));
     expect(JSON.parse(JSON.stringify(final))).toEqual(final);
   });
 });

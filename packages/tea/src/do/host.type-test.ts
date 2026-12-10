@@ -19,7 +19,7 @@ type ToolResult = { readonly ok: boolean };
 type Frame = { readonly kind: "phase" };
 
 type S = AgentState<ToolResult>;
-type M = AgentMachineMsg<ToolResult>;
+type M = AgentMachineMsg;
 
 type MyCmd = Cmd<"tool_run"> & { readonly arg: string };
 type MySub = deadline.Subs;

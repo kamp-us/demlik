@@ -17,26 +17,26 @@
  * through `toMachine`, driven by a fresh in-memory store.
  */
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { createAgent } from "../agent/create-agent";
-import type {
-  AgentMachineMsg,
-  AgentState,
-  Schema,
-  ToolCall,
-} from "../agent/index";
-import type { Interpret, Store } from "../index";
+import { type AgentState, tool, toolRouter } from "../agent/index";
+import type { Store } from "../index";
 import { run } from "../promise";
 import { createAgentHost } from "./agent-host";
 
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
+const lookup = tool(
+  "lookup",
+  {
+    description: "Look a thing up.",
+    input: z.object({ q: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ q }, _ctx, { ok }) => ok(`done:${q}`),
+);
 
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
 const retry = {
@@ -48,7 +48,6 @@ const retry = {
 };
 
 type S = AgentState<string>;
-type M = AgentMachineMsg<string>;
 
 // A tiny in-memory `Store<S>` — always fresh (`load` → null), so every build is
 // an independent cold boot. Mirrors `boot-resume.test.ts`'s `memStore`.
@@ -75,26 +74,18 @@ function makeHost(
   overrides: Partial<Parameters<typeof createAgentHost>[0]> = {},
 ) {
   const model = fakeModel(async () => ({ content: "idle", toolCalls: [] }));
-  const agent = createAgent<string, ToolCmd, string>({
+  const agent = createAgent<typeof lookup>({
     model,
     retry,
-    toolOf,
+    tools: toolRouter([lookup]),
   });
-  const toolInterpret: Interpret<M, ToolCmd, object> = {
-    run_tool: async (cmd) => ({
-      _tag: "agent_tool_ok",
-      callId: cmd.callId,
-      result: `done:${cmd.callId}`,
-      at: 0,
-    }),
-  };
 
   let builds = 0;
   const host = createAgentHost<string, null>({
     run,
     buildMachine: () => {
       builds += 1;
-      return agent.toMachine<object>({ toolInterpret });
+      return agent.toMachine();
     },
     store: freshStore(),
     ctx: {} as object,

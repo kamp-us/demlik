@@ -68,7 +68,7 @@ type Recovery = "anchored" | "full";
 
 /** A log store holds messages, not the current State (ADR 0049). */
 const notHeld =
-  "A log store holds the messages, not the current State: run the machine over it and read the runtime's State, or fold it with logUpdates(machine, log)";
+  "A log store holds the messages, not the current State: read it with logState(machine, store), run the machine over it and read the runtime's State, or fold the whole log with logUpdates(machine, log)";
 
 export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   journal: Journal,

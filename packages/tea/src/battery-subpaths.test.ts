@@ -9,8 +9,7 @@
 //     the honest fix is to name a winner. The dishonest one is to star one
 //     module and enumerate the other, which compiles, picks a winner nobody
 //     chose, and leaves the loser's type unreachable under its own name.
-//   - a hand-enumerated module (this subpath has one: `resilient-call`) drifts
-//     the moment someone adds an export to it. Nothing fails; the name is
+//   - a hand-enumerated module drifts the moment someone adds an export to it. Nothing fails; the name is
 //     simply not on the subpath.
 //
 // So the check is per SYMBOL, not per name: every symbol a module behind a

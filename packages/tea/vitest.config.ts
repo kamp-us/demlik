@@ -46,7 +46,7 @@ const target = (entry: ExportEntry): string | undefined => {
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Longest subpath first: `/^@demlik\/tea\/testing$/` must not shadow
-// `@demlik/tea/testing/promise`. Exact-match anchors make that moot, but the
+// `@demlik/tea/testing/effect`. Exact-match anchors make that moot, but the
 // ordering is kept so an added prefix pattern cannot quietly reorder into a
 // shadow.
 const subpathAliases = Object.entries(pkg.exports)
@@ -60,8 +60,8 @@ const subpathAliases = Object.entries(pkg.exports)
   }));
 
 // Pure-module test runner. Behavior modules (retry-backoff, the internal
-// resilience / timing / paginate / idempotency / work-queue families, recorder,
-// trace-replay) are host-agnostic and test in plain node — no
+// resilience / timing / paginate families, recorder, trace-replay) are
+// host-agnostic and test in plain node — no
 // happy-dom, no Workers pool. Test files are excluded from the
 // published tarball (package.json `files: ["dist", "docs"]`) and from `tsc`/`tsup`.
 export default defineConfig({

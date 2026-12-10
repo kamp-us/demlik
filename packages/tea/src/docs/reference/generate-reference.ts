@@ -195,6 +195,20 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     ],
   },
   {
+    subpath: "./devtools",
+    importPath: "@demlik/tea/devtools",
+    file: "devtools.md",
+    typedocName: "devtools",
+    group: "Testing",
+  },
+  {
+    subpath: "./devtools/react",
+    importPath: "@demlik/tea/devtools/react",
+    file: "devtools-react.md",
+    typedocName: "devtools/react",
+    group: "Testing",
+  },
+  {
     subpath: "./retry-backoff",
     importPath: "@demlik/tea/retry-backoff",
     file: "retry-backoff.md",

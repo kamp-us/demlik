@@ -1,22 +1,21 @@
 /**
  * @demlik/tea/agent — the domain data model: the tool + turn shapes the consumer
- * supplies, the conversation, the `createAgent` config object, and
- * the durable agent slice + its lifecycle status.
+ * supplies, the conversation, and the durable agent slice + its lifecycle
+ * status.
  *
  * Everything here is plain data (durable + replayable): the composed wrappers'
  * slices, the conversation, and the config are all JSON-serializable. The
  * compaction vocabulary lives in `./compaction`; this module imports its
  * types where the slice / config reference them. The reducer core (the verbs +
- * the wired `toMachine`) lives in `./index`.
+ * the wired `toMachine`) lives in `./create-agent`.
  */
 
 import { absurd, type Tagged } from "../index";
-import type { FanOutState } from "../internal/flow/fan-out";
-import type { LlmCall, LlmOk, Schema } from "../internal/llm-call";
-import type { resilientCall } from "../internal/resilience/resilient-call";
-import type { AnyRetryPolicy } from "../retry-backoff";
+import type { CallSlice } from "../internal/call-slice";
+import type { LlmCall, LlmErr, LlmOk, Schema } from "./call";
 import type { CompactionOutputs, CompactionPurpose } from "./compaction";
 import { NO_USAGE } from "./internal";
+import type { ToolLedger } from "./ledger";
 import type { MonitoredRunState, RunFailure } from "./run";
 import { schemaFromGuard } from "./schema";
 
@@ -26,11 +25,11 @@ import { schemaFromGuard } from "./schema";
 
 /**
  * One tool the model asked to call this turn. Plain data so it round-trips through the
- * durable fan-out ledger: a stable `callId` (the fan-out identity), the tool
+ * durable tool ledger: a stable `callId` (the ledger's identity), the tool
  * `name`, and the opaque `args` the consumer's own interpret reads.
  */
 export interface ToolCall {
-  /** Stable id the model minted; the fan-out item identity (`idOf`). */
+  /** Stable id the model minted; the tool ledger's identity for the call. */
   readonly callId: string;
   /** The tool to invoke. The consumer's `toolOf` maps it to an effect Cmd. */
   readonly name: string;
@@ -62,6 +61,12 @@ export interface ToolCall {
  * off it. Optional and additive: a turn
  * whose adapter maps no usage, or one persisted before the field existed,
  * parses and simply counts for nothing.
+ *
+ * `model` is the name of the model that answered, as the provider reported it
+ * — what the GenAI tracing conventions call `gen_ai.response.model`. Like
+ * `usage`, it is part of the call's journaled outcome; tea only carries it to
+ * the events and the trace. Optional: omit it and a trace falls back to the
+ * name the host configured, or none.
  */
 export interface AgentTurn {
   /** Free-text narration the model produced this turn (folded into the conversation). */
@@ -72,6 +77,8 @@ export interface AgentTurn {
   readonly provider?: unknown;
   /** The token usage the provider reported for this call. Omit → none reported. */
   readonly usage?: TurnUsage;
+  /** The model that answered, as the provider named it. Omit → not reported. */
+  readonly model?: string;
 }
 
 /**
@@ -87,7 +94,8 @@ export interface AgentTurn {
  * `input_tokens` excludes cache reads) adds them back together here.
  *
  * The same shape is the run's running total ({@link AgentState.usage}): the
- * sum, field by field, of every turn that reported one.
+ * sum, field by field, of every model call that reported one, the summarize
+ * call included.
  */
 export interface TurnUsage {
   /** Prompt tokens the call read, cached ones included. */
@@ -121,78 +129,13 @@ export function isTurnUsage(value: unknown): value is TurnUsage {
 }
 
 /**
- * One partial piece of a turn the model is still producing — a token delta, as
- * the provider emitted it.
- *
- * A chunk is NOT state. It never reaches the Model, the journal or the Store:
- * by the time a turn is durable it has settled, and a delta that has not settled
- * is not an outcome ADR 0011 could fold. So `TurnChunk` carries only what a
- * progress surface renders — the text so far — and carries no identity, because
- * an identity would invite someone to store it.
- */
-export interface TurnChunk {
-  /** The text delta this chunk adds to the turn's `content`. */
-  readonly text: string;
-}
-
-/**
- * The side channel a {@link StreamingModel} writes its deltas to — the second
- * argument of the streaming port. One sink, called synchronously by the adapter
- * as the provider yields; a throw from it is contained by the caller that
- * supplied it, so a progress surface's defect cannot fail a model call.
- */
-export interface ModelStream {
-  /** Hand one delta to whoever is watching this run. */
-  readonly onChunk: (chunk: TurnChunk) => void;
-}
-
-/**
- * The streaming model port — `(messages, { onChunk }) => Promise<AgentTurn>`.
- *
- * The second, OPTIONAL shape of the brain. It differs from
- * `PlainModel<Msg, T>` in one thing: it is handed a {@link ModelStream} it may
- * write deltas to while the turn is in flight. What it RESOLVES is the same
- * settled turn the plain port resolves, and that turn is the only thing the
- * reducer ever sees — the deltas are a side channel that ends at the caller's
- * listener.
- *
- * A `PlainModel` is assignable here (a function may declare fewer parameters
- * than its type), which is what lets one config field accept either shape.
- * `isStreamingModel` tells them apart at runtime so a plain model is still
- * invoked with exactly one argument, as it always was.
- */
-export type StreamingModel<Msg, T = unknown> = (
-  messages: readonly Msg[],
-  stream: ModelStream,
-) => Promise<T>;
-
-/**
- * Whether a model port wants the {@link ModelStream} — read off its declared
- * arity, which is the mark JavaScript already carries. No config flag, and no
- * marker property for a consumer to forget: a brain written
- * `async (messages, { onChunk }) => …` streams, and one written
- * `async (messages) => …` does not.
- *
- * The cost of the arity read is the cost of every arity read — a model that
- * declares a parameter it ignores, or takes `...args`, reads as the other shape.
- * Both misreads are benign: a `...args` model is handed no stream and emits no
- * chunks; a model with an unused second parameter is handed a stream it never
- * writes to. Neither can change the settled turn. PURE.
- */
-export function isStreamingModel(
-  model: (...args: never[]) => unknown,
-): boolean {
-  return model.length >= 2;
-}
-
-/**
  * Narrow an unknown to a `ToolCall` — the per-element witness `isAgentTurn`
  * folds over the `toolCalls` array. Checks the three load-bearing fields:
  * `callId`/`name` are strings, `args` is a non-null object. PURE — allocates no
  * Error. Without this the array-of-`ToolCall` narrow would be validation
  * masquerading as parse: `toolCalls: [1, 2, 3]` would pass, then the downstream
- * `dedupeByCallId` / `fan.scatter` read an `undefined` `callId` and wedge the
- * fan-out batch.
+ * `dedupeByCallId` / `scatter` read an `undefined` `callId` and wedge the
+ * tool batch.
  */
 function isToolCall(value: unknown): value is ToolCall {
   if (value === null || typeof value !== "object") return false;
@@ -215,7 +158,8 @@ function isToolCall(value: unknown): value is ToolCall {
  * real parse of the boundary, not a shallow `Array.isArray`). `provider` is
  * opaque, so its presence or absence is not a fact the guard reads. `usage` is
  * not opaque — the reducer sums it — so it is either absent or a well-formed
- * {@link TurnUsage}. PURE — allocates no Error.
+ * {@link TurnUsage}, and `model` is either absent or a string. PURE — allocates
+ * no Error.
  */
 export function isAgentTurn(value: unknown): value is AgentTurn {
   if (value === null || typeof value !== "object") return false;
@@ -223,12 +167,14 @@ export function isAgentTurn(value: unknown): value is AgentTurn {
     content?: unknown;
     toolCalls?: unknown;
     usage?: unknown;
+    model?: unknown;
   };
   return (
     typeof t.content === "string" &&
     Array.isArray(t.toolCalls) &&
     t.toolCalls.every(isToolCall) &&
-    (t.usage === undefined || isTurnUsage(t.usage))
+    (t.usage === undefined || isTurnUsage(t.usage)) &&
+    (t.model === undefined || typeof t.model === "string")
   );
 }
 
@@ -236,7 +182,7 @@ export function isAgentTurn(value: unknown): value is AgentTurn {
  * The `Schema<AgentTurn>` for tea's own turn type — the parse target a brain
  * call binds when the agentic purpose's output is a bare `AgentTurn` (the common
  * case). Throws on a non-`AgentTurn` (the zod-style `parse` contract the
- * llm-call handler relies on). Deletes the consumer's hand-rolled
+ * brain handler relies on). Deletes the consumer's hand-rolled
  * `auditSchema` / `isAgentTurn` pair.
  *
  * A consumer whose turn type EXTENDS `AgentTurn` with extra fields still writes
@@ -291,82 +237,6 @@ export type TaggedFailure<E extends Tagged> = E extends unknown
   : never;
 
 /**
- * The per-tool resilience knob — a timeout, a retry ladder, or both, declared on
- * the `tool()` spec and executed by the agent's reducer through
- * `../internal/resilience/resilient-call`.
- *
- * Both fields are optional and a tool that names neither behaves exactly as it
- * did before this knob existed: no slice entry is minted, no timer is armed, and
- * its settle path is the plain fan-out one. The ladder lives in the Model, so a
- * process killed between two attempts resumes at the attempt it was on rather
- * than restarting the run — the property a `Promise.race` or a `for` loop inside
- * the handler cannot have, because those live inside the effect boundary.
- */
-export interface ToolResilience {
-  /**
-   * The budget one tool CALL gets, in ms, measured from the first attempt and
-   * NOT restarted by a retry — the overall cap `resilient-call`'s deadline brick
-   * enforces. When it elapses the call settles as a `ToolOutcome` error
-   * carrying `_tag: "timeout"` beside its `reason`, and the loop moves on, whatever the
-   * in-flight attempt does next — its late settle arrives for a call nothing is
-   * waiting on and folds nothing, so a slow tool costs the budget and not the
-   * turn.
-   *
-   * What it does NOT do is cancel the handler: a promise cannot be cancelled in
-   * JavaScript, so the attempt runs to its own end, and `run`'s teardown still
-   * drains it. A handler that resolves LATE is bounded by this knob; a handler
-   * that never resolves at all holds the runtime's shutdown regardless. tea
-   * hands a tool handler no `AbortSignal`: if the work has to stop, put a signal
-   * of your own on the `ctx` you pass to `agent.run` and read it from the
-   * handler's second argument.
-   *
-   * Omit → the call has no cap and ends only when its handler settles.
-   */
-  readonly timeoutMs?: number;
-  /**
-   * The backoff ladder a FAILED attempt climbs — the same
-   * `BackoffCurve & RetryBudget` shape `AgentConfigCore.retry` takes for the
-   * brain call. Each failure is recorded in the Model and the next attempt is
-   * armed as a timer Sub, so the wait is durable and the attempt count survives
-   * a reload. When the budget is spent the call settles as a `ToolOutcome` error
-   * carrying `_tag: "retry_exhausted"` beside its `reason`, plus `attempts` and
-   * `last` as fields — see {@link ToolRetryExhausted}.
-   *
-   * Omit → the first failure is the outcome, exactly as before.
-   */
-  readonly retry?: AnyRetryPolicy;
-}
-
-/** The reason-tag a timed-out tool call settles under. */
-export const TOOL_TIMEOUT_TAG = "timeout";
-/** The reason-tag a tool call that spent its retry budget settles under. */
-export const TOOL_RETRY_EXHAUSTED_TAG = "retry_exhausted";
-
-/** A call that spent its `timeoutMs` budget — {@link ToolResilience.timeoutMs}. */
-export interface ToolTimedOut {
-  readonly _tag: typeof TOOL_TIMEOUT_TAG;
-}
-
-/** A call that spent its retry budget — {@link ToolResilience.retry}. */
-export interface ToolRetryExhausted {
-  readonly _tag: typeof TOOL_RETRY_EXHAUSTED_TAG;
-  /** How many attempts the ladder burned, the failed last one included. */
-  readonly attempts: number;
-  /** The last attempt's own `reason`, so the real failure is not buried. */
-  readonly last: string;
-}
-
-/**
- * The two failures the resilience ladder itself authors — `timeout` and
- * `retry_exhausted`. They are in every tool's
- * error union rather than only a policied tool's: the policy is a `tool()` spec
- * field a maintainer can add later, and a union that narrowed with it would turn
- * adding a `timeoutMs` into a silent behaviour change at every `onToolError`
- * that had switched exhaustively without them.
- */
-export type ToolResilienceError = ToolTimedOut | ToolRetryExhausted;
-
-/**
  * A folded tool record kept on the conversation once a tool settles — the
  * call + its outcome, in settle order. The consumer's message loader reads
  * these (plus `turns`) to assemble the next brain call's prompt.
@@ -398,7 +268,7 @@ export interface Nudge {
 /**
  * Whether the loop is waiting on the model (`llm`), on tools
  * (`tools`), or on a compaction round-trip (`compacting`). The in-flight
- * fan-out batch exists ONLY in the `tools` variant — "awaiting llm with tools
+ * tool batch exists ONLY in the `tools` variant — "awaiting llm with tools
  * pending" is structurally impossible (TEA canon §2.6 / Rule 1
  * impossible-states pin). Discriminated on `kind`.
  *
@@ -416,7 +286,7 @@ export type Awaiting =
 /**
  * The conversation — durable inside the agent slice so an
  * eviction mid-loop resumes the exact turn. The model turns + folded tool
- * records are the consumer's prompt source (via the llm-call message loader);
+ * records are the consumer's prompt source;
  * `turnCount` drives the livelock guard; `awaiting` carries the ONE outstanding
  * effect.
  *
@@ -443,7 +313,7 @@ export interface Conversation<R> {
    * brain turn — how much of the context window the transcript now fills.
    * `null` when that turn reported no usage, when a compaction fold has run
    * since (the pre-fold size describes a transcript that no longer exists), and
-   * at the start of the run. `compaction.afterContextTokens` reads it.
+   * at the start of the run. `compactWhen` reads it as `contextTokens`.
    */
   readonly contextTokens: number | null;
 }
@@ -470,9 +340,9 @@ export type AgentFailure =
  *
  *   - `run`          — the `./run` slice (lifecycle +
  *                      watchdog). The OUTER lifecycle truth.
- *   - `resilience`   — the `../llm-call` (= resilient-call) slice (brain-call
- *                      retry / backoff). Per-purpose retry lives here.
- *   - `tools`        — the `../fan-out` ledger for the current turn's tools.
+ *   - `resilience`   — the brain call's slice (`./call`): the call in flight and
+ *                      its retry / backoff.
+ *   - `tools`        — the `./ledger` for the current turn's tools.
  *   - `conversation` — the loop state. `null` until the run starts, and again
  *                      once it is done.
  *   - `usage`        — the run's provider-reported token total. It outlives
@@ -485,15 +355,16 @@ export type AgentFailure =
  */
 export interface AgentState<R> {
   readonly run: MonitoredRunState;
-  readonly resilience: resilientCall.State<
+  readonly resilience: CallSlice<
     LlmCall<"act">,
     LlmOk<"act", { readonly act: AgentTurn }>
   >;
-  readonly tools: FanOutState<ToolCall, ToolOutcome<R>>;
+  readonly tools: ToolLedger<R>;
   readonly conversation: Conversation<R> | null;
   /**
-   * The run's running usage total (#332, #354): every brain turn of this RUN
-   * that reported usage, summed field by field. It is what the run cost, so it
+   * The run's running usage total (#332, #354): every model call of this RUN
+   * that reported usage — each brain turn and each compaction's summarize
+   * call — summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
    * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a
@@ -507,56 +378,17 @@ export interface AgentState<R> {
    */
   readonly usage: TurnUsage;
   /**
-   * The compaction round-trip's resilient slice (#85, design B1) — a DEDICATED
-   * resilient-call slice for the reserved `$compact` purpose, separate from the
-   * brain `resilience` slice so a compaction retry/backoff never disturbs the
-   * brain call's breaker or retry counter. Always present (empty `calls` when no
-   * compaction is in flight, or when no policy is configured) so the slice stays
-   * a flat plain-data record — durable + replayable like every composed wrapper.
+   * The compaction round-trip's slice (#85, design B1) — a DEDICATED call
+   * slice for the reserved `$compact` purpose, separate from the brain
+   * `resilience` slice so a compaction retry/backoff never disturbs the brain
+   * call's retry counter. Always present (empty `calls` when no compaction is in
+   * flight, or when no policy is configured) so the slice stays a flat
+   * plain-data record, durable and replayable.
    */
-  readonly compaction: resilientCall.State<
+  readonly compaction: CallSlice<
     LlmCall<CompactionPurpose>,
     LlmOk<CompactionPurpose, CompactionOutputs>
   >;
-  /**
-   * The per-tool timeout / retry ladders (#117) — one dedicated resilient-call
-   * slice PER TOOL NAME, because the policy is declared per tool and one slice
-   * carries one config. Keyed by tool name; each slice's own keys are
-   * {@link toolCallKey}s, so two concurrent calls to the same tool climb
-   * independent ladders while sharing the tool's declared policy.
-   *
-   * A tool declaring neither `timeoutMs` nor `retry` mints no entry, so this is
-   * `{}` for every agent that uses no per-tool knob — the addition costs an
-   * empty record on the durable Model and nothing else.
-   *
-   * The result arm is `null`: a tool's VALUE settles through the fan-out ledger
-   * and the conversation, exactly as before. This slice tracks only the ladder —
-   * which attempt is out, when the next one is due, and when the budget is spent
-   * — which is what has to survive a reload.
-   */
-  readonly toolResilience: Readonly<
-    Record<string, resilientCall.State<ToolCall, null>>
-  >;
-  /**
-   * The `callId`s whose PUBLIC outcome is already a failure (#145) — a tool the
-   * ladder settled on its deadline or on a spent retry budget, or one whose own
-   * error was folded. A promise cannot be cancelled, so the abandoned attempt
-   * may still resolve; when it does, its late `_ok` names a `callId` listed
-   * here and every public channel stays silent about it.
-   *
-   * The fan-out already drops the late value (its entry is gone, so the fold is
-   * a no-op), but "folds nothing" and "emits nothing" are two different facts:
-   * the event projector is Msg-shaped and would otherwise push a `ToolSettled`
-   * for a `callId` `onToolError` already reported as `{ _tag: "timeout" }`. The
-   * projector reads the post-transition state, by which point the ladder has
-   * forgotten the key, so the discriminator is carried HERE rather than derived
-   * from a presence check that erases both readings.
-   *
-   * Plain data, one string per failed call, cleared by `start` with the rest of
-   * the prior run's bookkeeping. It survives the batch drain and the finish
-   * on purpose — that is exactly when a late settle arrives.
-   */
-  readonly refusedCalls: readonly string[];
   /**
    * What THIS transition started, failed or ended (#331) — the outbox the
    * event projector reads. Cleared on entry to every verb, so it only ever
@@ -564,11 +396,9 @@ export interface AgentState<R> {
    *
    * The projector sees `(msg, post-state)` and nothing else, and none of these
    * facts can be read back off that pair: a brain call issued after a batch
-   * drains, a queued tool backfilling a slot, a timeout the ladder settled and
-   * the transition that ended the run all leave a state that looks like the
-   * one before. The reducer knows at the moment it does them, so it writes
-   * them down here, the same way `refusedCalls` carries the one fact the
-   * projector could not derive.
+   * drains, a queued tool backfilling a slot and the transition that ended the
+   * run all leave a state that looks like the one before. The reducer knows at
+   * the moment it does them, so it writes them down here.
    *
    * Absent on a Model persisted before 0.18; every reader treats that as empty.
    */
@@ -610,14 +440,13 @@ export interface AgentState<R> {
  *
  *   - `turn`       — a model turn settled. `turn` carries its `provider` and
  *                    `usage` as the model reported them.
- *   - `tool`       — a tool call settled: its handler's success or failure, or
- *                    the ladder's `timeout` / `retry_exhausted`. A late result
- *                    for a call that already settled folds nothing.
+ *   - `tool`       — a tool call settled: its handler's success or failure. A
+ *                    late result for a call that already settled folds nothing.
  *   - `nudge`      — `continueWhen` answered an empty turn with feedback.
  *   - `compaction` — the oldest `folded` turns were replaced by `summary`.
  *
- * A brain retry, a re-fired `boot`, a failed compaction and a ladder retry
- * fold nothing, so they step nothing. `at` is the transition's clock: `step`
+ * A brain retry, a re-fired `boot` and a failed compaction fold nothing, so
+ * they step nothing. `at` is the transition's clock: `step`
  * reads it instead of a clock of its own, which keeps a replay exact.
  *
  * @typeParam R - the agent's tool result type.
@@ -689,14 +518,13 @@ export interface AgentDomain<D, R> {
  *                      `content`, `toolCalls` and `usage` are never projected.
  *   - `toolResult`   — the result a successful tool call keeps. The kept
  *                      outcome is the one in `conversation.toolRecords` and in
- *                      the batch's fan-out results. A failure is never
+ *                      the batch's ledger results. A failure is never
  *                      projected: its `reason` and payload are the model's and
  *                      the program's channel.
  *
  * The kept turn and result are what the Model holds. The `TurnSettled` and
- * `ToolSettled` events a run emits carry them whole, as they settled, so a
- * `transcript` collected live holds the whole ones and one seeded from a
- * resumed Model holds the projections.
+ * `ToolSettled` events a run emits carry them whole, as they settled; the
+ * saved Model holds the projections.
  *
  * Both rows must be PURE, like `step`. A turn or tool settle that folds
  * nothing (a stale turn, an unknown or already-settled call) projects nothing.
@@ -783,18 +611,29 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  * the `agentEvents` projector turns into `BrainStarted`, `ToolStarted`,
  * `ToolFailed` and `RunDone`.
  *
- *   - `brain_started` — a brain call was issued for conversation turn `turn`.
- *     Once per turn, and again on a cold-wake `boot` that re-fires it; a retry
- *     of the same turn is not a new start. It names the call by its `purpose`,
- *     which is the call's key on {@link AgentState.resilience}, and carries no
- *     copy of the request: the in-flight `LlmCall` is already on that slice, so
- *     a checkpoint holds the prompt once (#354). The projector reads the
+ *   - `brain_started` — a model call attempt was issued for conversation turn
+ *     `turn`: the brain call (`purpose` `act`) or the summarize call
+ *     (`$compact`). Once per attempt — the first, each retry its timer
+ *     re-fires, and a cold-wake `boot` that re-fires it. `attempt` counts from
+ *     1. It names the call by its `purpose`, which is the call's key on
+ *     {@link AgentState.resilience} (or `compaction`), and carries no copy of
+ *     the request: the in-flight `LlmCall` is already on that slice, so a
+ *     checkpoint holds the prompt once (#354). The projector reads the
  *     request's `payload` from there.
+ *   - `brain_failed`  — that attempt failed. `retrying` says whether a retry is
+ *     armed; when it is not, the brain call has ended the run and the summarize
+ *     call has been given up on.
+ *   - `compaction_settled` — the transition folded a summary into the run,
+ *     replacing the `folded` oldest turns. The summary itself is read off the
+ *     Msg.
  *   - `tool_started`  — a tool call was issued: launched from a batch, a
- *     queued call backfilling a slot, or re-fired by `boot`. A retry is not a
- *     new start.
- *   - `tool_failed`   — a call ended on a failure the model will read: its own
- *     error, a spent retry budget, or its timeout.
+ *     queued call backfilling a slot, or re-fired by `boot`.
+ *   - `tool_failed`   — a call ended on a failure the model will read.
+ *   - `turn_settled`  — the transition folded a model answer into the run.
+ *   - `tool_settled`  — the transition folded a tool's success into the run.
+ *     The two settled notes carry no result: the projector reads that off the
+ *     Msg. They witness that the Msg was folded, so a late answer the run
+ *     ignored projects nothing.
  *   - `run_ended`     — the run reached `done`, `failed` or `cancelled` on
  *     this transition.
  */
@@ -808,7 +647,21 @@ export type AgentLifecycleNote =
       readonly kind: "brain_started";
       readonly turn: number;
       readonly purpose: string;
-      readonly model: string | null;
+      readonly attempt: number;
+      readonly at: number;
+    }
+  | {
+      readonly kind: "brain_failed";
+      readonly turn: number;
+      readonly purpose: string;
+      readonly attempt: number;
+      readonly error: LlmErr<string>;
+      readonly retrying: boolean;
+      readonly at: number;
+    }
+  | {
+      readonly kind: "compaction_settled";
+      readonly folded: number;
       readonly at: number;
     }
   | {
@@ -820,6 +673,12 @@ export type AgentLifecycleNote =
       readonly kind: "tool_failed";
       readonly call: ToolCall;
       readonly failure: ToolFailure;
+      readonly at: number;
+    }
+  | { readonly kind: "turn_settled"; readonly at: number }
+  | {
+      readonly kind: "tool_settled";
+      readonly callId: string;
       readonly at: number;
     }
   | { readonly kind: "run_ended"; readonly at: number };
@@ -949,7 +808,7 @@ export function status<R>(s: AgentState<R>): AgentStatus {
     case "cancelled":
       return { kind: "cancelled", at: run.at };
     // 6) Live. Awaiting tools is the suspended shape — the outstanding calls are
-    //    the in-flight fan-out batch (`tools.running`); anything else is plain
+    //    the in-flight tool batch (`tools.running`); anything else is plain
     //    `running`.
     case "running":
       return s.conversation !== null && s.conversation.awaiting.kind === "tools"

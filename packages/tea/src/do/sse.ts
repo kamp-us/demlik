@@ -484,9 +484,9 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
 // sseFromAgentEvents — drive an SseHub off the SEMANTIC AgentEvent stream.
 //
 // The pre-#47 host fanned SSE frames off `runtime.observe` by hand-matching the
-// agent's PRIVATE Msg names (`resilient_ok` / `agent_tool_ok`) — coupling the
+// agent's PRIVATE Msg names (`resilient_ok` and the tools' settle Msgs) — coupling the
 // transport to the retry/loop plumbing. This wires the hub to `runtime.on`
-// instead: the runtime (built with `events: agentEvents()`) projects the public
+// instead: the runtime (built with the machine's own `events`) projects the public
 // `AgentEvent` union, and this helper subscribes ONE `on(type, …)` per event
 // type and pushes `toFrame(event)` (or `null` to skip) at the hub. The SSE seam
 // now reads the named lifecycle events, never the firehose, never a private Msg.
@@ -503,8 +503,9 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
  * Wire an {@link SseHub} to a runtime's semantic {@link AgentEvent} stream.
  * For each event `_tag` the runtime can emit, subscribes via `runtime.on` and
  * pushes `toFrame(event)` at the hub (returning `null` skips that event). The
- * runtime MUST have been built with `run(machine, { events: agentEvents() })`,
- * which is what makes `on` deliver the `AgentEvent`s. Returns a cleanup that
+ * runtime MUST have been built with a projector, as `run(wired.machine,
+ * { ...wired, ctx })` is for a `defineAgent` machine, which is what makes `on`
+ * deliver the `AgentEvent`s. Returns a cleanup that
  * detaches every subscription.
  *
  * This is the runtime→SSE adapter expressed over the typed event channel: no
@@ -519,7 +520,7 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
  * import { sseFromAgentEvents, sseHub } from "@demlik/tea/do";
  *
  * type MyFrame = { kind: "ended"; status: AgentEndedStatus };
- * // Built with `run(machine, { ctx, events: agentEvents() }).ready`.
+ * // Built with `run(wired.machine, { ...wired, ctx }).ready`.
  * declare const runtime: Runtime<unknown, { _tag: string }, AgentEvent<string>>;
  *
  * const hub = sseHub<MyFrame>();

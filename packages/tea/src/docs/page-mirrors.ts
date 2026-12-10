@@ -406,12 +406,7 @@ export const PAGE_MIRRORS: readonly PageRow[] = [
   },
   {
     page: "docs/how-to/handle-a-tool-failure.md",
-    shows: regions(
-      "examples/agent-tool-failure.ts",
-      "lookup",
-      "fetch-rate",
-      "agent",
-    ),
+    shows: regions("examples/agent-tool-failure.ts", "lookup", "agent"),
   },
   {
     page: "docs/how-to/keep-domain-state-in-the-model.md",

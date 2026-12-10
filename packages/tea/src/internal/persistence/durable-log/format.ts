@@ -165,18 +165,31 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
 }
 
 /**
- * Every applied message in commit order, with the State after it. The log keeps
- * messages, so the States come from running them through the machine's `update`
- * from the latest State before each (ADR 0049). Positions are gap-free and
- * start at 1, rather than keeping journal positions.
+ * Every applied message in commit order, with the State after it and the Cmds
+ * that step started. The log keeps messages, so the States come from running
+ * them through the machine's `update` from the latest State before each (ADR
+ * 0049). The Cmds are the ones the log recorded for the step, read as written
+ * and never run again, so a machine that changed since still shows what the
+ * run asked for; a step that asked for nothing has none, and so has every step
+ * `convertDoLog` wrote. Positions are gap-free and start at 1, rather
+ * than keeping journal positions.
  */
 export function logUpdates<S, M extends { _tag: string }, C>(
   machine: CellTable<S, M>,
   log: LogRead<S, M, C>,
   range?: { readonly fromSeq?: number; readonly toSeq?: number },
-): readonly { readonly seq: number; readonly event: M; readonly state: S }[] {
+): readonly {
+  readonly seq: number;
+  readonly event: M;
+  readonly state: S;
+  readonly cmds: readonly C[];
+}[] {
   const admitted = new Map<string, M>();
-  const transitions: { readonly event: M; readonly state: S }[] = [];
+  const transitions: {
+    readonly event: M;
+    readonly state: S;
+    readonly cmds: readonly C[];
+  }[] = [];
   let state: { readonly value: S } | null = null;
   const readers: Cases<LogRecord<S, M, C>, void> = {
     birth: (record) => {
@@ -193,7 +206,11 @@ export function logUpdates<S, M extends { _tag: string }, C>(
       if (state === null)
         throw new Error("The log has no State to replay its steps from");
       state = { value: applyCell(machine, state.value, event)[0] };
-      transitions.push({ event, state: state.value });
+      transitions.push({
+        event,
+        state: state.value,
+        cmds: record.owed.map(({ effect }) => effect),
+      });
     },
     receipt: (record) => {
       admitted.delete(record.sourceId);
@@ -202,10 +219,31 @@ export function logUpdates<S, M extends { _tag: string }, C>(
   };
   for (const { record } of log.records) visit(record, readers);
   return transitions
-    .map(({ event, state }, i) => ({ seq: i + 1, event, state }))
+    .map(({ event, state, cmds }, i) => ({ seq: i + 1, event, state, cmds }))
     .filter(
       ({ seq }) =>
         seq >= (range?.fromSeq ?? 1) &&
         seq <= (range?.toSeq ?? Number.POSITIVE_INFINITY),
     );
+}
+
+/**
+ * The State a stored run stands for now, read in one call without waking it.
+ *
+ * It makes the read a wake makes: the newest checkpoint, then the messages applied after it,
+ * run through the machine's `update` (ADR 0049). So it costs the same on a log of ten steps and
+ * of ten thousand, and a message from before the checkpoint is never run. A store that is not
+ * `eventSourcedStore` reads its whole log. Messages admitted but not yet applied are not
+ * folded. A log with no birth, one nothing has written to, has no State and answers `null`.
+ */
+export async function logState<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M>,
+  store: LoggedStore<S, M, C>,
+): Promise<S | null> {
+  const recovered = await viewOf(store).recover();
+  if (!recovered.birth) return null;
+  return recovered.replay.reduce(
+    (state, { msg }) => applyCell(machine, state, msg)[0],
+    recovered.state,
+  );
 }

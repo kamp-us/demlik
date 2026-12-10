@@ -99,9 +99,10 @@ the downstream system can deduplicate.
 An agent tool's `callId` survives the restart. A `tool()` handler receives
 `args`, `ctx`, and `{ ok, fail }`; the id is available as `cmd.callId` in an
 interpret wrapper. See [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md).
-TEA does not apply external-effect deduplication automatically. The host
-supplies the stable key, keeps the keys it has applied, and checks one before
-it applies a call.
+TEA does not apply external-effect deduplication automatically.
+[`idempotentEffect`](../reference/tea.md#idempotentEffect) and `appliedEffects`,
+both from `@demlik/tea`, are the helpers; the host supplies the stable key,
+keeps the keys it has applied, and checks one before it applies a call.
 
 Saving state also does not make an arbitrary reducer idempotent. Custom
 machines must recognize already-settled work if duplicate results can arrive.
@@ -132,8 +133,9 @@ the limit and
 [ADR 0042](https://github.com/kamp-us/demlik/blob/main/.decisions/0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md)
 the check.
 
-`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`.
-`chromeStorageStore` has no atomic compare-and-swap and stays unfenced.
+`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`. A custom
+`Store` over storage with no atomic compare-and-swap, such as `chrome.storage`,
+stays unfenced rather than pretending.
 A run on a fenced store must be given an `onError`, held by its type and, where
 the type was thrown away, by a refusal at start, because a lost fence can
 surface with no caller to reject at
@@ -176,12 +178,9 @@ prompt requires a new run. See [ADR 0004](https://github.com/kamp-us/demlik/blob
 At `phase: "done"`, the Model retains the run slice and final `output`.
 `conversation` becomes `null`, so the stored Model is not a full transcript archive.
 
-[`transcript()`](../how-to/show-a-run-in-progress.md#4-keep-the-whole-transcript-with-transcript)
-collects turns from the event stream. A collector attached after a restart
-needs the saved conversation as its seed to include earlier turns.
-
-That seed cannot recover turns removed by compaction or completion, and the
-collector excludes failed tools. For a retained review history, see
+To keep the turns, read `state.conversation` while the run is live, or listen to
+`onEvent` ([Show a run's progress](../how-to/show-a-run-in-progress.md#3-keep-the-turns)).
+Compaction and completion remove turns from the Model for good. For a retained review history, see
 [Why the case source outlives its active context](./retained-case-history.md)
 and its file-journal example.
 

@@ -85,39 +85,9 @@ The outcome `next` resolves, and the Msg the engine mints from each arm:
 a `{ _tag, … }` failure. `cmd` is the Cmd you were handed, so the Msg carries
 this call's `callId` whatever your cell returned.
 
-## When the tool carries a resilience policy
-
-If the tool declared `timeoutMs` or `retry`, your cell returns the **same
-outcome**, and the engine mints the same `fetch_rate_ok` / `fetch_rate_err` from
-it. The ladder is in the reducer, not in the effect, so it changes nothing about
-what `next` resolves. What it changes is what happens to the minted Msg, and
-there are three facts worth knowing before you print one:
-
-- **Your cell can run more than once for one `cmd.callId`.** Each retry attempt
-  re-enters the same interpret cell with the same Cmd, so a wrapper that counts
-  calls, queues them, or opens a span per call sees one entry per *attempt* — not
-  one per model tool call.
-- **A failure you pass through may be absorbed.** The reducer offers each
-  `fetch_rate_err` to the ladder first; while retry budget remains it arms a
-  timer and folds nothing, so that failure never reaches the conversation.
-  Returning the outcome unchanged is still the whole contract — the absorbing is
-  the reducer's call, not yours.
-- **The call's final failure may be authored without your cell running at all.**
-  When the budget is spent the reducer settles the call itself, with a
-  `{ kind: "error", _tag, reason }` failure carrying `_tag: "timeout"` or
-  `_tag: "retry_exhausted"` (the latter also carrying `attempts` and the last
-  attempt's `last` reason). That failure is not a `fetch_rate_err` Msg and never
-  passes through an interpret cell, so a wrapper cannot observe it —
-  `defineAgent`'s `onToolError` is where it surfaces.
-
-A timeout also does not cancel the attempt in flight: the handler, and your
-wrapper around it, runs to its own end, and the outcome it eventually returns
-arrives for a call nothing is waiting on and folds nothing. So a wrapper's
-`finally` still fires, and what it returns still means nothing.
-
 If you were reaching for `resilient_run_ok` / `resilient_run_err` — those are the agent's
-own private settle Msgs for the brain call and for compaction. No tool settles
-through them, and a wrapped tool cell never sees one.
+own private settle Msgs for its model call, and `compact_ok` / `compact_err` are
+compaction's. No tool settles through them, and a wrapped tool cell never sees one.
 
 ## Composing, and the error you will meet
 
@@ -147,14 +117,10 @@ throw is for the config that arrived as data.
 
 ## What this is not for
 
-- **Bounding or retrying one tool** — `tool()` takes `timeoutMs` and `retry`,
-  and those run in the reducer, so a process killed between two attempts resumes
-  on the attempt it was on. A `for` loop inside a wrapper cannot. See
-  [Add retry and backoff to a call](./add-resilience.md).
 - **Watching failures** — `defineAgent`'s `onToolError` is the typed seam for
   that, and it fires once per failed call with the tag and payload. See
   [Handle a tool failure](./handle-a-tool-failure.md).
-- **Watching progress** — `onEvent` and `onChunk` on `run`. See
+- **Watching progress** — `onEvent` on `run`. See
   [Show a run's progress while it runs](./show-a-run-in-progress.md).
 
 Reach for `.with` when the thing you need is none of those and lives strictly

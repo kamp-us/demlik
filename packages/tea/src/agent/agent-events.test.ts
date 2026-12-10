@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Interpret } from "../index";
+import { z } from "zod";
 import { run } from "../promise";
 import { createAgent } from "./create-agent";
 import {
   type AgentEndedStatus,
   type AgentEvent,
-  type AgentMachineMsg,
   type AgentTurn,
   agentEvents,
-  type Schema,
+  tool as declareTool,
   type ToolCall,
+  toolRouter,
 } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -18,24 +18,30 @@ import {
 // These tests pin the seam that decouples observability from the agent's
 // PRIVATE retry/loop Msg vocabulary: a consumer folds `TurnSettled` /
 // `ToolSettled` / `RunDone` via `runtime.on`, never `resilient_run_ok` /
-// `agent_tool_ok` off the raw `observe` firehose. The fixtures mirror the WIRED
+// a tool's settle Msg off the raw `observe` firehose. The fixtures mirror the WIRED
 // machine test in `agent.test.ts`: an agent driven end-to-end by a
 // real `run(...)` runtime, with `events: agentEvents()` wired so
 // `on` lights up.
 // ---------------------------------------------------------------------------
 
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-const toolOf = (call: ToolCall): ToolCmd => ({ _tag: "run_tool", ...call });
+// The one tool every call here names. It answers `done:<id>`; `args` carries
+// the id because a handler is handed its args, not the call's id.
+const navigate = declareTool(
+  "navigate",
+  {
+    description: "Go to a page.",
+    input: z.object({ id: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ id }, _ctx, { ok }) => ok(`done:${id}`),
+);
+const router = toolRouter([navigate]);
 
 function fakeModel(invoke: () => Promise<unknown>) {
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: invoke as () => Promise<T> };
-    },
-  });
+  return () => invoke();
 }
 
-const rngZero = () => 0;
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -51,10 +57,8 @@ const turnWith = (...calls: ToolCall[]): AgentTurn => ({
 const tool = (callId: string): ToolCall => ({
   callId,
   name: "navigate",
-  args: {},
+  args: { id: callId },
 });
-
-type M = AgentMachineMsg<string>;
 
 // Build a wired runtime that drives turn(tool c1) → fold → turn(done) → RunDone, with `agentEvents()` projecting the semantic stream. Returns the
 // booted runtime plus the per-callId execution counter.
@@ -68,33 +72,22 @@ async function wiredRuntime() {
     return t;
   });
 
-  const agent = createAgent<string, ToolCmd, string>({
+  const agent = createAgent<typeof navigate>({
     model,
     retry,
-    toolOf,
-    rng: rngZero,
+    tools: router,
   });
 
-  const toolInterpret: Interpret<M, ToolCmd, object> = {
-    run_tool: async (cmd) => ({
-      _tag: "agent_tool_ok",
-      callId: cmd.callId,
-      result: `done:${cmd.callId}`,
-      at: 0,
-    }),
-  };
-
-  const { machine, interpret, subscribe } = agent.toMachine<object>({
-    toolInterpret,
-  });
-  // `events: agentEvents()` is the wiring that makes `runtime.on(...)` deliver
-  // the semantic AgentEvent stream (#47).
+  const { machine, interpret, subscribe } = agent.toMachine();
+  // `events: agentEvents({ tools })` is the wiring that makes `runtime.on(...)`
+  // deliver the semantic AgentEvent stream (#47); the router is what lets it
+  // read a tool's settle.
   const runtime = await run(machine, {
     ctx: {} as object,
     interpret,
     subscribe,
     terminal: (s) => s.run.phase === "done" || s.run.phase === "failed",
-    events: agentEvents<string>(),
+    events: agentEvents<string, typeof navigate>({ tools: router }),
   }).ready;
 
   return runtime;
@@ -236,29 +229,18 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
     const turns: AgentTurn[] = [turnWith()];
     let i = 0;
     const model = fakeModel(async () => turns[i++] ?? turnWith());
-    const agent = createAgent<string, ToolCmd, string>({
+    const agent = createAgent<typeof navigate>({
       model,
       retry,
-      toolOf,
-      rng: rngZero,
+      tools: router,
     });
-    const bootToolInterpret: Interpret<M, ToolCmd, object> = {
-      run_tool: async (cmd) => ({
-        _tag: "agent_tool_ok",
-        callId: cmd.callId,
-        result: "x",
-        at: 0,
-      }),
-    };
-    const { machine, interpret, subscribe } = agent.toMachine<object>({
-      toolInterpret: bootToolInterpret,
-    });
+    const { machine, interpret, subscribe } = agent.toMachine();
 
     const booting = run(machine, {
       ctx: {} as object,
       interpret,
       subscribe,
-      events: agentEvents<string>(),
+      events: agentEvents<string, typeof navigate>({ tools: router }),
     });
     let bootCount = 0;
     booting.onBoot(() => {
@@ -273,7 +255,7 @@ describe("#47 — observe drops the boot null arm; onBoot carries it", () => {
 });
 
 describe("#47 — an `on`-based consumer references no private Msg name", () => {
-  it("folds the run into a public summary without naming resilient_run_ok / agent_tool_ok", async () => {
+  it("folds the run into a public summary without naming resilient_run_ok / navigate_ok", async () => {
     const runtime = await wiredRuntime();
 
     // A consumer built ENTIRELY on the semantic channel. The only strings it
@@ -317,6 +299,6 @@ describe("#47 — an `on`-based consumer references no private Msg name", () => 
     // they are not `on(...)` keys.)
     const consumerVocab = fold.toString();
     expect(consumerVocab).not.toContain("resilient_run_ok");
-    expect(consumerVocab).not.toContain("agent_tool_ok");
+    expect(consumerVocab).not.toContain("navigate_ok");
   });
 });
