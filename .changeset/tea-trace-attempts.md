@@ -18,6 +18,8 @@ The new shape follows the published conventions. The OpenTelemetry HTTP client r
   - `sseFromAgentEvents` (`@demlik/tea/do`) passes them to the host's `toFrame` too. A `toFrame` that returns `null` for them streams nothing new.
 - **`@demlik/tea/agent`: the lifecycle notes on the agent's State changed.** `brain_started` gains `attempt`, and there are two new notes, `brain_failed` and `compaction_settled`. A recording made before this release no longer replays as an exact match of each step's State. Record it again.
 
+**Fixed: the run's token total left out the summarize call.** `state.usage` was the sum of the brain turns only. A compaction's summarize call is a model call the run pays for, and its usage was never added. That undercounted three things: the total, `status(state)`'s `done` arm, and `RunDone`'s `done` status. It also undercounted a token budget written as a `stopWhen` over `state.usage`, which is the bound the docs recommend. That bound read less than was spent, so a run whose summaries pushed it over the budget made extra model calls before stopping. `state.usage` is now the sum of every model call that reported usage, the summarize call included. The latest context size, which `compactWhen` reads as `contextTokens` and `inputTokens`, is unchanged: it is still the latest brain turn's own reading, and a fold still clears it. A run that compacts now reports a higher total than before, and a budget over it stops sooner.
+
 **Additive:**
 
 - **`AgentTurn` takes an optional `model`,** the name the provider gave for the model that answered. `agentTurnSchema` accepts it when it is a string.
@@ -26,3 +28,4 @@ The new shape follows the published conventions. The OpenTelemetry HTTP client r
 - **`@demlik/tea/otel`: every `chat` span carries `tea.agent.attempt`.**
   - A failed attempt ends in error, with `error.type` set to `llm`, the failure's reason as the status message, and `tea.agent.retrying`.
   - A summarize call is a `chat` span with `tea.agent.purpose: "$compact"`, and it carries its own usage and model.
+- **Additive (declaration only): `recorder` (`@demlik/tea/persistence`) and `historyTracker` (`@demlik/tea`) take a runtime that projects events.** Each gains a third type parameter, `E`, which defaults to `never`, and takes a `BootingRuntime<S, M, E>`. Both read only `observe`. Before this change, a runtime built with `events` (every `defineAgent` runtime spread from `wired`) did not type-check as their argument, and needed a cast.

@@ -1562,8 +1562,12 @@ type HandlersFor<F extends HandlerFamily, M, C, U, Ctx> = (F & {
 ### `historyTracker`
 
 ```ts
-function historyTracker<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
+function historyTracker<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(
+  runtime: BootingRuntime<S, M, E>,
   size: number,
 ): HistoryTracker<S, M>
 ```

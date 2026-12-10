@@ -643,8 +643,9 @@ interface AgentState<R> {
   readonly run: MonitoredRunState;
   readonly tools: ToolLedger<R>;
   /**
-   * The run's running usage total (#332, #354): every brain turn of this RUN
-   * that reported usage, summed field by field. It is what the run cost, so it
+   * The run's running usage total (#332, #354): every model call of this RUN
+   * that reported usage — each brain turn and each compaction's summarize
+   * call — summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
    * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a

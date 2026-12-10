@@ -117,8 +117,8 @@ tea never estimates a token. It reads only the `usage` the provider reported
 for a call, so a model that reports none gets a zero total and never triggers a
 token-triggered fold.
 
-The agent keeps two readings. `state.usage` is the run's running total, every
-turn's report summed. `conversation.contextTokens` is the last turn's
+The agent keeps two readings. `state.usage` is the run's running total: every
+model call's report summed, a compaction's summarize call included. `conversation.contextTokens` is the last turn's
 `inputTokens + outputTokens`: the last brain turn's reported size. A token budget
 is a `stopWhen` over the first, and a size-based fold is a `compaction.compactWhen`
 over the second, as `f.contextTokens`. `f.inputTokens` instead reads only the

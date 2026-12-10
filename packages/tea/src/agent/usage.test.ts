@@ -53,6 +53,7 @@ type S = DefinedAgentState<typeof search>;
 function metered(
   usages: readonly (TurnUsage | undefined)[],
   index: "call" | "prompt" = "call",
+  summaryUsage?: TurnUsage,
 ) {
   let calls = 0;
   let summaries = 0;
@@ -62,7 +63,10 @@ function metered(
     const head = messages[0];
     if (head?.role !== "system" || head.content !== INSTRUCTIONS) {
       summaries += 1;
-      return { content: "SUMMARY", toolCalls: [] };
+      const summary: AgentTurn = { content: "SUMMARY", toolCalls: [] };
+      return summaryUsage === undefined
+        ? summary
+        : { ...summary, usage: summaryUsage };
     }
     const k =
       index === "call"
@@ -224,6 +228,90 @@ describe("state.usage — the run's running total", () => {
       inputTokens: 350,
       outputTokens: 35,
     });
+  });
+
+  it("counts every model call, the summarize call included, and the events add up to it", async () => {
+    const brain = metered(
+      [
+        { inputTokens: 100, outputTokens: 10 },
+        { inputTokens: 200, outputTokens: 20 },
+        { inputTokens: 50, outputTokens: 5, cachedInputTokens: 40 },
+      ],
+      "call",
+      { inputTokens: 400, outputTokens: 40, reasoningTokens: 7 },
+    );
+    const reported: TurnUsage[] = [];
+    const final = await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: { compactWhen: (f) => f.turns >= 2 },
+      stopWhen: afterTurns(3),
+    }).run(INPUT, {
+      onEvent: (event) => {
+        if (
+          (event._tag === "TurnSettled" ||
+            event._tag === "CompactionSettled") &&
+          event.usage !== undefined
+        ) {
+          reported.push(event.usage);
+        }
+      },
+    });
+
+    expect(brain.summaries()).toBe(1);
+    expect(reported).toHaveLength(4);
+    expect(final.usage).toEqual({
+      inputTokens: 750,
+      outputTokens: 75,
+      reasoningTokens: 7,
+      cachedInputTokens: 40,
+    });
+    // The total is what the calls reported, one by one, and nothing else.
+    expect(final.usage).toEqual(
+      reported.reduce(
+        (sum, u) => ({
+          inputTokens: sum.inputTokens + u.inputTokens,
+          outputTokens: sum.outputTokens + u.outputTokens,
+          reasoningTokens:
+            (sum.reasoningTokens ?? 0) + (u.reasoningTokens ?? 0),
+          cachedInputTokens:
+            (sum.cachedInputTokens ?? 0) + (u.cachedInputTokens ?? 0),
+        }),
+        { inputTokens: 0, outputTokens: 0 } as TurnUsage,
+      ),
+    );
+  });
+
+  it("a summary's usage is not the context size: the fold still clears it", async () => {
+    const brain = metered(
+      [
+        { inputTokens: 100, outputTokens: 10 },
+        { inputTokens: 200, outputTokens: 20 },
+        { inputTokens: 50, outputTokens: 5 },
+        { inputTokens: 60, outputTokens: 6 },
+      ],
+      "call",
+      { inputTokens: 400, outputTokens: 40 },
+    );
+    const sizes: number[] = [];
+    await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: {
+        compactWhen: (f) => {
+          sizes.push(f.contextTokens);
+          return sizes.length === 2;
+        },
+      },
+      stopWhen: afterTurns(4),
+    }).run(INPUT);
+
+    // The reading after the fold is the next brain turn's, not the summary's
+    // 440.
+    expect(brain.summaries()).toBe(1);
+    expect(sizes).toEqual([110, 220, 55]);
   });
 
   it("a fold clears the context size, and has no total of its own to touch", () => {
@@ -438,6 +526,38 @@ describe("stopWhen over the running total — a token budget with no new knob", 
       inputTokens: 300,
       outputTokens: 30,
     });
+  });
+});
+
+describe("a token budget counts the summarize call too", () => {
+  it("stops at the first boundary past the budget once a summary's tokens push the total over", async () => {
+    const brain = metered(
+      Array.from({ length: 10 }, () => ({
+        inputTokens: 100,
+        outputTokens: 10,
+      })),
+      "call",
+      { inputTokens: 300, outputTokens: 30 },
+    );
+    const BUDGET = 400;
+    const final = await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: {
+        compactWhen: (f) => f.turns >= 2 && brain.summaries() === 0,
+      },
+      stopWhen: ({ usage }) => usage.inputTokens + usage.outputTokens >= BUDGET,
+    }).run(INPUT);
+
+    // 110, 220, then the summary's 330 makes 550 before the third turn, which
+    // brings it to 660: past 400 at that boundary, so there is no fourth call.
+    // Counting only the brain turns, the third boundary read 330 and a fourth
+    // call went out.
+    expect(brain.summaries()).toBe(1);
+    expect(status(final).kind).toBe("cancelled");
+    expect(brain.calls()).toBe(3);
+    expect(final.usage).toEqual({ inputTokens: 600, outputTokens: 60 });
   });
 });
 

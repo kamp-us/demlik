@@ -94,7 +94,8 @@ export interface AgentTurn {
  * `input_tokens` excludes cache reads) adds them back together here.
  *
  * The same shape is the run's running total ({@link AgentState.usage}): the
- * sum, field by field, of every turn that reported one.
+ * sum, field by field, of every model call that reported one, the summarize
+ * call included.
  */
 export interface TurnUsage {
   /** Prompt tokens the call read, cached ones included. */
@@ -361,8 +362,9 @@ export interface AgentState<R> {
   readonly tools: ToolLedger<R>;
   readonly conversation: Conversation<R> | null;
   /**
-   * The run's running usage total (#332, #354): every brain turn of this RUN
-   * that reported usage, summed field by field. It is what the run cost, so it
+   * The run's running usage total (#332, #354): every model call of this RUN
+   * that reported usage — each brain turn and each compaction's summarize
+   * call — summed field by field. It is what the run cost, so it
    * belongs to the run and not to any one conversation: a compaction fold keeps
    * it, and the retire to `done` keeps it after the
    * conversation is cleared — `status(state)`'s `done` arm hands it on. Only a

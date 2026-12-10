@@ -216,7 +216,9 @@ export interface Recorder<S, M> {
  *     const trace = rec.dump();       // the last 500 msgs, `skipped` before them
  *     replayTrace(machine, trace).matches; // true
  *
- * @param runtime - any `BootingRuntime<S, M>` (a full `Runtime` satisfies it).
+ * @param runtime - any `BootingRuntime<S, M, E>` (a full `Runtime` satisfies
+ *                  it), with or without projected events: the recorder never
+ *                  calls `on`.
  *                  The recorder uses only `observe`, which is total before boot
  *                  — so you attach it to the synchronous `run()` handle to
  *                  capture the boot transition as `loaded`.
@@ -225,10 +227,11 @@ export interface Recorder<S, M> {
  * @throws RangeError when `opts.window` is not an integer `>= 1`, or is given
  *                    with a `sampleRate` in `(0, 1)`.
  */
-export function recorder<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
-  opts?: RecorderOptions,
-): Recorder<S, M> {
+export function recorder<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(runtime: BootingRuntime<S, M, E>, opts?: RecorderOptions): Recorder<S, M> {
   const rawRate = opts?.sampleRate;
   const sampleRate =
     rawRate === undefined || Number.isNaN(rawRate) || rawRate <= 0

@@ -242,8 +242,12 @@ function parseJSONL<S, M>(jsonl: string): Trace<S, M>
 ### `recorder`
 
 ```ts
-function recorder<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
+function recorder<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(
+  runtime: BootingRuntime<S, M, E>,
   opts?: RecorderOptions,
 ): Recorder<S, M>
 ```

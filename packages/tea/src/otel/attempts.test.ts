@@ -20,7 +20,6 @@ import {
 import { parseJSONL, recorder, replayTrace } from "../persistence";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
-import type { BootingRuntime } from "../runtime-types";
 import { agentSpans, type TraceAgentOptions } from "./index";
 
 // One span per model call attempt, the model that answered on each, and the
@@ -274,10 +273,7 @@ describe("the events of a run with retries and a summary", () => {
         live.push(event as DefinedAgentEvent<typeof capture>);
       });
     }
-    // `recorder` reads only `observe`; its type takes a runtime without events.
-    const rec = recorder(handle as unknown as BootingRuntime<S, M>, {
-      captureSteps: true,
-    });
+    const rec = recorder(handle, { captureSteps: true });
     await driveToDone(
       handle,
       { _tag: MsgType.AgentStart, runId: "run-1", at: Date.now() },

@@ -112,6 +112,7 @@ import {
 } from "./compaction";
 import { fanOutInterpret } from "./fan-out-interpret";
 import {
+  addUsage,
   dedupeByCallId,
   foldSummary,
   freshConversation,
@@ -1284,10 +1285,15 @@ export function createAgent<T extends AnyToolDef, D = never>(
     if (conv === null) return [s, []];
 
     // 1) Advance the compaction retry layer — resets retry[$compact] — with the
-    //    parsed `LlmOk` the `compact_ok` carries as the call's result.
+    //    parsed `LlmOk` the `compact_ok` carries as the call's result. The
+    //    summarize call is a model call the run paid for, so what it reported
+    //    joins the run's total like a brain turn's. It is not the context size:
+    //    the fold clears that until the next brain turn reports one.
+    const spent = msg.result.output.usage;
     const settledRetry: State = {
       ...s,
       compaction: settleOk(s.compaction, key, msg.result),
+      usage: spent === undefined ? s.usage : addUsage(s.usage, spent),
     };
 
     // 2) Fold-back. `folding` is the count the trigger pinned on `awaiting`; the
