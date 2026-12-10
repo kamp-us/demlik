@@ -7,9 +7,9 @@ import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
 import { toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
+import { brainCmdOf, brainOk } from "./fixtures/by-hand";
 import {
   type AgentEvent,
-  type AgentLlmOkMsg,
   type AgentTurn,
   agentEvents,
   isReservedToolName,
@@ -486,27 +486,21 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
     // And they still fold the loop: the brain settle folds the turn and fans
     // the tool out, the router's settle folds the record and re-fires the
     // brain. Under the router's fold the brain settle would have been a no-op.
-    const brainOk: AgentLlmOkMsg = {
-      _tag: "resilient_run_ok",
-      cmd: {
-        _tag: "resilient_run",
-        key: "act",
-        input: { purpose: "act", payload: null },
-      },
-      value: {
-        key: "act",
-        purpose: "act",
-        output: {
-          content: "look",
-          toolCalls: [call("c1", "search", { q: "tea" })],
-        },
-      },
-      at: 10,
-    };
+    const started = { _tag: "agent_start", runId: "r", at: 0 } as const;
+    const brain = brainCmdOf(
+      agent.start(agent.init(), started.runId, started.at)[1],
+    );
     const { state, cmds } = bindMachine(machine, ctx).replay({
       msgs: [
-        { _tag: "agent_start", runId: "r", at: 0 },
-        brainOk,
+        started,
+        brainOk(
+          brain,
+          {
+            content: "look",
+            toolCalls: [call("c1", "search", { q: "tea" })],
+          },
+          10,
+        ),
         search.ok(
           search({
             callId: "c1",

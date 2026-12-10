@@ -19,6 +19,13 @@ which read each step's Msg, State and Cmds from the old cells. Keep one file per
 run, somewhere that outlives the object. After `convertDoLog` the old cells are
 deleted, and nothing in tea reads them.
 
+For a log that contains only Msgs, `convertDoLog` reconstructs State with the
+machine's current identity filter. An agent's model or summary answer without
+a call id is skipped during that fold. If an older bare log contains these
+answers, use the conversion message schema to restore an id when the original
+call can be identified. A recording with per-step State already has the State
+the converter needs.
+
 ## 2. Convert every stored run, not each at its first wake
 
 Call `convertDoLog` once inside each object, with the machine, schemas and

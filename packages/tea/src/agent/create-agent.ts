@@ -1537,16 +1537,17 @@ export function createAgent<T extends AnyToolDef, D = never>(
 
   // === Identity =============================================================
 
+  const noAwaitedCall = { kind: "noAwaitedCall" } as const;
+
   /**
    * What this Model is waiting on, by id: the brain call while it awaits a turn,
    * the summarize call while it awaits a summary, the turn's batch of tool calls
-   * while it awaits tools, and `undefined` once the run is over. `undefined`
-   * lets every Msg through to its verb, whose own guard drops what the Model is
-   * not waiting for; a wait that has an id drops every answer addressed to
-   * another. Within a batch the ledger tells the calls apart by `callId`. PURE.
+   * while it awaits tools. When nothing is awaited, an identity distinct from
+   * any answer also lets the filter report drops after a run has ended. Within
+   * a batch the ledger tells the calls apart by `callId`. PURE.
    */
-  function awaitedId(s: State): string | undefined {
-    if (isSettled(s)) return undefined;
+  function awaitedId(s: State): string | typeof noAwaitedCall {
+    if (isSettled(s)) return noAwaitedCall;
     switch (s.conversation?.awaiting.kind) {
       case "llm":
         return callIdFor(s, "act", s.resilience);
@@ -1555,7 +1556,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       case "tools":
         return toolBatchIdOf(seedOf(s), s.conversation.turnCount);
       default:
-        return undefined;
+        return noAwaitedCall;
     }
   }
 
@@ -1699,7 +1700,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // `null` is "addressed to no one": it equals no id, so the engine drops it.
     // `undefined` is "not an answer", and goes through.
     const addressedId = (m: M): string | null | undefined => {
-      if (isModelSettle(m)) return settledCallId(m);
+      if (isModelSettle(m)) return settledCallId(m) ?? null;
       const settled = tools.outcomeOf(m);
       return settled === null ? undefined : (settled.id ?? null);
     };
