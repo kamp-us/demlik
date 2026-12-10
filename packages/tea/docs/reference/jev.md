@@ -604,6 +604,11 @@ interface JevAskConfig<Q extends JevQuestionMap, N extends string = DefaultName>
   readonly questions: Q;
   /** Backoff policy for a transient failure. Omit → the first one is terminal. */
   readonly retry?: RetryPolicy;
+  /**
+   * A stable host-supplied seed for retry jitter. Use distinct seeds for
+   * independent instances and reuse the original seed when restoring or replaying.
+   */
+  readonly seed: string;
 }
 ```
 

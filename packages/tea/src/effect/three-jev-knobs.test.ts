@@ -61,12 +61,23 @@ const retry = {
 };
 
 const judge = createJevAsk({
+  seed: "test-host",
   questions: judgeQuestions,
   name: "judge",
   retry,
 });
-const sort = createJevAsk({ questions: sortQuestions, name: "sort", retry });
-const size = createJevAsk({ questions: sizeQuestions, name: "size", retry });
+const sort = createJevAsk({
+  seed: "test-host",
+  questions: sortQuestions,
+  name: "sort",
+  retry,
+});
+const size = createJevAsk({
+  seed: "test-host",
+  questions: sizeQuestions,
+  name: "size",
+  retry,
+});
 
 interface State {
   readonly judge: JevSlice<JudgeQuestions>;

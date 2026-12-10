@@ -61,6 +61,7 @@
  * ## Typical wiring
  *
  *   const ask = createJevAsk({
+ *     seed: hostId,
  *     questions,                        // the map; its keys type the answers
  *     fallback: (req) => offlineGuess(req),
  *     retry: defaultRetryPolicy,
@@ -93,8 +94,8 @@
  * `resilient_run_err`, so their handlers and settle cells collide. `name`
  * renames the whole family for one knob:
  *
- *   const judge = createJevAsk({ questions: judgeQuestions, name: "judge" });
- *   const sort = createJevAsk({ questions: sortQuestions, name: "sort" });
+ *   const judge = createJevAsk({ questions: judgeQuestions, name: "judge", seed: hostId });
+ *   const sort = createJevAsk({ questions: sortQuestions, name: "sort", seed: hostId });
  *
  *   cmds: [judge.run, sort.run],
  *   update: {
@@ -282,6 +283,11 @@ export interface JevAskConfig<
 > {
   /** The question map every request carries; its keys type the answers. */
   readonly questions: Q;
+  /**
+   * A stable host-supplied seed for retry jitter. Use distinct seeds for
+   * independent instances and reuse the original seed when restoring or replaying.
+   */
+  readonly seed: string;
   /**
    * What this knob's Cmd and Msgs are called: `<name>_run`, `<name>_run_ok`,
    * `<name>_run_err` and the timer Msg `<name>_deadline`. Omit it and they are
@@ -521,9 +527,9 @@ export type JevTimerMsg<N extends string = DefaultName> = deadline.Exceeded<
  * (see its docblock); it computes no delay itself. `decode`, `rejected` and
  * `offline` are the pure outcome builders your handler returns.
  *
- * The retry's jitter is fixed by the knob's name, the call's key and the
- * attempt, so the same failure replayed waits the same. Name two knobs apart
- * and they spread out from each other.
+ * Retry jitter depends on the instance seed, knob name, call key and attempt.
+ * Distinct instance seeds spread retries across hosts. Reuse the original seed
+ * to reproduce the same wait on replay.
  */
 export function createJevAsk<
   Q extends JevQuestionMap,
@@ -531,6 +537,7 @@ export function createJevAsk<
 >(config: JevAskConfig<Q, N>) {
   const name = config.name ?? (DEFAULT_CALL_NAME as N);
   const runCmd = runCmdDef<JevRequest<Q>, JevOk<Q>, N>(name);
+  const jitterSeed = JSON.stringify([config.seed, name]);
   const model = config.model ?? DEFAULT_JEV_MODEL;
   // The name each retry timer carries, which fixes the Msg tag it dispatches.
   // `undefined` for the default family: an unnamed knob keeps the bare
@@ -686,7 +693,14 @@ export function createJevAsk<
       return [stamped(s, settleFailed(s, key, error), msg.at), []];
     }
     const request = liveRequest(s, key);
-    const backedOff = settleErr(s, key, error, msg.at, config.retry, name);
+    const backedOff = settleErr(
+      s,
+      key,
+      error,
+      msg.at,
+      config.retry,
+      jitterSeed,
+    );
     if (
       backedOff.calls[key]?.phase !== "failed" ||
       config.fallback === undefined ||
