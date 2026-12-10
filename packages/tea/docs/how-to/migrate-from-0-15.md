@@ -33,7 +33,7 @@ covers the moves that change how you write code.
 0.15 codebase left `mountResilientCall` and the `withX` wrappers, and their
 "after" code was current at 0.19: `resilientCall`, the L2 helpers (`token-refresh`,
 `authed-call`, `paginated-walk`, `reconciler`, `monitored-run`, `snapshot`,
-`fan-out`) and `@demlik/tea/flow` no longer exist as published code. Each of
+`fan-out`) and the whole `flow` subpath no longer exist as published code. Each of
 those sections opens with a note on what replaces its "after" today. Moving to
 0.41 from 0.15 means doing sections 6 to 9 with that replacement, not with the
 code shown.
@@ -333,7 +333,7 @@ can't fold the result in while the call still reads `running`. The knob's
 ## 8. Write the handler that `handlers(ports)` used to build
 
 > **0.41 removed the helpers this section names, except two.** `token-refresh`,
-> `authed-call`, `paginated-walk` (and its `@demlik/tea/paginate` subpath),
+> `authed-call`, `paginated-walk` (and its `paginate` subpath),
 > `reconciler`, `monitored-run`, `snapshot` and `fan-out` are no longer
 > published, so there is no `handlers(ports)` or Cmd of theirs to write a handler
 > for. Write the steps as State and Msgs in your own machine's `update`, and one
