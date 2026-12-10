@@ -94,6 +94,7 @@ import {
   subscribeDeadline,
 } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
+import { without } from "../pure/core";
 import type { RetryPolicy } from "../retry-backoff";
 import {
   brainRun,
@@ -1304,18 +1305,20 @@ export function createAgent<T extends AnyToolDef, D = never>(
       toolCalls: [],
     };
     const foldedConv = foldSummary(conv, folding, summaryTurn);
-    // Resume the loop: fire the next brain call on the shrunk transcript.
-    const [fired, llmCmds] = fireBrainCall(
-      stepDomain(
-        noted(
-          { ...settledRetry, conversation: foldedConv },
-          { kind: "compaction_settled", folded: folding, at },
-        ),
-        { _tag: "compaction", at, folded: folding, summary: summaryTurn },
+    const folded = stepDomain(
+      noted(
+        { ...settledRetry, conversation: foldedConv },
+        { kind: "compaction_settled", folded: folding, at },
       ),
-      at,
+      { _tag: "compaction", at, folded: folding, summary: summaryTurn },
     );
-    return [fired, llmCmds];
+    // The summary was a model call the run paid for, and the turn boundary's
+    // stops were read before it: read them again, so a budget the summary
+    // took the run past stops it here rather than after one more brain call.
+    const stopped = stopConditions(folded, at);
+    if (stopped !== null) return stopped;
+    // Resume the loop: fire the next brain call on the shrunk transcript.
+    return fireBrainCall(folded, at);
   }
 
   /**
@@ -1364,9 +1367,19 @@ export function createAgent<T extends AnyToolDef, D = never>(
 
     // Exhausted retry (or no retry) → proceed WITHOUT compacting: drop the
     // `compacting` state, fire the next brain call on the un-compacted transcript.
+    // The summarize call has ended, so its backoff counter ends with it, as a
+    // success's does: the next compaction is a new call, starting at attempt 1
+    // with its whole retry budget.
     const resumedConv: Conversation<R> = { ...conv, awaiting: { kind: "llm" } };
     const [fired, llmCmds] = fireBrainCall(
-      { ...settledRetry, conversation: resumedConv },
+      {
+        ...settledRetry,
+        compaction: {
+          ...compaction,
+          retry: without(compaction.retry, key),
+        },
+        conversation: resumedConv,
+      },
       at,
     );
     return [fired, llmCmds];

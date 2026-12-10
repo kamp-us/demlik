@@ -1443,6 +1443,17 @@ interface LlmErr<P extends string> {
   readonly purpose: P;
   /** A human-readable cause (model throw, retry-exhaustion, or schema parse). */
   readonly reason: string;
+  /**
+   * A low-cardinality class of the failure — what a trace writes as
+   * `error.type`: `deadline_exceeded`, `malformed_result` (the model answered
+   * something that is not a turn or a summary), the provider's HTTP status or
+   * error code when the thrown error carries one (`529`, `ECONNRESET`), the
+   * thrown error's class name when it is not a bare `Error`, and `_OTHER`
+   * otherwise. Written where the failure is caught, because the cause does not
+   * survive the log. Absent on a failure logged before it existed; read it as
+   * `_OTHER`.
+   */
+  readonly type?: string;
 }
 ```
 

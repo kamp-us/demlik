@@ -61,8 +61,10 @@ import {
   type AnyToolDef,
   type ResolvedContentPart,
   type ResolvedMediaSource,
+  type TurnUsage,
 } from "@demlik/tea/agent";
 import OpenAI from "openai";
+import type { CompletionUsage } from "openai/resources/completions";
 import type {
   ChatCompletionContentPart,
   ChatCompletionFunctionTool,
@@ -103,7 +105,28 @@ export function openaiCompatible(
     });
     const message = completion.choices[0]?.message;
     if (message === undefined) throw new Error("the endpoint sent no choice");
-    return turnOf(message);
+    // The model that answered and what it cost: a trace names and prices the
+    // call by them, and a token budget reads the cost.
+    return {
+      ...turnOf(message),
+      model: completion.model,
+      ...(completion.usage === undefined
+        ? {}
+        : { usage: usageOf(completion.usage) }),
+    };
+  };
+}
+
+/** What the call cost, as the endpoint reported it. */
+function usageOf(usage: CompletionUsage): TurnUsage {
+  const cached = usage.prompt_tokens_details?.cached_tokens;
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+  return {
+    // `prompt_tokens` already counts the cached ones: the whole prompt.
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
   };
 }
 

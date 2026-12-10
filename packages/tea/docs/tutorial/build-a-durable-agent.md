@@ -132,6 +132,8 @@ export function anthropic(
         (b) => b.type !== "text" && b.type !== "tool_use",
       ),
       usage: usageOf(response.usage),
+      // The model that answered: a trace names and prices the call by it.
+      model: response.model,
     };
   };
 }

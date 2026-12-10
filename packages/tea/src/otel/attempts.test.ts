@@ -79,7 +79,9 @@ function scenario(opts: { readonly reportModel?: boolean } = {}) {
         return named(ask(1), ACT_MODEL);
       case 2:
       case 3:
-        throw new Error(`529 overloaded (${actCalls})`);
+        throw Object.assign(new Error(`529 overloaded (${actCalls})`), {
+          status: 529,
+        });
       case 4:
         return named(ask(2), ACT_MODEL);
       default:
@@ -121,88 +123,120 @@ async function traced(
   return exporter.getFinishedSpans();
 }
 
-/** What a reader of the trace sees of each span, in the order they ended. */
-const shown = (spans: readonly ReadableSpan[]) =>
-  spans.map((span) => ({
-    name: span.name,
-    purpose: span.attributes["tea.agent.purpose"],
-    attempt: span.attributes["tea.agent.attempt"],
-    error: span.status.code === SpanStatusCode.ERROR,
-    model: span.attributes["gen_ai.response.model"],
-  }));
+/**
+ * What a reader of the trace sees: each span that is not an attempt, in the
+ * order they ended, with the attempts under it.
+ */
+const shown = (spans: readonly ReadableSpan[]) => {
+  const attemptsOf = (parent: ReadableSpan) =>
+    spans
+      .filter(
+        (span) =>
+          span.parentSpanContext?.spanId === parent.spanContext().spanId &&
+          span.name === "chat.attempt",
+      )
+      .map((span) => ({
+        attempt: span.attributes["tea.agent.attempt"],
+        error: span.status.code === SpanStatusCode.ERROR,
+        type: span.attributes["error.type"],
+      }));
+  return spans
+    .filter((span) => span.name !== "chat.attempt")
+    .map((span) => ({
+      name: span.name,
+      purpose: span.attributes["tea.agent.purpose"],
+      error: span.status.code === SpanStatusCode.ERROR,
+      model: span.attributes["gen_ai.response.model"],
+      attempts: attemptsOf(span),
+    }));
+};
+
+const ok = (attempt: number) => ({ attempt, error: false, type: undefined });
+const toolSpan = {
+  name: "execute_tool capture",
+  purpose: undefined,
+  error: false,
+  model: undefined,
+  attempts: [],
+};
 
 describe("a traced run whose model fails twice and is summarized once", () => {
-  it("writes one chat span per attempt, each named for the model that answered", async () => {
+  it("writes one chat span per call, with one attempt span per attempt beneath it", async () => {
     const spans = await traced(scenario());
 
     expect(shown(spans)).toEqual([
       {
-        name: `chat ${ACT_MODEL}`,
+        name: "chat",
         purpose: "act",
-        attempt: 1,
         error: false,
         model: ACT_MODEL,
+        attempts: [ok(1)],
       },
-      {
-        name: "execute_tool capture",
-        purpose: undefined,
-        attempt: undefined,
-        error: false,
-        model: undefined,
-      },
+      toolSpan,
       {
         name: "chat",
         purpose: "act",
-        attempt: 1,
-        error: true,
-        model: undefined,
-      },
-      {
-        name: "chat",
-        purpose: "act",
-        attempt: 2,
-        error: true,
-        model: undefined,
-      },
-      {
-        name: `chat ${ACT_MODEL}`,
-        purpose: "act",
-        attempt: 3,
         error: false,
         model: ACT_MODEL,
+        attempts: [
+          { attempt: 1, error: true, type: "529" },
+          { attempt: 2, error: true, type: "529" },
+          ok(3),
+        ],
       },
+      toolSpan,
       {
-        name: "execute_tool capture",
-        purpose: undefined,
-        attempt: undefined,
-        error: false,
-        model: undefined,
-      },
-      {
-        name: `chat ${SUMMARY_MODEL}`,
+        name: "chat",
         purpose: "$compact",
-        attempt: 1,
         error: false,
         model: SUMMARY_MODEL,
+        attempts: [ok(1)],
       },
       {
-        name: `chat ${ACT_MODEL}`,
+        name: "chat",
         purpose: "act",
-        attempt: 1,
         error: false,
         model: ACT_MODEL,
+        attempts: [ok(1)],
       },
       {
         name: "invoke_agent agent",
         purpose: undefined,
-        attempt: undefined,
         error: false,
         model: undefined,
+        attempts: [],
       },
     ]);
   });
 
-  it("says why each failed attempt failed, and that a retry followed", async () => {
+  it("covers the retried call from its first attempt to its answer, the waits inside it", async () => {
+    const spans = await traced(scenario());
+    const retried = spans.find(
+      (span) => span.attributes["tea.agent.attempts"] === 3,
+    );
+    if (retried === undefined) throw new Error("no retried call");
+    const under = spans.filter(
+      (span) => span.parentSpanContext?.spanId === retried.spanContext().spanId,
+    );
+    const ns = ([s, n]: readonly [number, number]) => s * 1e9 + n;
+
+    expect(under).toHaveLength(3);
+    expect(ns(retried.startTime)).toBe(
+      Math.min(...under.map((span) => ns(span.startTime))),
+    );
+    expect(ns(retried.endTime)).toBe(
+      Math.max(...under.map((span) => ns(span.endTime))),
+    );
+    // The answer's usage is on the call, never on an attempt.
+    expect(retried.attributes["gen_ai.usage.input_tokens"]).toBe(200);
+    for (const span of under) {
+      expect(
+        Object.keys(span.attributes).filter((key) => key.startsWith("gen_ai.")),
+      ).toEqual([]);
+    }
+  });
+
+  it("marks each failed attempt an error-level span that says why, and that a retry followed", async () => {
     const spans = await traced(scenario());
     const failures = spans.filter(
       (span) => span.status.code === SpanStatusCode.ERROR,
@@ -210,47 +244,205 @@ describe("a traced run whose model fails twice and is summarized once", () => {
 
     expect(
       failures.map((span) => ({
+        name: span.name,
         message: span.status.message,
         type: span.attributes["error.type"],
+        level: span.attributes["langfuse.observation.level"],
+        observation: span.attributes["langfuse.observation.type"],
         retried: span.attributes["tea.agent.retrying"],
       })),
-    ).toEqual([
-      { message: "529 overloaded (2)", type: "llm", retried: true },
-      { message: "529 overloaded (3)", type: "llm", retried: true },
-    ]);
-    // The run itself recovered.
+    ).toEqual(
+      [2, 3].map((n) => ({
+        name: "chat.attempt",
+        message: `529 overloaded (${n})`,
+        type: "529",
+        level: "ERROR",
+        observation: "span",
+        retried: true,
+      })),
+    );
+    // The call and the run both recovered.
     const runSpan = spans.at(-1);
     expect(runSpan?.status.code).not.toBe(SpanStatusCode.ERROR);
   });
 
-  it("records the summarize call's usage on its own span", async () => {
+  it("is a Langfuse generation per call, with its input, output and usage, counted once", async () => {
     const spans = await traced(scenario());
-    const summary = spans.find(
-      (span) => span.attributes["tea.agent.purpose"] === "$compact",
+    const generations = spans.filter(
+      (span) => span.attributes["langfuse.observation.type"] === "generation",
     );
 
+    expect(
+      generations.map((span) => span.attributes["tea.agent.purpose"]),
+    ).toEqual(["act", "act", "$compact", "act"]);
+    for (const span of generations) {
+      expect(span.attributes["langfuse.observation.input"]).toBeTypeOf(
+        "string",
+      );
+      expect(span.attributes["langfuse.observation.output"]).toBeTypeOf(
+        "string",
+      );
+    }
+    const summary = generations[2];
     expect(summary?.attributes).toMatchObject({
       "gen_ai.operation.name": "chat",
       "gen_ai.usage.input_tokens": 300,
       "gen_ai.usage.output_tokens": 20,
-      "langfuse.observation.type": "generation",
     });
+    // Every input token reported is on exactly one span.
+    const input = spans.reduce(
+      (sum, span) =>
+        sum + Number(span.attributes["gen_ai.usage.input_tokens"] ?? 0),
+      0,
+    );
+    expect(input).toBe(100 + 200 + 300);
   });
 
-  it("names the spans for the model traceAgent was given when the model reports none", async () => {
-    const spans = await traced(scenario({ reportModel: false }), {
-      model: "the-configured-model",
-    });
-    const chats = spans.filter((span) => span.name.startsWith("chat"));
+  it("names every call for the request model traceAgent was given, and the answer's model beside it", async () => {
+    const spans = await traced(scenario(), { model: "the-requested-model" });
+    const calls = spans.filter(
+      (span) => span.attributes["gen_ai.operation.name"] === "chat",
+    );
 
-    expect(chats).toHaveLength(6);
-    for (const chat of chats) {
-      expect(chat.name).toBe("chat the-configured-model");
-      expect(chat.attributes["gen_ai.request.model"]).toBe(
-        "the-configured-model",
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call.name).toBe("chat the-requested-model");
+      expect(call.attributes["gen_ai.request.model"]).toBe(
+        "the-requested-model",
       );
-      expect(chat.attributes["gen_ai.response.model"]).toBeUndefined();
     }
+    expect(
+      calls.map((call) => call.attributes["gen_ai.response.model"]),
+    ).toEqual([ACT_MODEL, ACT_MODEL, SUMMARY_MODEL, ACT_MODEL]);
+  });
+
+  it("leaves the response model off when the model reports none", async () => {
+    const spans = await traced(scenario({ reportModel: false }));
+    const calls = spans.filter(
+      (span) => span.attributes["gen_ai.operation.name"] === "chat",
+    );
+
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call.name).toBe("chat");
+      expect(call.attributes["gen_ai.request.model"]).toBeUndefined();
+      expect(call.attributes["gen_ai.response.model"]).toBeUndefined();
+    }
+  });
+});
+
+describe("error.type on a failed attempt", () => {
+  async function failingOnce(failure: () => Promise<AgentTurn>) {
+    let calls = 0;
+    const agent = defineAgent({
+      model: async () => {
+        calls += 1;
+        return calls === 1 ? failure() : { content: "done", toolCalls: [] };
+      },
+      tools: [],
+      instructions: INSTRUCTIONS,
+      retry: { baseMs: 1, factor: 1, capMs: 1, maxAttempts: 2, jitter: "none" },
+    });
+    const { exporter, tracer } = exporterAndTracer();
+    const spans = agentSpans({ tracer });
+    await agent.run("go", { ctx: {}, onEvent: spans.onEvent });
+    spans.end();
+    return exporter
+      .getFinishedSpans()
+      .find((span) => span.status.code === SpanStatusCode.ERROR)?.attributes[
+      "error.type"
+    ];
+  }
+
+  it.each([
+    [
+      "an answer that is not a turn",
+      async () => ({ content: 42 }) as unknown as AgentTurn,
+      "malformed_result",
+    ],
+    [
+      "a provider error with a status",
+      async () => {
+        throw Object.assign(new Error("rate limited"), { status: 429 });
+      },
+      "429",
+    ],
+    [
+      "a network error with a code",
+      async () => {
+        throw Object.assign(new Error("reset"), { code: "ECONNRESET" });
+      },
+      "ECONNRESET",
+    ],
+    [
+      "an error of a named class",
+      async () => {
+        throw new TypeError("bad");
+      },
+      "TypeError",
+    ],
+    [
+      "a bare Error",
+      async () => {
+        throw new Error("down");
+      },
+      "_OTHER",
+    ],
+    [
+      "a thrown string",
+      async () => {
+        throw "down";
+      },
+      "_OTHER",
+    ],
+  ] as const)("%s is %s", async (_what, failure, type) => {
+    expect(await failingOnce(failure)).toBe(type);
+  });
+});
+
+describe("a call out of attempts", () => {
+  it("ends its call span in error on the last failure's type, and a summary that gives up does not fail the run", async () => {
+    let actCalls = 0;
+    const agent = defineAgent({
+      model: async (messages: readonly AgentMessage[]) => {
+        const head = messages[0];
+        if (head?.role === "system" && head.content !== INSTRUCTIONS) {
+          throw Object.assign(new Error("summary down"), { status: 503 });
+        }
+        actCalls += 1;
+        return actCalls <= 2
+          ? ask(actCalls)
+          : { content: "done", toolCalls: [] };
+      },
+      tools: [capture],
+      instructions: INSTRUCTIONS,
+      retry: { baseMs: 1, factor: 1, capMs: 1, maxAttempts: 2, jitter: "none" },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
+    });
+    const { exporter, tracer } = exporterAndTracer();
+    const spans = agentSpans({ tracer });
+    const result = await agent.run("go", { ctx: {}, onEvent: spans.onEvent });
+    spans.end();
+    expect(result.output?.content).toBe("done");
+    const finished = exporter.getFinishedSpans();
+
+    const summary = shown(finished).find((span) => span.purpose === "$compact");
+    expect(summary).toEqual({
+      name: "chat",
+      purpose: "$compact",
+      error: true,
+      model: undefined,
+      attempts: [
+        { attempt: 1, error: true, type: "503" },
+        { attempt: 2, error: true, type: "503" },
+      ],
+    });
+    const call = finished.find(
+      (span) => span.attributes["tea.agent.purpose"] === "$compact",
+    );
+    expect(call?.attributes["error.type"]).toBe("503");
+    expect(call?.attributes["langfuse.observation.level"]).toBe("ERROR");
+    expect(finished.at(-1)?.status.code).not.toBe(SpanStatusCode.ERROR);
   });
 });
 

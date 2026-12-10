@@ -26,7 +26,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
-import { tool } from "@demlik/tea/agent";
+import { isAgentTurn, tool } from "@demlik/tea/agent";
 
 // The wiring region builds its client at import, and the client refuses to
 // construct without a key — so the key the reader exports is set before it.
@@ -45,8 +45,10 @@ import {
   type AnyToolDef,
   type ResolvedContentPart,
   type ResolvedMediaSource,
+  type TurnUsage,
 } from "@demlik/tea/agent";
 import OpenAI from "openai";
+import type { CompletionUsage } from "openai/resources/completions";
 import type {
   ChatCompletionContentPart,
   ChatCompletionFunctionTool,
@@ -87,7 +89,28 @@ export function openaiCompatible(
     });
     const message = completion.choices[0]?.message;
     if (message === undefined) throw new Error("the endpoint sent no choice");
-    return turnOf(message);
+    // The model that answered and what it cost: a trace names and prices the
+    // call by them, and a token budget reads the cost.
+    return {
+      ...turnOf(message),
+      model: completion.model,
+      ...(completion.usage === undefined
+        ? {}
+        : { usage: usageOf(completion.usage) }),
+    };
+  };
+}
+
+/** What the call cost, as the endpoint reported it. */
+function usageOf(usage: CompletionUsage): TurnUsage {
+  const cached = usage.prompt_tokens_details?.cached_tokens;
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+  return {
+    // `prompt_tokens` already counts the cached ones: the whole prompt.
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
   };
 }
 
@@ -396,7 +419,41 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
       content: "",
       toolCalls: [{ callId: "call_1", name: "note", args: { text: "red" } }],
       provider: { reasoning_details: details },
+      model: "openai/gpt-5",
     });
+  });
+
+  it("reports the model that answered and what the call cost", async () => {
+    stubFetch(() =>
+      json({
+        ...completion({ role: "assistant", content: "done", refusal: null }),
+        model: "openai/gpt-5-2026-11-01",
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 40,
+          total_tokens: 1240,
+          prompt_tokens_details: { cached_tokens: 1000 },
+          completion_tokens_details: { reasoning_tokens: 12 },
+        },
+      }),
+    );
+    const turn = await openaiCompatible(
+      ENDPOINT,
+      [],
+      noMedia,
+    )([{ role: "user", content: "go" }]);
+    expect(turn).toEqual({
+      content: "done",
+      toolCalls: [],
+      model: "openai/gpt-5-2026-11-01",
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 40,
+        cachedInputTokens: 1000,
+        reasoningTokens: 12,
+      },
+    });
+    expect(isAgentTurn(turn)).toBe(true);
   });
 
   it("leaves provider off a turn whose endpoint added nothing", async () => {
@@ -408,7 +465,11 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
       [],
       noMedia,
     )([{ role: "user", content: "go" }]);
-    expect(turn).toEqual({ content: "done", toolCalls: [] });
+    expect(turn).toEqual({
+      content: "done",
+      toolCalls: [],
+      model: "openai/gpt-5",
+    });
   });
 
   it("sends the transcript as chat-completions messages, replaying provider unchanged", async () => {

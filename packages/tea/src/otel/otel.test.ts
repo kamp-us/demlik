@@ -146,6 +146,8 @@ describe("traceAgent — one run as one span tree", () => {
     expect(spans.map((s) => s.name).sort()).toEqual([
       "chat",
       "chat",
+      "chat.attempt",
+      "chat.attempt",
       "execute_tool fetch",
       "execute_tool screenshot",
       "invoke_agent agent",
@@ -159,9 +161,14 @@ describe("traceAgent — one run as one span tree", () => {
       spanId: sha256Hex("run-1").slice(32, 48),
       isRemote: true,
     });
+    const calls = byName(spans, "chat").map((s) => s.spanContext().spanId);
     for (const span of spans) {
       expect(span.spanContext().traceId).toBe(runTraceId("run-1"));
-      if (span !== root) expect(parentOf(span)).toBe(root.spanContext().spanId);
+      // An attempt hangs under its call; everything else under the run.
+      if (span.name === "chat.attempt") expect(calls).toContain(parentOf(span));
+      else if (span !== root) {
+        expect(parentOf(span)).toBe(root.spanContext().spanId);
+      }
     }
   });
 
@@ -245,14 +252,18 @@ describe("traceAgent — one run as one span tree", () => {
 
     expect(spans.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "invoke_agent agent",
     ]);
     for (const span of spans) {
       expect(span.status.code).toBe(SpanStatusCode.ERROR);
     }
+    // The run failed on its model call; the call and its one attempt say how.
     expect(one(spans, "invoke_agent agent").attributes["error.type"]).toBe(
       "llm",
     );
+    expect(one(spans, "chat").attributes["error.type"]).toBe("_OTHER");
+    expect(one(spans, "chat.attempt").attributes["error.type"]).toBe("_OTHER");
   });
 
   it("strips base64 data URIs from every exported input and output by default", async () => {
@@ -356,6 +367,7 @@ describe("agentSpans — the listener form", () => {
     const done = exporter.getFinishedSpans();
     expect(done.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool screenshot",
       "invoke_agent agent",
     ]);
@@ -372,7 +384,10 @@ describe("agentSpans — the listener form", () => {
     const { exporter, tracer } = exporterAndTracer();
     const spans = agentSpans<string>({ tracer, name: "auditor" });
     for (const e of events) spans.onEvent(e);
-    expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual(["chat"]);
+    expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual([
+      "chat.attempt",
+      "chat",
+    ]);
 
     spans.end();
     const done = exporter.getFinishedSpans();
@@ -414,6 +429,7 @@ describe("agentSpans — the listener form", () => {
       .filter((s) => s.attributes["tea.run.detached"] === true);
     expect(detached.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool fetch",
       "execute_tool screenshot",
       "invoke_agent agent",
@@ -586,7 +602,7 @@ describe("agentSpans — under a host's parent", () => {
 
     expect(calls).toBe(0);
     const done = exporter.getFinishedSpans();
-    expect(done).toHaveLength(2);
+    expect(done).toHaveLength(3);
     for (const span of done) {
       expect(span.spanContext().traceId).toBe(host.spanContext().traceId);
     }
@@ -620,6 +636,7 @@ describe("agentSpans — under a host's parent", () => {
     const done = exporter.getFinishedSpans();
     expect(done.map((s) => s.name).sort()).toEqual([
       "chat",
+      "chat.attempt",
       "execute_tool lookup",
       "invoke_agent agent",
     ]);

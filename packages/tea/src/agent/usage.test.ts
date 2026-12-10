@@ -530,7 +530,7 @@ describe("stopWhen over the running total — a token budget with no new knob", 
 });
 
 describe("a token budget counts the summarize call too", () => {
-  it("stops at the first boundary past the budget once a summary's tokens push the total over", async () => {
+  it("stops as soon as a summary's tokens push the total over, before another brain call", async () => {
     const brain = metered(
       Array.from({ length: 10 }, () => ({
         inputTokens: 100,
@@ -550,14 +550,15 @@ describe("a token budget counts the summarize call too", () => {
       stopWhen: ({ usage }) => usage.inputTokens + usage.outputTokens >= BUDGET,
     }).run(INPUT);
 
-    // 110, 220, then the summary's 330 makes 550 before the third turn, which
-    // brings it to 660: past 400 at that boundary, so there is no fourth call.
-    // Counting only the brain turns, the third boundary read 330 and a fourth
-    // call went out.
+    // 110, 220, then the summary's 330 makes 550: past 400 as the summary
+    // settles, so the run stops there and no third brain call goes out.
+    // Before, the stop was read only at turn boundaries, so a third call went
+    // out at 550; and before that, the summary was not counted at all, so the
+    // third boundary read 330 and a fourth call went out.
     expect(brain.summaries()).toBe(1);
     expect(status(final).kind).toBe("cancelled");
-    expect(brain.calls()).toBe(3);
-    expect(final.usage).toEqual({ inputTokens: 600, outputTokens: 60 });
+    expect(brain.calls()).toBe(2);
+    expect(final.usage).toEqual({ inputTokens: 500, outputTokens: 50 });
   });
 });
 

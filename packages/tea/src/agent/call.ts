@@ -80,7 +80,45 @@ export interface LlmErr<P extends string> {
   readonly reason: string;
   /** The original error, carried untouched for the consumer to inspect. */
   readonly error: unknown;
+  /**
+   * A low-cardinality class of the failure — what a trace writes as
+   * `error.type`: `deadline_exceeded`, `malformed_result` (the model answered
+   * something that is not a turn or a summary), the provider's HTTP status or
+   * error code when the thrown error carries one (`529`, `ECONNRESET`), the
+   * thrown error's class name when it is not a bare `Error`, and `_OTHER`
+   * otherwise. Written where the failure is caught, because the cause does not
+   * survive the log. Absent on a failure logged before it existed; read it as
+   * `_OTHER`.
+   */
+  readonly type?: string;
 }
+
+/**
+ * The {@link LlmErr.type} of a thrown `cause`: its HTTP `status`, else its
+ * string `code`, else its class name when that says more than `Error`, else
+ * `_OTHER` — the OpenTelemetry fallback value. PURE.
+ */
+export function errorTypeOf(cause: unknown): string {
+  if (cause !== null && typeof cause === "object") {
+    const c = cause as { status?: unknown; code?: unknown; name?: unknown };
+    if (typeof c.status === "number" && Number.isInteger(c.status)) {
+      return String(c.status);
+    }
+    if (typeof c.code === "string" && c.code !== "") return c.code;
+    if (
+      cause instanceof Error &&
+      typeof c.name === "string" &&
+      c.name !== "" &&
+      c.name !== "Error"
+    ) {
+      return c.name;
+    }
+  }
+  return OTHER_ERROR;
+}
+
+/** The `error.type` a failure gets when nothing names its class. */
+export const OTHER_ERROR = "_OTHER";
 
 /**
  * The identity of one model call: the run, the conversation turn the call is
@@ -185,10 +223,17 @@ export function errOf<P extends string>(msg: LlmFailMsg<P>): LlmErr<P> {
   const error = msg.error;
   const cause = "cause" in error ? error.cause : error;
   const written = "reason" in error ? error.reason : undefined;
+  const type =
+    error._tag === "port_rejected"
+      ? typeof error.type === "string"
+        ? error.type
+        : OTHER_ERROR
+      : error._tag;
   return {
     key: msg.cmd.key,
     purpose: msg.cmd.input.purpose,
     reason: typeof written === "string" ? written : describeError(cause),
     error: cause,
+    type,
   };
 }

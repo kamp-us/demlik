@@ -175,9 +175,10 @@ interface TraceAgentOptions {
    */
   readonly mask?: SpanMask;
   /**
-   * The model the agent asks for, on every `chat` span's `gen_ai.request.model`
-   * and in its name until the answer reports the model that actually answered.
-   * Omit → only what the model reports, as `AgentTurn.model`, names a span.
+   * The model the agent asks for: every `chat` span's `gen_ai.request.model`,
+   * and its name, `chat <model>`. Omit → the span is named `chat`. The model
+   * that answered, when the turn reports it as `AgentTurn.model`, goes on
+   * `gen_ai.response.model` either way.
    */
   readonly model?: string;
   /**
