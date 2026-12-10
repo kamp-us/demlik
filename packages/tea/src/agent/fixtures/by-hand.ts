@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { applyCell, matchesIdentity } from "../../index";
+import { retryTimerId } from "../../internal/call-slice";
 import { COMPACTION_PURPOSE } from "../compaction";
 import { createAgent } from "../create-agent";
 import {
@@ -153,10 +154,13 @@ export const compactErr = (
 });
 
 /** The retry timer's Msg for `key`, due at `atMs`. */
-export const retryTimer = (key: string, atMs: number) => ({
+export const retryTimer = (
+  key: string,
+  wait: { retryAtMs: number; waitSequence?: number },
+) => ({
   _tag: "deadline_exceeded" as const,
-  id: `resilient:retry:${key}`,
-  atMs,
+  id: retryTimerId(key, wait.waitSequence),
+  atMs: wait.retryAtMs,
 });
 
 export const retry = {

@@ -113,7 +113,7 @@ describe("an answer from an earlier turn is dropped, not applied to the turn in 
       run.send(brainErr(cmd, `rate limited ${attempt}`, 10 * attempt));
       const waiting = run.state.resilience.calls.act;
       if (waiting?.phase !== "waiting_retry") throw new Error("no retry armed");
-      cmd = brainCmdOf(run.send(retryTimer("act", waiting.retryAtMs)).cmds);
+      cmd = brainCmdOf(run.send(retryTimer("act", waiting)).cmds);
       // Each earlier attempt's failure arrives again while this one is out.
       const before = run.state;
       for (const old of failed) {
@@ -210,9 +210,7 @@ describe("a retry timer is for the wait that armed it", () => {
     run.send(brainErr(first, "down", 10));
     const wait1 = run.state.resilience.calls.act;
     if (wait1?.phase !== "waiting_retry") throw new Error("no first wait");
-    const second = brainCmdOf(
-      run.send(retryTimer("act", wait1.retryAtMs)).cmds,
-    );
+    const second = brainCmdOf(run.send(retryTimer("act", wait1)).cmds);
     run.send(brainErr(second, "down again", 20_000));
     const wait2 = run.state.resilience.calls.act;
     if (wait2?.phase !== "waiting_retry") throw new Error("no second wait");
@@ -224,7 +222,7 @@ describe("a retry timer is for the wait that armed it", () => {
     expect(wait2.retryAtMs).toBeGreaterThan(wait1.retryAtMs);
     const before = run.state;
 
-    const dup = run.send(retryTimer("act", wait1.retryAtMs));
+    const dup = run.send(retryTimer("act", wait1));
 
     expect(dup.cmds).toEqual([]);
     expect(dup.events).toEqual([]);
@@ -235,9 +233,9 @@ describe("a retry timer is for the wait that armed it", () => {
 
   it("the second wait's own timer still calls the model, on the attempt it was armed for", () => {
     const { run, wait1, wait2 } = secondWait();
-    run.send(retryTimer("act", wait1.retryAtMs));
+    run.send(retryTimer("act", wait1));
 
-    const fired = run.send(retryTimer("act", wait2.retryAtMs));
+    const fired = run.send(retryTimer("act", wait2));
 
     expect(brainCmdOf(fired.cmds).id).toMatch(/:act:2$/);
     expect(run.state.resilience.calls.act?.phase).toBe("running");
@@ -252,7 +250,7 @@ describe("a restarted run starts its retry count from nothing", () => {
       run.send(brainErr(cmd, `down ${i}`, 10 + i));
       const waiting = run.state.resilience.calls.act;
       if (waiting?.phase !== "waiting_retry") break;
-      cmd = brainCmdOf(run.send(retryTimer("act", waiting.retryAtMs)).cmds);
+      cmd = brainCmdOf(run.send(retryTimer("act", waiting)).cmds);
     }
     expect(status(run.state).kind).toBe("failed");
 

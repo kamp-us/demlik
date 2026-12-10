@@ -848,9 +848,10 @@ export function createAgent<T extends AnyToolDef, D = never>(
       tools: emptyLedger(),
       // A restart also clears both call slices — a fresh run never inherits the
       // previous run's retry count, so a run that spent its retries does not
-      // leave the next one none (#85).
-      resilience: initCalls(),
-      compaction: initCalls(),
+      // leave the next one none (#85). Keep the timer sequences so a fire from
+      // the prior run cannot consume a new wait.
+      resilience: initCalls(s.resilience.waitSequence),
+      compaction: initCalls(s.compaction.waitSequence),
       input: config.input ?? null,
       ...(config.domain === undefined ? {} : { domain: config.domain.init() }),
     };
@@ -1392,15 +1393,13 @@ export function createAgent<T extends AnyToolDef, D = never>(
    *
    *   - a `monitored:safety:*` id → the no-progress watchdog → fail the run via
    *     the run's `onDeadline`.
-   *   - a `resilient:retry:$compact` id → a COMPACTION retry timer → re-run the
+   *   - a retry ID ending in `:$compact` → a COMPACTION retry timer → re-run the
    *     compaction call as the dedicated `compact_run` (#85).
-   *   - any other `resilient:*` id → a brain-call retry timer → re-run the brain
+   *   - any other retry ID → a brain-call retry timer → re-run the brain
    *     call.
    *
-   * A retry timer is taken only for the wait that armed it: the call must be
-   * waiting, and the fire's `atMs` must be that wait's `retryAtMs`. A second copy
-   * of an earlier wait's timer no-ops, so it cannot call the model before the
-   * backoff has run out. The routing is by id prefix/suffix. PURE.
+   * The call must be waiting and both the timer ID and due time must match
+   * its current wait. PURE.
    */
   function onTimer(
     s: State,
@@ -1414,7 +1413,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       return [{ ...s, run: runSlice }, []];
     }
     // The compaction slice's timer is keyed on the reserved `$compact` purpose
-    // (`resilient:retry:$compact`), distinct from every brain purpose, so the
+    // (the final part of the ID), distinct from every brain purpose, so the
     // suffix routes the fire to the right slice.
     if (msg.id.endsWith(`:${COMPACTION_PURPOSE}`)) {
       const [compaction, due] = onRetryTimer(s.compaction, msg);
@@ -1566,7 +1565,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
    * The merged deadline list — the brain-call retry timers, the COMPACTION
    * retry timers (the dedicated `$compact` slice, #85), and the no-progress
    * safety deadline (`./run`). All are `deadline.Sub`s told apart by id (the
-   * compaction timers are keyed `resilient:retry:$compact`, distinct from every
+   * compaction timer IDs end in `:$compact`, distinct from every
    * brain timer), armed by ONE `deadline` Sub (`deadlinesSub`) and its
    * `subscribeDeadline` runner. PURE.
    */

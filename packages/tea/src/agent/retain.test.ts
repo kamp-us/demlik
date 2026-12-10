@@ -185,7 +185,7 @@ describe("retain.turnProvider", () => {
     expect(s.domain.seen).toEqual([]);
     [s] = agent.onTimer(s, {
       _tag: "deadline_exceeded",
-      id: "resilient:retry:act",
+      id: "resilient:retry-wait:1:act",
       atMs: 2,
     });
     const original = turnWith(BIG, call("a"));
