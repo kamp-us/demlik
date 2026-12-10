@@ -87,7 +87,7 @@ run, never both. Each block below is a piece of that Durable Object.
 
 ### Wake: reissue the outstanding operation once
 
-`host.runtime()` builds the machine from the stored Model, waits for it to boot,
+With a snapshot store, `host.runtime()` builds the machine from the stored Model, waits for it to boot,
 and dispatches `agent_boot` once if the run was `running` or `suspended`. That
 covers a run lost while its model call or its compaction was in flight, and one
 lost while its tools were. The one outstanding operation is issued again, and the
@@ -96,6 +96,9 @@ tool results already folded are not read again. `host.runtime()` resolves once
 on a tool your driver has not answered does not hold it up. A run that is `idle`,
 `done`, `failed` or `cancelled` is left alone. Do not dispatch `agent_boot`
 yourself beside it, or the run boots twice.
+
+With `eventSourcedStore`, the engine reissues owed deliveries from the log.
+The host leaves that recovery to the engine.
 
 ```ts
 const host = createAgentHost({
