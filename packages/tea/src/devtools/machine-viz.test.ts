@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Cmd, defineMachine, type Sub } from "../index";
+import {
+  Cmd,
+  defineMachine,
+  detectUpdateForm,
+  formOf,
+  type Machine,
+  type Sub,
+  type Transitions,
+} from "../index";
 import { toMermaid } from "./machine-viz";
 
 // ---------------------------------------------------------------------------
@@ -192,5 +200,77 @@ describe("toMermaid — options", () => {
     const a = toMermaid(trafficLight, { title: "x", direction: "LR" });
     const b = toMermaid(trafficLight, { title: "x", direction: "LR" });
     expect(a).toBe(b);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #275: the form comes from the tag `defineMachine` stamped, not from the shape.
+// A Transitions table whose first inner record is a callable carrying the msg
+// cells as own keys is read as a Reducer by the structural heuristic (the first
+// value is a function). `toMermaid` once re-derived the form that way and drew
+// such a machine as a Reducer; it must read the tag, as `run` and `replay` do.
+// ---------------------------------------------------------------------------
+describe("toMermaid — a machine whose __form tag contradicts its shape (#275)", () => {
+  type LState = { readonly _tag: "red" } | { readonly _tag: "green" };
+  type LMsg = { readonly _tag: "go" } | { readonly _tag: "stop" };
+  type LCmd = Cmd<never>;
+
+  const disambiguated = (): Machine<LState, LMsg, LCmd, never, undefined> => {
+    const red = Object.assign(
+      () => {
+        throw new Error("the callable carrier is never invoked as a cell");
+      },
+      {
+        go: (_s: LState, _m: LMsg) =>
+          [{ _tag: "green" }, []] as readonly [LState, readonly LCmd[]],
+        stop: (s: LState, _m: LMsg) =>
+          [s, []] as readonly [LState, readonly LCmd[]],
+      },
+    );
+    const update = {
+      red,
+      green: {
+        go: (s: LState, _m: LMsg) =>
+          [s, []] as readonly [LState, readonly LCmd[]],
+        stop: (_s: LState, _m: LMsg) =>
+          [{ _tag: "red" }, []] as readonly [LState, readonly LCmd[]],
+      },
+    } as unknown as Transitions<LState, LMsg, LCmd>;
+    const def: Machine<LState, LMsg, LCmd, never, undefined> = {
+      init: () => [{ _tag: "red" }, []],
+      update,
+    };
+    // Stamped by hand: `defineMachine` falls back to the structural heuristic
+    // this machine defeats, and keeps a tag that is already there.
+    Object.defineProperty(def, "__form", {
+      value: "transitions",
+      enumerable: false,
+    });
+    return defineMachine(def);
+  };
+
+  it("is the shape the tag exists for: the tag says transitions, the shape says reducer", () => {
+    const m = disambiguated();
+    expect(formOf(m)).toBe("transitions");
+    expect(detectUpdateForm(m.update as object)).toBe("reducer");
+  });
+
+  it("draws it as a Transitions machine, with both phases as nodes", () => {
+    const out = toMermaid(disambiguated());
+    expect(out).toContain("Transitions-form machine.");
+    expect(out).not.toContain("Reducer-form machine");
+    expect(out).toContain("  red");
+    expect(out).toContain("  green");
+  });
+
+  it("resolves its edges from the samples, as the tagged form says", () => {
+    const out = toMermaid(disambiguated(), {
+      samples: {
+        states: { red: { _tag: "red" }, green: { _tag: "green" } },
+        msgs: { go: { _tag: "go" }, stop: { _tag: "stop" } },
+      },
+    });
+    expect(out).toContain("red --> green : go");
+    expect(out).toContain("green --> red : stop");
   });
 });
