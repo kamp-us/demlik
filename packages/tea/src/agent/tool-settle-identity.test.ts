@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { IdentityDropNotice } from "../index";
 import { run as runMachine } from "../promise";
 import { createAgent } from "./create-agent";
@@ -299,6 +299,67 @@ describe("every tool Cmd the agent issues names its turn", () => {
     expect(dropped.filter((e) => e instanceof IdentityDropNotice)).toEqual([]);
     expect(turns).toEqual([]);
   });
+});
+
+it.each([
+  2, 5,
+])("the last of %i runs settles before any replaced run's slow tool returns", async (runCount) => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const finished: string[] = [];
+  const settled: string[] = [];
+  const turns = Array.from({ length: runCount }, (_, i) => askAgain(i, 3));
+  const agent = createAgent<Tools>({
+    model: async () => turns.shift() ?? answer("done"),
+    tools: {
+      ...tools,
+      interpret: {
+        ...tools.interpret,
+        search: async (cmd, ctx, dispatch) => {
+          if (cmd.callId === "call_0" && cmd.args.q !== `${runCount - 1}:0`)
+            await slow;
+          const outcome = await tools.interpret.search(cmd, ctx, dispatch);
+          finished.push(cmd.args.q);
+          return outcome;
+        },
+      },
+    },
+    toolConcurrency: 3,
+  });
+  const wired = agent.toMachine();
+  const rt = await runMachine(wired.machine, {
+    ctx: {},
+    interpret: wired.interpret,
+    subscribe: wired.subscribe,
+  }).ready;
+  rt.observe((msg) => {
+    if (msg._tag === "search_ok") settled.push(msg.value);
+  });
+  try {
+    for (let i = 0; i < runCount; i++) {
+      await rt.dispatch(
+        { _tag: "agent_start", runId: `run-${i}`, at: i },
+        { settle: "once" },
+      );
+      await vi.waitFor(() => {
+        expect(finished).toContain(`${i}:1`);
+        expect(finished).toContain(`${i}:2`);
+      });
+    }
+    expect(finished.filter((q) => q.endsWith(":0"))).toEqual([
+      `${runCount - 1}:0`,
+    ]);
+    await vi.waitFor(() => expect(status(rt.getState()).kind).toBe("done"));
+    expect(settled).toEqual([0, 1, 2].map((i) => `found:${runCount - 1}:${i}`));
+  } finally {
+    release();
+    await rt.idle();
+    await rt.stop();
+  }
+  expect(finished).toHaveLength(3 * runCount);
+  expect(status(rt.getState()).kind).toBe("done");
 });
 
 describe("a five-turn run whose every turn reuses the same call ids", () => {

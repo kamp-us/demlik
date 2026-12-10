@@ -590,6 +590,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // by `trackInFlight`, read by `stop()` to make a mid-flight teardown LOUD
   // instead of silent (#365) and to name what it gave up on.
   const inFlight = new Set<{ readonly cmdType: string | undefined }>();
+  const detachedWork = new Set<Promise<void>>();
 
   interface Invocation {
     readonly id: DeliveryId;
@@ -755,14 +756,15 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   /**
-   * Wait for the tail, up to the limit, and settle the gate on what happened.
+   * Wait for the tail and detached work, up to the limit, then settle the gate.
    * On expiry report a `DrainTimeoutNotice` naming the handlers still awaiting
    * and counting the Msgs on the line, and leave the gate `"abandoned"`, which
    * is what drops their late work and those Msgs. The gate has refused new work
    * since `stop()` began, so the count cannot grow after this.
    */
   async function drainTail(): Promise<void> {
-    if ((await withinLimit(tail)) === "settled") {
+    const draining = tail.then(() => Promise.all(detachedWork));
+    if ((await withinLimit(draining)) === "settled") {
       gate = "closed";
       return;
     }
@@ -988,20 +990,16 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   /**
    * Enlist work a handler will NOT return — the `detachWork` key on ctx. A
    * handler that fans out inside its own Cmd (ADR 0018) returns before its
-   * effect finishes; handing the promise here puts it back on both accountings
-   * a returned promise had: `trackInFlight`, so `stop()` still reports it, and
-   * the serial `tail`, so `idle()` drains it. The tail extension is
-   * SYNCHRONOUS, so a `drainToQuiescence` that already read `tail` sees the
-   * reference change and loops again.
+   * effect finishes; track it for stop and quiescence while leaving the serial
+   * Msg queue free to accept new inputs and answers from other handlers.
    */
   function detachInFlight(work: Promise<unknown>): void {
-    const tracked = trackInFlight(work);
-    tracked.catch(reportUndelivered);
-    tail = tail
-      .then(async () => {
-        await tracked;
-      })
-      .catch(() => {});
+    const tracked = trackInFlight(work)
+      .then(() => undefined, reportUndelivered)
+      .finally(() => {
+        detachedWork.delete(tracked);
+      });
+    detachedWork.add(tracked);
   }
 
   function returnedHandler(returned: unknown, own?: Invocation): unknown {
@@ -1594,9 +1592,9 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   /**
-   * Drain the serial tail to quiescence. Every follow-up reassigns `tail`
-   * SYNCHRONOUSLY before its parent step resolves, so awaiting the current
-   * `tail` and re-reading it catches every transitively enqueued follow-up.
+   * Drain the serial tail and detached work to quiescence. A follow-up
+   * replaces `tail` before the work that enqueued it resolves, so checking
+   * both accounts catches every transitively enqueued follow-up.
    * Bounded by `idleCap` — on cap REJECT with `QuiescenceTimeoutError`, keeping
    * a livelock distinguishable from quiescence (invariant 6).
    */
@@ -1604,7 +1602,8 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     for (let i = 0; i < idleCap; i++) {
       const observed = tail;
       await observed;
-      if (tail === observed) return;
+      if (tail === observed && detachedWork.size === 0) return;
+      await Promise.all(detachedWork);
     }
     throw new QuiescenceTimeoutError(idleCap);
   }

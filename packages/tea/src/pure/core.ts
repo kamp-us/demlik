@@ -734,9 +734,9 @@ export function followUps<M>(returned: unknown): readonly M[] {
 // loop can reach the next Cmd — ADR 0018's fan-out-inside-the-Cmd shape) leaves
 // the runtime with no promise to count. Handing that promise to `detachWorkOf`
 // puts it back on the two accountings a returned promise would have been on:
-// `inFlightCmds`, which `stop()` reports as discarded work, and the serial
-// dispatch tail, which `idle()` drains to quiescence. Without it a fanned run
-// reads as quiescent while its tools are still running.
+// `inFlightCmds`, which `stop()` reports as discarded work, and the work
+// `idle()` drains to quiescence. Detached work can run while the message queue
+// advances.
 
 /** Positive safe-integer delivery identity, increasing monotonically with optional gaps. */
 export type DeliveryId = number;

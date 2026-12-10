@@ -63,8 +63,10 @@ not interchangeable.
    concurrent interpret should find this rejection here first.
 
 3. **Wall-clock overlap for tools lives inside the tool-launch Cmd's handler** — fan-out within
-   one Cmd, one settle Msg per tool, folded in emission order at the edge. The kernel is not the
-   seam that grows; the agent's tool cell is.
+   one Cmd, one settle Msg per tool, folded in emission order within the tool batch. The release
+   chain uses the batch id (run and turn), so a replacement run can fold its own settlements
+   while an older run's tools are still in flight. The engine tracks detached work for
+   quiescence and shutdown separately from the message queue.
 
 4. **`toolConcurrency` is documented as what it is today: a dispatch knob.** It says how many of
    one turn's calls a transition *launches* — what the fan-out ledger, and a `store`'s record of
