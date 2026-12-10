@@ -482,7 +482,7 @@ function isModelSettle(msg: { readonly _tag: string }): msg is ModelSettle {
   );
 }
 
-/** The id of the call a model settle answers; none for a Msg logged before ids. */
+/** The id of the call a model settle answers; none when its Cmd names no call. */
 function settledCallId(msg: ModelSettle): string | undefined {
   return msg._tag === MsgType.ResilientOk || msg._tag === MsgType.ResilientErr
     ? msg.cmd.id
@@ -1397,8 +1397,10 @@ export function createAgent<T extends AnyToolDef, D = never>(
    *   - any other `resilient:*` id → a brain-call retry timer → re-run the brain
    *     call.
    *
-   * Each verb tolerates a stale fire for another's id (it no-ops on a
-   * non-matching id), so the routing is by id prefix/suffix. PURE.
+   * A retry timer is taken only for the wait that armed it: the call must be
+   * waiting, and the fire's `atMs` must be that wait's `retryAtMs`. A second copy
+   * of an earlier wait's timer no-ops, so it cannot call the model before the
+   * backoff has run out. The routing is by id prefix/suffix. PURE.
    */
   function onTimer(
     s: State,
@@ -1415,7 +1417,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // (`resilient:retry:$compact`), distinct from every brain purpose, so the
     // suffix routes the fire to the right slice.
     if (msg.id.endsWith(`:${COMPACTION_PURPOSE}`)) {
-      const [compaction, due] = onRetryTimer(s.compaction, msg.id);
+      const [compaction, due] = onRetryTimer(s.compaction, msg);
       return due === null
         ? [{ ...s, compaction }, []]
         : [
@@ -1426,7 +1428,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
             [compactRun(s, due.input)],
           ];
     }
-    const [resilience, due] = onRetryTimer(s.resilience, msg.id);
+    const [resilience, due] = onRetryTimer(s.resilience, msg);
     return [
       due === null
         ? { ...s, resilience }
@@ -1694,8 +1696,13 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
     const toolCell: ToolCell = (s, m) =>
       transition(s, m.at, (entered) => foldTool(entered, m));
-    const addressedId = (m: M): string | undefined =>
-      isModelSettle(m) ? settledCallId(m) : tools.outcomeOf(m)?.id;
+    // `null` is "addressed to no one": it equals no id, so the engine drops it.
+    // `undefined` is "not an answer", and goes through.
+    const addressedId = (m: M): string | null | undefined => {
+      if (isModelSettle(m)) return settledCallId(m);
+      const settled = tools.outcomeOf(m);
+      return settled === null ? undefined : (settled.id ?? null);
+    };
     const toolCells: Record<string, ToolCell> = {};
     for (const def of tools.defs) {
       toolCells[def.okType] = toolCell;
@@ -1745,9 +1752,12 @@ export function createAgent<T extends AnyToolDef, D = never>(
       // (`callIdFor`), a tool answer to its turn's batch (`toolBatchIdOf`). The
       // engine drops one that is not what this Model awaits before `update`
       // runs, so a late or repeated answer from an earlier run, turn or attempt
-      // never reaches a verb, even when a model reuses a call id. A Msg that
-      // names none, such as one logged before calls had ids, is not addressed
-      // and goes through.
+      // never reaches a verb, even when a model reuses a call id. A tool answer
+      // whose Cmd names no turn is addressed to no turn, and is dropped as one
+      // for another run is: the agent issues every tool Cmd with its turn, so
+      // such an answer was built by hand or comes from another producer. A Msg
+      // that answers no call (a start, a boot, a timer), or a model answer that
+      // names none, is not addressed and goes through to the verb's own guard.
       identity: { ofState: awaitedId, ofMsg: addressedId },
       subs: [deadlinesSub(subs)],
       // The brain run Cmd is `Cmd.define`d: listing it is what makes the

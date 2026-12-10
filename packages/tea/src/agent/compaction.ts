@@ -94,7 +94,7 @@ export type AgentCompactRunCmd = Cmd<typeof MsgType.CompactRun> & {
   /**
    * Which summarize call this is: the run, the turn it is for and the attempt.
    * The settle Msgs echo it, so a late summary is told from the one in flight.
-   * Absent only in a run logged before calls had ids.
+   * Absent only on a Cmd built by hand.
    */
   readonly id?: string;
   readonly input: LlmCall<CompactionPurpose>;

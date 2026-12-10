@@ -156,8 +156,8 @@ export function toolBatchIdOf(runId: string, turn: number): string {
  * on the slice, and a log holds it once (#354).
  *
  * `id` is the call's {@link callIdOf}. The agent always sets it; the type leaves
- * it optional because a run logged before calls had ids carries none, and such
- * a Msg answers whatever call is in flight.
+ * it optional because a Msg can be built by hand, and a model settle that names
+ * no call answers whatever call is in flight.
  */
 function runCmdDef<P extends string, R>() {
   return Cmd.define(MsgType.ResilientRun, {

@@ -54,10 +54,13 @@ const navigateWith = (onRun: (id: string) => void = () => {}) =>
 const navigate = navigateWith();
 const tools = toolRouter([navigate]);
 
-// The Msg the router's own edge mints when `navigate` settles `ok` / `err`.
-const settledOk = (callId: string, value: string, at: number) => ({
+// The Msg the router's own edge mints when `navigate` settles `ok` / `err`, for a
+// call the agent issued in run `r`'s `turn`th turn: its Cmd names that turn.
+const settledOk = (callId: string, value: string, at: number, turn = 0) => ({
   _tag: "navigate_ok" as const,
-  cmd: tools.toolOf(tool(callId)) as ReturnType<typeof navigate>,
+  cmd: tools.toolOf(tool(callId), toolBatchIdOf("r", turn)) as ReturnType<
+    typeof navigate
+  >,
   value,
   at,
 });

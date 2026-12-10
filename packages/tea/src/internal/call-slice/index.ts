@@ -178,22 +178,31 @@ export function retryTimerId(
 }
 
 /**
- * A retry timer fired. When it is the timer of a call that is `waiting_retry`,
- * the call goes back to `running` and its `key` and `input` come back to be
- * re-issued; any other fire (a stale one, or another slice's) changes nothing
- * and returns `null`. PURE.
+ * A retry timer fired. When it is the timer of the wait a call is in now, the
+ * call goes back to `running` and its `key` and `input` come back to be
+ * re-issued; any other fire changes nothing and returns `null`. PURE.
+ *
+ * The timer of a wait is named by its `id`, which says which call, and its
+ * `atMs`, which says which wait of that call: it is the `retryAtMs` the wait was
+ * armed for. A second copy of an earlier wait's timer, or one a host delivers
+ * late, names the same call but another wait, and re-issuing on it would call
+ * the model before the backoff has run out and spend an attempt. A fire that
+ * names a call that is not waiting, or another slice's `name`, changes nothing
+ * either.
  */
 export function onRetryTimer<I, R>(
   s: CallSlice<I, R>,
-  id: string,
+  fired: { readonly id: string; readonly atMs: number },
   name: string = DEFAULT_CALL_NAME,
 ): readonly [
   CallSlice<I, R>,
   { readonly key: string; readonly input: I } | null,
 ] {
   for (const [key, call] of Object.entries(s.calls)) {
-    if (id !== retryTimerId(key, name)) continue;
-    if (call.phase !== "waiting_retry") return [s, null];
+    if (fired.id !== retryTimerId(key, name)) continue;
+    if (call.phase !== "waiting_retry" || call.retryAtMs !== fired.atMs) {
+      return [s, null];
+    }
     return [attempt(s, key, call.input), { key, input: call.input }];
   }
   return [s, null];

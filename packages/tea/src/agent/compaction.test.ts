@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { run } from "../promise";
 import { bindMachine } from "../testing";
-import { callIdOf } from "./call";
+import { callIdOf, toolBatchIdOf } from "./call";
 import { type CompactionPolicy, createAgent } from "./create-agent";
 import {
   type AgentCompactErrMsg,
@@ -54,10 +54,13 @@ const navigate = declareTool(
 );
 const tools = toolRouter([navigate]);
 
-// The Msg the router's own edge mints when `navigate` settles `ok`.
-const settledOk = (callId: string, value: string, at: number) => ({
+// The Msg the router's own edge mints when `navigate` settles `ok`, for a call
+// the agent issued in run `r`'s `turn`th turn: its Cmd names that turn.
+const settledOk = (callId: string, value: string, at: number, turn = 0) => ({
   _tag: "navigate_ok" as const,
-  cmd: tools.toolOf(tool(callId)) as ReturnType<typeof navigate>,
+  cmd: tools.toolOf(tool(callId), toolBatchIdOf("r", turn)) as ReturnType<
+    typeof navigate
+  >,
   value,
   at,
 });
@@ -546,7 +549,7 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
     brainOk("act", turnWith(tool("c1"))),
     settledOk("c1", "r1", 10),
     brainOk("act", turnWith(tool("c2"))),
-    settledOk("c2", "r2", 20),
+    settledOk("c2", "r2", 20, 1),
     // The 2nd drain fired compaction; resolve it.
     compactOk("SUM"),
   ];

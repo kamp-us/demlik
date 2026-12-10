@@ -45,7 +45,7 @@ export type S = AgentState<string>;
 export type SearchCmd = ReturnType<typeof search>;
 export type Msg =
   | AgentMachineMsg
-  | ReturnType<typeof settledTool>
+  | ReturnType<typeof toolOk>
   | ReturnType<typeof toolErr>;
 
 export const call = (callId: string): ToolCall => ({
@@ -64,7 +64,12 @@ export const answer = (content: string): AgentTurn => ({
   toolCalls: [],
 });
 
-export const settledTool = (callId: string, at: number) => ({
+/**
+ * A tool answer whose Cmd names no turn: what a Msg written by hand looks like,
+ * and what a log from before calls carried an identity holds. The agent never
+ * issues such a Cmd, so a run takes no answer that carries one.
+ */
+export const unaddressedTool = (callId: string, at: number) => ({
   _tag: "search_ok" as const,
   cmd: tools.toolOf(call(callId)) as ReturnType<typeof search>,
   value: `found:${callId}`,
@@ -174,6 +179,8 @@ export function drive(config: Config = {}) {
   let state: S = agent.init();
   let at = 0;
   const seen: AgentEvent<string>[] = [];
+  /** Every tool Cmd the run has issued, oldest first. */
+  const issuedTools: SearchCmd[] = [];
   return {
     agent,
     machine,
@@ -197,7 +204,17 @@ export function drive(config: Config = {}) {
       state = next;
       const projected = applied ? events(msg as never, state) : [];
       seen.push(...projected);
+      issuedTools.push(...toolCmdsOf(cmds));
       return { cmds: cmds as readonly unknown[], events: projected };
+    },
+    /**
+     * The answer to the tool `callId` the run last asked for, from the Cmd it
+     * issued, so it names the turn that asked. Throws when no such tool was asked.
+     */
+    settledTool(callId: string, at: number) {
+      const cmd = issuedTools.filter((c) => c.callId === callId).at(-1);
+      if (cmd === undefined) throw new Error(`${callId} was never asked for`);
+      return toolOk(cmd, `found:${callId}`, at);
     },
     seen,
   };
@@ -254,8 +271,8 @@ export function advance(run: Driven, turns: number) {
     const cmd = issued.at(-1);
     if (cmd === undefined) throw new Error("no brain call in flight");
     run.send(brainOk(cmd, ask(turn), run.tick()));
-    run.send(settledTool(`t${turn}a`, run.tick()));
-    note(run.send(settledTool(`t${turn}b`, run.tick())).cmds);
+    run.send(run.settledTool(`t${turn}a`, run.tick()));
+    note(run.send(run.settledTool(`t${turn}b`, run.tick())).cmds);
   }
   return { issued, last };
 }

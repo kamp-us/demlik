@@ -212,7 +212,7 @@ describe("createJevAsk — the call slice and its verbs", () => {
     ]);
     // Nothing in flight, no backoff counted, and no instant seen yet: the
     // whole slice, with no breaker, bucket or cache beside it.
-    expect(ask.init()).toEqual({ calls: {}, retry: {}, clockMs: 0 });
+    expect(ask.init()).toEqual({ asks: {}, calls: {}, retry: {}, clockMs: 0 });
   });
 
   it("attempt emits the declared resilient_run Cmd carrying the plain request", () => {
@@ -221,6 +221,7 @@ describe("createJevAsk — the call slice and its verbs", () => {
       {
         _tag: jevAskCmdDef<Questions>().cmdType,
         key: "k",
+        id: "1.0:k",
         input: { state: "a receipt", model: "jev-latest", questions },
       },
     ]);
@@ -238,9 +239,10 @@ describe("createJevAsk — the call slice and its verbs", () => {
       usage: { input_tokens: 1, output_tokens: 1 },
       source: "port",
     };
-    const cmd = ask.run({ key: "k", input: request });
     let s = ask.init();
-    [s] = ask.attempt(s, "k", "x", 0);
+    const [asked, [cmd]] = ask.attempt(s, "k", "x", 0);
+    if (cmd === undefined) throw new Error("expected one ask Cmd");
+    s = asked;
     [s] = ask.succeed(s, ask.run.ok(cmd, result, 0));
     expect(s.calls.k).toEqual({ phase: "succeeded", result });
     expect(ask.deadlines(s)).toEqual([]);
@@ -273,11 +275,13 @@ describe("createJevAsk — the call slice and its verbs", () => {
 
   it("fail stores the typed JevAskErr, never the port_rejected carrier", () => {
     let t = ask.init();
-    [t] = ask.attempt(t, "k", "x", 0);
+    const [asked, [cmd]] = ask.attempt(t, "k", "x", 0);
+    if (cmd === undefined) throw new Error("expected one ask Cmd");
+    t = asked;
     [t] = ask.fail(
       t,
       ask.run.err(
-        ask.run({ key: "k", input: request }),
+        cmd,
         { _tag: "port_rejected", jev: { _tag: "http_terminal", status: 401 } },
         0,
       ),
@@ -289,12 +293,13 @@ describe("createJevAsk — the call slice and its verbs", () => {
   });
 });
 
-describe("createJevAsk — a slice saved before the breaker, bucket and cache were cut", () => {
-  it("loads, re-issues a waiting call at its saved time, and sheds the retired fields on its next step", () => {
+describe("createJevAsk — a slice holding fields the knob no longer keeps", () => {
+  it("loads, re-issues a waiting call at its saved time, and sheds the extra fields on its next step", () => {
     const ask = createJevAsk<Questions>({ questions, retry });
     const saved = {
       circuit: { phase: "closed", failures: 0 },
       bucket: { tokens: 1, capacity: 1, refillPerSec: 1, updatedAtMs: 0 },
+      asks: { k: 1 },
       retry: { k: { attempt: 1, lastError: "x", firstFailureAtMs: 0 } },
       cache: { entries: {} },
       calls: {
@@ -318,9 +323,16 @@ describe("createJevAsk — a slice saved before the breaker, bucket and cache we
       id: "resilient:retry:k",
       atMs: 200,
     });
-    expect(cmds).toEqual([{ _tag: "resilient_run", key: "k", input: request }]);
+    expect(cmds).toEqual([
+      { _tag: "resilient_run", key: "k", id: "1.1:k", input: request },
+    ]);
     expect(running.calls.k).toEqual({ phase: "running", input: request });
-    expect(Object.keys(running).sort()).toEqual(["calls", "clockMs", "retry"]);
+    expect(Object.keys(running).sort()).toEqual([
+      "asks",
+      "calls",
+      "clockMs",
+      "retry",
+    ]);
   });
 });
 
@@ -509,7 +521,8 @@ describe("createJevAsk — a named knob", () => {
     const [running, cmds] = ask.attempt(ask.init(), "k", "x", 0);
     expect(cmds.map((cmd) => cmd._tag)).toEqual(["judge_run"]);
 
-    const cmd = ask.run({ key: "k", input: request });
+    const cmd = cmds[0];
+    if (cmd === undefined) throw new Error("expected one ask Cmd");
     const result: JevOk<Questions> = {
       answers,
       model: "jev-1",
@@ -597,7 +610,11 @@ describe("createJevAsk — a named knob", () => {
       }
       const call = state.judge.calls.k;
       if (call?.phase !== "waiting_retry") break;
-      msg = { _tag: "judge_deadline", id: "judge:retry:k", atMs: 0 };
+      msg = {
+        _tag: "judge_deadline",
+        id: "judge:retry:k",
+        atMs: call.retryAtMs,
+      };
     }
 
     expect(calls).toEqual([429, 429, 429]);
@@ -720,8 +737,7 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
       source: "fallback",
     });
 
-    const cmd = ask.run({ key: emitted.key, input: emitted.input });
-    const [s2] = ask.succeed(s1, ask.run.ok(cmd, outcome.value, 0));
+    const [s2] = ask.succeed(s1, ask.run.ok(emitted, outcome.value, 0));
     expect(s2.calls.k?.phase).toBe("succeeded");
   });
 
@@ -742,8 +758,185 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
       error: { _tag: "port_rejected", jev: refusal },
     });
     if (outcome._tag !== "Err") return;
-    const cmd = ask.run({ key: emitted.key, input: emitted.input });
-    const [s2] = ask.fail(s1, ask.run.err(cmd, outcome.error, 0));
+    const [s2] = ask.fail(s1, ask.run.err(emitted, outcome.error, 0));
     expect(s2.calls.k).toEqual({ phase: "failed", error: refusal });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A settle answers the one call it was issued for.
+//
+// A host can be handed the same settle twice (a handler that ran twice, a
+// redelivered Msg), or one that belongs to an earlier ask of a key that was
+// asked again. Each is a Msg the slice has already moved past, and it must
+// change nothing: the knob reads the Cmd the Msg carries and answers only the
+// call that Cmd started.
+// ---------------------------------------------------------------------------
+
+describe("createJevAsk — a settle answers the one call it was issued for", () => {
+  const ask = createJevAsk<Questions>({ questions, retry });
+  const answered: JevOk<Questions> = {
+    answers: okBody.answers as unknown as JevAnswers<Questions>,
+    model: "jev-1",
+    usage: { input_tokens: 1, output_tokens: 1 },
+    source: "port",
+  };
+  const transient = {
+    _tag: "port_rejected",
+    jev: { _tag: "http_retry", status: 429 },
+  } as const;
+
+  /** The Cmd `attempt` emitted, which the settle Msg carries back. */
+  function issued(cmds: readonly JevAskCmd<Questions>[]): JevAskCmd<Questions> {
+    const [cmd] = cmds;
+    if (cmd === undefined) throw new Error("no ask Cmd was issued");
+    return cmd;
+  }
+
+  const timerOf = (key: string, atMs: number): JevTimerMsg => ({
+    _tag: "deadline_exceeded",
+    id: `resilient:retry:${key}`,
+    atMs,
+  });
+
+  /** The retry timer a call waits on, at the instant it is due. */
+  function dueOf(s: JevSlice<Questions>, key: string): JevTimerMsg {
+    const call = s.calls[key];
+    if (call?.phase !== "waiting_retry")
+      throw new Error(`${key} is not waiting`);
+    return timerOf(key, call.retryAtMs);
+  }
+
+  it("a second copy of a transient failure does not end a call that is backing off", () => {
+    let [s, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);
+    const failure = ask.run.err(issued(cmds), transient, 10);
+    [s] = ask.fail(s, failure);
+    expect(s.calls.k?.phase).toBe("waiting_retry");
+    const waiting = s;
+
+    const [after, again] = ask.fail(s, failure);
+
+    expect(after).toEqual(waiting);
+    expect(again).toEqual([]);
+  });
+
+  it("a late ok of an earlier ask does not settle a key that was asked again", () => {
+    let [s, first] = ask.attempt(ask.init(), "k", "memo one", 0);
+    const [second, secondCmds] = ask.attempt(s, "k", "memo two", 5);
+    s = second;
+
+    [s] = ask.succeed(s, ask.run.ok(issued(first), answered, 6));
+    expect(s.calls.k?.phase).toBe("running");
+
+    [s] = ask.succeed(s, ask.run.ok(issued(secondCmds), answered, 7));
+    expect(s.calls.k).toEqual({ phase: "succeeded", result: answered });
+  });
+
+  it("a late failure of an attempt the call has moved past does not spend the next one", () => {
+    let [s, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);
+    const firstTry = ask.run.err(issued(cmds), transient, 10);
+    [s] = ask.fail(s, firstTry);
+    [s, cmds] = ask.onTimer(s, dueOf(s, "k"));
+    const secondTry = issued(cmds);
+    expect(s.calls.k?.phase).toBe("running");
+    const before = s;
+
+    const [after, emitted] = ask.fail(s, firstTry);
+
+    expect(after).toEqual(before);
+    expect(emitted).toEqual([]);
+
+    // The attempt that is out still settles the call.
+    [s] = ask.succeed(s, ask.run.ok(secondTry, answered, 300));
+    expect(s.calls.k).toEqual({ phase: "succeeded", result: answered });
+  });
+
+  it("a settle whose Cmd names no call is dropped, as one for a key never asked is", () => {
+    const [s] = ask.attempt(ask.init(), "k", "a receipt", 0);
+    const unnamed = ask.run({ key: "k", input: request });
+    const stranger = ask.run({ key: "elsewhere", input: request });
+
+    expect(ask.succeed(s, ask.run.ok(unnamed, answered, 1))).toEqual([s, []]);
+    expect(ask.fail(s, ask.run.err(unnamed, transient, 1))).toEqual([s, []]);
+    expect(ask.succeed(s, ask.run.ok(stranger, answered, 1))).toEqual([s, []]);
+    expect(ask.fail(s, ask.run.err(stranger, transient, 1))).toEqual([s, []]);
+  });
+
+  it("a second copy of the first wait's timer does not re-issue the call early", () => {
+    let [s, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);
+    [s] = ask.fail(s, ask.run.err(issued(cmds), transient, 10));
+    const firstWait = dueOf(s, "k");
+    [s, cmds] = ask.onTimer(s, firstWait);
+    [s] = ask.fail(s, ask.run.err(issued(cmds), transient, 20_000));
+    const secondWait = dueOf(s, "k");
+    expect(secondWait.atMs).toBeGreaterThan(firstWait.atMs);
+    const before = s;
+
+    const [after, emitted] = ask.onTimer(s, firstWait);
+
+    expect(emitted).toEqual([]);
+    expect(after).toEqual(before);
+
+    const [, reissued] = ask.onTimer(s, secondWait);
+    expect(reissued).toHaveLength(1);
+  });
+
+  it("a run of many keys, every settle delivered twice, still answers each key once with its own answer", () => {
+    const keys = Array.from({ length: 12 }, (_, i) => `key-${i}`);
+    const answerFor = (key: string): JevOk<Questions> => ({
+      ...answered,
+      model: `answer-of-${key}`,
+    });
+    let s = ask.init();
+    let clock = 0;
+    const at = () => ++clock;
+    const out = new Map<string, JevAskCmd<Questions>>();
+    for (const key of keys) {
+      const [next, cmds] = ask.attempt(s, key, `memo of ${key}`, at());
+      s = next;
+      out.set(key, issued(cmds));
+    }
+    // Every other key is asked a second time while its first ask is out, and
+    // answered by that first ask's copy too.
+    const earlier = new Map(out);
+    for (const key of keys.filter((_, i) => i % 2 === 0)) {
+      const [next, cmds] = ask.attempt(s, key, `second memo of ${key}`, at());
+      s = next;
+      out.set(key, issued(cmds));
+    }
+    for (const [key, cmd] of earlier) {
+      if (out.get(key) === cmd) continue;
+      [s] = ask.succeed(s, ask.run.ok(cmd, answerFor("stale"), at()));
+      expect(s.calls[key]?.phase).toBe("running");
+    }
+    // Every key's first live attempt fails once, twice over, then is answered
+    // twice over.
+    for (const key of keys) {
+      const cmd = out.get(key);
+      if (cmd === undefined) throw new Error(`no cmd for ${key}`);
+      const failure = ask.run.err(cmd, transient, at());
+      [s] = ask.fail(s, failure);
+      [s] = ask.fail(s, failure);
+      expect(s.calls[key]?.phase).toBe("waiting_retry");
+    }
+    for (const key of keys) {
+      const due = dueOf(s, key);
+      const [reissued, cmds] = ask.onTimer(s, due);
+      s = reissued;
+      const retried = issued(cmds);
+      // The timer fires again, as a redelivered alarm does.
+      [s] = ask.onTimer(s, due);
+      const ok = ask.run.ok(retried, answerFor(key), at());
+      [s] = ask.succeed(s, ok);
+      [s] = ask.succeed(s, ok);
+    }
+
+    for (const key of keys) {
+      expect(s.calls[key]).toEqual({
+        phase: "succeeded",
+        result: answerFor(key),
+      });
+    }
+    expect(s.retry).toEqual({});
   });
 });

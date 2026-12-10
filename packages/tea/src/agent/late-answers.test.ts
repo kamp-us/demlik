@@ -14,7 +14,6 @@ import {
   drive,
   retry,
   retryTimer,
-  settledTool,
   settledView,
   start,
   type Tools,
@@ -57,8 +56,8 @@ describe("an answer from an earlier turn is dropped, not applied to the turn in 
         break;
       }
       run.send(brainOk(cmd, ask(turn), run.tick()));
-      run.send(settledTool(`t${turn}a`, run.tick()));
-      cmd = brainCmdOf(run.send(settledTool(`t${turn}b`, run.tick())).cmds);
+      run.send(run.settledTool(`t${turn}a`, run.tick()));
+      cmd = brainCmdOf(run.send(run.settledTool(`t${turn}b`, run.tick())).cmds);
     }
 
     const final = status(run.state);
@@ -143,8 +142,8 @@ describe("a summary from an earlier compaction is dropped, not folded into the c
     const summaries: ReturnType<typeof compactCmdOf>[] = [];
     for (let turn = 0; summaries.length < 3; turn++) {
       run.send(brainOk(cmd, ask(turn), run.tick()));
-      run.send(settledTool(`t${turn}a`, run.tick()));
-      const next = run.send(settledTool(`t${turn}b`, run.tick())).cmds;
+      run.send(run.settledTool(`t${turn}a`, run.tick()));
+      const next = run.send(run.settledTool(`t${turn}b`, run.tick())).cmds;
       if (!next.some((c) => (c as { _tag?: string })._tag === "compact_run")) {
         cmd = brainCmdOf(next);
         continue;
@@ -184,6 +183,48 @@ describe("a summary from an earlier compaction is dropped, not folded into the c
     expect(settledView(run.state)).toEqual(settledView(before));
     expect(run.state.resilience.calls.act?.phase).toBe("running");
     expect(brain.id).not.toBe(asking.id);
+  });
+});
+
+describe("a retry timer is for the wait that armed it", () => {
+  /** Two waits in: the first one's timer has fired and the second one is armed. */
+  function secondWait() {
+    const run = drive({ retry: { ...retry, maxAttempts: 6 } });
+    const first = brainCmdOf(start(run, "run-1", 0).cmds);
+    run.send(brainErr(first, "down", 10));
+    const wait1 = run.state.resilience.calls.act;
+    if (wait1?.phase !== "waiting_retry") throw new Error("no first wait");
+    const second = brainCmdOf(
+      run.send(retryTimer("act", wait1.retryAtMs)).cmds,
+    );
+    run.send(brainErr(second, "down again", 20_000));
+    const wait2 = run.state.resilience.calls.act;
+    if (wait2?.phase !== "waiting_retry") throw new Error("no second wait");
+    return { run, wait1, wait2 };
+  }
+
+  it("a second copy of the first wait's timer does not call the model early", () => {
+    const { run, wait1, wait2 } = secondWait();
+    expect(wait2.retryAtMs).toBeGreaterThan(wait1.retryAtMs);
+    const before = run.state;
+
+    const dup = run.send(retryTimer("act", wait1.retryAtMs));
+
+    expect(dup.cmds).toEqual([]);
+    expect(dup.events).toEqual([]);
+    expect(settledView(run.state)).toEqual(settledView(before));
+    expect(run.state.resilience.calls.act).toEqual(wait2);
+    expect(run.state.resilience.retry.act?.attempt).toBe(2);
+  });
+
+  it("the second wait's own timer still calls the model, on the attempt it was armed for", () => {
+    const { run, wait1, wait2 } = secondWait();
+    run.send(retryTimer("act", wait1.retryAtMs));
+
+    const fired = run.send(retryTimer("act", wait2.retryAtMs));
+
+    expect(brainCmdOf(fired.cmds).id).toMatch(/:act:2$/);
+    expect(run.state.resilience.calls.act?.phase).toBe("running");
   });
 });
 
