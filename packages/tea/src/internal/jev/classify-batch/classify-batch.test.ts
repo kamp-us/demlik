@@ -430,37 +430,43 @@ describe("eviction is a Msg", () => {
 
 // A property suite over random item lists: well inside the 5s default alone, and past it when the
 // whole workspace shares the CPU, so it takes its budget on its `describe` (#575).
-describe("property — every key in exactly one batch", { timeout: 60_000 }, () => {
-  it("holds over random item lists and maxItems in 1..50", () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.string({ minLength: 1, maxLength: 6 }), { maxLength: 80 }),
-        fc.integer({ min: 1, max: 50 }),
-        (merchants, maxItems) => {
-          const items: readonly Txn[] = merchants.map((m, i) => ({
-            merchant: m,
-            cents: i,
-          }));
-          const k = make({ maxItems, concurrency: items.length + 1 });
-          const [afterAdds, addCmds] = addAll(k, k.init(), items, 0);
-          // A window is open when the last batch is short of `maxItems`.
-          const timer = windowTimerOf(k, afterAdds);
-          const windowCmds =
-            timer === null ? [] : k.onWindow(afterAdds, timer)[1];
-          const cmds = [...addCmds, ...windowCmds];
+describe(
+  "property — every key in exactly one batch",
+  { timeout: 60_000 },
+  () => {
+    it("holds over random item lists and maxItems in 1..50", () => {
+      fc.assert(
+        fc.property(
+          fc.array(fc.string({ minLength: 1, maxLength: 6 }), {
+            maxLength: 80,
+          }),
+          fc.integer({ min: 1, max: 50 }),
+          (merchants, maxItems) => {
+            const items: readonly Txn[] = merchants.map((m, i) => ({
+              merchant: m,
+              cents: i,
+            }));
+            const k = make({ maxItems, concurrency: items.length + 1 });
+            const [afterAdds, addCmds] = addAll(k, k.init(), items, 0);
+            // A window is open when the last batch is short of `maxItems`.
+            const timer = windowTimerOf(k, afterAdds);
+            const windowCmds =
+              timer === null ? [] : k.onWindow(afterAdds, timer)[1];
+            const cmds = [...addCmds, ...windowCmds];
 
-          const unique = new Set(merchants);
-          expect(cmds).toHaveLength(Math.ceil(unique.size / maxItems));
+            const unique = new Set(merchants);
+            expect(cmds).toHaveLength(Math.ceil(unique.size / maxItems));
 
-          const seen: string[] = [];
-          for (const cmd of cmds) seen.push(...Object.keys(questionsOf(cmd)));
-          expect(seen).toHaveLength(unique.size);
-          expect(new Set(seen)).toEqual(unique);
-        },
-      ),
-    );
-  });
-});
+            const seen: string[] = [];
+            for (const cmd of cmds) seen.push(...Object.keys(questionsOf(cmd)));
+            expect(seen).toHaveLength(unique.size);
+            expect(new Set(seen)).toEqual(unique);
+          },
+        ),
+      );
+    });
+  },
+);
 
 describe("the effect boundary is `../ask`'s", () => {
   it("parses a batch response into the per-key answers", async () => {
