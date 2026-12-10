@@ -35,13 +35,12 @@ import {
   type CellTable,
   type Cmd,
   checkedStep,
-  desiredSub,
+  desiredSubs,
   detectUpdateForm,
   foldUpdates,
   lookupCell,
   NoCellError,
   Outcome,
-  subEntriesOf,
 } from "./pure/core";
 
 // The nominal brand minted ONLY through the validated construction path
@@ -263,26 +262,22 @@ export type OnError = (error: unknown, context: RuntimeErrorContext) => void;
 //                 Effect engine its Scope closes (ADR 0033).
 //   - `escalate`— surface + propagate: the dispatch promise rejects so the
 //                 failure bubbles to a parent supervisor. The runtime stays live.
-//   - `restart` — re-init from a host-provided last-known-good state and keep
-//                 folding. The core owns no snapshot logic — the host supplies
-//                 `rehydrate()`, the core installs its result and continues.
+//
+// There is no strategy that replaces the State: in Elm `update` does not throw,
+// and a State no message produced is one a log cannot replay (ADR 0049).
 //
 // A Msg the current State has no cell for is NOT a reducer throw — no cell
 // ran — so its `NoCellError` bypasses every strategy: that dispatch rejects,
 // nothing is reported under `"reduce"`, and the run stays live (#310).
 
-/** The three declared reducer-throw supervision strategies. */
-export type SupervisionStrategy = "stop" | "escalate" | "restart";
+/** The two declared reducer-throw supervision strategies. */
+export type SupervisionStrategy = "stop" | "escalate";
 
 /**
  * Declared supervision policy for a reducer (`update`) throw, at
- * `run(machine, { supervision })`. The bare-string shorthands (`"stop"` /
- * `"escalate"`) are accepted for the two strategies that need no host data;
- * `restart` MUST be the object form because it carries the `rehydrate` callback,
- * which MUST return a valid `S` synchronously (the reducer is synchronous, so
- * recovery is too — no suspension across the single-writer slot).
+ * `run(machine, { supervision })`, as a bare string or the object form.
  */
-export type Supervision<S, M extends { _tag: string }> =
+export type Supervision =
   | "stop"
   | "escalate"
   | {
@@ -296,18 +291,7 @@ export type Supervision<S, M extends { _tag: string }> =
        */
       readonly strategy: "stop";
     }
-  | { readonly strategy: "escalate" }
-  | {
-      readonly strategy: "restart";
-      /**
-       * Host-provided rehydration to last-known-good state. Invoked when the
-       * reducer throws; its return value becomes the new state and the transition
-       * continues from there. Receives the pre-throw `state`, the `msg` that
-       * triggered the throw, and the thrown `error` so the host can route by
-       * cause.
-       */
-      readonly rehydrate: (state: S, msg: M, error: unknown) => S;
-    };
+  | { readonly strategy: "escalate" };
 
 /**
  * What `done()` rejects with once a Sub's failure the Sub did not map to a Msg
@@ -520,9 +504,8 @@ export class DisposeTimeoutNotice extends RuntimeDiscardNotice {
  *
  * tea starts no store call after `stop()` has returned. A store call already
  * under way when `stop()` gave up is not cancelled and can finish afterwards.
- * A fenced store refuses that late save, and so does `doEventSourcedStore`
- * once a newer run has loaded its log; a custom plain store that waits before
- * it writes takes it over what a newer run saved.
+ * A fenced store refuses that late save; a custom plain store that waits
+ * before it writes takes it over what a newer run saved.
  *
  * `cmdTypes` names the Cmd of each handler call still awaiting, one entry per
  * call. `pendingCmds` counts those plus any detached work, the same count
@@ -656,42 +639,12 @@ export function definePort<T>(name: string): Port<T> {
  * A store that keeps only the State can ignore it. The boot save and the final
  * flush at `stop()` carry no Msg, and a transition that folds to `null` is not
  * saved at all.
- *
- * The third argument, {@link SaveBoundary}, says which boundary the save is:
- * the State `init` produced and the Cmds it starts, an applied Msg's
- * transition and its Cmds, or the flush at `stop()`. A recording store keeps
- * the evidence it carries; others ignore it.
  */
 export interface Store<S> {
   load(): Promise<unknown>;
-  save(state: S, msg?: unknown, boundary?: SaveBoundary): Promise<void>;
+  save(state: S, msg?: unknown): Promise<void>;
   migrate(raw: unknown): Migrated<S>;
 }
-
-/**
- * Which boundary a {@link Store.save} records. `init` is the State `init`
- * produced at boot, with the Cmds the engine starts for it (`[]` when it
- * starts none). `step` is an applied Msg's transition, with the Cmds it
- * starts. `stop` is the final flush.
- *
- * An `init` boundary may carry `skipped`: how many transitions the run applied
- * before this State, when the State is a moved anchor rather than the State a
- * boot produced. `writeTrace` passes a windowed trace's `Trace.skipped` here.
- * The engine never sets it. A store that numbers its frames stores a moved
- * anchor at sequence `skipped + 1` of an empty log, so each later step keeps
- * the number the live run gave it, and refuses a `skipped` that is negative,
- * not an integer, or given to a log that already has frames. Absent and `0`
- * both mean the State is the run's own boot. A store that does not number its
- * frames ignores it.
- */
-export type SaveBoundary =
-  | {
-      readonly _tag: "init";
-      readonly cmds: readonly unknown[];
-      readonly skipped?: number;
-    }
-  | { readonly _tag: "step"; readonly cmds: readonly unknown[] }
-  | { readonly _tag: "stop" };
 
 /**
  * What `Store.migrate` answers: the parsed `S`, `null` when nothing was saved,
@@ -837,12 +790,14 @@ export type LogRecord<S, M, C> =
       readonly state: S;
       readonly owed: readonly EffectOwed<C>[];
       readonly timers: readonly LoggedTimer<M>[];
+      /** What this run is, from {@link EventSourcedOptions.provenance}. Absent when none was given. */
+      readonly provenance?: unknown;
     }
   | LogMessage<M>
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
-      readonly state: S;
+      /* No State: a wake runs the step's message through `update` again (ADR 0049). */
       readonly owed: readonly EffectOwed<C>[];
       readonly timers: readonly LoggedTimer<M>[];
     }
@@ -863,6 +818,11 @@ export interface LogRead<S, M, C> {
   readonly version: number;
   readonly records: readonly PersistedLogRecord<LogRecord<S, M, C>>[];
   readonly snapshot: { readonly through: number; readonly state: S } | null;
+  /** Decoded checkpoints, ordered by the admission position they cover. */
+  readonly checkpoints?: readonly {
+    readonly through: number;
+    readonly state: S;
+  }[];
   readonly timers: readonly LoggedTimer<M>[];
 }
 /** The canonical admission and whether it was newly appended. */
@@ -883,6 +843,7 @@ export type LogStep<S, M, C> =
   | {
       readonly _tag: "applied";
       readonly sourceId: string;
+      /** The State after the step. The store writes it only when the step carries a checkpoint. */
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
@@ -891,8 +852,13 @@ export type LogStep<S, M, C> =
 /** The decoded State and deliveries returned by a committed transition. */
 export interface LogCommit<S, C> {
   readonly version: number;
-  /** The current decoded State, unchanged by a receipt. */
-  readonly state: S;
+  /**
+   * The decoded State, present only where this commit stored one: a birth, or an
+   * applied step that carried a checkpoint. A wake starts from it, so the run
+   * continues from it too. Absent otherwise: the store keeps messages, not the
+   * State after each (ADR 0049).
+   */
+  readonly state?: S;
   readonly owed: readonly OwedEffect<C>[];
 }
 /** The result of acknowledging an owed delivery. */
@@ -912,7 +878,11 @@ export interface LoggedStore<S, M, C> extends Store<S> {
   commitStep(step: LogStep<S, M, C>): Promise<LogCommit<S, C>>;
   confirmEffect(id: DeliveryId): Promise<LogConfirmation>;
   /**
-   * Request a checkpoint with the next applied commit; resolves true when newly requested.
+   * Request a checkpoint with the next applied commit. Resolves true when the log
+   * has a birth, a step has been applied since its newest checkpoint, and no
+   * earlier call has requested one that is still waiting; false otherwise, so a
+   * call that asks for a checkpoint with nothing new to keep answers false and
+   * requests nothing.
    * Writes nothing by itself. A crash before that commit loses the request.
    * Automatic checkpoints already bound recovery by `snapshotEvery` applied messages.
    */
@@ -930,6 +900,13 @@ export interface EventSourcedOptions<S, M, C> {
   readonly message: Schema<M>;
   readonly command: Schema<C>;
   readonly key?: string;
+  /**
+   * What this run is, such as which run, which code revision and which inputs
+   * started it, as plain JSON. Written once, into the birth record, in the same
+   * write as the first State, and read back on that record from `readLog`. A
+   * store opened on a log that already has a birth writes nothing.
+   */
+  readonly provenance?: unknown;
   /**
    * Checkpoint every N applied messages (default 100). Bounds the applied tail held
    * during a run and replayed on wake, and the minimum retained caller-id repeat window.
@@ -1728,16 +1705,13 @@ export function replay<
   const cmds: C[] = [...initCmds, ...foldedCmds];
 
   // The desired set at the final state, through the one derivation the
-  // engines reconcile with (`desiredSub`) — never a runner.
-  const byId = new Map<string, U | BuiltinSub<M>>();
-  for (const entry of subEntriesOf<S>(machine)) {
-    const sub = desiredSub(entry, state);
-    if (sub !== null && !byId.has(sub.id)) {
-      byId.set(sub.id, sub as U | BuiltinSub<M>);
-    }
-  }
+  // engines reconcile with — never a runner.
+  const subs = [...desiredSubs<S>(machine, state).values()] as (
+    | U
+    | BuiltinSub<M>
+  )[];
 
-  return { state, cmds, subs: [...byId.values()] };
+  return { state, cmds, subs };
 }
 
 // === wrapDetached: the typed Cmd→Msg edge for a detached interpret handler ===

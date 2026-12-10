@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { options } from "./durable-host.fixture";
+import { viewOf } from "./durable-log/format";
 import {
   appendFrame,
   copyStorage,
@@ -52,7 +53,10 @@ test("a cut keeps the bytes written before it and stops the activation", async (
   await expect(store.commitStep(birth)).rejects.toBeInstanceOf(Dropped);
   expect(storageClosed(storage)).toBe(true);
   const reopened = durableStore(copyStorage(storage), options);
-  expect(await reopened.load()).toEqual(birth.state);
+  expect(await viewOf(reopened).recover()).toMatchObject({
+    birth: true,
+    state: birth.state,
+  });
   await expect(store.readLog()).rejects.toBeInstanceOf(Dropped);
   await expect(store.commitStep(birth)).rejects.toBeInstanceOf(Dropped);
   expect(cut).toHaveBeenCalledTimes(1);
@@ -65,7 +69,7 @@ test("the mutation spies see the store's real writes", async () => {
   expect(set).toHaveBeenCalledTimes(1);
   expect(remove).not.toHaveBeenCalled();
   expect(clear).not.toHaveBeenCalled();
-  expect(await durableStore(copyStorage(storage), options).load()).toEqual(
-    birth.state,
-  );
+  expect(
+    await viewOf(durableStore(copyStorage(storage), options)).recover(),
+  ).toMatchObject({ birth: true, state: birth.state });
 });

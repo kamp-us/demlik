@@ -16,6 +16,7 @@ export * from "./compose";
 export * from "./internal/persistence/durable-log/durable-effects";
 export {
   logLedger,
+  logState,
   logUpdates,
 } from "./internal/persistence/durable-log/format";
 export * from "./internal/persistence/durable-log/idempotent-effect";

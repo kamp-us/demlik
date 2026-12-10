@@ -29,9 +29,10 @@ import {
   foldLedger,
   pendingEffectsLedger,
   survivingEffects,
-} from "./durable-effects";
+} from "../internal/persistence/durable-log/durable-effects";
 import {
   acceptDurableCommandSocket,
+  broadcast,
   broadcastHibernatable,
   type DurableCommandCarrier,
   deferredGateway,
@@ -88,7 +89,7 @@ function harness(restore?: CarrierEvent[]): Harness {
     start(callId) {
       // Long deadline so the deadline timer never fires during a test tick.
       const p = carrier.await(callId, () => sent.push(callId), 1_000_000);
-      // The interpret cell maps a rejection to `agent_tool_err`; the test only
+      // The interpret cell maps a rejection to a failure; the test only
       // asserts on the durable ledger, so swallow it here to avoid an unhandled
       // rejection on a `fail`-settled round-trip.
       p.catch(() => {});
@@ -329,5 +330,69 @@ describe("acceptDurableCommandSocket — hibernation-aware accept", () => {
     };
     broadcastHibernatable(ctx, { kind: "x" });
     expect(live).toEqual([{ kind: "x" }]);
+  });
+});
+
+describe("a broadcast reaches only the sockets that are open", () => {
+  // `WebSocket.readyState`: 0 connecting, 1 open, 2 closing, 3 closed. A socket
+  // that is not open still takes a `send` without throwing in some runtimes, and
+  // the frame is then lost or queued behind a close, so it is skipped, not tried.
+  const CONNECTING = 0;
+  const OPEN = 1;
+  const CLOSING = 2;
+  const CLOSED = 3;
+
+  /** A socket in `readyState` that records every frame `send` is given. */
+  const socket = (readyState: number | undefined) => {
+    const frames: unknown[] = [];
+    const ws = {
+      ...(readyState === undefined ? {} : { readyState }),
+      send: (json: string) => frames.push(JSON.parse(json)),
+    } as unknown as WebSocket;
+    return { ws, frames };
+  };
+
+  it("sends to the open socket and to none that is connecting, closing or closed", () => {
+    const sockets = {
+      connecting: socket(CONNECTING),
+      open: socket(OPEN),
+      closing: socket(CLOSING),
+      closed: socket(CLOSED),
+    };
+    const clients = new Set(Object.values(sockets).map((s) => s.ws));
+
+    broadcast(clients, { kind: "cmd", callId: "c1" });
+
+    expect(sockets.open.frames).toEqual([{ kind: "cmd", callId: "c1" }]);
+    expect(sockets.connecting.frames).toEqual([]);
+    expect(sockets.closing.frames).toEqual([]);
+    expect(sockets.closed.frames).toEqual([]);
+  });
+
+  it("applies the same rule to the hibernatable sockets, and still reaches every open one", () => {
+    // Twelve sockets cycling through the four states: the three open ones each
+    // get the frame once, and the nine that are not get nothing.
+    const sockets = Array.from({ length: 12 }, (_, i) => socket(i % 4));
+    const ctx: HibernatableCtx = {
+      acceptWebSocket: () => {},
+      getWebSockets: () => sockets.map((s) => s.ws),
+    };
+
+    broadcastHibernatable(ctx, { kind: "x" });
+    broadcastHibernatable(ctx, { kind: "y" });
+
+    sockets.forEach((s, i) => {
+      expect(s.frames).toEqual(
+        i % 4 === OPEN ? [{ kind: "x" }, { kind: "y" }] : [],
+      );
+    });
+  });
+
+  it("sends to a socket that reports no readyState, as a fake or an older runtime has it", () => {
+    const bare = socket(undefined);
+
+    broadcast(new Set([bare.ws]), { kind: "x" });
+
+    expect(bare.frames).toEqual([{ kind: "x" }]);
   });
 });

@@ -24,7 +24,13 @@ import {
   type SubscribeServices,
   settleCellExit,
 } from "../../effect/run";
-import type { Cmd, Machine, Sub } from "../../pure/core";
+import {
+  type Cmd,
+  desiredSubs,
+  type Machine,
+  type Sub,
+  type SubEntry,
+} from "../../pure/core";
 import {
   annotateTrace,
   DEFAULT_MAX_ROUNDS,
@@ -34,7 +40,6 @@ import {
   type DriveResult,
   DriveRoundsExceededError,
   type DriveSubs,
-  desiredSubs,
   driveContractOf,
   driveLoop,
   driveTraceOf,
@@ -73,7 +78,7 @@ type ForkEffect = (
  * Yields the settled state together with the whole history, `{ state, trace }`.
  *
  * The rounds, the trace, `maxRounds` and `clock` are the Promise `drive`'s
- * (`@demlik/tea/testing/promise`). What is the Effect engine's:
+ * (`@demlik/tea/testing`). What is the Effect engine's:
  *
  *   - a cell returns an Effect. A `Cmd.define`d Cmd's success mints `_ok` and
  *     its declared failure `_err`; a hand-written Cmd's success is its
@@ -166,7 +171,6 @@ export function drive<
         machine,
         initial,
         msg,
-        options.ctx as Ctx,
         options.maxRounds ?? DEFAULT_MAX_ROUNDS,
         {
           contract: driveContractOf(machine, options.clock ?? Date.now),
@@ -225,7 +229,7 @@ interface StartedSub {
  * rounds.
  */
 function effectSubs<S, M>(
-  machine: { readonly subs?: ReadonlyArray<unknown> },
+  machine: { readonly subs?: ReadonlyArray<SubEntry<S>> },
   subscribe: Readonly<Record<string, AnyRunner | undefined>>,
   fork: ForkEffect,
   signal: AbortSignal,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { defineMachine } from "../../../index";
 import { deepFreeze } from "../../../pure/core";
 import type { LogMessage } from "../../../runtime-types";
 import {
@@ -9,6 +10,7 @@ import {
   storedLog,
   withoutView,
 } from "../durable-store.fixture";
+import { stateOf, wokenState } from "../state-of.fixture";
 import { decodeFrame, encodeFrame } from "./codec";
 import legacy from "./fixtures/protocol-2.json";
 import {
@@ -32,6 +34,12 @@ const options = {
   command: z.object({ _tag: z.literal("work"), n: z.number() }),
 };
 type Msg = z.infer<typeof options.message>;
+/** What the steps below commit by hand: each `go` sets `n`. */
+const machine = defineMachine({
+  types: { model: {} as { n: number }, msg: {} as Msg },
+  init: () => [{ n: 0 }, []],
+  update: { go: (_s, m) => [{ n: m.n }, []] },
+});
 const delivery = { id: 1, effect: { _tag: "work" as const, n: 3 } };
 const answer: LogMessage<Msg> = {
   _tag: "message",
@@ -105,9 +113,11 @@ describe("answer log rules and protocol", () => {
     const folded = viewOf(withoutView(store));
     const recovered = await own.recover();
     expect(recovered).toEqual(await folded.recover());
+    // No checkpoint yet: the birth's State, and m1 to replay (ADR 0049).
     expect(recovered).toMatchObject({
       birth: true,
-      state: { n: 1 },
+      state: { n: 0 },
+      replay: [{ id: "m1" }],
       owed: [{ id: 3, effect: { _tag: "work", n: 3 } }],
     });
     expect(recovered.birth && recovered.pending.map(({ id }) => id)).toEqual([
@@ -145,7 +155,7 @@ describe("answer log rules and protocol", () => {
     expect(result.appended).toBe(false);
     expect(result.entry.record).toEqual(ordinary);
     expect(result.version).toBe(live.inspect().projection.version);
-    expect(live.inspect().projection.state).toEqual({ n: 5 });
+    expect(stateOf(machine, live.inspect().projection)).toEqual({ n: 5 });
     expect(live.inspect().projection.owed).toEqual([]);
     expect(live.inspect().projection).toEqual(
       durableLog(storageOf(storedLog(disk)), options).inspect().projection,
@@ -228,10 +238,11 @@ describe("answer log rules and protocol", () => {
     expect(p.owed).toEqual([]);
   });
 
-  it("reads actual protocol-2 frames encoded at d87f2d8f unchanged", async () => {
+  it("reads actual protocol-2 frames encoded at d87f2d8f, leaves them unchanged, and replays the State an old step carries", async () => {
     const disk = storageOf(legacy);
     const live = durableLog(disk, options);
-    expect(await live.store.load()).toEqual({ n: 3 });
+    // The old step's State is not read; its message rebuilds it (ADR 0049).
+    expect(await wokenState(machine, live.store)).toEqual({ n: 3 });
     expect(logLedger(await live.store.readLog()).surviving()).toEqual([
       delivery,
     ]);
@@ -240,6 +251,11 @@ describe("answer log rules and protocol", () => {
       const frame = decodeFrame(bytes, options);
       expect(frame._tag).toBe("ok");
       if (frame._tag !== "ok") throw new Error("legacy frame refused");
+      const { state: _old, ...stored } = JSON.parse(bytes).record;
+      if (stored._tag === "applied") {
+        expect(frame.value.row.record).toEqual(stored);
+        continue;
+      }
       expect(frame.value.row.record).toEqual(JSON.parse(bytes).record);
       expect(
         encodeFrame(
@@ -297,7 +313,9 @@ describe("answer log rules and protocol", () => {
       before.inspect().projection.owed,
     );
     expect(await pendingOf(after.store)).toEqual([record]);
-    expect(await after.store.load()).toEqual(await before.store.load());
+    expect(await wokenState(machine, after.store)).toEqual(
+      await wokenState(machine, before.store),
+    );
   });
 
   it.each([

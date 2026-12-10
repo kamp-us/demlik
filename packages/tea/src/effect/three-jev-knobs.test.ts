@@ -21,11 +21,10 @@ import {
   createJevAsk,
   type JevHttpReply,
   type JevOk,
-  type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
   jevQuestions,
 } from "../jev";
-import type { resilientCall } from "../resilience";
 import { run } from "./index";
 
 const judgeQuestions = jevQuestions({
@@ -58,37 +57,32 @@ const retry = {
   factor: 2,
   capMs: 10_000,
   maxAttempts: 3,
-  jitter: "full" as const,
+  jitter: "none" as const,
 };
-// rng pinned to 0 collapses the backoff delay to 0, so `retryAtMs` is exact.
-const rngZero = () => 0;
 
-const judge = createJevAsk(
-  { questions: judgeQuestions, name: "judge", retry },
-  rngZero,
-);
-const sort = createJevAsk(
-  { questions: sortQuestions, name: "sort", retry },
-  rngZero,
-);
-const size = createJevAsk(
-  { questions: sizeQuestions, name: "size", retry },
-  rngZero,
-);
+const judge = createJevAsk({
+  seed: "test-host",
+  questions: judgeQuestions,
+  name: "judge",
+  retry,
+});
+const sort = createJevAsk({
+  seed: "test-host",
+  questions: sortQuestions,
+  name: "sort",
+  retry,
+});
+const size = createJevAsk({
+  seed: "test-host",
+  questions: sizeQuestions,
+  name: "size",
+  retry,
+});
 
 interface State {
-  readonly judge: resilientCall.State<
-    JevRequest<JudgeQuestions>,
-    JevOk<JudgeQuestions>
-  >;
-  readonly sort: resilientCall.State<
-    JevRequest<SortQuestions>,
-    JevOk<SortQuestions>
-  >;
-  readonly size: resilientCall.State<
-    JevRequest<SizeQuestions>,
-    JevOk<SizeQuestions>
-  >;
+  readonly judge: JevSlice<JudgeQuestions>;
+  readonly sort: JevSlice<SortQuestions>;
+  readonly size: JevSlice<SizeQuestions>;
 }
 
 type Msg =
@@ -232,23 +226,19 @@ describe("three named Jev knobs in one machine, on the Effect engine", () => {
         yield* runtime.dispatch({ _tag: "ask_all", content: "an issue" });
         const waiting = runtime.getState();
 
-        // Fired in a different order than asked. Every id ends in the same
-        // key, so only the name routes a timer to its knob.
-        yield* runtime.dispatch({
-          _tag: "size_deadline",
-          id: "size:retry:k",
-          atMs: 0,
-        });
-        yield* runtime.dispatch({
-          _tag: "judge_deadline",
-          id: "judge:retry:k",
-          atMs: 0,
-        });
-        yield* runtime.dispatch({
-          _tag: "sort_deadline",
-          id: "sort:retry:k",
-          atMs: 0,
-        });
+        // Fired in a different order than asked, each the timer its own call
+        // listed: a timer is taken only for the wait it was armed for. Every id
+        // ends in the same key, so only the name routes a timer to its knob.
+        const timerOf = <T extends { readonly msg: Msg }>(
+          timer: T | null,
+        ): Msg => {
+          if (timer === null)
+            throw new Error("expected a waiting call's timer");
+          return timer.msg;
+        };
+        yield* runtime.dispatch(timerOf(size.timer(waiting.size)));
+        yield* runtime.dispatch(timerOf(judge.timer(waiting.judge)));
+        yield* runtime.dispatch(timerOf(sort.timer(waiting.sort)));
         return { waiting, state: runtime.getState() };
       }).pipe(Effect.scoped),
     );

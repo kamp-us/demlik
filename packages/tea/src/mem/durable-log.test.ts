@@ -13,6 +13,7 @@ import {
   type State,
   type Upload,
 } from "../internal/persistence/durable-host.fixture";
+import { viewOf } from "../internal/persistence/durable-log/format";
 import {
   copyStorage,
   createStorage,
@@ -23,6 +24,7 @@ import {
   storedLog,
   storedLogs,
 } from "../internal/persistence/durable-store.fixture";
+import { wokenState } from "../internal/persistence/state-of.fixture";
 import { run } from "../promise";
 
 const input = (id: string) =>
@@ -40,7 +42,7 @@ const birth = {
   timers: [],
 } satisfies LogStep<State, Msg, Upload>;
 
-test("one atomic Map write stores State, all deliveries and the source receipt; retries return original deliveries", async () => {
+test("one atomic Map write stores all deliveries and the source receipt, and not the State; retries return original deliveries", async () => {
   const disk = createStorage();
   const store = durableStore(disk, options);
   await store.commitStep(birth);
@@ -70,14 +72,13 @@ test("one atomic Map write stores State, all deliveries and the source receipt; 
   expect(committed.owed).toEqual(
     cmds.map((effect, index) => ({ id: index + 1, effect })),
   );
-  expect(await store.load()).toEqual(step.state);
   const after = await store.readLog();
   expect(after.records.at(-1)?.record).toMatchObject({
     _tag: "applied",
     sourceId: step.sourceId,
-    state: step.state,
     owed: [{ id: 1 }, { id: 2 }],
   });
+  expect(after.records.at(-1)?.record).not.toHaveProperty("state");
   expect(await store.commitStep({ ...step, cmds: [] })).toEqual(committed);
   expect(writes).toBe(1);
   await store.confirmEffect(2);
@@ -146,7 +147,12 @@ test("manual and automatic checkpoints share an applied-message baseline and ret
   const log = await store.readLog();
   expect(log.snapshot?.through).toBeGreaterThan(baseline?.through ?? 0);
   expect(await store.checkpoint()).toBe(false);
-  expect(logUpdates(log).map((row) => [row.seq, row.event.file])).toEqual([
+  expect(
+    logUpdates(machine(), log).map((row) => [
+      row.seq,
+      row.event._tag === "picked" && row.event.file,
+    ]),
+  ).toEqual([
     [1, "one"],
     [2, "two"],
     [3, "three"],
@@ -154,13 +160,13 @@ test("manual and automatic checkpoints share an applied-message baseline and ret
     [5, "five"],
   ]);
   expect(
-    logUpdates(log, { fromSeq: 2, toSeq: 3 }).map((row) => row.seq),
+    logUpdates(machine(), log, { fromSeq: 2, toSeq: 3 }).map((row) => row.seq),
   ).toEqual([2, 3]);
-  expect(logUpdates(log, { fromSeq: 3, toSeq: 2 })).toEqual([]);
-  expect(logUpdates(log, { fromSeq: 9 })).toEqual([]);
+  expect(logUpdates(machine(), log, { fromSeq: 3, toSeq: 2 })).toEqual([]);
+  expect(logUpdates(machine(), log, { fromSeq: 9 })).toEqual([]);
   expect((await store.appendMessage(input("five"))).appended).toBe(false);
   const before = copyStorage(disk);
-  logUpdates(await store.readLog());
+  logUpdates(machine(), await store.readLog());
   expect(disk).toEqual(before);
 });
 
@@ -182,12 +188,13 @@ test("two keyed drivers share a Map while isolating history, dedup, revisions, c
   await left.checkpoint();
   expect(await right.readLog()).toEqual(rightBefore);
   expect((await right.appendMessage(input("same"))).appended).toBe(true);
-  expect(
-    await durableStore(copyStorage(storage), {
-      ...options,
-      key: "a/b",
-    }).load(),
-  ).toEqual({ files: ["left"], uploaded: [] });
+  const leftLog = await durableStore(copyStorage(storage), {
+    ...options,
+    key: "a/b",
+  }).readLog();
+  expect(logUpdates(machine(), leftLog).map(({ event }) => event)).toEqual([
+    input("same").msg,
+  ]);
   const logs = storedLogs(storage);
   expect(logs.size).toBe(2);
 });
@@ -229,7 +236,7 @@ test("invalid derived checkpoint State falls back to committed records; malforme
   const raw = JSON.parse(valid);
   raw.snapshot.state = { retired: true };
   seedFrame(disk, n, JSON.stringify(raw));
-  expect(await durableStore(disk, options).load()).toEqual({
+  expect(await wokenState(machine(), durableStore(disk, options))).toEqual({
     files: ["one"],
     uploaded: [],
   });
@@ -256,7 +263,7 @@ test.each([
   ["birth", "command"],
   ["step", "state"],
   ["step", "command"],
-] as const)("schema-normalized %s %s returns decoded State and Cmd", async (phase, changed) => {
+] as const)("schema-normalized %s %s returns the decoded Cmd, and the decoded State where it stores one", async (phase, changed) => {
   const disk = createStorage();
   const store = durableStore(disk, {
     state: z.object({ value: z.string().trim() }),
@@ -297,20 +304,25 @@ test.each([
           ...payload,
         });
   const committed = await result;
-  expect(committed.state).toEqual({ value: "hello" });
   expect(committed.owed).toEqual([
     { id: 1, effect: { _tag: "upload", value: "hello" } },
   ]);
-  expect(
-    await durableStore(copyStorage(disk), {
-      state: z.object({ value: z.string().trim() }),
-      message: z.object({ _tag: z.literal("go") }),
-      command: z.object({
-        _tag: z.literal("upload"),
-        value: z.string().trim(),
-      }),
-    }).load(),
-  ).toEqual(committed.state);
+  // A birth stores its State; a step stores none, so it answers with none (ADR 0049).
+  if (phase === "step") {
+    expect(committed.state).toBeUndefined();
+    return;
+  }
+  expect(committed.state).toEqual({ value: "hello" });
+  const woken = durableStore(copyStorage(disk), {
+    state: z.object({ value: z.string().trim() }),
+    message: z.object({ _tag: z.literal("go") }),
+    command: z.object({
+      _tag: z.literal("upload"),
+      value: z.string().trim(),
+    }),
+  });
+  const recovered = await viewOf(woken).recover();
+  expect(recovered).toMatchObject({ birth: true, state: committed.state });
 });
 
 test("valid delivered payload is identical live and after wake for the same delivery ID", async () => {

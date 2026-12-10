@@ -126,18 +126,6 @@
     "status": "old"
   },
   {
-    "actor": "Extension author",
-    "goal": "Run a machine in a Chrome extension's background and reach it from a popup, side panel or content script",
-    "owner": "extension",
-    "status": "old"
-  },
-  {
-    "actor": "Extension UI author",
-    "goal": "Read a background machine's State and dispatch to it from a React surface",
-    "owner": "useExtension",
-    "status": "old"
-  },
-  {
     "actor": "Node host author",
     "goal": "Persist a run to a file, run Node Subs and write to a Node socket",
     "owner": "node",
@@ -247,128 +235,8 @@
   },
   {
     "actor": "Handler author",
-    "goal": "Harden one call with a deadline, retries, a breaker and a rate limit together",
-    "owner": "resilientCall",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Stop calling a failing dependency until it recovers",
-    "owner": "circuitBreaker",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Hold calls to a rate with a token bucket or a sliding window",
-    "owner": "rateLimit",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Cache a result with a time to live and evict what expired",
-    "owner": "ttlCache",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Keep an access token fresh and share one refresh among callers",
-    "owner": "tokenRefresh",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Call an API with a token and refresh it once on a 401",
-    "owner": "authedCall",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
     "goal": "Fail a call that outlives its deadline",
     "owner": "deadline",
-    "status": "old"
-  },
-  {
-    "actor": "UI author",
-    "goal": "Coalesce a burst of calls into one",
-    "owner": "debounce",
-    "status": "old"
-  },
-  {
-    "actor": "UI author",
-    "goal": "Let at most one call through per interval",
-    "owner": "throttle",
-    "status": "old"
-  },
-  {
-    "actor": "UI author",
-    "goal": "Throttle a typing input and settle it on idle",
-    "owner": "throttledInput",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Collect items into windows and flush each window once",
-    "owner": "batchWindow",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run one activity over many items with bounded concurrency",
-    "owner": "fanOut",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run one job to a result under a monitor with timers and a queue",
-    "owner": "monitoredRun",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Poll a source until it is done or gives up",
-    "owner": "poller",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Scan pages and reconcile what a source holds against what we hold",
-    "owner": "reconciler",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run steps with compensation when one fails",
-    "owner": "saga",
-    "status": "old"
-  },
-  {
-    "actor": "Flow author",
-    "goal": "Run a durable multi-step workflow with activities and compensations",
-    "owner": "workflow",
-    "status": "old"
-  },
-  {
-    "actor": "Host author",
-    "goal": "Run a machine until a State is terminal, or fail with a timeout",
-    "owner": "runToTerminal",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Dedupe by key, cache the result and replay it to duplicates",
-    "owner": "idempotency",
-    "status": "old"
-  },
-  {
-    "actor": "Handler author",
-    "goal": "Walk a paginated API to its end, as an iterator or as a resumable walk inside a machine",
-    "owner": "paginate",
-    "status": "old"
-  },
-  {
-    "actor": "Host author",
-    "goal": "Run a work queue over a Store: enqueue, claim, finish and reset what a crash left running",
-    "owner": "workQueue",
     "status": "old"
   },
   {
@@ -387,24 +255,6 @@
     "actor": "Machine author",
     "goal": "Ask TypeSafe Jev typed questions and read typed answers, one at a time or in batches",
     "owner": "jev",
-    "status": "old"
-  },
-  {
-    "actor": "Migration author",
-    "goal": "Record a run and replay it as a golden to prove two implementations agree",
-    "owner": "parity",
-    "status": "old"
-  },
-  {
-    "actor": "Developer",
-    "goal": "Inspect a run's State and Msg log in the page, and diff two States",
-    "owner": "devtools",
-    "status": "old"
-  },
-  {
-    "actor": "Developer",
-    "goal": "Draw a machine as a Mermaid state diagram",
-    "owner": "toMermaid",
     "status": "old"
   }
 ]

@@ -48,7 +48,9 @@ export interface HistoryTracker<S, M extends { _tag: string }> {
  * the runtime via `observe(...)` and retains the last `size` `(msg, state)`
  * transitions in a FIFO ring buffer.
  *
- * @param runtime  Any `BootingRuntime<S, M>` (a full `Runtime` satisfies it).
+ * @param runtime  Any `BootingRuntime<S, M, E>` (a full `Runtime` satisfies
+ *                 it), with or without projected events: the tracker never
+ *                 calls `on`.
  *                 The tracker uses only `observe`, which is total before boot —
  *                 attach it to the synchronous `run()` handle to record the
  *                 boot transition.
@@ -56,10 +58,11 @@ export interface HistoryTracker<S, M extends { _tag: string }> {
  *                 no observer is attached to the runtime, `snapshot()` is
  *                 always `[]`, and `stop()` is a no-op.
  */
-export function historyTracker<S, M extends { _tag: string }>(
-  runtime: BootingRuntime<S, M>,
-  size: number,
-): HistoryTracker<S, M> {
+export function historyTracker<
+  S,
+  M extends { _tag: string },
+  E extends { _tag: string } = never,
+>(runtime: BootingRuntime<S, M, E>, size: number): HistoryTracker<S, M> {
   const buffer: { msg: M | null; state: S }[] = [];
   let stopped = false;
 

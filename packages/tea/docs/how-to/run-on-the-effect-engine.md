@@ -198,7 +198,9 @@ export const runProfileInTest = run(profile, {
 });
 ```
 
-The built-in `timer` is `Effect.sleep` for `deps.ms`, then `deps.msg`.
+The built-in `timer` sleeps for `deps.ms` by default, then emits `deps.msg`.
+The classifier’s window timer carries an absolute deadline, so the runner
+uses the Effect clock to wait only for the time remaining.
 
 ## 4. Turn a Sub's errors into Msgs
 
@@ -295,4 +297,4 @@ your Scope, does nothing more.
 `useMachine` from `@demlik/tea/react` runs this engine too. Hand it
 `runIn(runtime)` from `@demlik/tea/effect`, with your `ManagedRuntime`, as its `run`,
 and the `interpret` cells above go beside it unchanged. See
-[step 8 of Drive a machine from React](./drive-from-react.md#8-run-the-hook-on-the-effect-engine).
+[step 7 of Drive a machine from React](./drive-from-react.md#7-run-the-hook-on-the-effect-engine).

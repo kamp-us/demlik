@@ -11,7 +11,7 @@
 import { absurd } from "../index";
 import type { AgentStatus } from "./index";
 
-declare const st: AgentStatus<"plan">;
+declare const st: AgentStatus;
 
 // Every kind named → exhaustive; `absurd` receives `never`.
 switch (st.kind) {
@@ -44,7 +44,7 @@ switch (st.kind) {
 // `failed` has NOT covered every way a run can end, and this is the line that
 // says so. A FRESH binding, because the switches above have already narrowed
 // `st` by flow analysis and a residue test needs the whole union.
-declare const ended: AgentStatus<"plan">;
+declare const ended: AgentStatus;
 switch (ended.kind) {
   case "idle":
   case "running":

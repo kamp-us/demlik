@@ -97,7 +97,6 @@ export function cacheContract(
           });
         }
         expect(c.calls).toEqual({ reads: 0, appends: 2000 });
-        expect(await live.load()).toEqual({ n: 1000 });
         expect((await live.readLog()).records).toHaveLength(2001);
         expect(c.calls).toEqual({ reads: FULL_READS, appends: 2000 });
         console.info(JSON.stringify({ case: "loaded-1000", name, ...c.calls }));
@@ -141,7 +140,6 @@ export function cacheContract(
           : eventSourcedStore(other, options);
         try {
           await first.commitStep(birth);
-          await second.load();
           await second.appendMessage(message("other"));
           c.clear();
           const error = await first

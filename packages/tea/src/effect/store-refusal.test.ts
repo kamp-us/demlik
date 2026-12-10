@@ -34,7 +34,6 @@ import {
 import { memoryStore } from "../mem";
 import { fileStore } from "../node";
 import { run as runPromise } from "../promise";
-import { workQueue } from "../work-queue";
 import { run as runEffect, StoreFailed } from "./index";
 
 /** What each case reads off a booted run. */
@@ -194,21 +193,6 @@ describe.each(["Promise", "Effect"] as const)("on the %s engine", (engine) => {
     const rt = await engines[engine](fileStore(path, parseNotes));
     expect(rt.getState()).toEqual({ phase: "open", notes: [] });
     await rt.stop();
-  });
-});
-
-describe("the work queue reads its store the same way", () => {
-  it("a queue it cannot read refuses, and no op saves over it", async () => {
-    const corrupt = "[{not json";
-    await writeFile(path, corrupt, "utf8");
-    const queue = workQueue(
-      fileStore<workQueue.Item<string>[]>(path, (raw) =>
-        raw === null ? null : refuse("not a queue"),
-      ),
-    );
-
-    await expect(queue.enqueue("job")).rejects.toThrow(StoreRefusedError);
-    expect(await readFile(path, "utf8")).toBe(corrupt);
   });
 });
 

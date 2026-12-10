@@ -25,10 +25,8 @@ The repo runs The Elm Architecture as substrate — not as inspiration. The
 |---|---|---|
 | `@demlik/tea` | Pure substrate. `Machine`, `Runtime`, `Cmd` and `Cmd.define`, `Sub`, `Port`, `Store`, `run`. | The unwritten "core" of Elm's runtime system. |
 | `@demlik/tea/react` | React host. `useMachine`, `useRuntime` on `useSyncExternalStore`. | `Browser.element` / `Browser.document`. |
-| `@demlik/tea/extension` | Chrome extension cross-context bridge. `bridgeRuntime`, `bridgeClient`, `bridgeTabClient`, `useBackgroundRuntime`. | Has no Elm analogue — ports + custom transport. |
 | `@demlik/tea/do` | Cloudflare Durable Object adapter. `doStore`, `doSubscribe` with alarm + websocket Sub variants. | No analogue — server-side persistent runtime. |
 | `@demlik/tea/mem` | In-memory `Store<S>` (test/volatile). | No analogue — Elm doesn't expose Store. |
-| `@demlik/tea/devtools` | Presentational inspector (state + msg log). | The (now archived) `elm-debugger`. |
 
 Everything in Elm's TEA chapter is either already a primitive in `@demlik/tea`,
 a host adapter in one of the satellite packages, or a deliberate non-goal
@@ -543,9 +541,7 @@ main = Browser.application
 We do not have a direct `Browser.application` analogue — the apps/web Next
 app owns URL state through the Next router and Relay route params, and TEA
 machines own *fragments* (a sidepanel page, an audit run, a widget) rather
-than the whole app. The `onUrlChange` style is what
-`packages/tea-extension/src/bridge.ts:bridgeRuntime` does for cross-context
-sync: every transition is broadcast, every surface observes.
+than the whole app.
 
 #### Structure — "Do Not Plan Ahead"
 
@@ -899,46 +895,12 @@ returns `undefined` immediately. The run reports its own step failures once.
 `DispatchDiscardedError` under `phase: "discard"`; `useRuntime` takes an optional
 `{ onError }` for sends to a stopped run and hand-built dispatch failures.
 
-### 3.2 Chrome extension (`@demlik/tea/extension`)
+### 3.2 Chrome extension
 
-Chrome extensions are three independent JS contexts: background service
-worker, content script (per tab), and surface pages (popup, sidepanel,
-options). They share nothing. Elm has nothing for this.
-
-The bridge:
-
-```
-  background (host)                      sidepanel (surface)
-  ┌──────────────────┐                   ┌────────────────────┐
-  │ bridgeRuntime    │ chrome.runtime.*  │ useBackgroundRuntime│
-  │ ├ observe→broadcast ──────────────▶  │ ├ hydrate (initial) │
-  │ └ onMessage (hydrate, dispatch) ◀── │ └ dispatch (msgs)   │
-  └──────────────────┘                   └────────────────────┘
-```
-
-Wire shape (one channel string, three message types):
-
-```
-{ _tag: channel,                msg, state }   // background → surfaces (broadcast)
-{ _tag: `${channel}:hydrate`  }                 // surface → background (request)
-{ _tag: `${channel}:dispatch`, msg }            // surface → background (input)
-```
-
-Three constructors:
-
-- `bridgeRuntime(runtime, { channel })` — wraps a runtime in the
-  background; returns a cleanup. Every transition broadcasts; every
-  surface message dispatches.
-- `bridgeClient<S, M>({ channel })` — surface-side; speaks
-  `chrome.runtime.sendMessage`.
-- `bridgeTabClient<S, M>({ tabId, channel })` — service-worker-side
-  client of a *content-script*-hosted runtime; speaks
-  `chrome.tabs.sendMessage(tabId, ...)` and filters incoming broadcasts
-  by `sender.tab?.id`.
-
-This is closer to Elm's `port module` than to anything else in Elm — the
-boundary is well-typed, errors are fire-and-forget, the wire shape is
-declared once.
+tea ships no Chrome extension adapter (ADR 0048): the one it had never had a
+user. An extension that runs a machine writes its `Store` over `chrome.storage`
+against the `Store` interface and relays State to its surfaces through
+`observe`, shaped by what that extension needs.
 
 ### 3.3 Durable Objects (`@demlik/tea/do`)
 
@@ -979,40 +941,16 @@ const store = memoryStore<Model>({ count: 0 });
 const runtime = run(machine, { ctx, store });
 ```
 
-### 3.5 Domain library: the work queue (`src/internal/work-queue/`)
+### 3.5 Inspector
 
-The work queue is **internal** — it ships on no subpath of its own; the module
-lives at `src/internal/work-queue/`, and what reaches a consumer of it reaches
-them through the compositions built on it. The design is still worth reading,
-because it is the shape every domain library on top of the substrate takes.
-
-A work queue is a near-universal substrate need, and this one is
-substrate-agnostic by construction: it takes a `Store<QueueItem<I, O>[]>`
-and exposes `enqueue`, `claimNext`, `markDone`, `markFailed`, etc.
-
-```ts
-const queue = createQueue<AuditInput, AuditId>(store);
-await queue.enqueue({ url: "...", journeyId: "..." });
-const next = await queue.claimNext();  // marks status = "running"
-await queue.markDone(next.id, ...);
-```
-
-The pure ops in `src/internal/work-queue/ops.ts` are testable in
-isolation; the adapter binds them to a Store.
-
-### 3.6 Inspector: `@demlik/tea/devtools`
-
-Three pieces, all presentational, all decoupled from the runtime:
-
-- `<StateInspector state flashKey?>` — JSON state viewer.
-- `useMsgHistory(dispatch, max?)` — records every Msg through a wrapped
-  dispatch.
-- `<MsgLog history>` — list view.
-
-The deliberate constraint: the package does NOT take a Runtime. State and
-history are props. You wire it: from `useMachine`, from an
-externally-built runtime, from a test harness. Same shape as Elm's
-debugger but optional, swappable, and not in the critical path.
+The inspector is the `@demlik/tea/devtools` subpath (React views on
+`@demlik/tea/devtools/react`). It reads only what tea already publishes, the way
+`elm make --debug` reads only what Elm's core gives it.
+`useMsgHistory` records through `observe` (4.2), which hands a host every
+(msg, state) pair. `toMermaid` draws a machine by running its pure cells on
+sample states, which works only because cells are pure. `diffState` lists every
+cell two States differ at, on the path grammar `replayTrace` uses. A tool that needs a
+private part of tea to work points at a missing seam in tea's public API.
 
 ---
 
@@ -1032,7 +970,7 @@ work is the canonical use case.
 ### 4.2 `observe(msg, state)` — every-transition trace
 
 ```ts
-const off = runtime.observe((msg, state) => devtools.append({ msg, state }));
+const off = runtime.observe((msg, state) => log.push({ msg, state }));
 ```
 
 Elm's debugger is bolted on. Ours is a first-class runtime surface. Same
@@ -1041,8 +979,8 @@ fires (including the boot transition where `msg` is `null`), every fire
 is throw-isolated.
 
 Distinct from `subscribe(listener)` because the contracts differ. React
-consumers want "something changed, re-read state"; devtools consumers
-want "here is the exact (msg, state) pair, append it."
+consumers want "something changed, re-read state"; inspector code
+wants "here is the exact (msg, state) pair, append it."
 
 ### 4.3 `Cmd.define` — Railway at the Cmd boundary
 
@@ -1128,7 +1066,7 @@ Deliberate non-goals and known gaps. The list is short.
 | `Browser.document` `<title>` control | DOM-imperative outside the machine | **Gap.** Title sync is fine as-is; if it ever becomes a TEA-managed concern it's a Port. |
 | `Html.Lazy` referential-transparency cache | `React.memo` + `useMemo` | **Equivalent.** Different mechanism, same property. |
 | Effect managers (custom Cmd / Sub backends, à la `elm/random`'s internals) | Direct handler registry in `interpret` / `subscribe` | **By design.** Effect managers were removed from public Elm for a reason — they're too easy to misuse. Our registry is the simpler version. |
-| Time-travel debugger | `@demlik/tea/devtools` + `observe` | **Equivalent.** Replay-from-history is a few lines of host code on top. |
+| Time-travel debugger | `observe` + `replayTrace` | **Equivalent.** Replay-from-history is a few lines of host code on top. |
 
 ---
 
@@ -1239,7 +1177,7 @@ The canon was synthesized against:
   `packages/tea-do/src/index.ts`,
   `packages/tea-work-queue/src/{index,ops}.ts`,
   `packages/tea-mem/src/index.ts`,
-  `packages/tea-devtools/src/index.ts`,
+  `packages/tea/src/devtools/index.ts`,
   `docs/design-patterns.md`.
 
 Re-cloning the upstream sources is two commands:

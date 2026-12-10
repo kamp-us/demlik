@@ -3,7 +3,12 @@ import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { z } from "zod";
 import type { DispatchOptions, LoggedStore } from "../../index";
-import { appliedEffects, defineMachine, idempotentEffect } from "../../index";
+import {
+  appliedEffects,
+  defineMachine,
+  idempotentEffect,
+  logUpdates,
+} from "../../index";
 import {
   copyStorage,
   Dropped,
@@ -141,7 +146,10 @@ export async function execute(
   );
   expect(final.files).toEqual(expected);
   expect(final.uploaded).toEqual(expected);
-  expect(await read.load()).toEqual({ files: expected, uploaded: expected });
+  expect(logUpdates(machine(), log).at(-1)?.state).toEqual({
+    files: expected,
+    uploaded: expected,
+  });
   const admitted = log.records.flatMap(({ record }) =>
     record._tag === "message" ? [record.msg] : [],
   );

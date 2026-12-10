@@ -5,20 +5,19 @@ import { memoryStore } from "../mem";
 import { recorder, replayTrace } from "../persistence";
 import { driveToDone, run } from "../promise";
 import { MsgType } from "../protocol";
+import { createAgent } from "./create-agent";
 import {
   type AgentDomain,
   type AgentDomainEvent,
   type AgentMessage,
   type AgentTurn,
-  createAgent,
   type DefinedAgentState,
   defineAgent,
   MissingAgentDomainError,
-  type Schema,
   type ToolCall,
   type ToolResult,
   tool,
-  transcript,
+  toolRouter,
 } from "./index";
 
 const tick = tool(
@@ -33,38 +32,29 @@ const tick = tool(
     input.fail === true ? fail({ _tag: "refused" }) : ok({ ticked: true }),
 );
 
-const SLOW_TIMEOUT_MS = 10;
-
-const slow = tool(
-  "slow",
+const gone = tool(
+  "gone",
   {
-    description: "Resolves long after its budget",
+    description: "Fails: its upstream is down",
     input: z.object({}),
-    ok: z.object({ late: z.literal(true) }),
-    err: [],
-    timeoutMs: SLOW_TIMEOUT_MS,
+    ok: z.object({ reached: z.literal(true) }),
+    err: ["unavailable"],
   },
-  async (_input, _ctx, { ok }) => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    return ok({ late: true });
-  },
+  async (_input, _ctx, { fail }) => fail({ _tag: "unavailable" }),
 );
 
-const hold = tool(
-  "hold",
+const steady = tool(
+  "steady",
   {
-    description: "Holds the run open past a late settle",
+    description: "Always succeeds",
     input: z.object({}),
     ok: z.object({ held: z.literal(true) }),
     err: [],
   },
-  async (_input, _ctx, { ok }) => {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    return ok({ held: true });
-  },
+  async (_input, _ctx, { ok }) => ok({ held: true }),
 );
 
-const TOOLS = [tick, slow, hold];
+const TOOLS = [tick, gone, steady];
 type Tools = (typeof TOOLS)[number];
 type R = ToolResult<Tools>;
 type Event = AgentDomainEvent<R>;
@@ -187,8 +177,8 @@ const call = (
 
 const SCRIPT: Readonly<Record<number, readonly ToolCall[]>> = {
   1: [call("a", "tick"), call("b", "tick")],
-  2: [call("c", "tick", { fail: true }), call("d", "slow")],
-  3: [call("e", "hold")],
+  2: [call("c", "tick", { fail: true }), call("d", "gone")],
+  3: [call("e", "steady")],
   4: [],
   5: [call("f", "tick"), call("g", "tick")],
   6: [],
@@ -225,7 +215,7 @@ function scriptedAgent(model: ReturnType<typeof stepper>["model"]) {
     tools: TOOLS,
     instructions: "Work the script.",
     domain: tally,
-    compaction: { afterTurns: 4, keepTurns: 0 },
+    compaction: { compactWhen: (f) => f.turns >= 4, keepTurns: 0 },
     continueWhen: (state) =>
       state.domain.nudges.length === 0
         ? `nudged after ${state.domain.turns} turns`
@@ -254,7 +244,7 @@ const EXPECTED: readonly Shape[] = [
   { _tag: "tool", callId: "b", kind: "ok" },
   { _tag: "turn", content: "step 2" },
   { _tag: "tool", callId: "c", kind: "error", tag: "refused" },
-  { _tag: "tool", callId: "d", kind: "error", tag: "timeout" },
+  { _tag: "tool", callId: "d", kind: "error", tag: "unavailable" },
   { _tag: "turn", content: "step 3" },
   { _tag: "tool", callId: "e", kind: "ok" },
   { _tag: "turn", content: "step 4" },
@@ -318,7 +308,7 @@ describe("an agent's domain slice", () => {
       stage: "compacted",
       turns: 6,
       toolOk: 5,
-      toolErr: ["c:refused", "d:timeout"],
+      toolErr: ["c:refused", "d:unavailable"],
       seen: ["a", "b", "c", "d", "e", "f", "g"],
       nudges: ["nudged after 4 turns"],
       folded: [4],
@@ -375,7 +365,7 @@ describe("an agent's domain slice", () => {
       tools: TOOLS,
       instructions: "Work the script.",
       domain: recording(log, ats),
-      compaction: { afterTurns: 4, keepTurns: 0 },
+      compaction: { compactWhen: (f) => f.turns >= 4, keepTurns: 0 },
       continueWhen: (state) =>
         state.domain.nudges.length === 0
           ? `nudged after ${state.domain.turns} turns`
@@ -395,8 +385,6 @@ describe("an agent's domain slice", () => {
       if (event._tag === "compaction") {
         expect(issued).toContain(at);
         expect(at).toBeGreaterThan(summarySettledAt);
-      } else if (event._tag === "tool" && event.tag === "timeout") {
-        expect(issued).toContain(at - SLOW_TIMEOUT_MS);
       } else if (event._tag === "nudge") {
         expect(at).toBe(ats[i - 1]);
       } else {
@@ -407,7 +395,8 @@ describe("an agent's domain slice", () => {
 
   it("hands continueWhen the slice the just-settled turn produced", async () => {
     const seen: (readonly AgentMessage[])[] = [];
-    const collected = transcript();
+    const nudges: { turn: number; text: string }[] = [];
+    let settledTurns = 0;
     const final = await defineAgent({
       model: async (messages: readonly AgentMessage[]) => {
         seen.push(messages);
@@ -419,10 +408,18 @@ describe("an agent's domain slice", () => {
       maxTurns: 5,
       continueWhen: (state) =>
         state.domain.turns < 3 ? `turns seen: ${state.domain.turns}` : null,
-    }).run("go", { onEvent: collected.onEvent });
+    }).run("go", {
+      onEvent: (event) => {
+        if (event._tag !== "TurnSettled") return;
+        settledTurns += 1;
+        if (event.nudge !== undefined) {
+          nudges.push({ turn: settledTurns - 1, text: event.nudge });
+        }
+      },
+    });
     expect(final.run.phase).toBe("done");
     expect(seen).toHaveLength(3);
-    expect(collected.read().nudges).toEqual([
+    expect(nudges).toEqual([
       { turn: 0, text: "turns seen: 1" },
       { turn: 1, text: "turns seen: 2" },
     ]);
@@ -455,13 +452,13 @@ describe("an agent's domain slice", () => {
     expect(final.domain.toolOk).toBe(1);
   });
 
-  it("folds one tool event per failed or timed-out call and none for the late success", async () => {
+  it("folds exactly one tool event per call, failed or not", async () => {
     const log: Shape[] = [];
     let calls = 0;
     const turns: readonly AgentTurn[] = [
       { content: "fail", toolCalls: [call("c", "tick", { fail: true })] },
-      { content: "slow", toolCalls: [call("d", "slow")] },
-      { content: "hold", toolCalls: [call("e", "hold")] },
+      { content: "gone", toolCalls: [call("d", "gone")] },
+      { content: "steady", toolCalls: [call("e", "steady")] },
     ];
     const final = await defineAgent({
       model: async () => turns[calls++] ?? { content: "done", toolCalls: [] },
@@ -472,7 +469,7 @@ describe("an agent's domain slice", () => {
     expect(final.run.phase).toBe("done");
     expect(log.filter((e) => e._tag === "tool")).toEqual([
       { _tag: "tool", callId: "c", kind: "error", tag: "refused" },
-      { _tag: "tool", callId: "d", kind: "error", tag: "timeout" },
+      { _tag: "tool", callId: "d", kind: "error", tag: "unavailable" },
       { _tag: "tool", callId: "e", kind: "ok" },
     ]);
     expect(final.domain.seen).toEqual(["c", "d", "e"]);
@@ -498,33 +495,11 @@ describe("an agent's domain slice", () => {
   });
 });
 
-type Stage = "act";
-type Purpose = "act_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act_turn: AgentTurn;
-}
-type KnobCmd = { readonly _tag: "run_tool" } & ToolCall;
-
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
-
-function knob(domain: AgentDomain<Tally, string>) {
-  return createAgent<Stage, Purpose, Outputs, string, KnobCmd, string, Tally>({
-    stages: ["act"],
-    model: () => ({
-      withStructuredOutput<T>(_s: Schema<T>) {
-        return {
-          invoke: (async () => ({
-            content: "unused",
-            toolCalls: [],
-          })) as () => Promise<T>,
-        };
-      },
-    }),
-    schemas: { act_turn: turnSchema },
-    turnOf: () => "act_turn",
-    toolOf: (c) => ({ _tag: "run_tool", ...c }),
+function knob(domain: AgentDomain<Tally, R>) {
+  return createAgent<Tools, Tally>({
+    model: async () => ({ content: "unused", toolCalls: [] }),
+    tools: toolRouter(TOOLS),
     domain,
-    rng: () => 0,
   });
 }
 
@@ -534,7 +509,7 @@ function withoutDomain<T extends object>(s: T): T {
   return copy;
 }
 
-const knobTally: AgentDomain<Tally, string> = {
+const knobTally: AgentDomain<Tally, R> = {
   init: () => TALLY,
   step: (slice, event) =>
     event._tag === "turn" ? { ...slice, turns: slice.turns + 1 } : slice,
@@ -599,11 +574,11 @@ describe("the domain slice across the run's lifecycle", () => {
       { content: "two", toolCalls: [call("p", "tick"), call("q", "tick")] },
       1,
     );
-    const [first] = agent.toolOk(batched, "p", "ok", 2);
+    const [first] = agent.toolOk(batched, "p", { ticked: true }, 2);
     expect(first.domain.seen).toEqual(["p"]);
     expect(first.conversation?.awaiting.kind).toBe("tools");
 
-    const [again] = agent.toolOk(first, "p", "late", 3);
+    const [again] = agent.toolOk(first, "p", { ticked: true }, 3);
 
     expect(again.domain).toBe(first.domain);
     expect(again.conversation?.toolRecords).toHaveLength(1);

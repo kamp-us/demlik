@@ -13,8 +13,8 @@
 // (this file names closed subpaths on purpose, in its own fixtures).
 //
 // A closed subpath is fixed by REWRITING the prose, never by widening `exports` —
-// the in-tree path (`src/internal/work-queue/ops.ts`) is what a reader can
-// actually follow, and it is what the sweep for #81 put there.
+// the in-tree path under `src/internal/` is what a reader can actually follow,
+// and it is what the sweep for #81 put there.
 // ═══════════════════════════════════════════════════════════════════════════
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

@@ -1,27 +1,20 @@
 /**
  * @packageDocumentation
- * @demlik/tea/devtools — presentational inspector for any tea machine.
+ * @demlik/tea/devtools — debugging tools for tea machines. They read only what
+ * tea already publishes: Msgs are data and update cells are pure.
  *
- * Three pieces, fully decoupled from the runtime:
+ * - `toMermaid` draws a machine's states and transitions by running its pure
+ *   update cells on sample states.
+ * - `diffState` and `formatDiff` list every cell two States differ at.
  *
- *   - <StateInspector state flashKey?> — JSON state viewer that flashes when
- *     the supplied key changes. Pure, no subscription.
- *   - useMsgHistory(dispatch, max?) — wraps a dispatch and records every Msg
- *     it sees. Returns [history, wrappedDispatch].
- *   - <MsgLog history /> — presentational list view over the history.
- *
- * The deliberate constraint: this package does NOT take a Runtime. State and
- * history are props. That keeps it usable from `useMachine`, from an
- * externally-built runtime, or from a test harness — your code owns the wiring.
- *
- * The state-diff trio (`diffState` / `formatDiff` are pure + zero-dep, usable
- * in Node and tests; `<StateDiff>` is the React view) is the richer cousin of
- * `../internal/persistence/trace-replay`'s first-divergence walk — same path
- * grammar, but EVERY differing cell, classified as added / removed / changed.
+ * The React views are on `@demlik/tea/devtools/react`, styled by
+ * `@demlik/tea/devtools/styles.css`.
  */
 
-export { MsgLog, type MsgLogEntry, type MsgLogProps } from "./msg-log";
+export {
+  type MachineVizOptions,
+  safeId,
+  safeLabel,
+  toMermaid,
+} from "./machine-viz";
 export { diffState, formatDiff, type StateChange } from "./state-diff";
-export { StateDiff, type StateDiffProps } from "./state-diff-view";
-export { StateInspector, type StateInspectorProps } from "./state-inspector";
-export { useMsgHistory } from "./use-msg-history";

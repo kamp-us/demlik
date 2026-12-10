@@ -1,28 +1,24 @@
 # @demlik/tea/devtools
 
-> presentational inspector for any tea machine.
+> debugging tools for tea machines. They read only what tea already publishes: Msgs are data and update cells are pure.
 
-Tier: `stable`
+Tier: `experimental`
 
 ```ts
 import { … } from "@demlik/tea/devtools";
 ```
 
-## Exports (11)
+## Exports (7)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`diffState`](#diffState) | Function | stable | Deep-walk two states and return EVERY differing leaf value, in deterministic pre-order (the node before its children; children in array-index order, then sorted-union key order for objects). |
-| [`formatDiff`](#formatDiff) | Function | stable | Pretty multi-line text for a diffState result. |
-| [`MsgLog`](#MsgLog) | Function | stable | React component that renders a list of `MsgLogEntry` rows as a message log. |
-| [`MsgLogEntry`](#MsgLogEntry) | Type | stable | One row of the `MsgLog`: a timestamp, a category and the text to show. |
-| [`MsgLogProps`](#MsgLogProps) | Interface | stable | Props for `MsgLog`: the rows to render and an optional `className`. |
-| [`StateChange`](#StateChange) | Interface | stable | A single differing leaf value between two states. |
-| [`StateDiff`](#StateDiff) | Function | stable | Presentational diff of two states. |
-| [`StateDiffProps`](#StateDiffProps) | Interface | stable | Props for `StateDiff`: the `expected` and `actual` states to compare, and an optional `className`. |
-| [`StateInspector`](#StateInspector) | Function | stable | React component that renders a state value as formatted JSON, and flashes when `flashKey` changes. |
-| [`StateInspectorProps`](#StateInspectorProps) | Interface | stable | Props for `StateInspector`: the `state` to show, an optional `flashKey`, and an optional `className`. |
-| [`useMsgHistory`](#useMsgHistory) | Function | stable | Wrap a `dispatch` so every Msg it sees lands in a bounded history buffer. |
+| [`diffState`](#diffState) | Function | experimental | Deep-walk two states and return EVERY differing leaf value, in deterministic pre-order (the node before its children; children in array-index order, then sorted-union key order for objects). |
+| [`formatDiff`](#formatDiff) | Function | experimental | Pretty multi-line text for a diffState result. |
+| [`MachineVizOptions`](#MachineVizOptions) | Interface | experimental | Options controlling diagram emission. |
+| [`safeId`](#safeId) | Function | experimental | Sanitize a discriminant string into a Mermaid-safe node identifier. |
+| [`safeLabel`](#safeLabel) | Function | experimental | Sanitize text used as a Mermaid edge/transition label (the part after `:`). |
+| [`StateChange`](#StateChange) | Interface | experimental | A single differing leaf value between two states. |
+| [`toMermaid`](#toMermaid) | Function | experimental | Render a `Machine` as a Mermaid `stateDiagram-v2` string. |
 
 ## Declarations
 
@@ -42,38 +38,41 @@ function diffState(expected: unknown, actual: unknown): StateChange[]
 function formatDiff(changes: StateChange[]): string
 ```
 
-<a id="MsgLog"></a>
+<a id="MachineVizOptions"></a>
 
-### `MsgLog`
-
-```ts
-function MsgLog(__namedParameters: MsgLogProps): Element
-```
-
-<a id="MsgLogEntry"></a>
-
-### `MsgLogEntry`
+### `MachineVizOptions`
 
 ```ts
-type MsgLogEntry = {
-  /** Visual category — drives the row icon. Defaults to "msg" via CSS. */
-  kind?: "cmd" | "fail" | "msg" | "ok" | "sub";
-  /** Row text — usually the Msg tag plus a short detail. */
-  text: string;
-  /** Display timestamp (whatever format you produced). */
-  ts: string;
+interface MachineVizOptions<S, M> {
+  /** Mermaid layout direction. Default `"TB"` (top-to-bottom). */
+  direction?: "LR" | "TB";
+  samples?: {
+    /** Ctx for `init(null, ctx)` — unlocks the `[*] -->` initial-state edge. */
+    ctx?: unknown;
+    /** Sample msg per `msg._tag` — unlocks RESOLVED edges. */
+    msgs?: Partial<Record<string, M>>;
+    /** Sample state per `state._tag` — unlocks RESOLVED edges + sub annotations. */
+    states?: Partial<Record<string, S>>;
+  };
+  /** Optional diagram title, emitted as a Mermaid front-matter `title:` block. */
+  title?: string;
 }
 ```
 
-<a id="MsgLogProps"></a>
+<a id="safeId"></a>
 
-### `MsgLogProps`
+### `safeId`
 
 ```ts
-interface MsgLogProps {
-  className?: string;
-  history: readonly MsgLogEntry[];
-}
+function safeId(raw: string): string
+```
+
+<a id="safeLabel"></a>
+
+### `safeLabel`
+
+```ts
+function safeLabel(raw: string): string
 ```
 
 <a id="StateChange"></a>
@@ -93,76 +92,19 @@ interface StateChange {
 }
 ```
 
-<a id="StateDiff"></a>
+<a id="toMermaid"></a>
 
-### `StateDiff`
-
-```ts
-function StateDiff(__namedParameters: StateDiffProps): Element
-```
-
-<a id="StateDiffProps"></a>
-
-### `StateDiffProps`
+### `toMermaid`
 
 ```ts
-interface StateDiffProps {
-  /**
-   * The "after" state to compare against `expected` — the recomputed or
-   * current model.
-   */
-  actual: unknown;
-  /** Optional className appended to the container. Use to override layout. */
-  className?: string;
-  /**
-   * The baseline / "before" state — what you expected. In a regression view
-   * this is a trace's recorded `finalState`; in a time-travel view it's the
-   * previous model.
-   */
-  expected: unknown;
-}
-```
-
-<a id="StateInspector"></a>
-
-### `StateInspector`
-
-```ts
-function StateInspector(__namedParameters: StateInspectorProps): Element
-```
-
-<a id="StateInspectorProps"></a>
-
-### `StateInspectorProps`
-
-```ts
-interface StateInspectorProps {
-  /** Optional className appended to the container. Use to override layout. */
-  className?: string;
-  /**
-   * When this number changes, the inspector flashes. Pass `model.msgCount` or
-   * any other monotonic counter you already have. Omit to disable flashing.
-   */
-  flashKey?: number;
-  /**
-   * The machine state to display. Render-derived shape — pass whatever you
-   * want surfaced to the inspector (often a hand-picked subset of the model).
-   */
-  state: unknown;
-}
-```
-
-<a id="useMsgHistory"></a>
-
-### `useMsgHistory`
-
-```ts
-function useMsgHistory<M>(
-  dispatch: (msg: M) => void | Promise<void>,
-  opts?: {
-    derive?: (msg: M) => MsgLogEntry;
-    max?: number;
-    now?: () => string;
-  },
-): readonly [readonly MsgLogEntry[], (msg: M) => void, () => void]
+function toMermaid<
+  S,
+  M extends { _tag: string },
+  C extends Cmd,
+  U extends Sub,
+  Ctx,
+>(
+  machine: Machine<S, M, C, U, Ctx>,
+  opts?: MachineVizOptions<NoInfer<S>, NoInfer<M>>,
+): string
 ```

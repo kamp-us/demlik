@@ -20,10 +20,6 @@
  * Only the first is declared anywhere. The other three are why `err: []` never
  * means "this tool cannot fail".
  *
- * Then a fifth and a sixth, from the `timeoutMs` / `retry` knob on the spec:
- * `timeout` when a call outlives its budget, and `retry_exhausted` when it spends
- * one. Both settle as the SAME `{ kind: "error", reason }` the other four do.
- *
  * Run it:  node --experimental-strip-types examples/agent-tool-failure.ts
  */
 
@@ -63,36 +59,6 @@ const lookup = tool(
 // #endregion lookup
 
 // ===========================================================================
-// A tool that is SLOW rather than wrong. `timeoutMs` caps one call and `retry`
-// gives a failed attempt a ladder to climb — both run in the reducer, so the
-// wait is on the Model and a crash mid-ladder resumes at the attempt it was on.
-// ===========================================================================
-
-// #region fetch-rate
-const fetchRate = tool(
-  "fetch_rate",
-  {
-    description: "Fetch today's exchange rate from the upstream service",
-    input: z.object({ pair: z.string() }),
-    ok: z.object({ rate: z.number() }),
-    err: ["upstream"],
-    // One call gets 50ms, first attempt to last — a retry does not restart it.
-    timeoutMs: 50,
-    // …and a failed attempt is retried twice more, 10ms apart.
-    retry: { baseMs: 10, factor: 1, capMs: 10, jitter: "none", maxAttempts: 3 },
-  },
-  async ({ pair }, _ctx, { ok, fail }) => {
-    // `usd_eur` is down for good — it burns the ladder and settles exhausted.
-    if (pair === "usd_eur") return fail({ _tag: "upstream" });
-    // `usd_jpy` is not down, just far too slow — the budget ends the call and
-    // the loop moves on without waiting for the attempt still in flight.
-    await new Promise((r) => setTimeout(r, 500));
-    return ok({ rate: 1 });
-  },
-);
-// #endregion fetch-rate
-
-// ===========================================================================
 // The FAKE model — a script, plus a printer for the tool messages it receives.
 // ===========================================================================
 
@@ -115,13 +81,6 @@ const SCRIPT: readonly AgentTurn[] = [
   {
     content: "Trying the right tool with the wrong argument type.",
     toolCalls: [{ callId: "c5", name: "lookup", args: { key: 42 } }],
-  },
-  {
-    content: "Trying an upstream that is down, and one that is merely slow.",
-    toolCalls: [
-      { callId: "c6", name: "fetch_rate", args: { pair: "usd_eur" } },
-      { callId: "c7", name: "fetch_rate", args: { pair: "usd_jpy" } },
-    ],
   },
   { content: "Blue is #2563eb; everything else failed.", toolCalls: [] },
 ];
@@ -148,7 +107,7 @@ const printed = new Set<string>();
 // #region agent
 const agent = defineAgent({
   model,
-  tools: [lookup, fetchRate],
+  tools: [lookup],
   instructions: "You look colours up.",
   onToolError: (outcome, { name }) => {
     switch (outcome._tag) {
@@ -181,19 +140,5 @@ console.log("done:", final.output?.content);
  *   c4 lookyp → {"_tag":"unknown_tool","name":"lookyp","reason":"unknown_tool {\"name\":\"lookyp\"}","kind":"error"}
  *   hook: lookup failed with malformed_args
  *   c5 lookup → {"_tag":"malformed_args","name":"lookup",…,"kind":"error"}
- *   hook: fetch_rate failed with retry_exhausted
- *   c6 fetch_rate → {"_tag":"retry_exhausted","attempts":3,"last":"upstream","reason":"retry_exhausted {\"attempts\":3,\"last\":\"upstream\"}","kind":"error"}
- *   c7 fetch_rate → {"_tag":"timeout","reason":"timeout","kind":"error"}
- *   hook: fetch_rate failed with timeout
  *   done: Blue is #2563eb; everything else failed.
- *
- * `c6` ran the handler three times and the model is told so; `c7` ran it once
- * and was over at 50ms, while that attempt was still sleeping out its 500ms.
- *
- * `fetch_rate` gets ONE hook line per call, not one per attempt: it declares a
- * ladder, so its attempts are announced nowhere and the call's own ending is
- * announced off the fold. That is also why `timeout` prints after `c7`'s record
- * while the un-laddered failures print before theirs — a laddered call has no
- * handler settle to read the ending from, so the fold is the first place it
- * exists.
  */

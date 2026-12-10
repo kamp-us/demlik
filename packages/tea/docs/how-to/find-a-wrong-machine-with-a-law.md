@@ -13,11 +13,12 @@ answer by hand.
 This page finds an order machine that charges the wrong amount.
 
 `arbSchemaGuidedSequence` and the laws (`lawInvariant`, `lawTerminates` and
-`lawTrace`) are `@experimental` on a subpath that is otherwise `stable`.
+`lawTrace`) are `@experimental` on subpaths that are otherwise `stable`.
 [`MAINTAINING.md`](https://github.com/kamp-us/demlik/blob/main/packages/tea/MAINTAINING.md)
 promises nothing for an experimental name: it may change or disappear in any
 release, so a test built on them may need an edit when you upgrade. `foldEvents`
-keeps the `stable` promise of its subpath.
+keeps the `stable` promise of `@demlik/tea/testing/effect`. The generator, fold
+and laws are available there with `effect` as the only optional peer.
 
 The Cmds must be written with Effect Schema. `arbSchemaGuidedSequence` draws an
 answer from each Cmd's `ok` schema, so on a machine whose Cmds use zod, like the
@@ -110,7 +111,11 @@ place. The call returns a `Result`, since it refuses a machine it cannot draw
 for, and `Result.getOrThrow` unwraps it.
 
 ```ts
-import { arbSchemaGuidedSequence } from "@demlik/tea/testing/effect";
+import {
+  arbSchemaGuidedSequence,
+  foldEvents,
+  lawTrace,
+} from "@demlik/tea/testing/effect";
 import { Arbitrary, Result } from "effect";
 
 /** The Msg no Cmd answers for: someone placing an order. */
@@ -144,7 +149,6 @@ time.
 
 ```ts
 import type { Settled } from "@demlik/tea";
-import { foldEvents, lawTrace } from "@demlik/tea/testing/effect";
 
 type Msg =
   | OrderMsg
@@ -269,5 +273,5 @@ it("draws lists that reach every Msg", async () => {
 - [ADR 0032](https://github.com/kamp-us/demlik/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)
   for why the lists are drawn from each Cmd's schema.
 - If your Cmds use zod, draw the lists with `arbGuidedSequence` and judge them
-  with `propertyTrace` from `@demlik/tea/pbt`, which takes the answers you write
-  and runs on fast-check: [`@demlik/tea/pbt`](../reference/pbt.md).
+  with `propertyTrace` from `@demlik/tea/testing/pbt`, which takes the answers you write
+  and runs on fast-check: [`@demlik/tea/testing/pbt`](../reference/testing-pbt.md).

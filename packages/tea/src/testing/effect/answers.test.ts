@@ -17,10 +17,9 @@ import {
   type Reducer,
   type Settled,
 } from "../../index";
+import { foldEvents, lawInvariant } from "..";
 import {
   arbSchemaGuidedSequence,
-  foldEvents,
-  lawInvariant,
   NoCmdsError,
   NotEffectSchemaError,
   NothingToDrawError,

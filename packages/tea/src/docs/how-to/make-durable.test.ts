@@ -18,7 +18,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { downloader, type State } from "../../../examples/downloader";
+import { downloader, type Msg, type State } from "../../../examples/downloader";
+import { fakeDoSqlStorage } from "../../__fixtures__/do-sql-storage";
+import { fakeDoStorage } from "../../__fixtures__/do-storage";
+
 import { fileJournal } from "../../node";
 
 /** The file step 4 fences: this run's own, never the page's default. */
@@ -105,8 +108,8 @@ try {
 // #region per-call
 // A host that ends its activation after each call retains the journal's storage.
 import { z } from "zod";
-import { defineMachine } from "../../index";
-import { eventSourcedStore, type Journal } from "../../persistence";
+import { defineMachine, logUpdates } from "../../index";
+import type { Journal } from "../../persistence";
 import { deadline } from "../../resilience";
 
 const alarmState = z.object({
@@ -211,6 +214,36 @@ function handOff(
 }
 // After dispatch and stop: logLedger(await store.readLog()).surviving()
 // #endregion external-work
+
+// #region convert
+import type { Schema } from "@demlik/tea";
+import {
+  type ConvertDoLogStorage,
+  convertDoLog,
+  doJournal,
+} from "@demlik/tea/do";
+import { eventSourcedStore } from "@demlik/tea/persistence";
+
+// Inside each stored object, once, before `run`.
+async function openDownload(
+  storage: ConvertDoLogStorage,
+  schemas: {
+    state: Schema<State>;
+    message: Schema<Msg>;
+    command: Schema<never>;
+  },
+) {
+  const options = { ...schemas, fenced: true } as const;
+  const moved = await convertDoLog(storage, downloader, {
+    ...options,
+    ctx: undefined,
+  });
+  if (moved._tag === "refused") {
+    throw new Error(`the old log is refused at ${moved.seq}: ${moved.reason}`);
+  }
+  return eventSourcedStore(doJournal(storage), options);
+}
+// #endregion convert
 
 afterAll(async () => {
   // `first` is not stopped here: the refused save already stopped it.
@@ -348,12 +381,15 @@ describe("docs/how-to/make-durable.md — it runs", () => {
     assert.equal(await call(fileJournal(path), [], 12_345), null);
     const journal = fileJournal(path);
     try {
-      const saved = await eventSourcedStore(journal, {
+      const log = await eventSourcedStore(journal, {
         state: alarmState,
         message: alarmMessage,
         command: z.never(),
-      }).load();
-      assert.deepEqual(saved, { due: null, fired: [12_345] });
+      }).readLog();
+      assert.deepEqual(logUpdates(reminder, log).at(-1)?.state, {
+        due: null,
+        fired: [12_345],
+      });
     } finally {
       await journal.close();
     }
@@ -386,5 +422,47 @@ describe("docs/how-to/make-durable.md — it runs", () => {
 
     await second.dispatch({ _tag: "start", total: 3 });
     expect(await saved()).toMatchObject({ _tag: "downloading" });
+  });
+  it("opens a Durable Object's download log, and answers none when there is no old log to move", async () => {
+    const sql = fakeDoSqlStorage();
+    const kv = fakeDoStorage().storage;
+    const storage = {
+      ...kv,
+      sql: sql.storage.sql,
+      transactionSync: sql.storage.transactionSync,
+    } as unknown as ConvertDoLogStorage;
+    const passing = <T>(): Schema<T> => ({
+      safeParse: (raw: unknown) => ({ success: true, data: raw as T }),
+    });
+    const store = await openDownload(storage, {
+      state: passing(),
+      message: passing(),
+      command: passing(),
+    });
+    const rt = await run(downloader, {
+      store,
+      onError: (error) => {
+        throw error;
+      },
+    }).ready;
+    await rt.dispatch({ _tag: "start", total: 3 });
+    await rt.stop();
+    const again = await run(downloader, {
+      store: await openDownload(storage, {
+        state: passing(),
+        message: passing(),
+        command: passing(),
+      }),
+      onError: (error) => {
+        throw error;
+      },
+    }).ready;
+    expect(again.getState()).toEqual({
+      _tag: "downloading",
+      received: 0,
+      total: 3,
+    });
+    await again.stop();
+    sql.dispose();
   });
 });

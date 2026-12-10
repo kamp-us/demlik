@@ -16,7 +16,7 @@
  *   5. `stopWhen` over the same run — the caller's own condition, read at the
  *      turn boundary, ends it `cancelled` rather than failed.
  *   6. A token budget — `stopWhen` over the provider-reported usage total the
- *      conversation keeps — beside `compaction.afterContextTokens`, which folds
+ *      conversation keeps — beside `compaction.compactWhen`, which folds
  *      the transcript once the last call's reported size reaches a threshold.
  *   7. All four guards on one agent. Each bounds a different thing, so the
  *      first to trip ends the run and the others never fire.
@@ -117,7 +117,7 @@ async function ended(run: () => Promise<unknown>): Promise<string> {
     const elapsed = Date.now() - startedAt;
     if (!(error instanceof DriveFailedError)) throw error;
     // Two failure channels, one rejection: the agent's own annotation carries
-    // `turn_limit`, and the monitored-run slice carries `deadline`.
+    // `turn_limit`, and the run slice carries `deadline`.
     const state = error.state as {
       failure?: { reason: string; at: number };
       run: { failure?: { reason: string; at: number } };
@@ -243,7 +243,7 @@ console.log("  model calls:", calls);
 // grows by one exchange per turn, and so does `inputTokens`. The run sums
 // every report into `state.usage` and the conversation keeps the last one's
 // size as `conversation.contextTokens`. The budget is a `stopWhen` over the
-// total; the fold is `afterContextTokens` over the size. Neither estimates a
+// total; the fold is `compactWhen` over the size. Neither estimates a
 // token.
 // ===========================================================================
 
@@ -271,7 +271,7 @@ const budgeted = defineAgent({
   model: modelReporting(),
   tools: [tick],
   instructions: "You tick.",
-  compaction: { afterContextTokens: 8_000, keepTurns: 1 },
+  compaction: { compactWhen: (f) => f.contextTokens >= 8_000, keepTurns: 1 },
   stopWhen: ({ usage }) => usage.inputTokens + usage.outputTokens >= 60_000,
 });
 // #endregion budgeted

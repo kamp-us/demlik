@@ -1,17 +1,13 @@
 /**
- * Every Cmd the persistence / observability modules and the three agent-side
- * leaves emit is constructor-built (#49, ADR 0014). `recorder`, `snapshot` and
- * `trace-replay` moved under `src/internal/persistence/`; `journal`,
- * `prediction` and `llm-call` each moved under `src/internal/` as their own
- * folder; all six were retyped in one PR. The scanner and its reasoning live
- * in `./constructor-built-scan`, this file is the folders' expectation.
+ * Every Cmd the persistence / observability modules emit is constructor-built
+ * (#49, ADR 0014). `recorder` and `trace-replay` live under
+ * `src/internal/persistence/`; `journal` lives under `src/internal/` as its own
+ * folder. The scanner and its reasoning live in `./constructor-built-scan`, this
+ * file is the folders' expectation.
  *
- * Only `snapshot` mints Cmds of its own — `snapshot_write` and
- * `snapshot_load`. `llm-call` emits the `resilient_run` Cmd it inherits from
- * `resilience/resilient-call` (declared and proven there); `recorder`,
- * `trace-replay`, `journal` and `prediction` emit no Cmd at all — so the
- * defined set below is snapshot's two, and the two literal checks still cover
- * every file in the four folders.
+ * None of them mints a Cmd of its own: `recorder`, `trace-replay` and `journal`
+ * emit no Cmd at all — so the defined set below is empty, and the two literal
+ * checks still cover every file in the three folders.
  */
 
 import { fileURLToPath } from "node:url";
@@ -21,11 +17,8 @@ import { scan, sourceFiles } from "./constructor-built-scan";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const FOLDERS = [
   "persistence/recorder",
-  "persistence/snapshot",
   "persistence/trace-replay",
   "journal",
-  "prediction",
-  "llm-call",
 ] as const;
 
 const files = FOLDERS.flatMap((folder) =>
@@ -44,9 +37,7 @@ describe("persistence + agent leaves — every emitted Cmd is constructor-built"
   });
 
   it("declares each Cmd the folders emit through Cmd.define", () => {
-    expect([...result.defined].sort()).toEqual(
-      ["snapshot_load", "snapshot_write"].sort(),
-    );
+    expect([...result.defined]).toEqual([]);
   });
 
   it('carries no hand-written Cmd<"…"> type', () => {
@@ -63,17 +54,18 @@ describe("persistence + agent leaves — every emitted Cmd is constructor-built"
       [
         "drifted.ts",
         [
-          'return [next, [{ _tag: "snapshot_write", key, seq, at, payload }]];',
-          '/* prose quoting { _tag: "snapshot_load" } is not a hit */',
-          'type Old = Cmd<"snapshot_load"> & { readonly key: string };',
+          'return [next, [{ _tag: "trace_write", key, at, payload }]];',
+          '/* prose quoting { _tag: "trace_load" } is not a hit */',
+          'type Old = Cmd<"trace_load"> & { readonly key: string };',
+          'const write = Cmd.define("trace_write", {});',
         ].join("\n"),
       ],
     ]);
     expect(drifted.literals).toEqual([
-      { file: "drifted.ts", line: 1, name: "snapshot_write" },
+      { file: "drifted.ts", line: 1, name: "trace_write" },
     ]);
     expect(drifted.handTypes).toEqual([
-      { file: "drifted.ts", line: 3, name: "snapshot_load" },
+      { file: "drifted.ts", line: 3, name: "trace_load" },
     ]);
   });
 });

@@ -1,1 +1,0 @@
-6: `recordFailure` cannot become `retry.…` here: `retry` is shadowed

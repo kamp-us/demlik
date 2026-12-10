@@ -1,0 +1,646 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { defineMachine, type Reducer, subIdOf } from "../index";
+import { deadlineSub, nextTimer } from "../internal/resilience/deadline";
+import { bindMachine } from "../testing";
+import {
+  createMonitoredRun,
+  type MonitoredRunState,
+  type MonitoredRunTimerMsg,
+} from "./run";
+
+// Recursively freeze a value and every nested array/object it reaches, so any
+// attempt to write through a nested branch throws in strict mode. A shallow
+// Object.freeze locks only the top-level record and lets a nested splice slip
+// through; this guards the whole reachable graph of a slice.
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const v of Object.values(value as Record<string, unknown>)) {
+      deepFreeze(v);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// init
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — init", () => {
+  it("starts idle with no runId or failure, primed counters", () => {
+    const run = createMonitoredRun();
+    const s = run.init();
+    // A never-started run is its OWN `idle` phase, not `running` with an empty
+    // runId. `runId` and `failure` are unrepresentable on `idle` by construction.
+    expect(s.phase).toBe("idle");
+    expect("runId" in s).toBe(false);
+    expect("failure" in s).toBe(false);
+    expect(s.startedAt).toBe(0);
+    expect(s.lastProgressAt).toBe(0);
+    expect(s.progressSeq).toBe(0);
+  });
+
+  it("an empty config is a valid unwatched run", () => {
+    const run = createMonitoredRun();
+    const [started, cmds] = run.start(run.init(), "r1", 100);
+    expect(started.phase).toBe("running");
+    expect(cmds).toEqual([]);
+    // No deadlineMs → no watchdog Sub.
+    expect(run.deadlines(started)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// start — primes the watchdog
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — start", () => {
+  it("enters running with the host-minted runId", () => {
+    const run = createMonitoredRun();
+    const [s] = run.start(run.init(), "run-1", 500);
+    expect(s).toMatchObject({ runId: "run-1" });
+    expect(s.startedAt).toBe(500);
+    expect(s.lastProgressAt).toBe(500);
+  });
+
+  it("start clears a prior failure and resets the progress seq", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "run-1", 0);
+    [s] = run.onDeadline(s, {
+      _tag: "deadline_exceeded",
+      id: "monitored:safety:run-1:0",
+      atMs: 1,
+    });
+    expect(s.phase).toBe("failed");
+    // Restart wipes the slate.
+    const [restarted] = run.start(s, "run-2", 10);
+    expect(restarted.phase).toBe("running");
+    // The restarted `running` arm carries no `failure` field at all — the prior
+    // failure cannot survive the restart.
+    expect("failure" in restarted).toBe(false);
+    expect(restarted.progressSeq).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// finish
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — finish", () => {
+  it("finish ends the run to done", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "r", 0);
+    const [done, cmds] = run.finish(s, 5);
+    s = done;
+    expect(s.phase).toBe("done");
+    expect(s.lastProgressAt).toBe(5); // finishing is a progress event
+    expect(cmds).toEqual([]); // no checkpoint brick
+  });
+
+  it("finish on a settled run is a no-op (identity preserved)", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.finish(s, 1); // done
+    const before = s;
+    const [after, cmds] = run.finish(before, 2);
+    expect(after).toBe(before);
+    expect(cmds).toEqual([]);
+  });
+
+  it("finish bumps the progress seq", () => {
+    const run = createMonitoredRun({ deadlineMs: 1000 });
+    let [s] = run.start(run.init(), "r", 0);
+    expect(s.progressSeq).toBe(0);
+    [s] = run.finish(s, 10);
+    expect(s.progressSeq).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// progress — the watchdog bump
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — progress", () => {
+  it("progress bumps the watchdog clock + seq", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.progress(s, 42);
+    expect(s.lastProgressAt).toBe(42);
+    expect(s.progressSeq).toBe(1);
+    expect(s.phase).toBe("running");
+  });
+
+  it("progress on a settled run is ignored", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.finish(s, 1); // done
+    const [after, cmds] = run.progress(s, 99);
+    expect(after).toBe(s);
+    expect(cmds).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// subs — the no-progress safety alarm keyed on progressSeq
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — subs (the watchdog)", () => {
+  it("arms a deadline at lastProgressAt + deadlineMs, keyed on runId + progressSeq", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    const [s] = run.start(run.init(), "run-x", 100);
+    expect(run.deadlines(s)).toEqual([
+      deadlineSub("monitored:safety:run-x:0", 700),
+    ]);
+  });
+
+  it("a progress event retires the old alarm id and arms a new one", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    let [s] = run.start(run.init(), "run-x", 100);
+    expect(run.deadlines(s)[0]?.id).toBe("monitored:safety:run-x:0");
+    [s] = run.progress(s, 250);
+    // New id (seq bumped) + new target (lastProgressAt moved).
+    expect(run.deadlines(s)).toEqual([
+      deadlineSub("monitored:safety:run-x:1", 850),
+    ]);
+  });
+
+  it("a settled run desires no watchdog", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.finish(s, 1); // done
+    expect(run.deadlines(s)).toEqual([]);
+  });
+
+  it("omitting deadlineMs arms no watchdog at all", () => {
+    const run = createMonitoredRun();
+    const [s] = run.start(run.init(), "r", 0);
+    expect(run.deadlines(s)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// onDeadline — auto-fail at T, but only the live alarm
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — onDeadline", () => {
+  it("the live alarm (matching current progressSeq) auto-fails the run", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    const [s] = run.start(run.init(), "run-x", 100);
+    const msg: MonitoredRunTimerMsg = {
+      _tag: "deadline_exceeded",
+      id: "monitored:safety:run-x:0",
+      atMs: 700,
+    };
+    const [failed, cmds] = run.onDeadline(s, msg);
+    expect(failed.phase).toBe("failed");
+    expect(failed).toMatchObject({ failure: { reason: "deadline", at: 700 } });
+    expect(cmds).toEqual([]);
+  });
+
+  it("a stale alarm (older seq, progress already re-armed) is a no-op", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    let [s] = run.start(run.init(), "run-x", 100);
+    [s] = run.progress(s, 250); // seq -> 1, retires seq 0's alarm
+    // The seq-0 alarm fires late, racing the just-armed seq-1 alarm.
+    const stale: MonitoredRunTimerMsg = {
+      _tag: "deadline_exceeded",
+      id: "monitored:safety:run-x:0",
+      atMs: 700,
+    };
+    const [after, cmds] = run.onDeadline(s, stale);
+    expect(after).toBe(s); // ignored — pure no-op
+    expect(cmds).toEqual([]);
+  });
+
+  it("a deadline fire on a settled run is tolerated as a no-op", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.finish(s, 1); // done
+    const [after] = run.onDeadline(s, {
+      _tag: "deadline_exceeded",
+      id: "monitored:safety:r:1",
+      atMs: 999,
+    });
+    expect(after).toBe(s);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// boot — resume after a cold wake
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — boot", () => {
+  it("keeps the run but re-seeds the watchdog from now", () => {
+    const run = createMonitoredRun({ deadlineMs: 600 });
+    let [s] = run.start(run.init(), "run-x", 100);
+    [s] = run.progress(s, 200); // seq 1
+
+    // Cold wake long after the crash.
+    const [booted] = run.boot(s, 999_999);
+    expect(booted.phase).toBe("running");
+    expect(booted).toMatchObject({ runId: "run-x" });
+    // Watchdog re-armed from NOW (not the pre-crash lastProgressAt).
+    expect(booted.lastProgressAt).toBe(999_999);
+    expect(booted.progressSeq).toBe(2); // bumped → fresh alarm id
+    expect(run.deadlines(booted)).toEqual([
+      deadlineSub("monitored:safety:run-x:2", 999_999 + 600),
+    ]);
+  });
+
+  it("boot is a no-op on a settled run, emitting no Cmd", () => {
+    const run = createMonitoredRun();
+    let [s] = run.start(run.init(), "r", 0);
+    [s] = run.finish(s, 1); // done
+    const [after, cmds] = run.boot(s, 100);
+    expect(after).toBe(s);
+    expect(cmds).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Machine-level: splice the knob into a real machine, drive via replay.
+// ---------------------------------------------------------------------------
+
+type HostState = { readonly run: MonitoredRunState };
+type HostMsg =
+  | { readonly _tag: "begin"; readonly runId: string; readonly at: number }
+  | { readonly _tag: "finish"; readonly at: number }
+  | { readonly _tag: "tick"; readonly at: number }
+  | { readonly _tag: "boot"; readonly at: number }
+  | MonitoredRunTimerMsg;
+type HostCmd = never;
+
+function makeMachine(config: Parameters<typeof createMonitoredRun>[0]) {
+  const run = createMonitoredRun(config);
+  const update: Reducer<HostState, HostMsg, HostCmd> = {
+    begin: (s, m) => {
+      const [slice, cmds] = run.start(s.run, m.runId, m.at);
+      return [{ run: slice }, cmds];
+    },
+    finish: (s, m) => {
+      const [slice, cmds] = run.finish(s.run, m.at);
+      return [{ run: slice }, cmds];
+    },
+    tick: (s, m) => {
+      const [slice, cmds] = run.progress(s.run, m.at);
+      return [{ run: slice }, cmds];
+    },
+    boot: (s, m) => {
+      const [slice, cmds] = run.boot(s.run, m.at);
+      return [{ run: slice }, cmds];
+    },
+    deadline_exceeded: (s, m) => {
+      const [slice, cmds] = run.onDeadline(s.run, m);
+      return [{ run: slice }, cmds];
+    },
+  };
+  const machine = defineMachine({
+    types: {
+      model: {} as HostState,
+      msg: {} as HostMsg,
+      cmd: {} as HostCmd,
+      ctx: {} as object,
+    },
+    init: (loaded) =>
+      loaded !== null ? [loaded, []] : [{ run: run.init() }, []],
+    update,
+    // The watchdog rides the engine's built-in `timer` — no runner to wire.
+    subs: [
+      {
+        _tag: "timer",
+        deps: (s: HostState) =>
+          nextTimer(run.deadlines(s.run), s.run.lastProgressAt),
+      },
+    ],
+  });
+  return { run, machine };
+}
+
+const ctx = {} as object;
+
+describe("createMonitoredRun — wired in a machine (replay)", () => {
+  it("walks the run to done over a begin + finish", () => {
+    const { machine } = makeMachine({ deadlineMs: 1000 });
+    const bound = bindMachine(machine, ctx);
+    const { state, subs } = bound.replay({
+      msgs: [
+        { _tag: "begin", runId: "r", at: 0 },
+        { _tag: "finish", at: 1 },
+      ],
+    });
+    expect(state.run.phase).toBe("done");
+    expect(subs).toEqual([]); // settled → no watchdog
+  });
+
+  it("the watchdog Sub is desired while running and tracks the latest progress seq", () => {
+    const { machine } = makeMachine({ deadlineMs: 1000 });
+    const bound = bindMachine(machine, ctx);
+    bound.expectActiveSubs(
+      {
+        msgs: [
+          { _tag: "begin", runId: "r", at: 0 },
+          { _tag: "tick", at: 100 },
+        ],
+      },
+      [
+        {
+          // `deadlineMs` counted from the latest progress (`at` 100), firing
+          // the alarm keyed on the bumped seq.
+          id: subIdOf("timer", {
+            ms: 1000,
+            msg: {
+              _tag: "deadline_exceeded",
+              id: "monitored:safety:r:1",
+              atMs: 1100,
+            },
+          }),
+          _tag: "timer",
+          deps: {
+            ms: 1000,
+            msg: {
+              _tag: "deadline_exceeded",
+              id: "monitored:safety:r:1",
+              atMs: 1100,
+            },
+          },
+        },
+      ],
+    );
+  });
+
+  it("a fired deadline Msg drives the run to failed through the reducer", () => {
+    const { machine } = makeMachine({ deadlineMs: 1000 });
+    const bound = bindMachine(machine, ctx);
+    const { state } = bound.replay({
+      msgs: [
+        { _tag: "begin", runId: "r", at: 0 },
+        { _tag: "deadline_exceeded", id: "monitored:safety:r:0", atMs: 1000 },
+      ],
+    });
+    expect(state.run.phase).toBe("failed");
+    expect(state.run).toMatchObject({
+      failure: { reason: "deadline", at: 1000 },
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // BORN-LIVE regression — the systemic wired-machine test.
+  //
+  // The defect: `init()` returns phase "running" with an EMPTY runId and a zero
+  // `lastProgressAt`. With `deadlineMs` configured, the old `subs` armed a
+  // watchdog at `0 + deadlineMs` straight off the freshly-booted slice — a
+  // deadline already in the PAST. The substrate fires it on the next tick, the
+  // alarm Msg (keyed on the empty runId + seq 0) re-enters the reducer, and
+  // `onDeadline` auto-fails a run that was never started.
+  //
+  // This is driven END-TO-END through the REAL machine: boot from `init()`
+  // (loaded: null, NO `begin` Msg), read the watchdog the machine actually
+  // desires off the booted slice, then dispatch the exact alarm that watchdog
+  // would fire back THROUGH the bound machine — the same path the live runtime
+  // takes when the deadline runner's `setTimeout(fn, 0)` lands. We assert the
+  // END STATE, not the hand-fed Msg. Pre-fix: subs arms the born-live deadline
+  // and the run lands `failed`. Post-fix: the unstarted slice arms nothing and
+  // a stray alarm cannot un-start the run.
+  // -------------------------------------------------------------------------
+  describe("born-live regression — a never-started run is not watched", () => {
+    it("the booted (never-started) slice desires NO watchdog", () => {
+      const { machine } = makeMachine({ deadlineMs: 1000 });
+      const bound = bindMachine(machine, ctx);
+      // Fresh boot, no `begin` — exactly `subs(init())`.
+      const { state, subs } = bound.replay({ msgs: [] });
+      expect(state.run.phase).toBe("idle"); // never started → its OWN phase
+      expect("runId" in state.run).toBe(false); // no host-minted id on idle
+      expect(subs).toEqual([]); // <- pre-fix this is the born-live deadline
+    });
+
+    it("a born-live alarm fired off the booted slice cannot auto-fail the unstarted run", () => {
+      const { machine } = makeMachine({ deadlineMs: 1000 });
+      const bound = bindMachine(machine, ctx);
+
+      // 1. Boot the machine with NO start Msg — the runtime computes the subs
+      //    the booted slice desires. Pre-fix, this is the born-live watchdog;
+      //    that watchdog's `atMs` (0 + 1000) is already past, so the live
+      //    runtime arms `setTimeout(fn, 0)` and the alarm fires on the next
+      //    tick. We synthesize that alarm from whatever the machine ACTUALLY
+      //    desired (not a hard-coded id) so this test tracks the real wiring.
+      const booted = bound.replay({ msgs: [] });
+      const first = booted.subs[0];
+      // pre-fix: born-live deadline; post-fix: undefined
+      const armed =
+        first?._tag === "timer"
+          ? (first.deps as { msg: MonitoredRunTimerMsg }).msg
+          : undefined;
+
+      // 2. Build the alarm Msg the armed watchdog would dispatch and RE-ENTER
+      //    it through the bound machine, the same dispatch the deadline runner
+      //    performs. If nothing was armed there is no alarm to fire — synthesize
+      //    the worst-case stray fire against the empty-runId/seq-0 slice to
+      //    prove even a rogue alarm cannot un-start the run.
+      const alarm: MonitoredRunTimerMsg = armed
+        ? { _tag: "deadline_exceeded", id: armed.id, atMs: armed.atMs }
+        : { _tag: "deadline_exceeded", id: "monitored:safety::0", atMs: 1000 };
+
+      const { state } = bound.replay({ msgs: [alarm] });
+
+      // 3. END STATE: a never-started run must NOT be `failed`. It stays `idle`
+      //    (onDeadline no-ops on it). Pre-fix this was `failed { reason:
+      //    "deadline" }` because the born-live watchdog armed and its alarm
+      //    matched `safetyTimerId("", 0)`.
+      expect(state.run.phase).toBe("idle");
+      expect("failure" in state.run).toBe(false);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Properties — invariants over arbitrary verb sequences.
+// ---------------------------------------------------------------------------
+
+describe("createMonitoredRun — properties", () => {
+  it("verbs never mutate their input slice (immutability, nested)", () => {
+    const run = createMonitoredRun({ deadlineMs: 1000 });
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100_000 }), (at) => {
+        // Deep-freeze the input slice so ANY nested write throws in strict
+        // mode, and the deep-equal guard below catches a mutation that lands
+        // on an unfrozen branch.
+        const started = run.start(run.init(), "r", at)[0];
+        const frozen = deepFreeze(started);
+        // A pristine deep copy of the input, captured BEFORE any verb runs.
+        const inputSnapshot: MonitoredRunState = structuredClone(started);
+
+        const [s1] = run.progress(frozen, at + 1);
+        const [s2] = run.finish(frozen, at + 1);
+        const [s4] = run.boot(frozen, at + 2);
+        const [s5] = run.onDeadline(frozen, {
+          _tag: "deadline_exceeded",
+          id: "monitored:safety:r:0",
+          atMs: at + 3,
+        });
+
+        // Every verb returns a NEW top-level reference.
+        expect(s1).not.toBe(frozen);
+        expect(s2).not.toBe(frozen);
+        expect(s4).not.toBe(frozen);
+        // onDeadline at seq 0 matches the live alarm → fails → new reference.
+        expect(s5).not.toBe(frozen);
+
+        // The input slice — including every nested array/object — is byte-for-byte
+        // unchanged after all four verbs ran against it.
+        expect(frozen).toEqual(inputSnapshot);
+        return true;
+      }),
+    );
+  });
+
+  it("progressSeq is monotonically non-decreasing across any verb sequence", () => {
+    const run = createMonitoredRun({ deadlineMs: 1000 });
+    type Action =
+      | { kind: "progress"; at: number }
+      | { kind: "finish"; at: number }
+      | { kind: "boot"; at: number };
+    const action = fc.oneof(
+      fc.record({ kind: fc.constant("progress" as const), at: fc.nat(50_000) }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(50_000) }),
+      fc.record({ kind: fc.constant("boot" as const), at: fc.nat(50_000) }),
+    );
+    fc.assert(
+      fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
+        let s = run.start(run.init(), "r", 0)[0];
+        let prevSeq = s.progressSeq;
+        for (const a of actions) {
+          switch (a.kind) {
+            case "progress":
+              [s] = run.progress(s, a.at);
+              break;
+            case "finish":
+              [s] = run.finish(s, a.at);
+              break;
+            case "boot":
+              [s] = run.boot(s, a.at);
+              break;
+          }
+          if (s.progressSeq < prevSeq) return false;
+          prevSeq = s.progressSeq;
+        }
+        return true;
+      }),
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // DURABILITY GUARD — the package-wide invariant. Every reachable TERMINAL
+  // slice of this module must round-trip through JSON unchanged: a DO eviction +
+  // reload must resurrect the exact slice that was saved, never a lossy or
+  // mutated one. `readonly` fields type-enforce immutability; this property
+  // enforces serializability. If any verb ever introduced a Date, a Map, or an
+  // Error into the slice, this property fails.
+  //
+  // We drive arbitrary verb sequences (every verb, including a live deadline
+  // that settles `failed { reason: "deadline" }`), then — if still live — DRAIN
+  // to a genuine terminal with `finish`. We assert the
+  // round-trip on every intermediate slice (each is a persisted boundary value)
+  // AND on the final terminal fixpoint.
+  // -------------------------------------------------------------------------
+  it("every reachable TERMINAL slice round-trips through JSON unchanged (durable)", () => {
+    const run = createMonitoredRun({ deadlineMs: 500 });
+    type Action =
+      | { kind: "progress"; at: number }
+      | { kind: "finish"; at: number }
+      | { kind: "deadline"; at: number }
+      | { kind: "boot"; at: number };
+    const action = fc.oneof(
+      fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
+    );
+    fc.assert(
+      fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
+        let s = run.start(run.init(), "r", 0)[0];
+        const roundTrips = (slice: MonitoredRunState) => {
+          const back: MonitoredRunState = JSON.parse(JSON.stringify(slice));
+          expect(back).toEqual(slice);
+        };
+        roundTrips(s); // the started slice is itself a persisted boundary
+
+        for (const a of actions) {
+          switch (a.kind) {
+            case "progress":
+              [s] = run.progress(s, a.at);
+              break;
+            case "finish":
+              [s] = run.finish(s, a.at);
+              break;
+            case "deadline":
+              [s] = run.onDeadline(s, {
+                _tag: "deadline_exceeded",
+                id: `monitored:safety:r:${s.progressSeq}`,
+                atMs: a.at,
+              });
+              break;
+            case "boot":
+              [s] = run.boot(s, a.at);
+              break;
+          }
+          // Every intermediate slice is a save/reload boundary.
+          roundTrips(s);
+        }
+
+        // Drain to a genuine terminal: finish a run still live.
+        [s] = run.finish(s, 9_000);
+        expect(s.phase === "done" || s.phase === "failed").toBe(true);
+        // The terminal fixpoint round-trips equal.
+        roundTrips(s);
+        return true;
+      }),
+    );
+  });
+
+  it("once settled (done/failed), no verb un-settles the run", () => {
+    const run = createMonitoredRun({ deadlineMs: 500 });
+    type Action =
+      | { kind: "progress"; at: number }
+      | { kind: "finish"; at: number }
+      | { kind: "deadline"; at: number }
+      | { kind: "boot"; at: number };
+    const action = fc.oneof(
+      fc.record({ kind: fc.constant("progress" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("finish" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("deadline" as const), at: fc.nat(10_000) }),
+      fc.record({ kind: fc.constant("boot" as const), at: fc.nat(10_000) }),
+    );
+    fc.assert(
+      fc.property(fc.array(action, { maxLength: 40 }), (actions: Action[]) => {
+        let s = run.start(run.init(), "r", 0)[0];
+        let settled = false;
+        for (const a of actions) {
+          switch (a.kind) {
+            case "progress":
+              [s] = run.progress(s, a.at);
+              break;
+            case "finish":
+              [s] = run.finish(s, a.at);
+              break;
+            case "deadline":
+              [s] = run.onDeadline(s, {
+                _tag: "deadline_exceeded",
+                id: `monitored:safety:r:${s.progressSeq}`,
+                atMs: a.at,
+              });
+              break;
+            case "boot":
+              [s] = run.boot(s, a.at);
+              break;
+          }
+          const isSettled = s.phase === "done" || s.phase === "failed";
+          // Once settled, it must stay settled forever.
+          if (settled && !isSettled) return false;
+          if (isSettled) settled = true;
+        }
+        return true;
+      }),
+    );
+  });
+});

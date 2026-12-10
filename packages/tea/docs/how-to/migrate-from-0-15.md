@@ -22,12 +22,21 @@ The short version:
 - A `Cmd.define`d handler returns an outcome, and the engine mints the Msg.
 - There is no DI (`provide`, `layer`, `R`) and no battery layer (`mount*`,
   `with*`, `handlers(ports)`).
-- `drive` lives in `@demlik/tea/testing/promise`.
+- `drive` lives in `@demlik/tea/testing`.
 - `store.migrate` can answer a `Refusal`, and a Sub runner that throws stops
   the run.
 
 The [release notes](https://github.com/kamp-us/demlik/blob/main/packages/tea/CHANGELOG.md) list every renamed type. This page
 covers the moves that change how you write code.
+
+**Sections 6 to 9 name APIs that the 0.41 cuts removed.** They describe how a
+0.15 codebase left `mountResilientCall` and the `withX` wrappers, and their
+"after" code was current at 0.19: `resilientCall`, the L2 helpers (`token-refresh`,
+`authed-call`, `paginated-walk`, `reconciler`, `monitored-run`, `snapshot`,
+`fan-out`) and the whole `flow` subpath no longer exist as published code. Each of
+those sections opens with a note on what replaces its "after" today. Moving to
+0.41 from 0.15 means doing sections 6 to 9 with that replacement, not with the
+code shown.
 
 ## 1. Import `run` from `@demlik/tea/promise`
 
@@ -222,6 +231,16 @@ handler's ctx instead: `async (args, ctx: { kb: Kb }, { ok, fail }) => …`.
 
 ## 6. Hand-wire what `mountResilientCall` spread for you
 
+> **0.41 removed `resilientCall` itself.** The "after" below calls `rc.run`,
+> `rc.attempt`, `rc.settle`, `rc.onTimer` and `rc.timer`, and none of them is
+> published now: `@demlik/tea/resilience` keeps only `deadline`. Today you keep
+> the call's phase, attempt count and retry time in your own Model and fold them
+> in `update`, take the backoff arithmetic from `@demlik/tea/retry-backoff`, and
+> arm the retry with the built-in `timer` Sub. [Add retry and backoff to a
+> call](./add-resilience.md) walks through it. What still holds here is the shape
+> of the move: your `update` cells and one `Cmd.define`d handler replace the
+> mounted wiring, and the engine mints `<cmd>_ok` / `<cmd>_err` for the Cmd.
+
 The battery layer is gone (ADR 0022). `mountResilientCall` is removed. Wire the
 knob's verbs into your own `update`, and write the run Cmd's handler yourself.
 
@@ -271,12 +290,19 @@ run(machine, {
 });
 ```
 
-[Hand-wire a resilient call](./hand-wire-a-resilient-call.md) walks the whole
-machine, `onSettle` included. The settle Msgs are the engine-minted
+The settle Msgs are the engine-minted
 `resilient_run_ok` / `resilient_run_err`, so a knob named `jev` settles on
 `jev_run_ok`, not `jev_ok`.
 
 ## 7. Replace `succeed` / `fail` on a resilient call with `settle`
+
+> **0.41 removed `resilientCall`, so `rc.settle` no longer exists.** The move
+> this section makes, reading the outcome through one verb and not off the Msg by
+> hand, is now yours to write: a settle cell in your own `update` reads the Cmd
+> off the minted Msg (`m.cmd`) and folds the outcome into your own slice, and the
+> slice's phase is what a caller reads. `createJevAsk` on `@demlik/tea/jev`
+> keeps `succeed` and `fail` over its own `JevSlice`; see
+> [Ask Jev a typed question](./ask-jev-a-typed-question.md).
 
 `resilientCall(...)` returns one `settle(slice, msg)` in place of
 `succeed` and `fail`. It reads the key off the Msg and returns
@@ -305,6 +331,18 @@ can't fold the result in while the call still reads `running`. The knob's
 `timer`'s deps.
 
 ## 8. Write the handler that `handlers(ports)` used to build
+
+> **0.41 removed the helpers this section names, except two.** `token-refresh`,
+> `authed-call`, `paginated-walk` (and its `paginate` subpath),
+> `reconciler`, `monitored-run`, `snapshot` and `fan-out` are no longer
+> published, so there is no `handlers(ports)` or Cmd of theirs to write a handler
+> for. Write the steps as State and Msgs in your own machine's `update`, and one
+> `Cmd.define`d handler for each outside call. The two that remain are
+> `classify-batch` (`createClassifyBatch`) and `jev` (`createJevAsk`) on
+> `@demlik/tea/jev`; the second is covered in
+> [Ask Jev a typed question](./ask-jev-a-typed-question.md). The handler shape
+> below, which returns `ok(...)` or `err(...)`, is still how any Cmd's handler
+> is written.
 
 Every L2 helper drops `handlers(ports)` and ships its run Cmd as a
 `Cmd.define`d def. You write that Cmd's handler in your engine's style. Here is
@@ -335,6 +373,14 @@ the minted `<cmd>_ok` / `<cmd>_err`, and their verbs take that Msg. `fan-out`'s
 [release notes](https://github.com/kamp-us/demlik/blob/main/packages/tea/CHANGELOG.md) list each helper's new names.
 
 ## 9. Replace `withResilience`, `withDeadline` and `withTelemetry`
+
+> **Two of the three "after" blocks still hold; the first does not.** The
+> `withResilience` block hands a wrapped machine to `resilientCall`, which 0.41
+> removed (see the note on section 6): keep the retry state in your own Model
+> with `@demlik/tea/retry-backoff` instead. The `withDeadline` block (a `timer`
+> Sub with a counter in `deps`) and the `withTelemetry` block (the `telemetry`
+> option of `run`) are current. `deadline` on `@demlik/tea/resilience` keeps
+> absolute deadlines in State, if you want more than one.
 
 The three wrappers are gone. None of them wraps your Model any more.
 
@@ -438,25 +484,13 @@ expectReplayDeterministic(machine, { msgs, ctx });
 It fails when `init` or `update` reads `Date.now()` or `Math.random()`. Delete
 the other wrapper checks. They have no successor.
 
-## 12. Import `drive` from `@demlik/tea/testing/promise`
+## 12. Keep importing `drive` from `@demlik/tea/testing`
 
-`drive` left `@demlik/tea/testing`, with `DriveResult`, `DriveTraceEntry`,
-`DriveOptions`, `DriveCtxArg`, `DriveRoundsExceededError`,
-`DriveNoHandlerError`, `driveTraceOf` and `DEFAULT_MAX_ROUNDS`. The signature
-is the same.
-
-```ts
-// before
-import { drive, expectFinalState } from "@demlik/tea/testing";
-
-// after
-import { expectFinalState } from "@demlik/tea/testing";
-import { drive } from "@demlik/tea/testing/promise";
-```
-
-The helpers that work with either engine stay on `@demlik/tea/testing`. To
-drive a machine with Effect handlers, import `drive` from
-`@demlik/tea/testing/effect`.
+The Promise engine's `drive` is still on `@demlik/tea/testing`, with
+`DriveResult`, `DriveTraceEntry`, `DriveOptions`, `DriveCtxArg`,
+`DriveRoundsExceededError`, `DriveNoHandlerError`, `driveTraceOf` and
+`DEFAULT_MAX_ROUNDS`. The signature is the same. To drive a machine with
+Effect handlers, import `drive` from `@demlik/tea/testing/effect`.
 
 `drive` now throws `OutcomeContractError` when a `Cmd.define`d handler
 dispatches its own `_ok` or `_err` Msg, as `run` already did. Return the
@@ -501,8 +535,6 @@ or `doStore` file rejects `ready` with a `StoreRefusedError`, not a raw
 `SyntaxError`. Update any `catch` that matched the old error.
 
 - `schemaMigrate` refuses bytes the schema rejects.
-- `workQueue(store)` from `@demlik/tea/work-queue` throws `StoreRefusedError` on a
-  queue it can't read.
 - To show a view instead of failing, see
   [Show a "couldn't restore" view](./restore-or-refuse.md).
 - For a versioned `migrate`, see
@@ -643,7 +675,8 @@ kind has its own place to rename the key:
   queue. The schema refuses the save until those are renamed too, so rename
   each one where it sits.
 
-- **An event row of `doEventSourcedStore`** is read by `parseEvent`, before
+- **An event row of `doEventSourcedStore`** (removed since; see
+  [`convertDoLog`](../reference/do.md#convertDoLog)) is read by `parseEvent`, before
   `Store.migrate` sees anything. The default `parseEvent` drops a row with no
   string `_tag` and raises no error, so the run resumes from the snapshot and
   whatever rows are left. To keep the rows, pass a `parseEvent` that renames

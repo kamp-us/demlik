@@ -6,7 +6,24 @@
  * transport-model rationale (ONE Sub type, gateway-bridged I/O).
  */
 
-import { broadcastFrame } from "./presence";
+/** The `readyState` of an open WebSocket in the Cloudflare runtime. */
+const OPEN = 1;
+
+/**
+ * Serialize `frame` once and send it to every open socket, skipping one that is
+ * closed or throws on `send`: its own close lifecycle reaps it.
+ */
+function sendToOpen(sockets: Iterable<WebSocket>, frame: unknown): void {
+  const json = JSON.stringify(frame);
+  for (const ws of sockets) {
+    if (ws.readyState !== undefined && ws.readyState !== OPEN) continue;
+    try {
+      ws.send(json);
+    } catch {
+      // A socket closing mid-broadcast is reaped by its close lifecycle.
+    }
+  }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // acceptCommandSocket — WS host + inbound bridge (seam C).
@@ -44,13 +61,11 @@ export function acceptCommandSocket(
  * socket is skipped (dropped on its own `close` event). Lifts the consumer's
  * fan-out loop in `sendCommand`.
  *
- * Thin delegation to {@link broadcastFrame} — the general fan-out (serialize
- * once, send to every OPEN socket, skip a closed/errored one). The
- * {@link BroadcastReport} it returns is discarded here to keep the `void`
- * command-socket signature.
+ * The frame is serialized once and sent to every open socket; a closed one, or
+ * one that throws on `send`, is skipped.
  */
 export function broadcast(clients: Set<WebSocket>, frame: unknown): void {
-  broadcastFrame(clients, frame);
+  sendToOpen(clients, frame);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -125,15 +140,11 @@ export function acceptDurableCommandSocket(ctx: HibernatableCtx): Response {
  * set is read from `ctx.getWebSockets()` (the runtime repopulates it after a
  * wake), NOT a resident `Set<WebSocket>` — so it is correct immediately after an
  * eviction, before any other lifecycle method has run. A dead socket is skipped.
- *
- * Thin delegation to {@link broadcastFrame} over `ctx.getWebSockets()` — the
- * general fan-out (serialize once, send to every OPEN socket, skip a
- * closed/errored one). The {@link BroadcastReport} it returns is discarded here
- * to keep the `void` command-socket signature.
+
  */
 export function broadcastHibernatable(
   ctx: HibernatableCtx,
   frame: unknown,
 ): void {
-  broadcastFrame(ctx.getWebSockets(), frame);
+  sendToOpen(ctx.getWebSockets(), frame);
 }

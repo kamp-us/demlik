@@ -11,11 +11,8 @@ import {
   QuiescenceTimeoutError,
   UndeclaredFailureError,
 } from "./index";
-import { TerminalTimeoutError } from "./internal/flow/await-terminal";
-import type { UnauthorizedError } from "./internal/resilience/authed-call";
 import type { deadline } from "./internal/resilience/deadline";
-import { RetryExhaustedError } from "./internal/resilience/retry-to-success";
-import { PropertyFailure } from "./pbt";
+import { PropertyFailure } from "./testing/pbt";
 
 // ───────────────────────────────────────────────────────────────────────────
 // #283 — one error idiom PER KIND, and the conformance guard that pins it.
@@ -28,8 +25,7 @@ import { PropertyFailure } from "./pbt";
 //       into Model. `class extends Error` + `readonly _tag` literal, so a
 //       consumer can branch by `instanceof` OR by tag.
 //       → PortNameCollisionError, CmdNameCollisionError,
-//         QuiescenceTimeoutError, NoCellError, TerminalTimeoutError,
-//         RetryExhaustedError.
+//         QuiescenceTimeoutError, NoCellError.
 //
 //   (2) SETTLED-VALUE errors — folded INTO a machine's Model (`call.error`,
 //       `settleFailed`) and persisted into a `Store<S>` that reloads via plain
@@ -38,7 +34,7 @@ import { PropertyFailure } from "./pbt";
 //       exactly where these live) and a bare Error round-trips to `{}`. The
 //       value MUST stay round-trip-equal under JSON — the Model durability
 //       invariant. So it is `_tag`-switchable only, by construction.
-//       → deadline.ExceededError, UnauthorizedError.
+//       → deadline.ExceededError.
 //
 // This file is the single conformance guard: every public error is asserted
 // against its kind's idiom so the two kinds cannot silently drift back apart.
@@ -73,22 +69,10 @@ const thrownCases: readonly ThrownCase[] = [
     tag: "NoCellError",
   },
   {
-    name: "TerminalTimeoutError",
-    make: () => new TerminalTimeoutError(100),
-    ctor: TerminalTimeoutError,
-    tag: "TerminalTimeoutError",
-  },
-  {
     name: "HostOverlapError",
     make: () => new HostOverlapError("reset", "teardown"),
     ctor: HostOverlapError,
     tag: "HostOverlapError",
-  },
-  {
-    name: "RetryExhaustedError",
-    make: () => new RetryExhaustedError(3, new Error("final attempt")),
-    ctor: RetryExhaustedError,
-    tag: "RetryExhaustedError",
   },
   {
     name: "DriveFailedError",
@@ -159,11 +143,6 @@ const settledCases: readonly SettledCase[] = [
     } satisfies deadline.ExceededError,
     tag: "deadline_exceeded",
   },
-  {
-    name: "UnauthorizedError",
-    value: { _tag: "unauthorized", key: "k" } satisfies UnauthorizedError,
-    tag: "unauthorized",
-  },
 ];
 
 describe("error idiom conformance (#283)", () => {
@@ -196,12 +175,12 @@ describe("error idiom conformance (#283)", () => {
   });
 
   it("a class error loses instanceof after a JSON round-trip — why Model-resident value errors stay plain sentinels", () => {
-    const live = new TerminalTimeoutError(1);
-    expect(live).toBeInstanceOf(TerminalTimeoutError);
+    const live = new QuiescenceTimeoutError(1);
+    expect(live).toBeInstanceOf(QuiescenceTimeoutError);
 
     // Persist-and-reload strips the prototype: `instanceof` is worthless for a
     // value that lives in Model, which is exactly why (2) never uses a class.
     const reloaded: unknown = JSON.parse(JSON.stringify(live));
-    expect(reloaded).not.toBeInstanceOf(TerminalTimeoutError);
+    expect(reloaded).not.toBeInstanceOf(QuiescenceTimeoutError);
   });
 });

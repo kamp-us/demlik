@@ -22,7 +22,7 @@ These are the ones to read first:
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`AgentEventSource`](#AgentEventSource) | Interface | experimental | Anything that delivers an agent's events by type — a runtime built with `events: agentEvents()`. |
+| [`AgentEventSource`](#AgentEventSource) | Interface | experimental | Anything that delivers an agent's events by type — a runtime built from a `defineAgent` machine. |
 | [`agentSpans`](#agentSpans) | Function | experimental | The span writer behind traceAgent, as a listener. |
 | [`AgentSpans`](#AgentSpans) | Interface | experimental | The span writer traceAgent subscribes, for wiring to an `onEvent` listener. |
 | [`maskBase64DataUris`](#maskBase64DataUris) | Variable | experimental | The default SpanMask: every base64 `data:` URI in a string becomes `[base64 data URI stripped before export]`. |
@@ -40,16 +40,39 @@ These are the ones to read first:
 ```ts
 interface AgentEventSource<R> {
   on<
-    K extends "BrainStarted" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
+    K extends "BrainFailed" | "BrainStarted" | "CompactionDisabled" | "CompactionSettled" | "RunDone" | "ToolFailed" | "ToolSettled" | "ToolStarted" | "TurnSettled",
   >(
     type: K,
     handler: (
       event: Extract<AgentEventHead & {
         readonly _tag: "BrainStarted";
-        readonly model: string | null;
+        /** Which attempt of this call, from 1. */
+        readonly attempt: number;
         readonly payload: unknown;
         readonly purpose: string;
         readonly turn: number;
+      }, { _tag: K }> | Extract<AgentEventHead & {
+        readonly _tag: "BrainFailed";
+        /** Which attempt of this call failed, from 1. */
+        readonly attempt: number;
+        readonly error: LlmErr<string>;
+        readonly purpose: string;
+        /** Whether another attempt of this call follows. */
+        readonly retrying: boolean;
+        readonly turn: number;
+      }, { _tag: K }> | Extract<AgentEventHead & {
+        readonly _tag: "CompactionSettled";
+        /** How many of the oldest turns the summary replaced. */
+        readonly folded: number;
+        /** The model that wrote the summary, as the provider named it. Absent → not reported. */
+        readonly model?: string;
+        readonly summary: string;
+        /** The usage the provider reported for the summarize call. Absent → none reported. */
+        readonly usage?: TurnUsage;
+      }, { _tag: K }> | Extract<AgentEventHead & {
+        /** Compaction reached its consecutive failure limit and stopped for this run. */
+        readonly _tag: "CompactionDisabled";
+        readonly consecutiveFailures: number;
       }, { _tag: K }> | Extract<AgentEventHead & {
         readonly _tag: "TurnSettled";
         /** Feedback issued for this empty turn, when the caller refused its finish. */
@@ -155,6 +178,13 @@ interface TraceAgentOptions {
    * of base64.
    */
   readonly mask?: SpanMask;
+  /**
+   * The model the agent asks for: every `chat` span's `gen_ai.request.model`,
+   * and its name, `chat <model>`. Omit → the span is named `chat`. The model
+   * that answered, when the turn reports it as `AgentTurn.model`, goes on
+   * `gen_ai.response.model` either way.
+   */
+  readonly model?: string;
   /**
    * The agent's name, on `gen_ai.agent.name`, the run span's name and
    * Langfuse's trace name. Omit → `"agent"`.

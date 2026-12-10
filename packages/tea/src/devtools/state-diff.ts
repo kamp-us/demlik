@@ -13,7 +13,7 @@
 // replay result indexes straight into this module's `StateChange[]`.
 //
 // Pure + zero-dep on purpose — runs in Node, in tests, in a Worker. The React
-// view (`./state-diff.tsx`) is the only React-touching layer.
+// view (`./react/state-diff-view.tsx`) is the only React-touching layer.
 // ---------------------------------------------------------------------------
 
 import {
@@ -105,13 +105,26 @@ function walk(
   if (te === "array") {
     const ae = expected as unknown[];
     const aa = actual as unknown[];
-    // Walk the union of indices so surplus elements on EITHER side surface as
-    // their own added/removed children (vs trace-replay, which reports a length
-    // mismatch at the array node and stops). A viewer wants the per-element
-    // detail.
-    const len = Math.max(ae.length, aa.length);
-    for (let i = 0; i < len; i++) {
+    const sharedLength = Math.min(ae.length, aa.length);
+    for (let i = 0; i < sharedLength; i++) {
       walk(ae[i], aa[i], indexPath(path, i), out);
+    }
+    // A surplus index counts even when its value is undefined.
+    for (let i = sharedLength; i < ae.length; i++) {
+      out.push({
+        path: indexPath(path, i),
+        kind: "removed",
+        expected: ae[i],
+        actual: undefined,
+      });
+    }
+    for (let i = sharedLength; i < aa.length; i++) {
+      out.push({
+        path: indexPath(path, i),
+        kind: "added",
+        expected: undefined,
+        actual: aa[i],
+      });
     }
     return;
   }

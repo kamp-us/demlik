@@ -5,7 +5,7 @@ from `@demlik/tea/react`. It builds and owns a runtime for the lifetime of the
 mount and hands you back `[state, send]`. Like `useReducer`'s dispatch,
 `send(msg)` returns `undefined` immediately. The hook imports no engine: you
 hand it the engine's `run`. The examples use the Promise engine's; the Effect
-engine's is [step 8](#8-run-the-hook-on-the-effect-engine).
+engine's is [step 7](#7-run-the-hook-on-the-effect-engine).
 
 The machine driven here is the download from
 [Build and replay your first machine](../tutorial/build-your-first-machine.md):
@@ -105,7 +105,13 @@ changes:
 
 ```tsx
 const ctx = useMemo(
-  () => ({ http: (url: string) => fetch(url).then((r) => r.text()) }),
+  () => ({
+    http: async (url: string) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    },
+  }),
   [],
 );
 const [state, send] = useMachine(resilientFetch, {
@@ -336,19 +342,7 @@ The returned `send` still accepts the whole run's Msg and stays stable when the
 selector changes. `sendToTile` binds that sender to the tile's id in the caller,
 like Elm's `Html.map`.
 
-## 7. Send across an extension bridge
-
-`useBackgroundRuntime` from `@demlik/tea/extension` returns `{ state, dispatch }`.
-Its `dispatch(msg)` also returns `undefined` immediately. Supply `onError` beside
-`channel` and `parseState` to hear transport rejections under `phase: "follow-up"`.
-The background run's own `onError` hears its step failures. The bridge's low-level
-`bridgeClient.dispatch` still returns a Promise for hosts that need to wait.
-
-`createBackgroundRuntimeContext` keeps the same Provider and consumer names:
-`useDispatch()` returns the same returnless sender, and `useRuntime()` returns
-`{ state, dispatch }`. Set `opts.onError` on the Provider for transport failures.
-
-## 8. Run the hook on the Effect engine
+## 7. Run the hook on the Effect engine
 
 `useMachine` takes the engine's `run`, so the Effect engine drives the same hook.
 `runIn(runtime)` from `@demlik/tea/effect` turns your `ManagedRuntime` into that

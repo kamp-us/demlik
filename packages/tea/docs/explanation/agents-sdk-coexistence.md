@@ -22,7 +22,7 @@ Everything below was checked against `agents@0.16.2`.
 | `alarm()` + `cf_agents_schedules` | yes, exclusively | an `AlarmStorage` port | **compose** — back the port with the SDK's scheduler |
 | `cf_agents_state` via `setState` | yes | `doStore` over `ctx.storage` | **sit beside** — different jobs, different cells |
 | the step/tool loop | only if you use its loop | `createAgentHost` wants it | **pick one** — this is the all-or-nothing line |
-| dedup of external writes | nothing | `idempotentEffect` | **drop in** — no shared resource at all |
+| dedup of external writes | nothing | `idempotentEffect`, from `@demlik/tea` | **drop in** — no shared resource at all |
 
 ## The alarm
 
@@ -180,15 +180,17 @@ orders requests inside one activation, not two Durable Objects or two processes.
 
 ### The adoptability table
 
+Every export below comes from `@demlik/tea/do`, except the two effect-folding
+rows, which come from the root `@demlik/tea`.
+
 | Export | Adoptable incrementally? | Why |
 | --- | --- | --- |
 | `durableTimer`, `AlarmStorage` | yes | injected alarm port; adapter above |
-| `doStore`, `doEventSourcedStore` | yes | its own storage key, independent of the SDK |
-| `idempotentEffect`, `appliedEffects`, `foldApplied`, `emptyApplied`, `isApplied`, `applyAppliedEvent` | yes | pure folds plus a guard; no runtime, no storage |
-| `pendingEffectsLedger`, `foldLedger`, `survivingEffects`, `emptyLedger`, `applyEffectEvent` | yes | same — pure folds over events you persist |
+| `doStore`, `doJournal` | yes | its own storage key or table, independent of the SDK |
+| `idempotentEffect`, `appliedEffects`, `foldApplied`, `emptyApplied`, `isApplied`, `applyAppliedEvent` (root) | yes | pure folds plus a guard; no runtime, no storage |
+| `pendingEffectsLedger`, `foldLedger`, `survivingEffects`, `emptyLedger`, `applyEffectEvent` (root) | yes | same — pure folds over events you persist |
 | `constantTimeEqual`, `mintRunToken` | yes | standalone helpers |
 | `stepHost`, `runStepLoop` | yes | drives a `StepEngine` you implement |
-| `broadcastFrame`, `acceptPresenceSocket`, `registerHibernatableSocket`, `presenceCount` | yes | take the socket set as input |
 | `sseHub` | yes | a generic fan-out hub over any event type `E` |
 | `bootResume`, `agentIsResumable` | partly | `bootResume` needs a `RunHandle`; `agentIsResumable` is a pure predicate over an `AgentState` |
 | `sseProjection`, `driveProjections`, `runProjection` | partly | fold over a `(Model, Msg)` transition stream — yours to supply, but it must be one |
@@ -205,8 +207,8 @@ same seam-versus-assembly split the rest of the package is built on — see
 ## Where to start
 
 If you are on the `agents` SDK today and want the smallest useful step: take
-`idempotentEffect` plus `appliedEffects` for your external writes. They are pure
-folds with no storage and no runtime, so they compose with anything, and they
+`idempotentEffect` plus `appliedEffects`, both from `@demlik/tea`, for your external
+writes. They are pure folds with no storage and no runtime, so they compose with anything, and they
 replace the dedup table most DO agents end up hand-rolling.
 
 The alarm adapter is the next one, and `stepHost` after that if your control

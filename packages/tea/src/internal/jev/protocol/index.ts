@@ -405,13 +405,16 @@ const object = (
   >,
 ): Step<Obj> => {
   if (!isObj(value)) return fail(path);
-  const out: Record<string, unknown> = {};
+  const entries: [string, unknown][] = [];
   for (const [key, check] of fields) {
-    const step = check(value[key], [...path, key]);
+    const step = check(Object.hasOwn(value, key) ? value[key] : undefined, [
+      ...path,
+      key,
+    ]);
     if (!step.ok) return step;
-    out[key] = step.value;
+    entries.push([key, step.value]);
   }
-  return pass(out);
+  return pass(Object.fromEntries(entries));
 };
 
 /** A map whose every value passes `isValue`, copied. */

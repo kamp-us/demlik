@@ -38,3 +38,7 @@ By the owner's rulings on #749: [the first](https://github.com/kamp-us/demlik/is
 - **A shrunk list is never longer than the one first found, when `outside` is given and every state takes every Msg.** A dropped answer broke that: deleting an earlier answer let it back in, and a retry could grow the list. So an answer drawn with nothing waiting is dropped, and an `outside` Msg the event drew goes in its place. With no `outside`, or with a state that refuses a Msg, an event can still be dropped, and the bound does not hold.
 - The fast-check `arbGuidedSequence` keeps its old drop rule. It shares the fold, not the stand-in.
 - Experiment 121's 150 planted bugs are not a gate here. tea-fabrika runs them after the release.
+
+## Amendments
+
+- **2026-12-10 — the testing entries moved ([#1094](https://github.com/kamp-us/demlik/pull/1094)).** Read `./pbt` above as `./testing/pbt`. The laws and fold now live in `src/testing/laws.ts` and `src/testing/replay-fold.ts`, and all three testing entries export them. The Effect and fast-check entries can each run the laws with their own optional peer. The guided fold moved to `src/testing/pbt/arbitraries/guided-fold.ts`.

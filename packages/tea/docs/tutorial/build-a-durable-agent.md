@@ -132,6 +132,8 @@ export function anthropic(
         (b) => b.type !== "text" && b.type !== "tool_use",
       ),
       usage: usageOf(response.usage),
+      // The model that answered: a trace names and prices the call by it.
+      model: response.model,
     };
   };
 }
@@ -250,7 +252,7 @@ tea saves whatever the adapter puts there with the turn and hands it back on the
 replays carries the blocks Anthropic requires beside its text and tool calls.
 
 The turn's `usage` is the opposite kind of slot: tea does read it. It adds each
-turn's usage to the run's running total, `state.usage`, and keeps the last
+turn's usage, and each summary's, to the run's running total, `state.usage`, and keeps the last
 turn's size as the conversation's context size, which is what a token budget
 or a size-based compaction reads. The numbers are the ones Anthropic reported,
 saved with the turn, so a resumed run adds up to the same total as one that was
@@ -453,9 +455,8 @@ key it and skip a call you have already applied. The stable key is the call's
 it — its arguments are `args`, `ctx` and `{ ok, fail }` — so read it as
 `cmd.callId` in a `.with` wrapper around the tool:
 [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md) shows the
-wrapper. tea applies no dedupe to a tool call for you.
-[`@demlik/tea/idempotency`](../reference/idempotency.md) ships the dedupe-by-key
-state and its ops, and where you keep that state and check it is yours to wire.
+wrapper. tea applies no dedupe to a tool call for you: keep the keys you have
+applied, in State or in your database, and check the key before the call.
 
 That is the whole durability story for an agent, and it is the same one the
 [first lesson](./build-your-first-machine.md) showed for a download: the Model is
@@ -498,8 +499,6 @@ failed call, and its `outcome` is typed from *this agent's* tools. Add it to the
 +      case "malformed_result":
 +      case "unknown_tool":
 +      case "malformed_args":
-+      case "timeout":
-+      case "retry_exhausted":
 +        return console.log(`note: ${name} failed with ${outcome._tag}`);
 +      default: {
 +        const unhandled: never = outcome;
@@ -510,9 +509,9 @@ failed call, and its `outcome` is typed from *this agent's* tools. Add it to the
  });
 ```
 
-Six tags you never declared ride beside your one. They are not optional and they
+Four tags you never declared ride beside your one. They are not optional and they
 are not hypothetical: [Handle a tool
-failure](../how-to/handle-a-tool-failure.md#the-six-failures-you-did-not-declare)
+failure](../how-to/handle-a-tool-failure.md#the-four-failures-you-did-not-declare)
 has the one table that says what mints each. The `default` arm is
 the whole trick — `outcome` is narrowed to what no `case` above claimed, and
 assigning it to `never` compiles only when that is nothing.

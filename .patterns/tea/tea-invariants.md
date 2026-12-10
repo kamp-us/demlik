@@ -398,7 +398,7 @@ interpret: {
 - Review: no `as` casts or `as any` inside `update` or a `subs` entry's `deps`.
 - Substrate: `Store<S>.load()` returns `unknown`; required `migrate(raw)`
   parses at the boundary — the same idea as a Cmd's `ok` schema. Adapters that cross real serialization boundaries
-  (`chromeStorageStore`, `doStore`) require an explicit parse function;
+  (`fileStore`, `doStore`) require an explicit parse function;
   `memoryStore` permits a default-identity parse because it is a
   degenerate same-process boundary. `migrate` can also refuse
   (`refuse(reason)`, or a throw from `load` / `migrate`): `ready` rejects

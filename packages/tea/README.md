@@ -21,7 +21,7 @@ library you already use (zod as it is, or Effect Schema through the
 `Cmd.make` that `@demlik/tea/effect` exports). The host and
 testing adapters ride on optional peers you add only for the surface you use:
 `react` / `react-dom` (the `./react` hooks), `ws` (Node WebSocket subs),
-`fast-check` (the `./pbt` property-testing helpers), `vitest` (the testing
+`fast-check` (the `./testing/pbt` property-testing helpers), `vitest` (the testing
 utilities), `effect` (the `./effect` engine), and `@opentelemetry/api` (the
 `./otel` spans).
 
@@ -92,11 +92,6 @@ dispatch failures; a run keeps its own step-error sink.
 lifecycle (one run per mount under Strict Mode, Subs paused on an `<Activity>`
 hide, the run stopped on unmount) is the same.
 `useRuntime(run, (model) => model.views[id])` reads one part and re-renders on runtime updates only when that selected value changes (`Object.is`).
-
-`useBackgroundRuntime` from `@demlik/tea/extension` keeps `{ state, dispatch }`,
-with a void-returning `dispatch`. Its optional `onError` hears transport failures
-under `phase: "follow-up"`; background step failures go to the background run.
-The context Provider and `useDispatch` follow the same contract.
 
 Read the state for the outcome. Code that previously awaited a hook's `dispatch`
 should remove the await; host code that needs to wait should own the run and use

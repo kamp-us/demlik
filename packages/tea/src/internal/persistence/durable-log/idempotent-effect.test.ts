@@ -16,10 +16,7 @@ import { Refusal } from "../../../runtime-types";
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { fakeDoStorage as fakeStorage } from "../../../__fixtures__/do-storage";
-import { doEventSourcedStore } from "../../../do/event-sourced-store";
 import { doStore } from "../../../do/index";
-import { defineMachine, type Reducer } from "../../../index";
-import { run } from "../../../promise";
 import {
   type AppliedEffectsEvent,
   appliedEffects,
@@ -185,8 +182,6 @@ describe("retention: forget prunes the marker (ledger confirm-removes-entry shap
 });
 
 describe("composition — the marker lives in the Store alongside State", () => {
-  // AC: works with the default snapshot `doStore` AND with `doEventSourcedStore`.
-
   it("snapshot doStore: the applied Set round-trips in the Model (via serialize/parse)", async () => {
     // A Model carrying its applied set as a field. `Set` flattens under
     // JSON.stringify (the #182 sharp edge), so the store's serialize/parse pair
@@ -240,76 +235,5 @@ describe("composition — the marker lives in the Store alongside State", () => 
     expect(JSON.parse(backing.get("@@state") as string).applied).toEqual([
       "run1:v1",
     ]);
-  });
-
-  it("doEventSourcedStore: the markers fold from the SAME event log", async () => {
-    // The event-sourced path: `effect_applied` markers are ordinary Msgs
-    // appended to the same log the store already persists. Folding the log on
-    // activation rebuilds the applied set for free — no separate storage.
-    interface Model {
-      readonly applied: ReadonlySet<string>;
-    }
-    type Msg = AppliedEffectsEvent;
-    const update: Reducer<Model, Msg, never> = {
-      effect_applied: (m, msg) => [
-        { applied: applyAppliedEvent(m.applied, msg) },
-        [],
-      ],
-      effect_forgotten: (m, msg) => [
-        { applied: applyAppliedEvent(m.applied, msg) },
-        [],
-      ],
-    };
-    const machine = () =>
-      defineMachine({
-        types: {
-          model: {} as Model,
-          msg: {} as Msg,
-          ctx: {} as Record<string, never>,
-        },
-        init: (loaded) => [loaded ?? { applied: emptyApplied() }, []],
-        update,
-      });
-
-    const { storage } = fakeStorage();
-    const ctx: Record<string, never> = {};
-
-    // Activation 1: dispatch two applied markers; the store writes each to the
-    // log before the dispatch settles.
-    const es1 = doEventSourcedStore<Model, Msg, typeof ctx>(
-      storage,
-      machine(),
-      ctx,
-      { snapshotEvery: 100 },
-    );
-    const first = await run(machine(), { ctx, store: es1.store }).ready;
-    await first.dispatch({ _tag: "effect_applied", key: "run1:v1" });
-    await first.dispatch({ _tag: "effect_applied", key: "run1:v2" });
-    await first.stop();
-
-    // — EVICTION — a brand-new store instance folds the SAME log at load.
-    const es2 = doEventSourcedStore<Model, Msg, typeof ctx>(
-      storage,
-      machine(),
-      ctx,
-      { snapshotEvery: 100 },
-    );
-    const rebuilt = es2.store.migrate(await es2.store.load());
-    if (rebuilt instanceof Refusal) throw rebuilt;
-    expect(rebuilt).not.toBeNull();
-    // The applied set rebuilt from the folded log — both markers present.
-    const reloaded = appliedEffects({
-      events: [...(rebuilt?.applied ?? [])].map((key) => ({
-        _tag: "effect_applied" as const,
-        key,
-      })),
-    });
-    expect(reloaded.isApplied("run1:v1")).toBe(true);
-    expect(reloaded.isApplied("run1:v2")).toBe(true);
-    const fn = vi.fn(async () => 0);
-    expect((await reloaded.run(idempotentEffect("run1:v1", fn))).ran).toBe(
-      false,
-    );
-    expect(fn).not.toHaveBeenCalled();
   });
 });
