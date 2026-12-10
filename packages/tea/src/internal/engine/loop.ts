@@ -181,6 +181,7 @@ export interface Extension<S, M, C> {
   readonly store?: (store: Store<S>) => Store<S>;
   readonly installed?: () => void;
   readonly commit?: (msg: M | undefined, state: S, cmds: readonly C[]) => void;
+  readonly recoveredDelivery?: (cmd: C, state: S) => void;
   readonly saveFailed?: (state: S, error: unknown) => void;
   readonly subFailed?: (error: unknown) => void;
   readonly halted?: (error: unknown) => void;
@@ -1098,7 +1099,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     return gate !== "abandoned" && !storeClosed && !session?.poisoned();
   }
 
-  async function runDeliveries(owed: readonly OwedEffect<C>[]): Promise<void> {
+  async function runDeliveries(
+    owed: readonly OwedEffect<C>[],
+    recoveredState?: S,
+  ): Promise<void> {
     for (const { id, effect } of owed) {
       if (gate === "abandoned" || session?.poisoned() || storeClosed) return;
       if (!session || !(await session.owes(id))) continue;
@@ -1142,6 +1146,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         turn.folded.catch(reportUndelivered);
         return turn.admitted;
       };
+      if (recoveredState !== undefined) {
+        for (const ext of extensions)
+          ext.recoveredDelivery?.(effect, recoveredState);
+        if (!canCompleteDelivery()) return;
+      }
       invocation = own;
       try {
         const returned = await interpret(
@@ -1180,6 +1189,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     msg: M | undefined,
     cmds: readonly C[],
     owed: readonly OwedEffect<C>[],
+    recovering = false,
   ): Promise<void> {
     state = next;
     saveStatus = { _tag: "saved" };
@@ -1187,7 +1197,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     installed = next;
     for (const callback of installedCallbacks) callback();
     try {
-      await runDeliveries(owed);
+      await runDeliveries(owed, recovering ? next : undefined);
     } finally {
       for (const callback of commitCallbacks) callback(msg, next, cmds);
     }
@@ -1476,7 +1486,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const source of recovered.pending)
         surviving.push(...(await stepLogged(source, true)));
       admitReady();
-      await publishLogged(state, undefined, [], surviving);
+      await publishLogged(state, undefined, [], surviving, true);
       return;
     }
     // `storeless` is null exactly when a store was handed over.

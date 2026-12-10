@@ -16,3 +16,5 @@ Faults found in review of this release's agent, Jev and Durable Object code, eac
 `LoggedStore.checkpoint()` documents what it answers: `true` when the log has a birth, a step has been applied since its newest checkpoint and no earlier call is still waiting, and `false` otherwise. It never meant "newly requested" when nothing was applied. Nothing about it changed.
 
 `./testing/effect` no longer reaches `vitest`: the loop both `drive`s share stepped through a module that imports its `expect`, so a test of an Effect machine under another runner could not load the entry. It needs `effect` and nothing else, as `./testing/pbt` needs only `fast-check`. `driveLoop`, which is not exported, no longer takes the `ctx` it only passed along.
+
+Emit agent start events for model and tool deliveries reissued from the durable log, so resumed model calls create generation and attempt spans. Close each span once if output masking throws during settlement.

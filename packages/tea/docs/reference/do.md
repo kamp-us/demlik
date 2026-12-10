@@ -153,12 +153,13 @@ interface AgentHost<R, Frame, M extends Tagged = AgentMachineMsg, D = never> {
   /**
    * Get (or build) the booted runtime. Build-once-boot-once: the first call
    * builds the machine, wires SSE off the semantic event stream, awaits the boot
-   * gate, dispatches `agent_boot` for a rehydrated running or suspended run (one
+   * gate, dispatches `agent_boot` for a running or suspended snapshot (one
    * that was waiting on its model call, its compaction or its tools), and caches
    * the booted handle; subsequent calls return the cached handle. The single
    * assembly every consumer used to hand-roll in `getRuntime()`.
    *
-   * The call resolves once `agent_boot` is queued, not when the work it
+   * Logged stores reissue their owed deliveries through the engine. With a
+   * snapshot, the call resolves once `agent_boot` is queued, not when the work it
    * re-fired is done. That work can wait on a tool whose result a driver has not
    * posted yet, and the driver reaches the run through this call, so waiting for
    * it would deadlock. Read how far the run got from `getState()`, `subscribe` or

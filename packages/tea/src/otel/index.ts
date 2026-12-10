@@ -445,15 +445,20 @@ export function agentSpans<R>(opts: TraceAgentOptions): AgentSpans<R> {
         { kind: SpanKind.CLIENT },
         run.context,
       );
-    if (call !== null && call.attempt !== null) endSpan(call.attempt, at);
-    span.setAttributes({
-      ...(answered === undefined ? {} : { "gen_ai.response.model": answered }),
-      "langfuse.observation.output": exported(output),
-      ...(call === null ? {} : { "tea.agent.attempts": call.attempts }),
-      ...usageAttributes(usage),
-    });
-    endSpan(span, at);
     run.call = null;
+    try {
+      span.setAttributes({
+        ...(answered === undefined
+          ? {}
+          : { "gen_ai.response.model": answered }),
+        "langfuse.observation.output": exported(output),
+        ...(call === null ? {} : { "tea.agent.attempts": call.attempts }),
+        ...usageAttributes(usage),
+      });
+    } finally {
+      if (call !== null && call.attempt !== null) endSpan(call.attempt, at);
+      endSpan(span, at);
+    }
   };
 
   const end = (at?: number): void => {
