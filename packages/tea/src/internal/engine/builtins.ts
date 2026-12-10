@@ -4,13 +4,12 @@
  * from its options through {@link builtinExtensions}, which fixes their order.
  */
 
-import type { AnyCmdDef, CellTable, Identity, Port } from "../../pure/core";
+import type { AnyCmdDef, CellTable, Port } from "../../pure/core";
 import {
   checkedStep,
   cmdContractOver,
   cmdEdge,
   lookupCell,
-  matchesIdentity,
   NoCellError,
   Outcome,
 } from "../../pure/core";
@@ -97,33 +96,20 @@ function isRefusal<S, M extends { _tag: string }>(
   );
 }
 
-/**
- * The instance-identity filter: drop a Msg addressed to a DIFFERENT instance
- * than the one this State owns, before the reducer sees it. A Msg with no
- * identity, or a State that has none yet, always proceeds. The drop is no
- * transition, and it RESOLVES the dispatch — a mis-addressed Msg is not the
- * caller's error — so it is reported as an `IdentityDropNotice` (warn by
- * default) or the caller could not tell "applied" from "discarded". The pure
- * folds (`applyCell` and everything over it) ask the same `matchesIdentity`
- * through `lookupCell` and treat a drop as the cell that changes nothing; this
- * is the engine's half of it, the part that reports and skips the commit.
- *
- * Sits INSIDE {@link supervision}, so a throwing `ofMsg` / `ofState` is reported
- * and supervised exactly like a reducer throw (spike #264 run 3).
- */
-export function identityFilter<S, M extends { _tag: string }, C>(
-  identity: Identity<S, M> | undefined,
-): AnyExtension<S, M, C> {
-  return (loop) => {
-    if (identity === undefined) return {};
-    return {
-      update: (next) => (state, msg) => {
-        if (matchesIdentity(identity, state, msg)) return next(state, msg);
+/** Report an identity drop during live dispatch inside supervision. */
+function reportIdentityDrop<S, M extends { _tag: string }, C>(): AnyExtension<
+  S,
+  M,
+  C
+> {
+  return (loop) => ({
+    update: (next) => (state, msg) => {
+      const transition = next(state, msg);
+      if (transition === null)
         loop.report(new IdentityDropNotice(msg._tag), "identity-drop");
-        return null;
-      },
-    };
-  };
+      return transition;
+    },
+  });
 }
 
 /**
@@ -348,33 +334,48 @@ function subscribeTo<T>(set: Set<T>): (item: T) => () => void {
   };
 }
 
+/** Internal hook for events about recovered deliveries, which have no new Msg. */
+export const recoveredDelivery = Symbol("recoveredDelivery");
+
+type EventProjector<S, M, C, E> = ((msg: M, state: S) => readonly E[]) & {
+  readonly [recoveredDelivery]?: (cmd: C, state: S, at: number) => readonly E[];
+};
+
 /**
  * The semantic event channel: `project` maps each APPLIED transition to zero or
  * more public events, and `on(type, handler)` receives only its own type. The
  * machine's private Msg names never reach `on`. A throw in the projector or a
- * handler is isolated under `"event"`. Boot projects nothing.
+ * handler is isolated under `"event"`. Logged recovery can also project a delivery.
  */
 export function semanticEvents<S, M, C, E extends { _tag: string }>(
-  project: ((msg: M, state: S) => readonly E[]) | undefined,
+  project: EventProjector<S, M, C, E> | undefined,
+  clock: () => number,
 ): AnyExtension<S, M, C> {
   return (loop) => {
     const handlers = new Map<string, Set<(event: E) => void>>();
+    function emit(read: () => readonly E[]): void {
+      if (handlers.size === 0) return;
+      let events: readonly E[];
+      try {
+        events = read();
+      } catch (err) {
+        loop.report(err, "event");
+        return;
+      }
+      for (const event of events) {
+        const bucket = handlers.get(event._tag);
+        if (bucket === undefined) continue;
+        loop.fanout(bucket, "event", (handler) => handler(event));
+      }
+    }
+    const recover = project?.[recoveredDelivery];
     return {
       commit(msg, state) {
-        if (msg === undefined || project === undefined || handlers.size === 0)
-          return;
-        let events: readonly E[];
-        try {
-          events = project(msg, state);
-        } catch (err) {
-          loop.report(err, "event");
-          return;
-        }
-        for (const event of events) {
-          const bucket = handlers.get(event._tag);
-          if (bucket === undefined) continue;
-          loop.fanout(bucket, "event", (handler) => handler(event));
-        }
+        if (msg !== undefined && project !== undefined)
+          emit(() => project(msg, state));
+      },
+      recoveredDelivery(cmd, state) {
+        if (recover !== undefined) emit(() => recover(cmd, state, clock()));
       },
       handle: {
         on(type: string, handler: (event: E) => void): () => void {
@@ -534,8 +535,8 @@ export interface BuiltinOptions<
  * The built-ins, in the one order that gives them their meaning. Every engine
  * builds its loop from this list, so a machine means the same thing on each.
  *
- * Update middleware nests first-outermost: supervision wraps the identity
- * filter (a throwing `ofMsg` is supervised like a reducer throw — spike #264
+ * Update middleware nests first-outermost: supervision wraps identity-drop
+ * reporting (a throwing `ofMsg` is supervised like a reducer throw — spike #264
  * run 3), which wraps the dev checks around the reducer itself. A Msg with no
  * cell rejects through supervision unsupervised (#310). Change listeners hear
  * before the Cmds. Commit callbacks run after them, in order: `observe` /
@@ -555,13 +556,13 @@ export function builtinExtensions<
   const clock = opts.clock ?? Date.now;
   return [
     supervision(opts.supervision, machine),
-    identityFilter(machine.identity),
+    reportIdentityDrop(),
     devChecks(),
     cmdDefinitions(machine.cmds ?? [], clock),
     fencing(),
     ports(),
     observation(),
-    semanticEvents(opts.events),
+    semanticEvents(opts.events, clock),
     terminality(opts.terminal),
     telemetry(opts.telemetry, clock),
   ];

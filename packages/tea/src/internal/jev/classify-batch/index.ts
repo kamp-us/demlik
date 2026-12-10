@@ -15,7 +15,8 @@
  *     R1.2) — the item array IS the request `state`, and `questions` holds one
  *     `choice` question per item, keyed by `keyOf(item)`. There is no
  *     `{ transactions }` envelope of any kind.
- *   - Every settled answer is written to `answers` with the instant it expires.
+ *   - A settled answer for a key in its batch is written to `answers` with
+ *     the instant it expires.
  *     A key whose batch failed is marked in `failed`; a failure is not an
  *     answer, so nothing is cached and the key stays re-addable. So is a key
  *     the settled answers leave out, which a `fallback` that answers part of a
@@ -56,8 +57,8 @@
  *     loads a State whose `running` batches have no Cmd behind them. Nothing
  *     settles them, so each holds its slot for good, and at `concurrency: 1` the
  *     classifier never answers again. `boot` re-issues
- *     them: call it from `init` on a loaded State, and the engine runs the Cmds it
- *     returns after it saves the State.
+ *     them up to the current cap. Call it from `init` on a loaded State and
+ *     the engine runs the returned Cmds after it saves the State.
  *
  * Wire `boot` on the first and it is never called; wire it on the second and a
  * restart picks up where the last process stopped. A host that passes
@@ -110,7 +111,12 @@
  */
 
 import { type ReadStep, readInOrder } from "../../../compose";
-import type { DepKeyedSub, Sub, TimerSub } from "../../../index";
+import {
+  type DepKeyedSub,
+  Outcome,
+  type Sub,
+  type TimerSub,
+} from "../../../index";
 import { fromInterval } from "../../../subs";
 import {
   type deadline,
@@ -125,6 +131,8 @@ import {
   type JevFailMsg,
   type JevFallback,
   type JevHttpReply,
+  type JevOk,
+  type JevRejected,
   type JevSucceedMsg,
   jevAskCmdDef,
   jevAskErrOf,
@@ -315,10 +323,13 @@ function windowIdOf(id: string, number: number): string {
   return `${id}:window:${number}`;
 }
 
-/** The window a fired deadline's `id` names, or `undefined` when it names none. */
-function windowNamedBy(id: string): number | undefined {
-  const match = /:window:(\d+)$/.exec(id);
-  return match?.[1] === undefined ? undefined : Number(match[1]);
+const DEFAULT_WINDOW_NAMESPACE = "jev-classify-batch";
+
+/** Copy own entries into a serializable dictionary safe for arbitrary item keys. */
+function dictionary<V>(
+  entries?: Readonly<Record<string, V>>,
+): Record<string, V> {
+  return Object.assign(Object.create(null) as Record<string, V>, entries);
 }
 
 // ===========================================================================
@@ -348,7 +359,7 @@ export function createClassifyBatch<I, C extends string>(
 
   /** One batch's `questions` map — one choice question per item, keyed by `keyOf`. */
   function questionsFor(items: readonly I[]): ItemQuestions<C> {
-    const questions: Record<string, ItemQuestion<C>> = {};
+    const questions = dictionary<ItemQuestion<C>>();
     for (const item of items) {
       const key = config.keyOf(item);
       questions[key] = {
@@ -379,14 +390,16 @@ export function createClassifyBatch<I, C extends string>(
       launches: 0,
       pending: [],
       running: [],
-      answers: {},
-      failed: {},
+      answers: dictionary(),
+      failed: dictionary(),
     };
   }
 
   /** The answer kept for `key` at `at`, unless it has expired. PURE. */
   function answerAt(state: State, key: string, at: number) {
-    const kept = state.answers[key];
+    const kept = Object.hasOwn(state.answers, key)
+      ? state.answers[key]
+      : undefined;
     return kept === undefined || at >= kept.expiresAtMs ? undefined : kept;
   }
 
@@ -421,23 +434,30 @@ export function createClassifyBatch<I, C extends string>(
 
   /**
    * Resume a State loaded from a store that holds only the State: ask again for
-   * every batch in `running`, and launch whatever waits for a slot that is free.
+   * saved work up to the current concurrency cap.
    * PURE.
    *
    * A loaded State's `running` batches have no Cmd behind them: it died with the
    * process, and no settle will come to free the slot. Each batch is asked under
    * the launch number it already has, so its answer is taken as the first one
-   * would have been, and the State itself does not change for it. A batch that
-   * was waiting for a slot launches as it would after a settle, which matters
-   * when the restart runs with more `concurrency` than the last process had.
+   * would have been. Excess running batches go back to the front of the queue
+   * in their original order. Free slots take previously pending batches.
    *
    * Call it from `init` on a loaded State. A store with a log re-issues what it
    * owes on its own and never calls `init` on a wake, so there it is not called,
    * and a host that also called it from a Msg after boot would ask twice.
    */
   function boot(state: State): readonly [State, Cmds] {
-    const [launched, started] = launch(state);
-    return [launched, [...state.running.map(askFor), ...started]];
+    const resumable =
+      state.running.length <= slots
+        ? state
+        : {
+            ...state,
+            running: state.running.slice(0, slots),
+            pending: [...state.running.slice(slots), ...state.pending],
+          };
+    const [launched, started] = launch(resumable);
+    return [launched, [...resumable.running.map(askFor), ...started]];
   }
 
   /** The `key` of the Cmd that asks `batch`: its launch and its keys. PURE. */
@@ -516,7 +536,7 @@ export function createClassifyBatch<I, C extends string>(
     if (answerAt(state, key, at) !== undefined) return [state, []];
     if (keysInFlight(state).has(key)) return [state, []];
 
-    const failed: Record<string, JevAskErr> = { ...state.failed };
+    const failed = dictionary(state.failed);
     delete failed[key];
     const buffer = [...state.window.buffer, item];
     // The window opens at THIS item's `at` and takes the next number, or keeps
@@ -538,7 +558,8 @@ export function createClassifyBatch<I, C extends string>(
 
   /**
    * A window's timer fired: flush whatever is buffered, if the open window is
-   * the one the timer was armed for. PURE.
+   * the one the timer was armed for. Pass the same namespace used by
+   * `subs` or `subEntries` when it differs from the default. PURE.
    *
    * `fired` is the Msg the timer sent, whose `id` names its window. A timer that
    * names another window changes nothing: it is the timer of a window that
@@ -549,8 +570,9 @@ export function createClassifyBatch<I, C extends string>(
   function onWindow(
     state: State,
     fired: { readonly id: string },
+    id = DEFAULT_WINDOW_NAMESPACE,
   ): readonly [State, Cmds] {
-    if (windowNamedBy(fired.id) !== state.window.number) return [state, []];
+    if (fired.id !== windowIdOf(id, state.window.number)) return [state, []];
     // An empty buffer means the window it names already flushed.
     if (state.window.buffer.length === 0) return [state, []];
     return flush(state, state.window.buffer);
@@ -559,9 +581,9 @@ export function createClassifyBatch<I, C extends string>(
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is kept until `msg.at + ttlMs`, the batch's keys lose any
-   * standing failure mark, and the freed slot is backfilled — so the returned
-   * Cmds are the next batches' asks.
+   * Answers for the matched batch are kept until `msg.at + ttlMs` and clear
+   * their keys' failure marks. Foreign keys are ignored. The freed slot is
+   * backfilled, so the returned Cmds are the next batches' asks.
    *
    * A settle for a launch that is not running changes nothing: it is a second
    * copy of an answer already taken (which would keep the answers longer), or
@@ -587,14 +609,15 @@ export function createClassifyBatch<I, C extends string>(
   ): readonly [State, Cmds] {
     const batch = runningBatch(state, msg.cmd.key);
     if (batch === undefined) return [state, []];
-    const answers = { ...state.answers };
-    const failed: Record<string, JevAskErr> = { ...state.failed };
+    const answers = dictionary(state.answers);
+    const failed = dictionary(state.failed);
+    const batchKeys = new Set(batch.items.map(config.keyOf));
     for (const [key, answer] of Object.entries(msg.value.answers)) {
+      if (!batchKeys.has(key)) continue;
       answers[key] = { answer, expiresAtMs: msg.at + config.ttlMs };
       delete failed[key];
     }
-    for (const item of batch.items) {
-      const key = config.keyOf(item);
+    for (const key of batchKeys) {
       if (!Object.hasOwn(msg.value.answers, key)) {
         failed[key] = { _tag: "missing_answer", id: key };
       }
@@ -619,16 +642,17 @@ export function createClassifyBatch<I, C extends string>(
     const batch = runningBatch(state, msg.cmd.key);
     if (batch === undefined) return [state, []];
     const error = jevAskErrOf(msg.error);
-    const failed: Record<string, JevAskErr> = { ...state.failed };
+    const failed = dictionary(state.failed);
     for (const item of batch.items) failed[config.keyOf(item)] = error;
     return settle({ ...state, failed }, batch);
   }
 
   /** The eviction tick fired: drop every answer expired at `at`. PURE. */
   function onEvict(state: State, at: number): readonly [State, Cmds] {
-    const answers = Object.fromEntries(
-      Object.entries(state.answers).filter(([, kept]) => at < kept.expiresAtMs),
-    );
+    const answers = dictionary<(typeof state.answers)[string]>();
+    for (const [key, kept] of Object.entries(state.answers)) {
+      if (at < kept.expiresAtMs) answers[key] = kept;
+    }
     return [{ ...state, answers }, []];
   }
 
@@ -664,7 +688,9 @@ export function createClassifyBatch<I, C extends string>(
     {
       name: "failed",
       read: ({ state, key }) => {
-        const error = state.failed[key];
+        const error = Object.hasOwn(state.failed, key)
+          ? state.failed[key]
+          : undefined;
         return error === undefined ? undefined : { status: "failed", error };
       },
     },
@@ -696,7 +722,7 @@ export function createClassifyBatch<I, C extends string>(
    */
   function subs(
     state: State,
-    id = "jev-classify-batch",
+    id = DEFAULT_WINDOW_NAMESPACE,
   ): readonly deadline.Sub[] {
     const { openedAt, number } = state.window;
     return openedAt === null
@@ -707,13 +733,17 @@ export function createClassifyBatch<I, C extends string>(
   /** The window's built-in `timer` deps: its flush deadline, or `null` while closed. */
   function windowTimer(
     state: State,
-    id = "jev-classify-batch",
-  ): { readonly ms: number; readonly msg: deadline.Exceeded } | null {
+    id = DEFAULT_WINDOW_NAMESPACE,
+  ):
+    | (TimerSub<deadline.Exceeded>["deps"] & { readonly deadlineAtMs: number })
+    | null {
     const { openedAt, number } = state.window;
     if (openedAt === null) return null;
+    const atMs = openedAt + config.maxMs;
     return {
       ms: config.maxMs,
-      msg: deadlineExceeded(windowIdOf(id, number), openedAt + config.maxMs),
+      deadlineAtMs: atMs,
+      msg: deadlineExceeded(windowIdOf(id, number), atMs),
     };
   }
 
@@ -724,7 +754,7 @@ export function createClassifyBatch<I, C extends string>(
    */
   function subEntries<Model>(
     select: (model: Model) => State,
-    id = "jev-classify-batch",
+    id = DEFAULT_WINDOW_NAMESPACE,
   ): readonly DepKeyedSub<Model, TimerSub<deadline.Exceeded> | EvictionSub>[] {
     const flushTimer: DepKeyedSub<Model, TimerSub<deadline.Exceeded>> = {
       _tag: "timer",
@@ -769,9 +799,30 @@ export function createClassifyBatch<I, C extends string>(
       decodeJevReply(request, reply),
     /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
     rejected: jevCallThrew,
-    /** Your handler's outcome with no network — the configured `fallback`. */
-    offline: (request: JevRequest<ItemQuestions<C>>) =>
-      offlineJevAnswer(request, config.fallback),
+    /**
+     * Your handler's outcome with no network, from the configured `fallback`.
+     * Answers for unrequested keys cause a `malformed_body` error.
+     */
+    offline: (
+      request: JevRequest<ItemQuestions<C>>,
+    ): Outcome<JevOk<ItemQuestions<C>>, JevRejected> => {
+      const outcome = offlineJevAnswer<ItemQuestions<C>>(
+        request,
+        config.fallback,
+      );
+      if (outcome._tag === "Err") return outcome;
+      const foreignKeys = Object.keys(outcome.value.answers).filter(
+        (key) => !Object.hasOwn(request.questions, key),
+      );
+      if (foreignKeys.length === 0) return outcome;
+      return Outcome.err({
+        _tag: "port_rejected",
+        jev: {
+          _tag: "malformed_body",
+          reason: `Fallback returned answers for unrequested keys: ${JSON.stringify(foreignKeys)}`,
+        },
+      });
+    },
   };
 }
 

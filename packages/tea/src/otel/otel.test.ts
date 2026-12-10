@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
-import { context, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  context,
+  type Span,
+  SpanStatusCode,
+  type Tracer,
+  trace,
+} from "@opentelemetry/api";
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
@@ -696,4 +702,46 @@ describe("maskBase64DataUris", () => {
     const value = { nested: SCREENSHOT };
     expect(maskBase64DataUris({ data: value })).toBe(value);
   });
+});
+
+it("ends the attempt once when masking the settled output throws", () => {
+  const ends: string[] = [];
+  const tracer = {
+    startSpan(name: string) {
+      return {
+        setAttribute() {},
+        setAttributes() {},
+        end() {
+          ends.push(name);
+        },
+      } as unknown as Span;
+    },
+  } as Tracer;
+  const spans = agentSpans({
+    tracer,
+    mask: ({ data }) => {
+      if (String(data).includes("cannot redact"))
+        throw new Error("redaction failed");
+      return data;
+    },
+  });
+  const head = { runId: "mask", at: START };
+  spans.onEvent({
+    ...head,
+    _tag: "BrainStarted",
+    turn: 0,
+    purpose: "act",
+    attempt: 1,
+    payload: [],
+  });
+  expect(() =>
+    spans.onEvent({
+      ...head,
+      _tag: "TurnSettled",
+      at: START + 1,
+      turn: { content: "cannot redact", toolCalls: [] },
+    }),
+  ).toThrow("redaction failed");
+  spans.end();
+  expect(ends.filter((name) => name === "chat.attempt")).toHaveLength(1);
 });

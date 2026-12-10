@@ -228,6 +228,7 @@ const EXPENSES = [
 
 async function main() {
   const ask = createJevAsk({
+    seed: crypto.randomUUID(),
     questions,
     retry: {
       baseMs: 200,

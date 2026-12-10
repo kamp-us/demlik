@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { IdentityDropNotice } from "../index";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  applyCell,
+  IdentityDropNotice,
+  logState,
+  StoreRefusedError,
+} from "../index";
+import { memoryJournal } from "../mem";
+import { eventSourcedStore } from "../persistence";
 import { run as runMachine } from "../promise";
 import { createAgent } from "./create-agent";
 import {
@@ -65,6 +73,106 @@ function expectIgnored(run: Driven, msg: Msg): void {
   expect(run.seen).toHaveLength(seen);
   expect(settledView(run.state)).toEqual(before);
 }
+
+it("refuses to replay a pre-upgrade three-tool turn and names its first unaddressed answer", async () => {
+  const { agent } = drive({ toolConcurrency: 3 });
+  const { machine, interpret, subscribe } = agent.toMachine();
+  type State = ReturnType<typeof agent.init>;
+  type Message = Parameters<NonNullable<typeof machine.identity>["ofMsg"]>[0];
+  type Command = ReturnType<typeof machine.init>[1][number];
+  const oldMachine = { ...machine, identity: undefined };
+  const journal = memoryJournal();
+  const open = () =>
+    eventSourcedStore(journal, {
+      state: z.custom<State>(),
+      message: z.custom<Message>(),
+      command: z.custom<Command>(),
+      snapshotEvery: 100,
+    });
+  const store = open();
+  let state = agent.init();
+  await store.commitStep({ _tag: "birth", at: 0, state, cmds: [], timers: [] });
+  const step = async (msg: Message, at: number, answerTo?: number) => {
+    const id = String(at);
+    const admission = await store.appendMessage({
+      _tag: "message",
+      at,
+      id,
+      msg,
+      answerTo,
+    });
+    const [next, cmds] = applyCell<State, Message, Command>(
+      oldMachine,
+      state,
+      msg,
+    );
+    state = next;
+    const commit = await store.commitStep({
+      _tag: "applied",
+      sourceId: id,
+      state,
+      timers: [],
+      cmds: cmds.map((cmd) => {
+        if (cmd._tag !== "search") return cmd;
+        const { id: _id, ...unaddressed } = cmd;
+        return unaddressed;
+      }),
+    });
+    return { seq: admission.entry.seq, owed: commit.owed };
+  };
+  const started = await step(
+    { _tag: "agent_start", runId: "archived", at: 1 },
+    1,
+  );
+  await store.checkpoint();
+  const turn = await step(
+    brainOk(
+      brainCmdOf(started.owed.map(({ effect }) => effect)),
+      askAgain(0, 3),
+      2,
+    ),
+    2,
+    started.owed[0]?.id,
+  );
+  expect(turn.owed).toHaveLength(3);
+  expect(
+    (await store.readLog()).snapshot?.state.conversation?.awaiting.kind,
+  ).toBe("tools");
+
+  const recorded = [];
+  for (const [index, { effect, id }] of turn.owed.entries()) {
+    if (effect._tag !== "search") throw new Error("expected a tool command");
+    expect(effect.id).toBeUndefined();
+    const at = index + 3;
+    recorded.push(await step(toolOk(effect, resultOf(effect), at), at, id));
+  }
+  expect(state.conversation?.toolRecords).toHaveLength(3);
+  const first = recorded[0];
+  if (first === undefined) throw new Error("expected a recorded answer");
+  for (const reading of [
+    () => logState(machine, open()),
+    () =>
+      runMachine(machine, {
+        store: open(),
+        ctx: {},
+        interpret,
+        subscribe,
+        onError: () => {},
+      }).ready,
+  ]) {
+    const result = reading();
+    await expect(result).rejects.toBeInstanceOf(StoreRefusedError);
+    await expect(result).rejects.toThrow(
+      new RegExp(`seq ${first.seq}.*earlier version mid-call`),
+    );
+  }
+});
+
+it("drops a live model answer without a call id while waiting for that call", () => {
+  const run = drive();
+  const { id: _id, ...unaddressed } = brainCmdOf(start(run, "run-1", 0).cmds);
+  expectIgnored(run, brainOk(unaddressed, answer("unaddressed"), run.tick()));
+});
 
 describe("a model that reuses a call id in every turn", () => {
   /** Two turns in: turn 0's `call_0` settled, turn 1's `call_0` is in flight. */
@@ -299,6 +407,67 @@ describe("every tool Cmd the agent issues names its turn", () => {
     expect(dropped.filter((e) => e instanceof IdentityDropNotice)).toEqual([]);
     expect(turns).toEqual([]);
   });
+});
+
+it.each([
+  2, 5,
+])("the last of %i runs settles before any replaced run's slow tool returns", async (runCount) => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const finished: string[] = [];
+  const settled: string[] = [];
+  const turns = Array.from({ length: runCount }, (_, i) => askAgain(i, 3));
+  const agent = createAgent<Tools>({
+    model: async () => turns.shift() ?? answer("done"),
+    tools: {
+      ...tools,
+      interpret: {
+        ...tools.interpret,
+        search: async (cmd, ctx, dispatch) => {
+          if (cmd.callId === "call_0" && cmd.args.q !== `${runCount - 1}:0`)
+            await slow;
+          const outcome = await tools.interpret.search(cmd, ctx, dispatch);
+          finished.push(cmd.args.q);
+          return outcome;
+        },
+      },
+    },
+    toolConcurrency: 3,
+  });
+  const wired = agent.toMachine();
+  const rt = await runMachine(wired.machine, {
+    ctx: {},
+    interpret: wired.interpret,
+    subscribe: wired.subscribe,
+  }).ready;
+  rt.observe((msg) => {
+    if (msg._tag === "search_ok") settled.push(msg.value);
+  });
+  try {
+    for (let i = 0; i < runCount; i++) {
+      await rt.dispatch(
+        { _tag: "agent_start", runId: `run-${i}`, at: i },
+        { settle: "once" },
+      );
+      await vi.waitFor(() => {
+        expect(finished).toContain(`${i}:1`);
+        expect(finished).toContain(`${i}:2`);
+      });
+    }
+    expect(finished.filter((q) => q.endsWith(":0"))).toEqual([
+      `${runCount - 1}:0`,
+    ]);
+    await vi.waitFor(() => expect(status(rt.getState()).kind).toBe("done"));
+    expect(settled).toEqual([0, 1, 2].map((i) => `found:${runCount - 1}:${i}`));
+  } finally {
+    release();
+    await rt.idle();
+    await rt.stop();
+  }
+  expect(finished).toHaveLength(3 * runCount);
+  expect(status(rt.getState()).kind).toBe("done");
 });
 
 describe("a five-turn run whose every turn reuses the same call ids", () => {

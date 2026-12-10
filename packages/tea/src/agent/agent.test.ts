@@ -7,9 +7,9 @@ import { run } from "../promise";
 import { bindMachine } from "../testing";
 import { callIdOf, toolBatchIdOf } from "./call";
 import { createAgent } from "./create-agent";
+import { brainOk } from "./fixtures/by-hand";
 import {
   type AgentLlmErrMsg,
-  type AgentLlmOkMsg,
   type AgentTurn,
   agentEvents,
   tool as declareTool,
@@ -519,14 +519,6 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
   const { machine } = agent.toMachine<object>();
   const bound = bindMachine(machine, {} as object);
 
-  // The brain-call success settle Msg the engine mints from `brainHandlers`' outcome.
-  const ok = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
-    _tag: "resilient_run_ok",
-    cmd: brainRunCmd(purpose),
-    value: { key: purpose, purpose, output },
-    at: 0,
-  });
-
   it("start fires the brain call through the reducer", () => {
     bound.expectCmdSequence(
       { msgs: [{ _tag: "agent_start", runId: "r", at: 0 }] },
@@ -540,7 +532,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
         { _tag: "agent_start", runId: "r", at: 0 },
         // The minted brain-call success — `succeed` resets retry AND folds the
         // parsed turn (one tool) in ONE Msg.
-        ok("act", turnWith(tool("c1"))),
+        brainOk(issued("r", 0), turnWith(tool("c1")), 0),
         // The tool resolves.
         settledOk("c1", "r1", 20),
       ],
@@ -561,7 +553,7 @@ describe("createAgent — full loop through the wired machine (replay)", () => {
     const { state } = bound.replay({
       msgs: [
         { _tag: "agent_start", runId: "r", at: 0 },
-        ok("act", turnWith()), // the minted settle → done
+        brainOk(issued("r", 0), turnWith(), 0), // the minted settle → done
       ],
     });
     expect(state.run.phase).toBe("done");
@@ -891,7 +883,7 @@ describe("createAgent — subs (merged across the brain call, the summarize call
     };
     [s] = agent.fail(s, brainErr("act", err.error, 100), 100);
     const ids = agent.subs(s).map((sub) => sub.id);
-    expect(ids).toContain("resilient:retry:act");
+    expect(ids).toContain("resilient:retry-wait:1:act");
     expect(ids).toContain("monitored:safety:r:0");
   });
 

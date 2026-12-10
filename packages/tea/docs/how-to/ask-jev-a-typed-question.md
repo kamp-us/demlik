@@ -51,6 +51,13 @@ plain functions: `init`, `attempt`, `succeed`, `fail`, `onTimer` and `timer` are
 that knob's verbs, and `run` is its one Cmd. You call them from your own
 `update`. Nothing mounts or wraps your machine.
 
+Supply a `seed` once when creating the knob. Use a stable identifier that
+differs across independent host instances, such as a durable instance ID. The
+seed combines with the knob name, call key and retry attempt to spread retries
+when hosts receive the same transient error. Recreate the knob with the
+original seed when restoring or replaying a run to reproduce its retry waits.
+If you generate a seed at startup, save it with the run so you can reuse it.
+
 `run` is built with `Cmd.define`. List it in `cmds`, and the engine turns your
 handler's result into one of two Msgs: `resilient_run_ok` or
 `resilient_run_err`. Each carries the Cmd it answers, so `m.cmd.key` says which
@@ -310,7 +317,7 @@ Then the assertions are plain data, and the `trace` answers questions the
 settled state cannot:
 
 ```ts
-const ask = createJevAsk({ questions });
+const ask = createJevAsk({ seed: "test-host", questions });
 const { state, trace } = await classifyOne(
   ask,
   fakeJev([["dining", 0.93]]),
@@ -367,8 +374,13 @@ export const reviewQuestions = jevQuestions({
 export type ReviewQuestions = typeof reviewQuestions;
 
 /** Two knobs, two names. Both type parameters infer from the config. */
-export const categoryAsk = createJevAsk({ questions, name: "category" });
+export const categoryAsk = createJevAsk({
+  seed: "test-host",
+  questions,
+  name: "category",
+});
 export const reviewAsk = createJevAsk({
+  seed: "test-host",
   questions: reviewQuestions,
   name: "review",
 });
@@ -470,9 +482,10 @@ export function ledgerHandlers(
 ```
 
 Each knob keeps its own slice, its own handler and its own three cells. The
-timer ids carry the name too (`review:retry:<key>`), so two knobs can use the
-same key and a fired timer still reaches the right one. A knob with no `name`
-is unchanged, so a machine with a single knob needs none of this.
+timer IDs carry the knob name and the sequence of the wait
+(`review:retry-wait:<sequence>:<key>`). The name distinguishes knobs that use
+the same key, and the sequence distinguishes waits that share a due time. A
+machine with a single knob can use the default name.
 
 ## Classifying many items at once
 
@@ -486,8 +499,16 @@ no timer, clock or retry of its own — its knob is in
 If your store keeps only the State (`memoryStore`, `fileStore`, `doStore`), a
 restart loads batches that were in flight with nothing left to answer them.
 Call `classify.boot(loaded.classify)` from `init` on a loaded State, and the
-batches are asked again. A store with a log (`eventSourcedStore`) re-hands
-those calls itself, and never calls `init` on a wake.
+batches are asked again up to the current concurrency cap. Excess in-flight
+batches go back to the front of the pending queue in their original order.
+A store with a log (`eventSourcedStore`) re-hands those calls itself and never
+calls `init` on a wake.
+
+A partial window keeps its deadline through a restart. The built-in timer
+from `classify.subEntries` waits only for the remaining time and fires
+immediately if the window is overdue. If you supply a namespace to
+`classify.subEntries(select, id)` or `classify.subs(state, id)`, pass that same
+namespace as the third argument to `classify.onWindow(state, msg, id)`.
 
 ## Related
 

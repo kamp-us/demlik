@@ -214,8 +214,10 @@ complete contract.
 
 To fold by turn count instead, set `compaction: { compactWhen: (f) => f.turns >= 20 }`.
 A fold of fewer than two turns is skipped. The images in the kept turns can
-still exceed a provider limit, and a failed summary proceeds with the existing
-transcript.
+still exceed a provider limit. A failed summary leaves the existing transcript
+in place. After three consecutive failed summarize attempts, including retries,
+the agent emits `CompactionDisabled` once through `onEvent` and continues without
+compacting. Set `compaction.maxConsecutiveFailures` to change the limit.
 
 ## 6. Put all four on one agent
 

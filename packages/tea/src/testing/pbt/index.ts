@@ -1,10 +1,10 @@
 /**
  * @packageDocumentation
  * @demlik/tea/testing/pbt — property-based testing for `@demlik/tea` machines,
- * on `fast-check`, the one package this entry needs beyond `@demlik/tea/testing`.
+ * on `fast-check`, its only optional peer dependency.
  *
- * `@demlik/tea/testing` holds the laws (`lawTerminates`, `lawInvariant`,
- * `lawTrace`) and `foldEvents`; this entry draws the inputs and runs them:
+ * This entry exports `foldEvents` and the experimental laws (`lawTerminates`,
+ * `lawInvariant`, `lawTrace`), along with generators and runners:
  *
  *   - `arbMsg` / `arbMsgSequence` — build `fc.Arbitrary<M>` and `Arbitrary<M[]>`
  *     from a strict, mapped-type Msg-variant table.
@@ -50,6 +50,8 @@ export type KitCase = JournalKit.KitCase;
  */
 export type KitOptions = JournalKit.KitOptions;
 
+export { type LawBreak, lawInvariant, lawTerminates, lawTrace } from "../laws";
+export { type Fold, foldEvents, type Step } from "../replay-fold";
 export {
   type AnswerCell,
   arbConstantMsg,

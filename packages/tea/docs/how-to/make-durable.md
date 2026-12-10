@@ -294,13 +294,14 @@ Because a wake runs `update` again, `update` must be pure: the same State and Ms
 the same State. In development each live step runs `update` twice and refuses a step
 whose two States differ. A wake runs the code deployed now, so keep a Msg's case in
 `update` while a running run still has that Msg after its newest checkpoint; a wake
-that meets a Msg `update` no longer handles is refused. A log store does not hold the
+that meets an applied Msg the deployed machine can no longer handle or now ignores is refused. A log store does not hold the
 current State: `load()` refuses. To read a stored run's State without waking it, call
 `logState(machine, store)`: it reads what a wake reads, the newest checkpoint and the
 records after it, so it costs the same on a log of ten steps and of ten thousand, and
 answers `null` for a log nothing has written to. Messages admitted and not yet applied are
 not in it. `logUpdates(machine, await store.readLog())` folds the whole log into one row
-per step instead: its Msg, the State after it, and the Cmds the log recorded for it (what
+per step, using the decoded State at each checkpoint and the current reducer between
+checkpoints. Each row contains its Msg, the State after it, and the Cmds the log recorded for it (what
 the run asked for then, not what `update` would ask for now).
 
 ## 6. Hand long work to an external owner

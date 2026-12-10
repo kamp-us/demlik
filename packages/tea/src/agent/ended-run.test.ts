@@ -110,7 +110,7 @@ describe("a model failure that is not the call in flight changes nothing", () =>
 
     // The retry timer still re-issues the summary call: the run is not wedged.
     if (waiting?.phase !== "waiting_retry") throw new Error("retry not armed");
-    const fired = run.send(retryTimer(COMPACTION_PURPOSE, waiting.retryAtMs));
+    const fired = run.send(retryTimer(COMPACTION_PURPOSE, waiting));
     expect(compactCmdOf(fired.cmds)._tag).toBe("compact_run");
   });
 });
@@ -173,9 +173,7 @@ const endings: readonly Ending[] = [
         run.send(brainErr(cmd, `down ${i}`, 50 + i));
         const waiting = run.state.resilience.calls.act;
         if (waiting?.phase !== "waiting_retry") break;
-        issued.push(
-          brainCmdOf(run.send(retryTimer("act", waiting.retryAtMs)).cmds),
-        );
+        issued.push(brainCmdOf(run.send(retryTimer("act", waiting)).cmds));
       }
       expect(status(run.state).kind).toBe("failed");
       return { run, issued, lateTool: run.settledTool("t1b", 91) };
@@ -257,8 +255,8 @@ describe.each(endings)("a run that ended by $name", ({ build }) => {
     // A watchdog or retry timer that was already due when the run ended.
     for (const id of [
       `monitored:safety:run-1:${ended.run.phase === "idle" ? 0 : ended.run.progressSeq}`,
-      "resilient:retry:act",
-      `resilient:retry:${COMPACTION_PURPOSE}`,
+      "resilient:retry-wait:1:act",
+      `resilient:retry-wait:1:${COMPACTION_PURPOSE}`,
     ]) {
       const out = run.send({ _tag: "deadline_exceeded", id, atMs: 9_999 });
       expect(out.cmds).toEqual([]);
@@ -282,12 +280,12 @@ describe("a run stopped while a retry waits", () => {
     const waiting = run.state.resilience.calls.act;
     if (waiting?.phase !== "waiting_retry") throw new Error("no retry armed");
     expect(run.agent.subs(run.state).map((s) => s.id)).toEqual([
-      "resilient:retry:act",
+      "resilient:retry-wait:1:act",
     ]);
 
     run.send({ _tag: "agent_cancel", at: 101 });
     expect(run.agent.subs(run.state)).toEqual([]);
-    const fired = run.send(retryTimer("act", waiting.retryAtMs));
+    const fired = run.send(retryTimer("act", waiting));
 
     expect(fired.cmds).toEqual([]);
     expect(status(run.state).kind).toBe("cancelled");
@@ -302,7 +300,7 @@ describe("a run stopped while a retry waits", () => {
 
     run.send({ _tag: "agent_cancel", at: 101 });
     expect(run.agent.subs(run.state)).toEqual([]);
-    const fired = run.send(retryTimer(COMPACTION_PURPOSE, waiting.retryAtMs));
+    const fired = run.send(retryTimer(COMPACTION_PURPOSE, waiting));
 
     expect(fired.cmds).toEqual([]);
     expect(status(run.state).kind).toBe("cancelled");
@@ -333,7 +331,7 @@ describe("a run stopped while a retry waits", () => {
     expect(status(run.state).kind).toBe("failed");
 
     expect(run.agent.subs(run.state)).toEqual([]);
-    const fired = run.send(retryTimer("act", waiting.retryAtMs));
+    const fired = run.send(retryTimer("act", waiting));
 
     expect(fired.cmds).toEqual([]);
     expect(status(run.state).kind).toBe("failed");

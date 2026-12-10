@@ -43,6 +43,7 @@ import { z } from "zod";
 import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
 import { createAgent } from "../agent/create-agent";
 import {
+  type AgentEvent,
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
@@ -206,6 +207,7 @@ function hostOver<C extends Cmd>(
   wired: AgentWired<C>,
   store: Store<S>,
   signal?: AbortSignal,
+  events?: AgentEvent<string>[],
 ) {
   const teardown: string[] = [];
   const host = createAgentHost<
@@ -231,7 +233,10 @@ function hostOver<C extends Cmd>(
     buildMachine: () => wired,
     store,
     ctx: {},
-    toSseFrame: () => null,
+    toSseFrame: (event) => {
+      events?.push(event);
+      return null;
+    },
     now: () => 2,
   });
   return { host, teardown };
@@ -783,7 +788,8 @@ describe(
       const results = mailbox();
       const wired = wirePlain(plainAgent(provider, results.take));
       const events = open(id, 2);
-      const { host, teardown } = hostOver(wired, events);
+      const lifecycle: AgentEvent<string>[] = [];
+      const { host, teardown } = hostOver(wired, events, undefined, lifecycle);
       const reads: string[] = [];
       const read = async () => {
         const kind = status((await host.runtime()).getState());
@@ -821,7 +827,7 @@ describe(
         { storage: { setAlarm: (at) => void alarms.push(at) } },
         engine,
       );
-      return { host, handle, reads, teardown, events, wired };
+      return { host, handle, reads, teardown, events, wired, lifecycle };
     }
 
     it.each(
@@ -925,6 +931,26 @@ describe(
           ),
         ).toEqual({ status: 200, body: { done: true, output: "done" } });
 
+        expect(wake.lifecycle.map((event) => event._tag)).toEqual([
+          "BrainStarted",
+          "TurnSettled",
+          "ToolStarted",
+          "ToolSettled",
+          "BrainStarted",
+          "TurnSettled",
+          "ToolStarted",
+          "ToolSettled",
+          "BrainStarted",
+          "TurnSettled",
+          "RunDone",
+        ]);
+        expect(wake.lifecycle[0]).toMatchObject({
+          _tag: "BrainStarted",
+          runId: id,
+          turn: 2,
+          purpose: "act",
+          attempt: 1,
+        });
         expect(attempts).toEqual([1, 2, 3, 3, 4, 5]);
         expect(completed).toBe(DOCUMENTS + 1);
         expect(wake.reads).not.toContain("running");

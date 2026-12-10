@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { agentBootPort, bootResume } from "../do/resume";
 import { DriveFailedError, Refusal, replay, type Store } from "../index";
 import { memoryStore } from "../mem";
 import { driveToDone, run } from "../promise";
@@ -1746,7 +1747,7 @@ describe("defineAgent — the toolConcurrency knob (#149, ADR 0018 option (c))",
     expect(log).toEqual(["start:a", "end:a", "start:b", "end:b"]);
   });
 
-  it("settles fold in Cmd-emission order however the calls finish", async () => {
+  it("settles within a turn fold in Cmd-emission order however the calls finish", async () => {
     // `b` is an order of magnitude faster, so completion order is b-then-a…
     const { log, msgs, seen } = await twoSlowCalls(2, { a: 60, b: 5 });
     expect(log).toEqual(["start:a", "start:b", "end:b", "end:a"]);
@@ -1895,4 +1896,216 @@ describe("maxElapsedMs / stopWhen — the lid's other two stop conditions (#153)
     expect(status(final).kind).toBe("cancelled");
     expect(final.run.phase === "cancelled" && final.run.runId).toBe("run-1");
   });
+});
+
+function isSummaryPrompt([head]: readonly AgentMessage[]): boolean {
+  return head?.role === "system" && head.content !== INSTRUCTIONS;
+}
+
+describe("compaction failure streak", () => {
+  function fixture(successAt = 0, maxConsecutiveFailures?: number) {
+    let brain = 0;
+    let summaries = 0;
+    const events: DefinedAgentEvent<typeof search>[] = [];
+    const agent = defineAgent({
+      instructions: INSTRUCTIONS,
+      tools: [search],
+      compaction: {
+        compactWhen: () => true,
+        ...(maxConsecutiveFailures === undefined
+          ? {}
+          : { maxConsecutiveFailures }),
+      },
+      model: async (messages) => {
+        if (isSummaryPrompt(messages)) {
+          if (++summaries === successAt)
+            return { content: "summary", toolCalls: [] };
+          throw new Error("summarizer unavailable");
+        }
+        return ++brain <= 12 ? ASK : { content: "done", toolCalls: [] };
+      },
+    });
+    return { agent, events, counts: () => ({ brain, summaries }) };
+  }
+
+  it.each([
+    [undefined, 3],
+    [2, 2],
+  ] as const)("limits calls across twelve turns with configured threshold %s", async (limit, expected) => {
+    const { agent, events, counts } = fixture(0, limit);
+    const final = await agent.run(INPUT, {
+      ctx: { kb },
+      onEvent: (event) => events.push(event),
+    });
+    expect(final.output?.content).toBe("done");
+    expect(counts()).toEqual({ brain: 13, summaries: expected });
+    expect(
+      events.filter(({ _tag }) => _tag === "CompactionDisabled"),
+    ).toHaveLength(1);
+  });
+
+  it("preserves a failure streak across a crash and resume", async () => {
+    const { agent } = fixture();
+    const live = memoryStore<DefinedAgentState<typeof search>>();
+    const abort = new AbortController();
+    let checkpoint: DefinedAgentState<typeof search> | undefined;
+    let failures = 0;
+    await agent.run(INPUT, {
+      ctx: { kb },
+      signal: abort.signal,
+      store: {
+        ...live,
+        async save(state) {
+          await live.save(state);
+          if (
+            state.lifecycle.some(
+              (note) =>
+                note.kind === "brain_failed" &&
+                note.purpose === COMPACTION_PURPOSE,
+            ) &&
+            ++failures === 2
+          ) {
+            checkpoint = JSON.parse(JSON.stringify(state));
+            abort.abort();
+          }
+        },
+      },
+    });
+    if (checkpoint === undefined) throw new Error("no crash checkpoint");
+    const resumed = fixture();
+    const final = await resumed.agent.run(INPUT, {
+      ctx: { kb },
+      store: memoryStore(checkpoint),
+    });
+    expect(final.output?.content).toBe("done");
+    expect(resumed.counts().summaries).toBe(1);
+  });
+
+  it("resets the streak after a successful summary", async () => {
+    const { agent, counts } = fixture(3);
+    await agent.run(INPUT, { ctx: { kb } });
+    expect(counts()).toEqual({ brain: 13, summaries: 6 });
+  });
+
+  it("checks elapsed time after a failed summary before calling the brain", async () => {
+    let now = 0;
+    let brain = 0;
+    const agent = defineAgent({
+      instructions: INSTRUCTIONS,
+      tools: [search],
+      maxElapsedMs: 1000,
+      compaction: { compactWhen: () => true },
+      model: async (messages) => {
+        if (isSummaryPrompt(messages)) {
+          now = 1200;
+          throw new Error("summarizer unavailable");
+        }
+        now = Math.max(now, 900);
+        return ++brain <= 2 ? ASK : { content: "late answer", toolCalls: [] };
+      },
+    });
+    await expect(
+      agent.run(INPUT, { ctx: { kb }, clock: () => now }),
+    ).rejects.toMatchObject({
+      state: { failure: { reason: "elapsed_limit", at: 1200 } },
+    });
+    expect(brain).toBe(2);
+  });
+});
+
+it("checks elapsed time before accepting a final answer", async () => {
+  let now = 0;
+  const agent = defineAgent({
+    instructions: INSTRUCTIONS,
+    tools: [search],
+    maxElapsedMs: 100,
+    model: async () => {
+      now = 150;
+      return { content: "late answer", toolCalls: [] };
+    },
+  });
+  await expect(
+    agent.run(INPUT, { ctx: { kb }, clock: () => now }),
+  ).rejects.toMatchObject({
+    state: { failure: { reason: "elapsed_limit", at: 150 }, output: null },
+  });
+});
+
+it.each([
+  "act",
+  COMPACTION_PURPOSE,
+])("preserves a saved %s retry deadline on wake and duplicate boot", async (purpose) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100_000);
+  let calls = 0;
+  let failed = false;
+  let brain = 0;
+  const agent = defineAgent({
+    instructions: INSTRUCTIONS,
+    tools: [search],
+    retry: { ...BRAIN_RETRY, baseMs: 10_000, capMs: 10_000 },
+    compaction: { compactWhen: () => true },
+    model: async (messages) => {
+      const summarize = isSummaryPrompt(messages);
+      if (summarize === (purpose === COMPACTION_PURPOSE)) {
+        calls++;
+        if (!failed) {
+          failed = true;
+          throw new Error("429 from the provider");
+        }
+      }
+      if (summarize) return { content: "summary", toolCalls: [] };
+      return purpose === COMPACTION_PURPOSE && ++brain <= 2 ? ASK : ANSWER;
+    },
+  });
+  const wired = agent.machine(INPUT);
+  const store = memoryStore<DefinedAgentState<typeof search>>();
+  const open = () =>
+    run(wired.machine, {
+      store,
+      ctx: { kb },
+      interpret: wired.interpret,
+      subscribe: wired.subscribe,
+    });
+  const first = open();
+  let resumed: ReturnType<typeof open> | undefined;
+  try {
+    const runtime = await first.ready;
+    await runtime.dispatch({
+      _tag: "agent_start",
+      runId: "retry",
+      at: Date.now(),
+    });
+    await runtime.idle();
+    const before = runtime.getState();
+    const slice = purpose === "act" ? before.resilience : before.compaction;
+    expect(slice.calls[purpose]).toMatchObject({
+      phase: "waiting_retry",
+      retryAtMs: 110_000,
+    });
+    await runtime.stop();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    resumed = open();
+    await bootResume<DefinedAgentState<typeof search>, LidMsg>(
+      resumed,
+      agentBootPort(),
+    );
+    const awake = await resumed.ready;
+    const savedWait = awake.getState();
+    await bootResume<DefinedAgentState<typeof search>, LidMsg>(
+      resumed,
+      agentBootPort(),
+    );
+    expect(awake.getState()).toEqual(savedWait);
+    await vi.advanceTimersByTimeAsync(8999);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await awake.idle();
+    expect(calls).toBe(2);
+  } finally {
+    await (await first.ready).stop();
+    if (resumed !== undefined) await (await resumed.ready).stop();
+    vi.useRealTimers();
+  }
 });

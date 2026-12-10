@@ -277,8 +277,13 @@ export const reviewQuestions = jevQuestions({
 export type ReviewQuestions = typeof reviewQuestions;
 
 /** Two knobs, two names. Both type parameters infer from the config. */
-export const categoryAsk = createJevAsk({ questions, name: "category" });
+export const categoryAsk = createJevAsk({
+  seed: "test-host",
+  questions,
+  name: "category",
+});
 export const reviewAsk = createJevAsk({
+  seed: "test-host",
   questions: reviewQuestions,
   name: "review",
 });
@@ -416,7 +421,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#576) — two knobs run", () 
 
 describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
   it("books a confident answer under its narrowed category", async () => {
-    const ask = createJevAsk({ questions });
+    const ask = createJevAsk({ seed: "test-host", questions });
     const { state, trace } = await classifyOne(
       ask,
       fakeJev([["dining", 0.93]]),
@@ -433,7 +438,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
   });
 
   it("sends a low-confidence answer to triage instead of booking it", async () => {
-    const ask = createJevAsk({ questions });
+    const ask = createJevAsk({ seed: "test-host", questions });
     const { state } = await classifyOne(
       ask,
       fakeJev([["transport", 0.41]]),
@@ -448,6 +453,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
 
   it("answers from the fallback when the handler has no key", async () => {
     const ask = createJevAsk({
+      seed: "test-host",
       questions,
       fallback: () => ({
         category: {

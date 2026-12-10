@@ -198,6 +198,8 @@ What a killed process started and never ended is not in the trace, because
 OpenTelemetry exports a span only when it ends. What it did end is there, beside
 the resumed process's spans. The resumed process reports each model call and
 tool call it re-issues as started again, so its spans open and close normally.
+With `eventSourcedStore`, these events come from the deliveries the engine
+reissues from the log, including calls whose start transition was already committed.
 A call it resumes while a retry waits opens a generation in the resumed leg,
 whose first attempt span carries the attempt number it re-fires, such as 2.
 

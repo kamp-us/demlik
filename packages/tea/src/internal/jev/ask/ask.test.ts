@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defineMachine } from "../../../index";
+import { recorder, replayTrace } from "../../../persistence";
+import { run } from "../../../promise";
 import { drive } from "../../../testing";
 import { deadlineSub } from "../../resilience/deadline";
 import {
@@ -38,6 +40,11 @@ const questions = jevQuestions({
   },
 });
 type Questions = typeof questions;
+
+function timerMessage<M>(timer: { readonly msg: M } | null): M {
+  if (timer === null) throw new Error("expected an armed timer");
+  return timer.msg;
+}
 
 const okBody = {
   model: "jev-1",
@@ -181,11 +188,7 @@ async function settle(
     }));
     const call = callOf(state, key);
     if (call.phase !== "waiting_retry") return state;
-    msg = {
-      _tag: "deadline_exceeded",
-      id: `resilient:retry:${key}`,
-      atMs: call.retryAtMs,
-    };
+    msg = timerMessage(ask.timer(state.resilience));
   }
   throw new Error("settle: did not settle");
 }
@@ -193,7 +196,7 @@ async function settle(
 // ---------------------------------------------------------------------------
 
 describe("createJevAsk — the call slice and its verbs", () => {
-  const ask = createJevAsk<Questions>({ questions, retry });
+  const ask = createJevAsk<Questions>({ seed: "test-host", questions, retry });
 
   it("exposes plain functions and the run Cmd, and keeps a plain-data slice", () => {
     expect(Object.keys(ask).sort()).toEqual([
@@ -260,14 +263,20 @@ describe("createJevAsk — the call slice and its verbs", () => {
       ),
     );
     // The first retry waits one ladder step (200 ms) from the failure at 0.
-    expect(ask.deadlines(t)).toEqual([deadlineSub("resilient:retry:k", 200)]);
+    expect(ask.deadlines(t)).toEqual([
+      deadlineSub("resilient:retry-wait:1:k", 200),
+    ]);
     expect(ask.timer(t)).toEqual({
       ms: 200,
-      msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 200 },
+      msg: {
+        _tag: "deadline_exceeded",
+        id: "resilient:retry-wait:1:k",
+        atMs: 200,
+      },
     });
     const [, cmds] = ask.onTimer(t, {
       _tag: "deadline_exceeded",
-      id: "resilient:retry:k",
+      id: "resilient:retry-wait:1:k",
       atMs: 200,
     });
     expect(cmds).toHaveLength(1);
@@ -295,7 +304,11 @@ describe("createJevAsk — the call slice and its verbs", () => {
 
 describe("createJevAsk — a slice holding fields the knob no longer keeps", () => {
   it("loads, re-issues a waiting call at its saved time, and sheds the extra fields on its next step", () => {
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const saved = {
       circuit: { phase: "closed", failures: 0 },
       bucket: { tokens: 1, capacity: 1, refillPerSec: 1, updatedAtMs: 0 },
@@ -342,7 +355,11 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
       [429, { detail: "slow down" }],
       [200, okBody],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -364,7 +381,11 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
 
   it("[401] settles resilient_run_err carrying a JevAskErr and calls once", async () => {
     const { http, calls } = scriptedHttp([[401, { detail: "bad key" }]]);
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -382,7 +403,11 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
     const { http, calls } = scriptedHttp([
       [200, { model: "jev-1", answers: {}, usage: okBody.usage }],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -395,7 +420,11 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
 
   it("a body that is not an object settles malformed_body and nothing throws out", async () => {
     const { http } = scriptedHttp([[200, "not json at all"]]);
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     const call = callOf(state);
@@ -411,10 +440,82 @@ describe("createJevAsk — driven through the engine edge against a scripted HTT
       if (n === 1) throw new Error("ECONNRESET");
       return { status: 200, body: okBody };
     };
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
     expect(callOf(state).phase).toBe("succeeded");
     expect(n).toBe(2);
+  });
+});
+
+describe("createJevAsk — retry jitter", () => {
+  const jitteredRetry = { ...retry, jitter: "full" as const };
+
+  function seededAsk(seed: string) {
+    const config = { questions, retry: jitteredRetry, seed };
+    return createJevAsk(config);
+  }
+
+  function retryAt(state: HostState) {
+    const call = callOf(state);
+    if (call.phase !== "waiting_retry") throw new Error("expected a retry");
+    return call.retryAtMs;
+  }
+
+  it.each([
+    429, 529,
+  ])("spreads a shared HTTP %i across instance seeds", async (status) => {
+    async function firstRetry(seed: string) {
+      const ask = seededAsk(seed);
+      const { http } = scriptedHttp([[status, {}]]);
+      const { state } = await drive(
+        hostMachine(ask),
+        { resilience: ask.init() },
+        { _tag: "ask", key: "k", content: "a receipt", at: 0 },
+        interpretWith(ask, http),
+        { clock: () => 0 },
+      );
+      return retryAt(state);
+    }
+
+    expect(await firstRetry("host-a")).not.toBe(await firstRetry("host-b"));
+  });
+
+  it("replays a recorded ask with the same retry wait", async () => {
+    const ask = seededAsk("host-a");
+    // Observe the scheduled deadline without arming a real timer.
+    const machine = { ...hostMachine(ask), subs: [] };
+    const { http } = scriptedHttp([[429, {}]]);
+    const live = run(machine, {
+      ctx: undefined,
+      interpret: interpretWith(ask, http),
+      clock: () => 0,
+    });
+    const recording = recorder(live, { captureSteps: true });
+    const runtime = await live.ready;
+    try {
+      await runtime.dispatch({
+        _tag: "ask",
+        key: "k",
+        content: "a receipt",
+        at: 0,
+      });
+      await runtime.idle();
+
+      const trace = recording.dump();
+      expect(retryAt(trace.finalState)).toBeGreaterThan(0);
+      const replayed = replayTrace(
+        { ...hostMachine(seededAsk("host-a")), subs: [] },
+        trace,
+      );
+      expect(replayed.matches).toBe(true);
+      expect(retryAt(replayed.actual)).toBe(retryAt(trace.finalState));
+    } finally {
+      await runtime.stop();
+    }
   });
 });
 
@@ -424,6 +525,7 @@ describe("createJevAsk — the fallback", () => {
   it("with no key and a fallback, it settles from the fallback and makes no HTTP call", async () => {
     const seen: string[] = [];
     const ask = createJevAsk<Questions>({
+      seed: "test-host",
       questions,
       retry,
       fallback: (req) => {
@@ -446,7 +548,11 @@ describe("createJevAsk — the fallback", () => {
   });
 
   it("with neither a key nor a fallback, it settles resilient_run_err", async () => {
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt");
 
     const call = callOf(state);
@@ -458,6 +564,7 @@ describe("createJevAsk — the fallback", () => {
   it("a fallback that refuses settles its JevErr", async () => {
     const refusal: JevErr = { _tag: "malformed_body", reason: "offline" };
     const ask = createJevAsk<Questions>({
+      seed: "test-host",
       questions,
       retry,
       fallback: () => refusal,
@@ -477,6 +584,7 @@ describe("createJevAsk — the fallback", () => {
       [429, {}],
     ]);
     const ask = createJevAsk<Questions>({
+      seed: "test-host",
       questions,
       retry,
       fallback: () => answers,
@@ -498,7 +606,11 @@ describe("createJevAsk — the fallback", () => {
       [429, {}],
       [429, {}],
     ]);
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const state = await settle(ask, "k", "a receipt", http);
 
     expect(calls).toHaveLength(3);
@@ -513,7 +625,12 @@ describe("createJevAsk — a named knob", () => {
   const answers = okBody.answers as unknown as JevAnswers<Questions>;
 
   it("names its run Cmd, both settle Msgs and its timer Msg after `name`", () => {
-    const ask = createJevAsk({ questions, name: "judge", retry });
+    const ask = createJevAsk({
+      seed: "test-host",
+      questions,
+      name: "judge",
+      retry,
+    });
     expect(ask.name).toBe("judge");
     expect(ask.run.cmdType).toBe("judge_run");
     expect(jevAskCmdDef<Questions, "judge">("judge").cmdType).toBe("judge_run");
@@ -540,7 +657,7 @@ describe("createJevAsk — a named knob", () => {
     const [waiting] = ask.fail(running, failed);
     expect(ask.timer(waiting)).toEqual({
       ms: 200,
-      msg: { _tag: "judge_deadline", id: "judge:retry:k", atMs: 200 },
+      msg: { _tag: "judge_deadline", id: "judge:retry-wait:1:k", atMs: 200 },
     });
   });
 
@@ -551,6 +668,7 @@ describe("createJevAsk — a named knob", () => {
       [429, {}],
     ]);
     const ask = createJevAsk({
+      seed: "test-host",
       questions,
       name: "judge",
       retry,
@@ -610,11 +728,7 @@ describe("createJevAsk — a named knob", () => {
       }
       const call = state.judge.calls.k;
       if (call?.phase !== "waiting_retry") break;
-      msg = {
-        _tag: "judge_deadline",
-        id: "judge:retry:k",
-        atMs: call.retryAtMs,
-      };
+      msg = timerMessage(ask.timer(state.judge));
     }
 
     expect(calls).toEqual([429, 429, 429]);
@@ -640,7 +754,11 @@ describe("createJevAsk — a named knob", () => {
 
 describe("createJevAsk — the outcome builders a handler returns", () => {
   it("decode turns a 200 into the parsed JevOk, and the edge stamps `at`", async () => {
-    const ask = createJevAsk<Questions>({ questions, retry });
+    const ask = createJevAsk<Questions>({
+      seed: "test-host",
+      questions,
+      retry,
+    });
     const outcome = decodeJevReply(request, { status: 200, body: okBody });
     expect(outcome._tag).toBe("Ok");
     if (outcome._tag !== "Ok") return;
@@ -719,6 +837,7 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
 
   it("settles a successful fallback ok rather than as a JevErr", () => {
     const ask = createJevAsk<TagQuestions>({
+      seed: "test-host",
       questions: tagQuestions,
       retry,
       fallback: () => tagAnswers,
@@ -744,6 +863,7 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
   it("still settles a refusing fallback as its JevErr", () => {
     const refusal: JevErr = { _tag: "malformed_body", reason: "offline" };
     const ask = createJevAsk<TagQuestions>({
+      seed: "test-host",
       questions: tagQuestions,
       retry,
       fallback: () => refusal,
@@ -774,7 +894,7 @@ describe("createJevAsk — a caller may name a question `_tag`", () => {
 // ---------------------------------------------------------------------------
 
 describe("createJevAsk — a settle answers the one call it was issued for", () => {
-  const ask = createJevAsk<Questions>({ questions, retry });
+  const ask = createJevAsk<Questions>({ seed: "test-host", questions, retry });
   const answered: JevOk<Questions> = {
     answers: okBody.answers as unknown as JevAnswers<Questions>,
     model: "jev-1",
@@ -793,19 +913,66 @@ describe("createJevAsk — a settle answers the one call it was issued for", () 
     return cmd;
   }
 
-  const timerOf = (key: string, atMs: number): JevTimerMsg => ({
-    _tag: "deadline_exceeded",
-    id: `resilient:retry:${key}`,
-    atMs,
-  });
-
-  /** The retry timer a call waits on, at the instant it is due. */
   function dueOf(s: JevSlice<Questions>, key: string): JevTimerMsg {
-    const call = s.calls[key];
-    if (call?.phase !== "waiting_retry")
+    const timer = ask.timer(s);
+    if (timer === null || s.calls[key]?.phase !== "waiting_retry")
       throw new Error(`${key} is not waiting`);
-    return timerOf(key, call.retryAtMs);
+    return timer.msg;
   }
+
+  it("rejects a duplicate retry fire when consecutive waits have the same due time", () => {
+    const immediate = createJevAsk({
+      seed: "same-deadline",
+      questions,
+      retry: { ...retry, baseMs: 0, maxAttempts: 4 },
+    });
+    const at = 1_000;
+    const [first, firstCmds] = immediate.attempt(
+      immediate.init(),
+      "k",
+      "receipt",
+      at,
+    );
+    const [firstWait] = immediate.fail(
+      first,
+      immediate.run.err(issued(firstCmds), transient, at),
+    );
+    const fire = timerMessage(immediate.timer(firstWait));
+    const [second, secondCmds] = immediate.onTimer(firstWait, fire);
+    const [secondWait] = immediate.fail(
+      second,
+      immediate.run.err(issued(secondCmds), transient, at),
+    );
+
+    expect(immediate.onTimer(secondWait, fire)).toEqual([secondWait, []]);
+
+    const resumed = JSON.parse(
+      JSON.stringify(secondWait),
+    ) as JevSlice<Questions>;
+    const secondFire = timerMessage(immediate.timer(resumed));
+    expect(secondFire).toEqual(timerMessage(immediate.timer(secondWait)));
+    const [third, thirdCmds] = immediate.onTimer(resumed, secondFire);
+    const [thirdWait] = immediate.fail(
+      third,
+      immediate.run.err(issued(thirdCmds), transient, at),
+    );
+    const thirdFire = timerMessage(immediate.timer(thirdWait));
+    expect([fire.atMs, secondFire.atMs, thirdFire.atMs]).toEqual([at, at, at]);
+
+    for (const stale of [fire, secondFire, fire, secondFire]) {
+      expect(immediate.onTimer(thirdWait, stale)).toEqual([thirdWait, []]);
+    }
+    const [fourth, fourthCmds] = immediate.onTimer(thirdWait, thirdFire);
+    expect(fourthCmds).toHaveLength(1);
+    expect(immediate.onTimer(fourth, thirdFire)).toEqual([fourth, []]);
+
+    const [finished] = immediate.fail(
+      fourth,
+      immediate.run.err(issued(fourthCmds), transient, at),
+    );
+    expect(finished.calls.k?.phase).toBe("failed");
+    expect(immediate.timer(finished)).toBeNull();
+  });
 
   it("a second copy of a transient failure does not end a call that is backing off", () => {
     let [s, cmds] = ask.attempt(ask.init(), "k", "a receipt", 0);

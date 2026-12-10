@@ -11,9 +11,9 @@
  *
  * It also carries property testing on Effect's own `Arbitrary`, with no
  * `fast-check`: `arbSchemaGuidedSequence` draws Msg lists whose answers come
- * from each Cmd's Effect schema; `@demlik/tea/testing`'s `foldEvents` folds
- * one, and its laws (`lawInvariant`, `lawTerminates`, `lawTrace`) judge it
- * inside `Arbitrary.checkEffect`. These are experimental.
+ * from each Cmd's Effect schema. This entry also exports `foldEvents` and
+ * the laws (`lawInvariant`, `lawTerminates`, `lawTrace`) for use inside
+ * `Arbitrary.checkEffect`. The generator and laws are experimental.
  */
 
 export {
@@ -26,6 +26,8 @@ export {
   type DriveTraceEntry,
   driveTraceOf,
 } from "../drive-loop";
+export { type LawBreak, lawInvariant, lawTerminates, lawTrace } from "../laws";
+export { type Fold, foldEvents, type Step } from "../replay-fold";
 export {
   arbSchemaGuidedSequence,
   NoCmdsError,

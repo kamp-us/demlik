@@ -427,12 +427,15 @@ describe("each testing entry loads only its own peer (#749)", () => {
     });
   });
 
-  it("fails when ./testing/pbt reaches the vitest helpers through ./testing", () => {
+  it.each([
+    [TESTING_PBT, "pbt-imports-vitest"],
+    [TESTING_EFFECT, "testing-effect-imports-vitest"],
+  ])("fails when %s re-exports laws through the Vitest entry", (entry, rule) => {
     const tree = clean();
-    tree.set(TESTING_PBT, 'export * from "../index";');
+    tree.set(entry, 'export { lawTrace } from "../index";');
     expect(entryPointViolations(tree)).toEqual([
       {
-        rule: "pbt-imports-vitest",
+        rule,
         file: "testing/assertions.ts",
         specifier: VITEST,
       },
@@ -505,7 +508,7 @@ describe("src/ obeys the entry-point rules", () => {
     expect(typeof promise.run).toBe("function");
   });
 
-  it("exports the laws and the Promise drive from ./testing only, and the runners from ./testing/pbt only", async () => {
+  it("shares the fold and laws across testing entries while keeping the runners in ./testing/pbt", async () => {
     const testing = (await import("./testing")) as Record<string, unknown>;
     const effect = (await import("./testing/effect")) as Record<
       string,
@@ -519,8 +522,8 @@ describe("src/ obeys the entry-point rules", () => {
       "foldEvents",
     ]) {
       expect(typeof testing[law]).toBe("function");
-      expect(law in effect).toBe(false);
-      expect(law in pbt).toBe(false);
+      expect(effect[law]).toBe(testing[law]);
+      expect(pbt[law]).toBe(testing[law]);
     }
     for (const runner of [
       "propertyTerminates",

@@ -22,19 +22,17 @@
  * reads, and the next call finishes the deletion.
  */
 import { applyCell, type Cmd, type Machine, type Sub } from "../index";
-import { viewOf } from "../internal/persistence/durable-log/format";
+import type { FencedJournal } from "../internal/journal";
+import { logStream } from "../internal/persistence/durable-log/format";
 import { eventSourcedStore } from "../internal/persistence/log-store";
-import type {
-  EventSourcedOptions,
-  LoggedStore,
-  Schema,
-} from "../runtime-types";
+import type { EventSourcedOptions, Schema } from "../runtime-types";
 import { type DoJournalStorage, doJournal } from "./do-journal";
 import {
   doEventLogReader,
   type EventLogReaderOptions,
   type StoredFrame,
 } from "./old-log-reader";
+import { DEFAULT_PART_PREFIX, readStoredCell } from "./stored-cell";
 
 /**
  * The storage `convertDoLog` reads the old log from and writes the new one to: `ctx.storage`.
@@ -128,31 +126,57 @@ export async function convertDoLog<
   machine: Machine<S, M, C, U, Ctx>,
   options: ConvertDoLogOptions<S, M, C, Ctx>,
 ): Promise<DoLogConversion> {
-  const metaKey = options.oldKeys?.meta ?? META;
+  const keys = options.oldKeys;
+  const metaKey = keys?.meta ?? META;
   const metaText = await storage.get<string>(metaKey);
   if (metaText === undefined) return { _tag: "none" };
-  const marked = (JSON.parse(metaText) as { marked?: number }).marked;
-  if (marked !== undefined) {
-    return {
-      _tag: "refused",
-      seq: marked,
-      reason: "a step was stored as an oversized marker and has no Msg",
-    };
-  }
+  const meta = readObject(metaText);
+  const { marked, lastSeq } = meta ?? {};
+  if (
+    typeof lastSeq !== "number" ||
+    !Number.isSafeInteger(lastSeq) ||
+    lastSeq < 0
+  )
+    return refused("the old log's metadata is unreadable");
+  if (typeof marked === "number")
+    return refused(
+      "a step was stored as an oversized marker and has no Msg",
+      marked,
+    );
 
-  const reader = doEventLogReader<M>(storage, { keys: options.oldKeys });
-  const frames = () => reader.readFrames(undefined, { evidence: true });
-  const at = Date.now();
+  const snapshotKey = keys?.snapshot ?? "@@es/snapshot";
+  const parts = keys?.parts ?? DEFAULT_PART_PREFIX;
+  const source = JSON.stringify([
+    metaKey,
+    metaText,
+    snapshotKey,
+    keys?.eventPrefix ?? "@@es/evt/",
+    parts,
+  ]);
+  const destination = await openConversion(
+    doJournal(storage),
+    logStream(options.key),
+    source,
+  );
+  if (destination === null)
+    return refused("the destination belongs to another run");
+  const finish = async (steps: number): Promise<DoLogConversion> => {
+    if (!(await destination.atExpectedHead()))
+      return refused("the destination changed during conversion");
+    await deleteOldLog(storage, metaKey, keys);
+    return { _tag: "converted", steps };
+  };
+  const { written } = destination;
+  if (destination.complete) return finish(written);
 
+  const reader = doEventLogReader<M>(storage, { keys, streamCells: true });
+  const frames = reader.readFrames(undefined, { evidence: true });
   let first: StoredFrame<M> | undefined;
-  for await (const frame of reader.readFrames(
-    { limit: 1 },
-    { evidence: true },
-  )) {
-    first = frame;
-  }
+  for await (const frame of reader.readFrames({ limit: 1 })) first = frame;
+  if (first?._tag === "refused") return refused(first.reason, first.seq);
+  const recording = first?._tag === "init" || first?._tag === "step";
   const open = (snapshotEvery?: number) =>
-    eventSourcedStore(doJournal(storage), {
+    eventSourcedStore(destination.journal, {
       ...options,
       ...(snapshotEvery === undefined ? {} : { snapshotEvery }),
       fenced: true,
@@ -162,107 +186,219 @@ export async function convertDoLog<
       first.provenance !== null
         ? { provenance: first.provenance }
         : {}),
-    }) as LoggedStore<S, M, C>;
-  const store = open();
-
-  // Where an earlier call stopped: its steps are written. Read as a wake reads,
-  // from the newest checkpoint, not the whole log.
-  const before = await viewOf(store).recover();
-  const born = before.birth;
-  const written = before.birth ? before.applied : 0;
-
-  type Step = {
-    readonly index: number;
-    readonly seq: number;
-    readonly msg: M;
-    readonly state: S;
-    /** The State is the one the old store recorded, which today's `update` is not asked to give. */
-    readonly recorded: boolean;
-  };
-  // The newest checkpoint is the run's last step, so a step is written once the
-  // next one is read: the one still held at the end is the last. A store asked
-  // for a checkpoint straight after one it just wrote, or before any step,
-  // answers no and writes none, so the last step is committed by a store whose
-  // cadence is every step: its frame carries the State whatever came before it.
-  const write = async (step: Step, last: boolean): Promise<void> => {
-    if (step.index <= written) return;
-    const id = `converted:${step.seq}`;
-    const target = last && step.recorded ? open(1) : store;
-    await target.appendMessage({ _tag: "message", id, at, msg: step.msg });
-    await target.commitStep({
-      _tag: "applied",
-      sourceId: id,
-      state: step.state,
+    });
+  // A bare log has no stored State after its messages. Let wake fold them
+  // from birth instead of persisting reducer output as schema input.
+  const cadence = recording ? undefined : Number.MAX_SAFE_INTEGER;
+  let store = open(cadence);
+  const at = Date.now();
+  const birth = async (rawState: unknown, complete: boolean) => {
+    if (destination.born) return;
+    destination.stampNextWrite({ steps: 0, complete });
+    await store.commitStep({
+      _tag: "birth",
+      at,
+      // The store validates and persists schema input, then decodes it on wake.
+      state: rawState as S,
       cmds: [],
       timers: [],
     });
   };
 
   let state: S | undefined;
+  let birthState: unknown;
+  let anchorSeq = 0;
+  if ((!first && lastSeq > 0) || (first?._tag === "message" && first.seq > 1)) {
+    const raw = await readStoredCell(
+      storage,
+      parts,
+      snapshotKey,
+      await storage.get(snapshotKey),
+      true,
+    );
+    if (typeof raw !== "string")
+      return refused(
+        "the bare log's starting snapshot is missing or unreadable",
+      );
+    const snapshot = readObject(raw);
+    const earliestAnchor = first === undefined ? lastSeq : first.seq - 1;
+    if (
+      snapshot === null ||
+      typeof snapshot.seq !== "number" ||
+      !Number.isSafeInteger(snapshot.seq) ||
+      snapshot.seq < earliestAnchor ||
+      snapshot.seq > lastSeq
+    )
+      return refused("the bare log's snapshot cannot anchor its retained tail");
+    anchorSeq = snapshot.seq;
+    state = parse(options.state, snapshot.state);
+    if (state === undefined) return rejected(anchorSeq, "State");
+    birthState = snapshot.state;
+  }
+
+  type Step = {
+    readonly index: number;
+    readonly seq: number;
+    readonly msg: M;
+    readonly rawState: unknown;
+  };
+  // Hold one step until the next so the final recorded State can be a checkpoint.
+  const write = async (step: Step, last: boolean): Promise<void> => {
+    if (step.index <= written) return;
+    const id = `converted:${step.seq}`;
+    const target =
+      (last && recording) || step.seq === anchorSeq ? open(1) : store;
+    destination.stampNextWrite({ steps: step.index - 1, complete: false });
+    await target.appendMessage({ _tag: "message", id, at, msg: step.msg });
+    destination.stampNextWrite({ steps: step.index, complete: last });
+    await target.commitStep({
+      _tag: "applied",
+      sourceId: id,
+      state: step.rawState as S,
+      cmds: [],
+      timers: [],
+    });
+    if (target !== store && !last) store = open(cadence);
+  };
+
   let steps = 0;
+  let lastRead = first === undefined ? lastSeq : first.seq - 1;
   let held: Step | undefined;
-  for await (const frame of frames()) {
-    if (frame._tag === "refused") {
-      if (frame.reason === "event") continue;
-      return { _tag: "refused", seq: frame.seq, reason: frame.reason };
-    }
+  for await (const frame of frames) {
+    if (frame._tag === "refused") return refused(frame.reason, frame.seq);
+    if (frame.seq !== lastRead + 1)
+      return refused("an old log frame is missing", lastRead + 1);
+    lastRead = frame.seq;
     if (frame._tag === "init") {
       if (state !== undefined) continue;
-      const parsed = parse(options.state, frame.evidence?.state);
-      if (parsed === undefined) return rejected(frame.seq, "State");
-      state = parsed;
-      if (!born) {
-        await store.commitStep({
-          _tag: "birth",
-          at,
-          state,
-          cmds: [],
-          timers: [],
-        });
-      }
+      birthState = frame.evidence?.state;
+      state = parse(options.state, birthState);
+      if (state === undefined) return rejected(frame.seq, "State");
       continue;
     }
 
     const msg = parse(options.message, frame.event);
     if (msg === undefined) return rejected(frame.seq, "Msg");
-    let next: S;
-    if (frame._tag === "step") {
-      const parsedState = parse(options.state, frame.evidence?.state);
-      if (parsedState === undefined) return rejected(frame.seq, "State");
-      next = parsedState;
-    } else {
-      // A log of bare Msgs kept no State per step: fold it again.
-      if (state === undefined) {
-        state = machine.init(null, options.ctx)[0];
-        if (!born) {
-          await store.commitStep({
-            _tag: "birth",
-            at,
-            state,
-            cmds: [],
-            timers: [],
-          });
-        }
-      }
-      next = applyCell<S, M, C>(machine, state, msg)[0];
+    if (state === undefined) {
+      birthState = machine.init(null, options.ctx)[0];
+      state = parse(options.state, birthState);
+      if (state === undefined) return rejected(frame.seq, "State");
     }
-    state = next;
+    let rawState: unknown;
+    if (frame._tag === "step") {
+      rawState = frame.evidence?.state;
+      if (parse(options.state, rawState) === undefined)
+        return rejected(frame.seq, "State");
+    } else {
+      // A later snapshot can cover some retained messages. Keep those for
+      // history and checkpoint at the old boundary so wake only folds its tail.
+      if (frame.seq > anchorSeq)
+        state = applyCell<S, M, C>(machine, state, msg)[0];
+      rawState = frame.seq === anchorSeq ? birthState : state;
+    }
     steps += 1;
+    if (steps === 1) await birth(birthState, false);
     if (held !== undefined) await write(held, false);
-    held = {
-      index: steps,
-      seq: frame.seq,
-      msg,
-      state: next,
-      recorded: frame._tag === "step",
-    };
+    held = { index: steps, seq: frame.seq, msg: frame.event, rawState };
   }
+  if (lastRead !== lastSeq || (destination.born && steps <= written))
+    return refused("the old log ended before conversion was complete");
   if (held !== undefined) await write(held, true);
+  else if (state !== undefined) await birth(birthState, true);
+  return finish(steps);
+}
 
-  await deleteOldLog(storage, metaKey, options.oldKeys);
-  // A call that finds the old cells part deleted reads only those left, and every
-  // step was written before the first cell was deleted: what `written` holds.
-  return { _tag: "converted", steps: Math.max(steps, written) };
+type ConversionProgress = {
+  readonly steps: number;
+  readonly complete: boolean;
+};
+
+/**
+ * Stamp progress inside the same fenced append as the record it describes.
+ * Every converter write advances the previously verified head, so a stamped
+ * tail proves that the birth and every intervening write are ours. The last
+ * stamp authorizes retrying cleanup even after all source events are gone.
+ */
+async function openConversion(
+  base: FencedJournal,
+  stream: string,
+  source: string,
+) {
+  const readHead = async () => {
+    const read = await base.read(stream, Number.MAX_SAFE_INTEGER);
+    if (read._tag !== "read") throw new Error(read.message);
+    return read.head;
+  };
+  let head = await readHead();
+  const born = head > 0;
+  let progress: ConversionProgress = { steps: 0, complete: false };
+  if (born) {
+    const last = await base.read(stream, head - 1, 1);
+    if (last._tag !== "read") throw new Error(last.message);
+    const entry = last.entries[0];
+    if (last.head !== head || entry?.seq !== head) return null;
+    const stamp = readObject(entry.record)?.doLogConversion;
+    if (
+      stamp === null ||
+      typeof stamp !== "object" ||
+      !("source" in stamp) ||
+      stamp.source !== source ||
+      !("steps" in stamp) ||
+      typeof stamp.steps !== "number" ||
+      !Number.isSafeInteger(stamp.steps) ||
+      stamp.steps < 0 ||
+      !("complete" in stamp) ||
+      typeof stamp.complete !== "boolean"
+    )
+      return null;
+    progress = { steps: stamp.steps, complete: stamp.complete };
+  }
+  let next = progress;
+  const journal: FencedJournal = {
+    ...base,
+    async appendFenced(key, records, expected) {
+      if (expected !== head)
+        return { _tag: "journal_conflict", expected: head, head: expected };
+      const stamp = (bytes: string): string =>
+        JSON.stringify({
+          ...JSON.parse(bytes),
+          doLogConversion: { source, ...next },
+        });
+      const [first, ...rest] = records;
+      const result = await base.appendFenced(
+        key,
+        [stamp(first), ...rest.map(stamp)],
+        head,
+      );
+      if (result._tag === "appended") head = result.head;
+      return result;
+    },
+  };
+  return {
+    journal,
+    born,
+    written: progress.steps,
+    complete: progress.complete,
+    stampNextWrite: (value: ConversionProgress) => {
+      next = value;
+    },
+    atExpectedHead: async () => (await readHead()) === head,
+  };
+}
+
+function readObject(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function refused(reason: string, seq: number | null = null): DoLogConversion {
+  return { _tag: "refused", seq, reason };
 }
 
 function parse<T>(schema: Schema<T>, raw: unknown): T | undefined {

@@ -24,4 +24,4 @@ discoverable here with a one-line gloss from their source barrel.
 | [`./retry-backoff`](./retry-backoff.md) | battery | exponential backoff with jitter + cap, and the retry-attempt state every fallible `interpret` handler folds over. |
 | [`./testing`](./testing.md) | stable | testing a machine, with nothing beyond `vitest`. |
 | [`./testing/effect`](./testing-effect.md) | stable | `drive` for the Effect engine: a machine run against its real Effect `interpret` handlers and its Subs, round by round, until it goes quiet, yielding `{ state, trace }`. |
-| [`./testing/pbt`](./testing-pbt.md) | stable | property-based testing for `@demlik/tea` machines, on `fast-check`, the one package this entry needs beyond `@demlik/tea/testing`. |
+| [`./testing/pbt`](./testing-pbt.md) | stable | property-based testing for `@demlik/tea` machines, on `fast-check`, its only optional peer dependency. |

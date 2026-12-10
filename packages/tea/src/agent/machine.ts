@@ -7,6 +7,7 @@
  */
 
 import type { Cmd } from "../index";
+import { recoveredDelivery } from "../internal/engine/builtins";
 import type { deadline } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
 import type { LlmErr, LlmFailMsg, LlmRunCmd, LlmSucceedMsg } from "./call";
@@ -16,7 +17,7 @@ import {
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
 } from "./compaction";
-import { endedStatus } from "./status-table";
+import { endedStatus, isAwaitingRetry } from "./status-table";
 import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
 import type {
   AgentEndedStatus,
@@ -242,6 +243,11 @@ export type AgentEvent<R> =
       readonly model?: string;
     })
   | (AgentEventHead & {
+      /** Compaction reached its consecutive failure limit and stopped for this run. */
+      readonly _tag: "CompactionDisabled";
+      readonly consecutiveFailures: number;
+    })
+  | (AgentEventHead & {
       readonly _tag: "TurnSettled";
       readonly turn: AgentTurn;
       /** Feedback issued for this empty turn, when the caller refused its finish. */
@@ -288,6 +294,7 @@ export const AGENT_EVENT_TYPES = [
   "BrainStarted",
   "BrainFailed",
   "CompactionSettled",
+  "CompactionDisabled",
   "TurnSettled",
   "ToolStarted",
   "ToolSettled",
@@ -355,8 +362,11 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   // verbs and folds a Msg of its own leaves the agent slice — and so this
   // array — untouched, and it must not project the same notes again.
   const projected = new WeakSet<readonly AgentLifecycleNote[]>();
-  return (msg, state) => {
+  const project = (msg: AgentMachineMsg | ToolMsg<T>, state: AgentState<R>) => {
     const events: AgentEvent<R>[] = [];
+    // Boot leaves a retry wait untouched, including its saved outbox from the
+    // failure that armed it. A fresh projector must not publish that note again.
+    if (msg._tag === MsgType.AgentBoot && isAwaitingRetry(state)) return events;
     const run = state.run;
     const runId = run.phase === "idle" ? null : run.runId;
     if (runId === null) return events;
@@ -408,6 +418,51 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
     }
     return events;
   };
+  return Object.assign(project, {
+    [recoveredDelivery]: projectRecoveredDelivery<R>,
+  });
+}
+
+// Recovery hands over each owed Cmd just before interpretation. Its input is
+// the actual request, even if later commits cleared the lifecycle outbox.
+function projectRecoveredDelivery<R>(
+  cmd: Cmd,
+  state: AgentState<R>,
+  at: number,
+): readonly AgentEvent<R>[] {
+  const { run } = state;
+  const runId = run.phase === "idle" ? null : run.runId;
+  if (runId === null) return [];
+  if (cmd._tag === MsgType.ResilientRun || cmd._tag === MsgType.CompactRun) {
+    const { key, input } = cmd as AgentLlmRunCmd | AgentCompactRunCmd;
+    const slice =
+      key === COMPACTION_PURPOSE ? state.compaction : state.resilience;
+    return [
+      {
+        _tag: "BrainStarted",
+        runId,
+        at,
+        turn: state.conversation?.turnCount ?? 0,
+        purpose: key,
+        attempt: (slice.retry[key]?.attempt ?? 0) + 1,
+        payload: input.payload,
+      },
+    ];
+  }
+  if (!("callId" in cmd)) return [];
+  const call = state.tools.running.find((call) => call.callId === cmd.callId);
+  return call === undefined
+    ? []
+    : [
+        {
+          _tag: "ToolStarted",
+          runId,
+          at,
+          callId: call.callId,
+          name: call.name,
+          args: call.args,
+        },
+      ];
 }
 
 /** The `TurnSettled` for one settled turn — `usage` beside it only when reported. PURE. */
@@ -441,6 +496,13 @@ function projectNote<R>(
     case "tool_settled":
     case "compaction_settled":
       return null;
+    case "compaction_disabled":
+      return {
+        _tag: "CompactionDisabled",
+        runId,
+        at: note.at,
+        consecutiveFailures: note.consecutiveFailures,
+      };
     case "brain_started":
       return {
         _tag: "BrainStarted",

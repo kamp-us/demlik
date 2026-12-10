@@ -10,6 +10,7 @@ import {
   brainErr,
   brainOk,
   compactCmdOf,
+  compactErr,
   compactOk,
   drive,
   retry,
@@ -112,7 +113,7 @@ describe("an answer from an earlier turn is dropped, not applied to the turn in 
       run.send(brainErr(cmd, `rate limited ${attempt}`, 10 * attempt));
       const waiting = run.state.resilience.calls.act;
       if (waiting?.phase !== "waiting_retry") throw new Error("no retry armed");
-      cmd = brainCmdOf(run.send(retryTimer("act", waiting.retryAtMs)).cmds);
+      cmd = brainCmdOf(run.send(retryTimer("act", waiting)).cmds);
       // Each earlier attempt's failure arrives again while this one is out.
       const before = run.state;
       for (const old of failed) {
@@ -168,6 +169,21 @@ describe("a summary from an earlier compaction is dropped, not folded into the c
     expect(heads.some((content) => content.startsWith("stale"))).toBe(false);
   });
 
+  it("drops summary success and failure without ids during compaction", () => {
+    const run = drive({ compaction, retry });
+    const { last } = advance(run, 3);
+    const { id: _id, ...cmd } = compactCmdOf(last);
+    const before = run.state;
+
+    for (const msg of [
+      compactOk(cmd, "stale summary", run.tick()),
+      compactErr(cmd, "stale failure", run.tick()),
+    ]) {
+      expect(run.send(msg)).toEqual({ cmds: [], events: [] });
+      expect(run.state).toBe(before);
+    }
+  });
+
   it("a summary that arrives during a brain call is dropped too", () => {
     const run = drive({ compaction, retry });
     const { issued, last } = advance(run, 3);
@@ -194,9 +210,7 @@ describe("a retry timer is for the wait that armed it", () => {
     run.send(brainErr(first, "down", 10));
     const wait1 = run.state.resilience.calls.act;
     if (wait1?.phase !== "waiting_retry") throw new Error("no first wait");
-    const second = brainCmdOf(
-      run.send(retryTimer("act", wait1.retryAtMs)).cmds,
-    );
+    const second = brainCmdOf(run.send(retryTimer("act", wait1)).cmds);
     run.send(brainErr(second, "down again", 20_000));
     const wait2 = run.state.resilience.calls.act;
     if (wait2?.phase !== "waiting_retry") throw new Error("no second wait");
@@ -208,7 +222,7 @@ describe("a retry timer is for the wait that armed it", () => {
     expect(wait2.retryAtMs).toBeGreaterThan(wait1.retryAtMs);
     const before = run.state;
 
-    const dup = run.send(retryTimer("act", wait1.retryAtMs));
+    const dup = run.send(retryTimer("act", wait1));
 
     expect(dup.cmds).toEqual([]);
     expect(dup.events).toEqual([]);
@@ -219,9 +233,9 @@ describe("a retry timer is for the wait that armed it", () => {
 
   it("the second wait's own timer still calls the model, on the attempt it was armed for", () => {
     const { run, wait1, wait2 } = secondWait();
-    run.send(retryTimer("act", wait1.retryAtMs));
+    run.send(retryTimer("act", wait1));
 
-    const fired = run.send(retryTimer("act", wait2.retryAtMs));
+    const fired = run.send(retryTimer("act", wait2));
 
     expect(brainCmdOf(fired.cmds).id).toMatch(/:act:2$/);
     expect(run.state.resilience.calls.act?.phase).toBe("running");
@@ -236,7 +250,7 @@ describe("a restarted run starts its retry count from nothing", () => {
       run.send(brainErr(cmd, `down ${i}`, 10 + i));
       const waiting = run.state.resilience.calls.act;
       if (waiting?.phase !== "waiting_retry") break;
-      cmd = brainCmdOf(run.send(retryTimer("act", waiting.retryAtMs)).cmds);
+      cmd = brainCmdOf(run.send(retryTimer("act", waiting)).cmds);
     }
     expect(status(run.state).kind).toBe("failed");
 
@@ -255,6 +269,18 @@ describe("a restarted run starts its retry count from nothing", () => {
 // ---------------------------------------------------------------------------
 
 describe("a model answer that lands after its run was restarted", () => {
+  it("drops an answer with no id after the run restarts", () => {
+    const run = drive();
+    const old = brainCmdOf(start(run, "run-a", 0).cmds);
+    start(run, "run-b", 1);
+    const before = run.state;
+    const late = brainOk(old, answer("run A's answer"), run.tick());
+    const { id: _id, ...cmd } = late.cmd;
+
+    expect(run.send({ ...late, cmd })).toEqual({ cmds: [], events: [] });
+    expect(run.state).toBe(before);
+  });
+
   it("is dropped by the engine, and the new run finishes on its own answer", async () => {
     const answers: Array<(turn: unknown) => void> = [];
     const agent = createAgent<Tools>({
@@ -281,15 +307,23 @@ describe("a model answer that lands after its run was restarted", () => {
     void rt.dispatch({ _tag: "agent_start", runId: "run-a", at: 1 });
     await until(() => answers.length === 1);
     void rt.dispatch({ _tag: "agent_start", runId: "run-b", at: 2 });
+    const old = brainCmdOf(start(drive(), "run-a", 1).cmds);
+    const late = brainOk(old, answer("unaddressed answer"), 3);
+    const { id: _id, ...cmd } = late.cmd;
+    const lateDispatch = rt.dispatch({ ...late, cmd });
     answers[0]?.(answer("run A's answer"));
     await until(() => answers.length === 2);
     await settle();
 
-    // B is still waiting for its own answer, not finished on A's.
+    // B is still waiting for its own answer.
     expect(status(rt.getState())).toEqual({ kind: "running" });
-    expect(drops.every((e) => e instanceof IdentityDropNotice)).toBe(true);
 
     answers[1]?.(answer("run B's answer"));
+    await lateDispatch;
+    expect(drops).toEqual([
+      expect.any(IdentityDropNotice),
+      expect.any(IdentityDropNotice),
+    ]);
     const final = await rt.done();
     await rt.stop();
 

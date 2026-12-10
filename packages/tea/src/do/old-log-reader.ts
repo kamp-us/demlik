@@ -59,6 +59,8 @@ interface MetaCell {
  * store wrote, so an `EventSourcedOptions` value is accepted as is.
  */
 export interface EventLogReaderOptions<M> {
+  /** Fetch and reassemble only one cell at a time, even for an unbounded range. */
+  readonly streamCells?: boolean;
   /**
    * Boundary parse for a persisted EVENT (one logged `Msg`). Returns the `M` on
    * a recognized shape; returning `null` DROPS the event from replay (use for a
@@ -694,6 +696,7 @@ function openLogReader<M extends { _tag: string }>(
     const fromSeq = Math.max(1, Math.ceil(range.fromSeq ?? 1));
     const toSeq = Math.floor(range.toSeq ?? Number.POSITIVE_INFINITY);
     const limit = range.limit ?? Number.POSITIVE_INFINITY;
+    const pageSize = opts.streamCells ? 1 : EVENT_PAGE_SIZE;
     if (fromSeq > toSeq || fromSeq === Number.POSITIVE_INFINITY || limit < 1)
       return;
     const start = eventKey(eventPrefix, fromSeq);
@@ -714,7 +717,7 @@ function openLogReader<M extends { _tag: string }>(
         prefix: eventPrefix,
         ...bounds,
         reverse,
-        limit: Math.min(EVENT_PAGE_SIZE, limit - yielded),
+        limit: Math.min(pageSize, limit - yielded),
         noCache: true,
       });
       const cells = await readStoredCells(storage, parts, rows, true);
@@ -724,7 +727,7 @@ function openLogReader<M extends { _tag: string }>(
         yielded += 1;
         yield [key, value];
       }
-      if (rows.size < EVENT_PAGE_SIZE || yielded >= limit) return;
+      if (rows.size < pageSize || yielded >= limit) return;
     }
   }
 

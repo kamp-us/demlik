@@ -43,7 +43,12 @@ it("every summarize call's first attempt is attempt 1, even after an earlier one
     tools: [capture],
     instructions: INSTRUCTIONS,
     retry: { baseMs: 1, factor: 1, capMs: 1, maxAttempts: 3, jitter: "none" },
-    compaction: { compactWhen: (f) => f.turns >= 2 },
+    compaction: {
+      compactWhen: (f) => f.turns >= 2,
+      // Allow four folds to exhaust three attempts each so the retry counters
+      // can be compared across folds.
+      maxConsecutiveFailures: 12,
+    },
   });
   const started: { attempt: number; turn: number }[] = [];
   await agent.run("go", {
