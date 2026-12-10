@@ -183,8 +183,7 @@ function outcomesOf(def: AnyCmdDef): Arbitrary.Arbitrary<Outcome> | null {
  * ```ts
  * import type { CmdOf, Machine, Settled } from "@demlik/tea";
  * import { Cmd } from "@demlik/tea/effect";
- * import { foldEvents, lawInvariant } from "@demlik/tea/testing";
- * import { arbSchemaGuidedSequence } from "@demlik/tea/testing/effect";
+ * import { arbSchemaGuidedSequence, foldEvents, lawInvariant } from "@demlik/tea/testing/effect";
  * import { Arbitrary, Effect, Result, Schema } from "effect";
  *
  * const fetchCount = Cmd.make("fetch_count", {

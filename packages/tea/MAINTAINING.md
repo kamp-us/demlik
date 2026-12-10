@@ -73,13 +73,13 @@ upgrade past it ([Convert every stored run once](./docs/how-to/convert-stored-ru
 **Property testing on Effect's `Arbitrary` is experimental on two stable subpaths**, the way
 `fileJournal` is on `./node` (below): `arbSchemaGuidedSequence` on `./testing/effect`, with its
 option type `SchemaGuidedOptions`, its error union `SchemaAnswersError` and the three errors in
-it, and the laws `lawTerminates`, `lawInvariant` and `lawTrace` with `LawBreak` on `./testing`.
+it, and the laws `lawTerminates`, `lawInvariant` and `lawTrace` with `LawBreak` on
+`./testing`, `./testing/effect` and `./testing/pbt`.
 Each carries `@experimental` in its TSDoc, which makes its row on the generated reference page
 read `experimental` while the page reads `stable`. The laws import neither `fast-check` nor
 `effect`, which is how `./testing/pbt`'s runners and Effect's `Arbitrary.checkEffect` both run
 them ([ADR 0032](../../.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)).
-`foldEvents`, `Fold` and `Step` on `./testing` carry no `@experimental`: they keep that
-subpath's `stable` promise.
+`foldEvents`, `Fold` and `Step` carry the `stable` promise of all three testing subpaths.
 
 ### Internal parts
 

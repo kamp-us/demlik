@@ -29,7 +29,11 @@ import {
 import { NotEffectSchemaError } from ".";
 
 // #region lists
-import { arbSchemaGuidedSequence } from "@demlik/tea/testing/effect";
+import {
+  arbSchemaGuidedSequence,
+  foldEvents,
+  lawTrace,
+} from "@demlik/tea/testing/effect";
 import { Arbitrary, Result } from "effect";
 
 /** The Msg no Cmd answers for: someone placing an order. */
@@ -49,7 +53,6 @@ const lists = Result.getOrThrow(
 
 // #region law
 import type { Settled } from "@demlik/tea";
-import { foldEvents, lawTrace } from "@demlik/tea/testing";
 
 type Msg =
   | OrderMsg

@@ -41,4 +41,4 @@ By the owner's rulings on #749: [the first](https://github.com/kamp-us/demlik/is
 
 ## Amendments
 
-- **2026-12-10 — the testing entries moved ([#1094](https://github.com/kamp-us/demlik/pull/1094)).** `@demlik/tea/pbt` is now `@demlik/tea/testing/pbt`. The laws and `foldEvents` live in `src/testing/laws.ts` and export from `@demlik/tea/testing` alone, so `./testing/pbt` and `./testing/effect` no longer export them, and `src/pbt/arbitraries/guided-fold.ts` is `src/testing/pbt/arbitraries/guided-fold.ts`. Read `./pbt` above as `./testing/pbt`, "both export" as "`./testing` exports", and `src/pbt/laws.ts` as `src/testing/laws.ts`. The decision is unchanged.
+- **2026-12-10 — the testing entries moved ([#1094](https://github.com/kamp-us/demlik/pull/1094)).** Read `./pbt` above as `./testing/pbt`. The laws and fold now live in `src/testing/laws.ts` and `src/testing/replay-fold.ts`, and all three testing entries export them. The Effect and fast-check entries can each run the laws with their own optional peer. The guided fold moved to `src/testing/pbt/arbitraries/guided-fold.ts`.
