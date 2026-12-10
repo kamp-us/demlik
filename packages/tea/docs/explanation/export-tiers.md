@@ -80,9 +80,10 @@ and read the changelog before you bump.
 
 `eventSourcedStore`, `rowStore` with `RowPort` and `RowStoreOptions`, and the
 journal types on `./persistence`, `memoryJournal` on `./mem`, and
-`journalConformance` with its fixture, result and option types on `./pbt` also
+`journalConformance` with its fixture, result and option types on `./testing/pbt` also
 carry `@experimental`. The conformance runner uses `fast-check`; its Vitest
-wrapper `describeJournalConformance` stays internal.
+wrapper `describeJournalConformance` stays internal. `doJournal` and `convertDoLog`
+on `./do` carry it too, and `convertDoLog` is temporary: a later release removes it.
 
 ## Why not one flat promise
 

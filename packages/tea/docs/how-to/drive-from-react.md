@@ -5,7 +5,7 @@ from `@demlik/tea/react`. It builds and owns a runtime for the lifetime of the
 mount and hands you back `[state, send]`. Like `useReducer`'s dispatch,
 `send(msg)` returns `undefined` immediately. The hook imports no engine: you
 hand it the engine's `run`. The examples use the Promise engine's; the Effect
-engine's is [step 8](#8-run-the-hook-on-the-effect-engine).
+engine's is [step 7](#7-run-the-hook-on-the-effect-engine).
 
 The machine driven here is the download from
 [Build and replay your first machine](../tutorial/build-your-first-machine.md):

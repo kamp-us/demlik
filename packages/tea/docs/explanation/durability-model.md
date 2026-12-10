@@ -99,9 +99,10 @@ the downstream system can deduplicate.
 An agent tool's `callId` survives the restart. A `tool()` handler receives
 `args`, `ctx`, and `{ ok, fail }`; the id is available as `cmd.callId` in an
 interpret wrapper. See [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md).
-TEA does not apply external-effect deduplication automatically. The host
-supplies the stable key, keeps the keys it has applied, and checks one before
-it applies a call.
+TEA does not apply external-effect deduplication automatically.
+[`idempotentEffect`](../reference/tea.md#idempotentEffect) and `appliedEffects`,
+both from `@demlik/tea`, are the helpers; the host supplies the stable key,
+keeps the keys it has applied, and checks one before it applies a call.
 
 Saving state also does not make an arbitrary reducer idempotent. Custom
 machines must recognize already-settled work if duplicate results can arrive.
@@ -132,8 +133,9 @@ the limit and
 [ADR 0042](https://github.com/kamp-us/demlik/blob/main/.decisions/0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md)
 the check.
 
-`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`.
-`chromeStorageStore` has no atomic compare-and-swap and stays unfenced.
+`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`. A custom
+`Store` over storage with no atomic compare-and-swap, such as `chrome.storage`,
+stays unfenced rather than pretending.
 A run on a fenced store must be given an `onError`, held by its type and, where
 the type was thrown away, by a refusal at start, because a lost fence can
 surface with no caller to reject at

@@ -236,7 +236,7 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 // the walk handles: primitives, null/undefined, arrays, and plain objects.
 // It treats other object kinds (Date, Map, Set, class instances) by reference
 // identity + a structural fallback via Object.entries — sufficient for the
-// JSON-shaped states this tool targets; a richer differ lives in ../devtools.
+// JSON-shaped states this tool targets; a richer differ lives in src/devtools.
 
 /** A divergence record, or `null` when the two values are deeply equal. */
 type Divergence = { path: string; expected: unknown; actual: unknown } | null;

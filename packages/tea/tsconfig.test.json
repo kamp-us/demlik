@@ -54,9 +54,7 @@
     "src/internal/resilience/deadline/index.test.ts",
     "src/do/agent-host.test.ts",
     "src/do/durable-timer.test.ts",
-    "src/do/event-sourced-store.test.ts",
     "src/do/idempotent-effect.test.ts",
-    "src/do/presence.test.ts",
     "src/error-idiom.test.ts",
     "src/fold-msgs.test.ts",
     "src/onerror-fanout.test.ts",
@@ -65,7 +63,6 @@
     "src/internal/persistence/recorder/index.test.ts",
     "src/run-discard.test.ts",
     "src/run-errors.test.ts",
-    "src/internal/persistence/snapshot/snapshot.test.ts",
     "src/subs/from-broadcast-channel.test.ts",
     "src/subs/from-event-source.test.ts",
     "src/subs/from-reconnecting-web-socket.test.ts",
@@ -73,7 +70,6 @@
     "src/supervision.test.ts",
     "src/try-apply-cell.test.ts",
     "src/update-form-tag.test.ts",
-    "src/internal/resilience/with-telemetry/with-telemetry.test.ts",
     "src/wrap-detached.test.ts"
   ]
 }

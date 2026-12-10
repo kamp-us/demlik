@@ -147,8 +147,8 @@ state together. A law answers `null` when the rule holds and a `LawBreak` when
 it does not. The `LawBreak`'s `reason` is the string your check returned, or
 `null` when the check returned `false` or an empty string; `lawTerminates` always
 leaves it `null`. All three are experimental.
-Reference: [`lawTrace`](./reference/testing-effect.md#lawTrace) and
-[`LawBreak`](./reference/testing-effect.md#LawBreak). How:
+Reference: [`lawTrace`](./reference/testing.md#lawTrace) and
+[`LawBreak`](./reference/testing.md#LawBreak). How:
 [Find a wrong machine with a law](./how-to/find-a-wrong-machine-with-a-law.md).
 Why:
 [ADR 0032](https://github.com/kamp-us/demlik/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md).

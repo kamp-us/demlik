@@ -86,8 +86,8 @@ a `{ _tag, … }` failure. `cmd` is the Cmd you were handed, so the Msg carries
 this call's `callId` whatever your cell returned.
 
 If you were reaching for `resilient_run_ok` / `resilient_run_err` — those are the agent's
-own private settle Msgs for the brain call and for compaction. No tool settles
-through them, and a wrapped tool cell never sees one.
+own private settle Msgs for its model call, and `compact_ok` / `compact_err` are
+compaction's. No tool settles through them, and a wrapped tool cell never sees one.
 
 ## Composing, and the error you will meet
 

@@ -2,7 +2,7 @@ packages:
   - packages/*
   # Private, never published: one React per folder, for tea's peer range test (#764).
   - packages/tea/react-peers/*
-  # Private, never published: one fast-check per folder, for tea's `src/pbt` tests and typecheck.
+  # Private, never published: one fast-check per folder, for tea's `src/testing/pbt` tests and typecheck.
   - packages/tea/fast-check-peers/*
 
 # Every dependency specifier in a workspace package.json is `catalog:`, `catalog:<name>` or
@@ -91,7 +91,7 @@ catalogs:
     react: 19.2.9
     react-dom: 19.2.9
 
-  # The fast-checks `packages/tea/fast-check-peers/*` runs `src/pbt` on: both ends of each major in
+  # The fast-checks `packages/tea/fast-check-peers/*` runs `src/testing/pbt` on: both ends of each major in
   # the peer range. Read by hand: `scripts/exact-catalog-pins.test.mjs` does not read these (#814).
   fast-check-3.0.0:
     fast-check: 3.0.0

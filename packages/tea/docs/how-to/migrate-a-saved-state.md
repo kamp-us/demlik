@@ -137,8 +137,10 @@ The page's example is `examples/versioned-save.ts`.
 
 ## 5. Read a logged run whose shape changed
 
-An `eventSourcedStore` keeps every step of a run: each Msg, and the State after
-it. A shape change leaves the old records in the log as they were written. The
+An `eventSourcedStore` keeps every Msg of a run, and the State only at birth and
+at each checkpoint
+([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+A shape change leaves the old records in the log as they were written. The
 store parses every record it reads with the `state`, `message` and `command`
 schemas you hand it, so a schema that turns an old record into the current
 shape before it parses is all a change needs. Nothing stored is rewritten, and
@@ -203,6 +205,14 @@ export function openTally(journal: Journal) {
   record that is already current alone.
 - **A record that is neither:** the schema rejects it and the run refuses to
   boot, the same as a `migrate` that returns `refuse`.
+- **A State the schema rejects at a checkpoint:** a run whose next step must
+  write a State your `state` schema refuses is stuck. The step's Msg is already
+  in the log, so every dispatch and every boot retries it and fails with
+  `Durable log payload rejected by schema`. Widen or upcast the `state` schema
+  until it accepts that State, or fix the `update` that made it, and deploy: the
+  next boot applies the waiting Msg and writes the checkpoint. A checkpoint
+  already written whose State no longer parses stops nothing: a boot skips it,
+  starts from the State before it and folds more Msgs.
 
 The old records stay in the log for as long as the run is kept, so keep each
 upgrade until every run written before it has been deleted. The page's example

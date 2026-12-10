@@ -51,8 +51,9 @@ For each object, check three things before you delete the exported history:
    State as the newest checkpoint, and that read starts there.
 3. A run that stopped in a tool call or a model call resumes with the same
    outstanding call. Wake it as your host does, and compare the call it issues
-   with the one the exported history ends on. The converter confirms every old
-   Cmd, so no handler is handed one again: the resume comes from the State.
+   with the one the exported history ends on. The converter writes no Cmd, so
+   none is owed and no handler is handed an old one: the resume comes from the
+   State.
 
 ## 4. Upgrade past the converter
 

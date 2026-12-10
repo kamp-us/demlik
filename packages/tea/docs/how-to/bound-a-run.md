@@ -253,7 +253,7 @@ the run. It does not stop it.
 
 Pass a pure rule over the run's state. It is consulted after a model turn asks
 for no tools, with that empty turn already recorded. Return `null` to let the
-stage finish, or a string telling the model what remains. The string is stored
+run finish, or a string telling the model what remains. The string is stored
 in `conversation.nudges` and rendered as a user message immediately after the
 empty turn it answers.
 

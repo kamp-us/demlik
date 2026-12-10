@@ -98,6 +98,13 @@ event-sourced system 0003 names as prior art.
   refuses the wake** with the error a message with no case gives. Keep a case until no running
   run has it in its tail. The refusal is loud, never a wrong State.
 - **`logUpdates` needs the machine** to compute the State after each step. Its signature changes.
+- **A State the schema rejects at a checkpoint stops the run.** The step's message is already in
+  the log, so the State cannot be written, and every dispatch and every wake retries the step and
+  refuses with `Durable log payload rejected by schema`. Widen or upcast the `state` schema until
+  it accepts that State (or fix the `update` that made it) and deploy: the next wake applies the
+  waiting message and writes the checkpoint, and nothing stored is rewritten. A checkpoint already
+  written whose State no longer parses does not stop a run: a wake skips it, starts from the State
+  point before it and replays more messages.
 - **A log written in this format does not read on a build from before it**: an applied record
   without a State is refused there. Downgrading after a write is not supported.
 - **A program that used `restart`** moves to `escalate` and decides in its host what to do next.

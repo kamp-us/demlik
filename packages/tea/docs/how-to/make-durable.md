@@ -245,9 +245,9 @@ host may still be writing to a shared volume, so restoring a folder onto a new
 machine can end the first write in a `FileLockTimeoutError` naming the file. Once
 you know the old machine is gone, delete that file and run again.
 
-`doStore` and `memoryStore` take the same `{ fenced: true }`. `chromeStorageStore`
-does not — `chrome.storage` cannot compare-and-swap atomically, so it stays
-unfenced rather than pretending. Leave fencing off and single-writer is a
+`doStore` and `memoryStore` take the same `{ fenced: true }`. A `Store` you write
+over storage that cannot compare-and-swap atomically, such as `chrome.storage`,
+stays unfenced rather than pretending. Leave fencing off and single-writer is a
 precondition you keep yourself; see
 [What durability actually promises](../explanation/durability-model.md).
 

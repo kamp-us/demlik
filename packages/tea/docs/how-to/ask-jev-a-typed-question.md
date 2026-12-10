@@ -58,9 +58,12 @@ call settled.
 
 Read the verdict off the slice after the knob's verb ran, never off the Msg.
 That way a call that is still backing off has no verdict yet, and an answer the
-fallback gave on a spent budget books like any other. A call that runs out of
-its deadline settles `failed` inside the slice with no settle Msg at all, so
-the `deadline_exceeded` cell reads the slice too.
+fallback gave on a spent budget books like any other. The `deadline_exceeded`
+cell reads the slice too: it is the retry timer, which the built-in `timer` Sub
+fires when a backoff wait is over, and its cell asks the waiting call again. A
+call has no deadline of its own, and nothing ends one that never answers. A
+handler that must give up on a slow request times it out itself and returns
+`ask.rejected(cause)`, which backs off like a dropped socket.
 
 The confidence branch is the part that is yours. `JevOk` hands back the
 confidence and decides nothing with it, on purpose: what counts as confident
@@ -161,7 +164,7 @@ export function expenseMachine(ask: Ask) {
         settle(s, m.cmd.key, ask.succeed(s.resilience, m)),
       resilient_run_err: (s, m) =>
         settle(s, m.cmd.key, ask.fail(s.resilience, m)),
-      // A retry fires, or a deadline settles a call `failed` in the slice.
+      // A retry timer fires: the call that waited is asked again.
       deadline_exceeded: (s, m) => {
         const [resilience, cmds] = ask.onTimer(s.resilience, m);
         const verdicts = { ...s.verdicts };

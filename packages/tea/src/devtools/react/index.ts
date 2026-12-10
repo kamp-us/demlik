@@ -9,8 +9,11 @@
  *   changes.
  * - `<StateDiff expected actual>` lists every cell two States differ at.
  *
- * The views take State and history as props, so they work with `useMachine`,
- * `useRuntime`, or a run you hold yourself.
+ * `StateInspector`, `StateDiff` and `MsgLog` take State and rows as props, so
+ * they show whatever you hold. `useMsgHistory` is the one that needs a run: it
+ * reads `observe` on a run you started with `run(...)`, the one you also hand
+ * `useRuntime`. `useMachine` keeps its run to itself, so it gives `useMsgHistory`
+ * nothing to read.
  */
 
 export { MsgLog, type MsgLogEntry, type MsgLogProps } from "./msg-log";

@@ -36,7 +36,7 @@ export is not done until it has a row here. The list itself is pinned by
 | `./promise` | stable | the Promise engine: `run` and `driveToDone`, moved off `.`; also `tell`, the same helper `./effect` carries, which puts a Msg on a run's line without waiting (#639), and `BootingRun` and `Run`, the handle types `run` and `ready` give; `tell` asks for a `Run` (#782) |
 | `./effect` | stable | the Effect engine: `run` with Effect handlers, Stream sub runners, Layers and interruption, against Effect 4.2 (peer range `^4.2.0`); `effect` is an optional peer, and only this entry and `./testing/effect` may import it; also `spawn`, `stop` and `tell`, the helpers a host runs child machines under a parent with, which keep no table of runs (#556, #567); also `EffectBootingRun` and `EffectRun`, the handle types `run` and `ready` give; `tell` asks for an `EffectRun` (#782); also `Cmd`, the core's list helpers and `Cmd.make`, which takes plain Effect schemas (#631), and `Cmd.answers`, a member and no new export, which gives a cell in a logged run its in-cell answers: `save` one under a part and `kept` to read it back (#1060); graduated from `experimental` once it ran Tuval fully (kamp-us/phoenix#9798); also `runIn`, which turns the caller's `ManagedRuntime` into the `run` `useMachine` takes, and `BridgedRun`, `EffectHandlers` and `EffectHandlerTables`, the types that say which handlers it takes (#852) |
 | `./testing` | stable | testing infra is kernel, and needs only `vitest`: the helpers (`expectFinalState`, `step`, `expectReplayDeterministic`, …), `drive` for the Promise engine, `foldEvents` and the laws; it imports neither `effect` nor `fast-check`. The testing entries split by the one optional peer each needs, and by nothing else |
-| `./testing/effect` | stable | `drive` for the Effect engine: Effect handlers, Layers for `R`, Subs; graduated with `./effect`, and is the one entry besides it that may import `effect` |
+| `./testing/effect` | stable | `drive` for the Effect engine: Effect handlers, Layers for `R`, Subs; graduated with `./effect`, and is the one entry besides it that may import `effect`. It needs `vitest` as well as `effect`: `drive` runs on the drive loop `./testing` shares, and that loop reaches `vitest` through `bindMachine` |
 | `./testing/pbt` | stable | property-based testing on `fast-check`: arbitraries, the property runners, `journalConformance`; the one entry that may import `fast-check` |
 | `./do` | stable | durable/host seam |
 | `./react` | stable | `useMachine` takes either engine's `run`, and its declaration names no Effect type: the Effect engine's is `runIn(runtime)` on `./effect`, which carries its handler family in the type of `run` (#852) |
@@ -64,6 +64,12 @@ on `./persistence`, `memoryJournal` on `./mem`, and `journalConformance`, `Journ
 carry `@experimental` independently of the containing
 subpath's stamp, following `fileJournal`'s existing exception.
 
+`doJournal` on `./do`, and `convertDoLog` with `ConvertDoLogStorage`, `ConvertDoLogOptions` and
+`DoLogConversion`, carry it the same way. `convertDoLog` is also temporary: it moves a Durable
+Object's run from the log `doEventSourcedStore` kept into `doJournal`, once, and a later release
+removes it together with the reader of that old format. Convert every stored run before you
+upgrade past it ([Convert every stored run once](./docs/how-to/convert-stored-runs-once.md)).
+
 **Property testing on Effect's `Arbitrary` is experimental on two stable subpaths**, the way
 `fileJournal` is on `./node` (below): `arbSchemaGuidedSequence` on `./testing/effect`, with its
 option type `SchemaGuidedOptions`, its error union `SchemaAnswersError` and the three errors in
@@ -77,8 +83,8 @@ subpath's `stable` promise.
 
 ### Internal parts
 
-Everything under `src/internal/` is **not** a tier and carries no promise: the flow family, the
-resilience family, the persistence ops, the journal, the chart compiler.
+Everything under `src/internal/` is **not** a tier and carries no promise: the engine, the call
+slice, the Jev ask and batch classifier, the resilience family, the persistence ops, the journal.
 A part lives there when it is real code the package depends on but not something a consumer is
 invited to import — the way in is a published subpath that re-exports what it chooses to. Moving,
 renaming or deleting an internal part is not a break and needs no changelog entry.
@@ -94,7 +100,7 @@ changeset.
 ## Store factory per host
 
 Each host adapter ships one factory that builds a `Store<S>` over that host's
-persistence primitive. The names carry a **deliberate split**: three are
+persistence primitive. The names carry a **deliberate split**: two are
 *mechanism*-named (they name the backing store) and one is *host*-named (it
 names the DO host). Renaming any of them is a breaking change to a `stable`
 subpath, so the split is documented here rather than flattened.
@@ -105,19 +111,19 @@ subpath, so the split is documented here rather than flattened.
 | `./mem` | `memoryStore` | in-process cell | `memoryStore<S>(initial?, parse?)` | mechanism |
 | `./do` | `doStore` | `DurableObjectStorage` | `doStore<S>(storage, parse, key?)` | host |
 
-**Fencing is an opt-in per factory, not a fifth factory** ([ADR
+**Fencing is an opt-in per factory, not a fourth factory** ([ADR
 0017](../../.decisions/0017-fencing-is-an-optional-store-widening.md)). `fileStore`, `memoryStore`
 and `doStore` each take `{ fenced: true }` and return a `FencedStore<S>` — the optional widening
-of `Store<S>` that carries a version and a compare-and-swap. `chromeStorageStore` does not, and
-says so in its JSDoc: `chrome.storage` has no atomic compare-and-swap, and a fence that reports
-success while both writers win is worse than none. Adding fencing to a factory is a **minor**;
-`Store<S>` itself is unchanged, so no implementor breaks.
+of `Store<S>` that carries a version and a compare-and-swap. A store over storage with no atomic
+compare-and-swap, such as `chrome.storage`, does not fence: a fence that reports success while
+both writers win is worse than none. Adding fencing to a factory is a **minor**; `Store<S>`
+itself is unchanged, so no implementor breaks.
 
 **Deletion is the same kind of widening.** `DeletableStore<S>` (root entry, beside
 `FencedStore`) adds `delete(): Promise<void>`, and `fileStore`, `memoryStore` and `doStore`
-return one in both forms, and `rowStore` returns one in its fenced form. `chromeStorageStore`
-does not yet. Adding `delete` to a factory is a **minor**; moving it onto `Store<S>` would break
-every external implementor, so it stays off.
+return one in both forms, and `rowStore` returns one in its fenced form. Adding `delete` to a
+factory is a **minor**; moving it onto `Store<S>` would break every external implementor, so it
+stays off.
 
 **A SQL row is a mechanism, not a host.** `rowStore` on `./persistence` takes
 `rowStore<S>(port, { parse, encode, fenced: true })`, where the host binds a four-method `RowPort`
@@ -128,15 +134,17 @@ requests write has no safe one) and returns `FencedStore<S> & DeletableStore<S>`
 `./react` is a host adapter but binds the runtime to a view; it owns no `Store`
 factory and so has no row. If a future factory is added, prefer the
 mechanism-named form for consistency with the majority — but do **not** rename
-the existing four to converge; that break is not worth the churn (this table is
+the existing three to converge; that break is not worth the churn (this table is
 the cheaper fix).
 
 Snapshot Store factories load and save one State value. Journal drivers store
 opaque ordered text; `eventSourcedStore` on `./persistence` composes any such
-driver and schemas into tea's engine-facing durable log store. It reads retained
-records to recover committed State and owed work without replaying committed
-reducers. A `Journal` (`src/internal/journal/`) stores opaque, well-formed Unicode
-text in order.
+driver and schemas into tea's engine-facing durable log store. It keeps each applied
+Msg and the work still owed, and the State only at birth and at each checkpoint
+([ADR 0049](../../.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+A wake reads the newest State and folds the Msgs after it through `update`, and the work it
+recovers is the owed work the log holds. A `Journal` (`src/internal/journal/`) stores opaque,
+well-formed Unicode text in order.
 
 Plain journal-backed stores require one active writer per stream throughout the loaded activation; concurrent plain writers can corrupt history.
 Opt into fencing explicitly with a `FencedJournal` and factory `{ fenced: true }`.
