@@ -483,6 +483,12 @@ bounds concurrency, and never re-asks about a key it has an answer for. It has
 no timer, clock or retry of its own — its knob is in
 [the reference page](../reference/jev.md).
 
+If your store keeps only the State (`memoryStore`, `fileStore`, `doStore`), a
+restart loads batches that were in flight with nothing left to answer them.
+Call `classify.boot(loaded.classify)` from `init` on a loaded State, and the
+batches are asked again. A store with a log (`eventSourcedStore`) re-hands
+those calls itself, and never calls `init` on a wake.
+
 ## Related
 
 - [Add retry and backoff to a call](./add-resilience.md) — the policy object
