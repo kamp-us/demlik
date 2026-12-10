@@ -11,7 +11,7 @@ What changes for a program:
 - **`update` must be pure.** A wake runs it again on the messages since the newest checkpoint. In development each live step runs `update` twice and refuses a step whose two States differ.
 - **A wake runs the code deployed now** over those messages. Keep a Msg's case in `update` while a running run still has that Msg after its newest checkpoint: a wake that meets a Msg `update` no longer handles, or one it now ignores, is refused with `StoreRefusedError`.
 - **A State the store cannot encode is refused at the next checkpoint**, not at the step that made it.
-- **`logUpdates` takes the machine:** `logUpdates(machine, log, range?)`. It runs the log's messages through `update` from birth.
+- **`logUpdates` takes the machine:** `logUpdates(machine, log, range?)`. It runs the log's messages through `update` from birth and resumes from the decoded State at each checkpoint.
 - **A log store does not hold the current State:** `load()` and `loadFenced()` on `eventSourcedStore` refuse. Read the runtime's State, or fold the log with `logUpdates`.
 - **`LogCommit.state` is present only where the commit stored a State:** a birth, or an applied step whose frame carries the newest checkpoint. It is the decoded State a wake starts from. An applied step without a checkpoint, and a receipt, answer without one. An applied record in `readLog` carries no `state`.
 

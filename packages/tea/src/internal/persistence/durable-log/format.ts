@@ -1,11 +1,19 @@
 /** The neutral log identities and engine queries. */
-import { applyCell, type CellTable, type DeliveryId } from "../../../pure/core";
+import {
+  applyCell,
+  applyCellOrIgnore,
+  type CellResult,
+  type CellTable,
+  type DeliveryId,
+  missingAnswerIdentity,
+} from "../../../pure/core";
 import type {
   LoggedStore,
   LogMessage,
   LogRead,
   LogRecord,
 } from "../../../runtime-types";
+import { StoreRefusedError } from "../../../runtime-types";
 import type {
   EffectLedgerEvent,
   EffectOwed,
@@ -13,7 +21,7 @@ import type {
 } from "./durable-effects";
 import { pendingEffectsLedger } from "./durable-effects";
 import { type AnswerDecision, decideAnswer } from "./operations";
-import { type Projection, projectLog } from "./projection";
+import { type Projection, projectLog, type ReplayMessage } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
 
 export const logStream = (key?: string): string =>
@@ -29,7 +37,7 @@ export type Recovery<S, M, C> =
   | {
       readonly birth: true;
       readonly state: S;
-      readonly replay: readonly LogMessage<M>[];
+      readonly replay: readonly ReplayMessage<M>[];
       readonly pending: readonly LogMessage<M>[];
       readonly owed: readonly OwedEffect<C>[];
       /** How many steps the whole log has applied. */
@@ -39,6 +47,8 @@ export type Recovery<S, M, C> =
 /** Engine reads of a logged store; `readLog` remains the public full copy of history. */
 export type DurableView<S, M, C> = {
   recover(): Promise<Recovery<S, M, C>>;
+  /** An inspection starts from the journal head rather than the activation's view. */
+  recoverCurrent?(): Promise<Recovery<S, M, C>>;
   owes(id: DeliveryId): Promise<boolean>;
   answer(id: DeliveryId, inputId: string): Promise<AnswerDecision<C>>;
   /** The message the log keeps under this input id, inside the repeat window. */
@@ -167,12 +177,13 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
 /**
  * Every applied message in commit order, with the State after it and the Cmds
  * that step started. The log keeps messages, so the States come from running
- * them through the machine's `update` from the latest State before each (ADR
- * 0049). The Cmds are the ones the log recorded for the step, read as written
- * and never run again, so a machine that changed since still shows what the
+ * them through the machine's `update` from birth and resuming at each stored
+ * checkpoint State (ADR 0049). A checkpoint row uses its decoded State.
+ * The Cmds are the ones the log recorded for the step, read as written and
+ * never run again, so a machine that changed since still shows what the
  * run asked for; a step that asked for nothing has none, and so has every step
  * `convertDoLog` wrote. Positions are gap-free and start at 1, rather
- * than keeping journal positions.
+ * than keeping journal positions. A range only folds through its upper bound.
  */
 export function logUpdates<S, M extends { _tag: string }, C>(
   machine: CellTable<S, M>,
@@ -184,66 +195,116 @@ export function logUpdates<S, M extends { _tag: string }, C>(
   readonly state: S;
   readonly cmds: readonly C[];
 }[] {
-  const admitted = new Map<string, M>();
+  const admitted = new Map<string, { readonly seq: number; readonly msg: M }>();
+  const checkpoints = new Map(
+    (log.checkpoints ?? (log.snapshot === null ? [] : [log.snapshot])).map(
+      (checkpoint) => [checkpoint.through, checkpoint],
+    ),
+  );
   const transitions: {
+    readonly seq: number;
     readonly event: M;
     readonly state: S;
     readonly cmds: readonly C[];
   }[] = [];
   let state: { readonly value: S } | null = null;
+  let admissionSeq = 0;
+  let applied = 0;
+  const from = range?.fromSeq ?? 1;
+  const to = range?.toSeq ?? Number.POSITIVE_INFINITY;
   const readers: Cases<LogRecord<S, M, C>, void> = {
     birth: (record) => {
       state = { value: record.state };
     },
     message: (record) => {
-      admitted.set(record.id, record.msg);
+      admitted.set(record.id, { seq: admissionSeq, msg: record.msg });
     },
     applied: (record) => {
-      const event = admitted.get(record.sourceId);
-      if (event === undefined)
+      const source = admitted.get(record.sourceId);
+      if (source === undefined)
         throw new Error(`A step's message is missing: ${record.sourceId}`);
       admitted.delete(record.sourceId);
       if (state === null)
         throw new Error("The log has no State to replay its steps from");
-      state = { value: applyCell(machine, state.value, event)[0] };
-      transitions.push({
-        event,
-        state: state.value,
-        cmds: record.owed.map(({ effect }) => effect),
-      });
+      const checkpoint = checkpoints.get(source.seq);
+      state = {
+        value:
+          checkpoint === undefined
+            ? applyCell(machine, state.value, source.msg)[0]
+            : checkpoint.state,
+      };
+      applied += 1;
+      if (applied >= from)
+        transitions.push({
+          seq: applied,
+          event: source.msg,
+          state: state.value,
+          cmds: record.owed.map(({ effect }) => effect),
+        });
     },
     receipt: (record) => {
+      const source = admitted.get(record.sourceId);
+      const checkpoint =
+        source === undefined ? undefined : checkpoints.get(source.seq);
+      if (checkpoint !== undefined) state = { value: checkpoint.state };
       admitted.delete(record.sourceId);
     },
     confirmed: () => {},
   };
-  for (const { record } of log.records) visit(record, readers);
-  return transitions
-    .map(({ event, state, cmds }, i) => ({ seq: i + 1, event, state, cmds }))
-    .filter(
-      ({ seq }) =>
-        seq >= (range?.fromSeq ?? 1) &&
-        seq <= (range?.toSeq ?? Number.POSITIVE_INFINITY),
-    );
+  for (const { seq, record } of log.records) {
+    if (!(applied + 1 <= to)) break;
+    admissionSeq = seq;
+    visit(record, readers);
+  }
+  return transitions;
+}
+
+/** Replay the committed tail without starting Cmds or Subs. */
+export function replayApplied<S, M extends { _tag: string }, C>(
+  state: S,
+  messages: readonly ReplayMessage<M>[],
+  reduce: (state: S, msg: M) => CellResult<S, C>,
+): S {
+  for (const { msg, seq } of messages) {
+    const record = `the log could not be replayed: message record seq ${seq} ("${msg._tag}")`;
+    let next: CellResult<S, C>;
+    try {
+      next = reduce(state, msg);
+    } catch (cause) {
+      throw new StoreRefusedError(`${record} threw (${String(cause)})`, {
+        cause,
+      });
+    }
+    if (next === missingAnswerIdentity)
+      throw new StoreRefusedError(
+        `${record} is an applied answer without a call identity. The run was written by an earlier version mid-call`,
+      );
+    if (next === null)
+      throw new StoreRefusedError(
+        `${record} was applied, and update now ignores it`,
+      );
+    state = next[0];
+  }
+  return state;
 }
 
 /**
  * The State a stored run stands for now, read in one call without waking it.
  *
- * It makes the read a wake makes: the newest checkpoint, then the messages applied after it,
- * run through the machine's `update` (ADR 0049). So it costs the same on a log of ten steps and
- * of ten thousand, and a message from before the checkpoint is never run. A store that is not
- * `eventSourcedStore` reads its whole log. Messages admitted but not yet applied are not
- * folded. A log with no birth, one nothing has written to, has no State and answers `null`.
+ * Each call reads the current journal head and starts from its newest checkpoint.
+ * The machine's `update` folds the applied messages after that checkpoint (ADR 0049).
+ * An incompatible applied message refuses the read with `StoreRefusedError`, as on wake.
+ * A store that is not `eventSourcedStore` reads its whole log. Messages admitted but not
+ * yet applied are not folded. A log with no birth has no State and answers `null`.
  */
 export async function logState<S, M extends { _tag: string }, C>(
   machine: CellTable<S, M>,
   store: LoggedStore<S, M, C>,
 ): Promise<S | null> {
-  const recovered = await viewOf(store).recover();
+  const view = viewOf(store);
+  const recovered = await (view.recoverCurrent?.() ?? view.recover());
   if (!recovered.birth) return null;
-  return recovered.replay.reduce(
-    (state, { msg }) => applyCell(machine, state, msg)[0],
-    recovered.state,
+  return replayApplied(recovered.state, recovered.replay, (state, msg) =>
+    applyCellOrIgnore(machine, state, msg),
   );
 }

@@ -1093,6 +1093,7 @@ export type CellLookup<S, M, C extends Cmd> =
   | {
       readonly cell: (state: S, msg: M) => readonly [S, readonly C[]];
       readonly stateName: string;
+      readonly drop?: true | typeof missingAnswerIdentity;
     }
   | {
       readonly cell: undefined;
@@ -1119,15 +1120,10 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
       acceptedTypes: acceptedTypes(machine, state),
     };
   }
-  // A Msg addressed to a different instance than this State owns selects no
-  // cell of the machine: the engine drops it before `update` runs
-  // (`identityFilter`), so every caller of this selection drops it too, as the
-  // cell that changes nothing. It is checked before the table, as the engine
-  // does, so a dropped Msg is never a refusal. `matchesIdentity` is the one
-  // rule; this is the one place the pure folds ask it.
-  if (!matchesIdentity(machine.identity, state, msg)) {
-    return { cell: keepState, stateName: stateNameOf(state) };
-  }
+  // A Msg addressed to another instance selects the keep-State sentinel.
+  // Check before the table so a dropped Msg cannot raise NoCellError.
+  const drop = identityDrop(machine.identity, state, msg);
+  if (drop) return { cell: keepState, stateName: stateNameOf(state), drop };
   if (formOf(machine) === "reducer") {
     const record = machine.update as Record<string, CellFn | undefined>;
     const cell = record[msg._tag];
@@ -1168,9 +1164,8 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
 // through THIS function, so production and the verification tools agree on the
 // update form by construction (#275), and on the machine's `identity` the same
 // way: the selection it reads (`lookupCell`) drops a Msg addressed elsewhere.
-// `run` asks `matchesIdentity` one step earlier, in `identityFilter`, because it
-// must also report the drop and skip the commit; its answer and this one are
-// the same rule read twice. Pure and dev-check-free:
+// The runtime distinguishes identity drops from applied no-op cells so it can
+// report the drop and skip the commit. Pure and dev-check-free:
 // `deepFreeze`/`assertPureResult` stay at the call sites that want them. The
 // missing-cell throw is the named `NoCellError` (#276), never a bare TypeError.
 //
@@ -1187,11 +1182,27 @@ export function applyCell<S, M extends { _tag: string }, C extends Cmd>(
   state: S,
   msg: M,
 ): readonly [S, readonly C[]] {
+  const step = applyCellOrIgnore<S, M, C>(machine, state, msg);
+  return step === null || step === missingAnswerIdentity ? [state, []] : step;
+}
+
+export type CellResult<S, C> =
+  | readonly [S, readonly C[]]
+  | null
+  | typeof missingAnswerIdentity;
+
+/** Internal reducer for live dispatch and wake, where an identity drop matters. */
+export function applyCellOrIgnore<S, M extends { _tag: string }, C extends Cmd>(
+  machine: CellTable<S, M>,
+  state: S,
+  msg: M,
+): CellResult<S, C> {
   const found = lookupCell<S, M, C>(machine, state, msg);
   if (found.cell === undefined) {
     throw new NoCellError(msg._tag, found.stateName, found.acceptedTypes);
   }
-  return found.cell(state, msg);
+  if (found.drop === missingAnswerIdentity) return missingAnswerIdentity;
+  return found.drop ? null : found.cell(state, msg);
 }
 
 // === checkedStep: one fold step wrapped in the DEV pre/post invariant pair ===
@@ -1964,6 +1975,22 @@ export interface Identity<S, M> {
   readonly ofMsg: (msg: M) => unknown;
 }
 
+/** An answer that requires an identity but carries none. */
+export const missingAnswerIdentity = Symbol("tea.missingAnswerIdentity");
+
+function identityDrop<S, M>(
+  identity: Identity<S, M> | undefined,
+  state: S,
+  msg: M,
+): boolean | typeof missingAnswerIdentity {
+  if (identity === undefined) return false;
+  const addressed = identity.ofMsg(msg);
+  if (addressed === missingAnswerIdentity) return addressed;
+  if (addressed === undefined) return false;
+  const own = identity.ofState(state);
+  return own !== undefined && structuralHash(addressed) !== structuralHash(own);
+}
+
 /**
  * Return `true` when the engine would let `msg` through the identity filter,
  * or `false` when it would drop it. `applyCell`, `tryApplyCell`, `foldMsgs` and
@@ -1976,12 +2003,7 @@ export function matchesIdentity<S, M>(
   state: S,
   msg: M,
 ): boolean {
-  if (identity === undefined) return true;
-  const addressed = identity.ofMsg(msg);
-  if (addressed === undefined) return true;
-  const own = identity.ofState(state);
-  if (own === undefined) return true;
-  return structuralHash(addressed) === structuralHash(own);
+  return identityDrop(identity, state, msg) === false;
 }
 
 // === Port<T>: typed escape hatch for "data leaving the runtime" ===

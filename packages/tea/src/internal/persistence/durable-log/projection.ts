@@ -18,6 +18,7 @@ import {
 import { isRefusal, type LogRefusal, ok, type Result } from "./refusals";
 
 export type Admission<M> = PersistedLogRecord<LogMessage<M>>;
+export type ReplayMessage<M> = LogMessage<M> & { readonly seq: number };
 export type Birth<S, M, C> = Extract<LogRecord<S, M, C>, { _tag: "birth" }>;
 export type SourceCommit<S, M, C> = Extract<
   LogRecord<S, M, C>,
@@ -31,7 +32,7 @@ export type Projection<S, M, C> = {
   readonly state: S | null;
   readonly storedState: unknown;
   /** The messages applied after that State point, in log order: a wake runs them through `update`. */
-  readonly replay: readonly LogMessage<M>[];
+  readonly replay: readonly ReplayMessage<M>[];
   readonly pending: readonly Admission<M>[];
   readonly owed: readonly OwedEffect<C>[];
   readonly high: DeliveryId;
@@ -219,6 +220,21 @@ function checkpointFields<S, M, C>(
   return ok(checkpointCases[outcome.value._tag](outcome.value as never));
 }
 
+function checkpointPoint<S, M>(
+  fields: CheckpointFields<S>,
+  rawState: unknown,
+  applied: number,
+  replay: readonly ReplayMessage<M>[],
+) {
+  const tail = applied - fields.baseline;
+  return {
+    ...fields,
+    state: fields.snapshot.state,
+    storedState: rawState,
+    replay: replay.slice(replay.length - tail),
+  };
+}
+
 export function installCheckpoint<S, M, C>(
   p: Projection<S, M, C>,
   checkpoint: CheckpointInput<S, M, C> | null,
@@ -226,7 +242,17 @@ export function installCheckpoint<S, M, C>(
 ): Projection<S, M, C> | LogRefusal {
   const fields = checkpointFields(p, checkpoint, boundary);
   if (fields._tag !== "ok") return fields;
-  return fields.value === null ? p : { ...p, ...fields.value };
+  return fields.value === null
+    ? p
+    : {
+        ...p,
+        ...checkpointPoint(
+          fields.value,
+          checkpoint?.rawState,
+          p.applied,
+          p.replay,
+        ),
+      };
 }
 
 export type FoldInput<S, M, C> = {
@@ -243,6 +269,7 @@ export function fold<S, M, C>(
   p: Projection<S, M, C>,
   inputs: Iterable<FoldInput<S, M, C> | LogRefusal>,
   boundary: FoldBoundary<S>,
+  onCheckpoint?: (snapshot: CheckpointFields<S>["snapshot"]) => void,
 ): readonly [Projection<S, M, C>, readonly never[]] | LogRefusal {
   type Mutable<T> = { -readonly [K in keyof T]: T[K] };
   type Draft = Omit<
@@ -250,7 +277,7 @@ export function fold<S, M, C>(
     "pending" | "owed" | "replay"
   > & {
     pending: Admission<M>[];
-    replay: LogMessage<M>[];
+    replay: ReplayMessage<M>[];
     cursor: number;
     owed: Map<DeliveryId, C>;
   };
@@ -308,7 +335,7 @@ export function fold<S, M, C>(
     // A birth is a State point; a step is rebuilt by replaying its message (ADR 0049).
     if (record._tag === "birth") statePoint(record.state, storedState);
     else if (source === null) return { _tag: "invalid_source_receipt" };
-    else draft.replay.push(source.record);
+    else draft.replay.push({ ...source.record, seq: source.seq });
     draft.timers = record.timers;
   };
   type Tag = LogRecord<S, M, C>["_tag"];
@@ -380,9 +407,16 @@ export function fold<S, M, C>(
       const checkpoint = checkpointFields(draft, input.snapshot, boundary);
       if (checkpoint._tag !== "ok") return checkpoint;
       if (checkpoint.value !== null) {
-        Object.assign(draft, checkpoint.value);
-        // A checkpoint stores the State after its own frame's step: a State point.
-        statePoint(checkpoint.value.snapshot.state, input.snapshot.rawState);
+        Object.assign(
+          draft,
+          checkpointPoint(
+            checkpoint.value,
+            input.snapshot.rawState,
+            draft.applied,
+            draft.replay,
+          ),
+        );
+        onCheckpoint?.(checkpoint.value.snapshot);
       }
     }
   }
