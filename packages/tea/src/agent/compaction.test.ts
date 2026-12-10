@@ -5,11 +5,11 @@ import { run } from "../promise";
 import { bindMachine } from "../testing";
 import { callIdOf, toolBatchIdOf } from "./call";
 import { type CompactionPolicy, createAgent } from "./create-agent";
+import { brainOk, compactOk as summaryOk } from "./fixtures/by-hand";
 import {
   type AgentCompactErrMsg,
   type AgentCompactOkMsg,
   type AgentCompactRunCmd,
-  type AgentLlmOkMsg,
   type AgentMachineMsg,
   type AgentTurn,
   COMPACTION_PURPOSE,
@@ -146,18 +146,6 @@ const compactOk = (summary: string): AgentCompactOkMsg => ({
     purpose: COMPACTION_PURPOSE,
     output: { summary },
   },
-  at: 0,
-});
-
-// The brain-call success settle Msg the engine mints from the brain handler's outcome.
-const brainOk = (purpose: Purpose, output: AgentTurn): AgentLlmOkMsg => ({
-  _tag: "resilient_run_ok",
-  cmd: {
-    _tag: "resilient_run",
-    key: purpose,
-    input: { purpose, payload: null },
-  },
-  value: { key: purpose, purpose, output },
   at: 0,
 });
 
@@ -546,12 +534,12 @@ describe("compaction — replay byte-identity with a mid-loop compaction", () =>
   // compaction (turns 2 → fold 2) → compact_ok folds back → brain call.
   const msgs: M[] = [
     { _tag: "agent_start", runId: "r", at: 0 },
-    brainOk("act", turnWith(tool("c1"))),
+    brainOk(issuedBrain(0), turnWith(tool("c1")), 0),
     settledOk("c1", "r1", 10),
-    brainOk("act", turnWith(tool("c2"))),
+    brainOk(issuedBrain(1), turnWith(tool("c2")), 0),
     settledOk("c2", "r2", 20, 1),
     // The 2nd drain fired compaction; resolve it.
-    compactOk("SUM"),
+    summaryOk(issuedCompact(2), "SUM", 0),
   ];
 
   it("two replays of the same Msg log produce byte-identical state", () => {

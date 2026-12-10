@@ -155,9 +155,9 @@ export function toolBatchIdOf(runId: string, turn: number): string {
  * drops the prompt from the Cmd the settle Msg carries: the request is already
  * on the slice, and a log holds it once (#354).
  *
- * `id` is the call's {@link callIdOf}. The agent always sets it; the type leaves
- * it optional because a Msg can be built by hand, and a model settle that names
- * no call answers whatever call is in flight.
+ * `id` is the call's {@link callIdOf}. The agent always sets it and the settle
+ * keeps it. The machine drops a settle whose Cmd lacks an id, which can occur
+ * in hand-built Msgs or older logs.
  */
 function runCmdDef<P extends string, R>() {
   return Cmd.define(MsgType.ResilientRun, {
