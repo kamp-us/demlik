@@ -7,7 +7,10 @@
  */
 
 import type { Cmd } from "../index";
-import { recoveredDelivery } from "../internal/engine/builtins";
+import {
+  projectCommitted,
+  recoveredDelivery,
+} from "../internal/engine/builtins";
 import type { deadline } from "../internal/resilience/deadline";
 import { MsgType } from "../protocol";
 import type { LlmErr, LlmFailMsg, LlmRunCmd, LlmSucceedMsg } from "./call";
@@ -342,22 +345,26 @@ export const AGENT_EVENT_TYPES = [
  * previous agent transition left it, and that transition's notes are not
  * projected a second time.
  *
- * The wired projector rebuilds `BrainStarted.payload` from post-transition
- * State using the agent's prompt builder. Supply `payloadOf` when wiring a
- * standalone projector that needs prompt input. The builder must be pure.
- * Without it, live `BrainStarted` events carry a null payload.
+ * The runtime supplies the outgoing command for each live model call.
+ * When called directly with only a Msg and State, the wired projector instead
+ * rebuilds the prompt using the agent's builder.
  *
  * @typeParam R     Tool result type.
  * @typeParam T     The router's tool defs, when one is wired.
  */
 export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   readonly tools?: ToolRouter<T>;
+  /**
+   * Pure prompt builder for direct projection from a Msg and State. Omitting
+   * it gives live `BrainStarted` events a null payload when no Cmd is supplied.
+   */
   readonly payloadOf?: (state: AgentState<R>, purpose: string) => unknown;
 }): (
   msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,
 ) => readonly AgentEvent<R>[] {
   const tools = opts?.tools;
+  const payloadOf = opts?.payloadOf ?? (() => null);
   // The outboxes this projector has already projected (#355). A transition
   // that notes anything builds a fresh outbox array, and one that enters an
   // agent verb with a non-empty outbox empties it into a fresh one, so an
@@ -365,7 +372,11 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   // verbs and folds a Msg of its own leaves the agent slice — and so this
   // array — untouched, and it must not project the same notes again.
   const projected = new WeakSet<readonly AgentLifecycleNote[]>();
-  const project = (msg: AgentMachineMsg | ToolMsg<T>, state: AgentState<R>) => {
+  const project = (
+    msg: AgentMachineMsg | ToolMsg<T>,
+    state: AgentState<R>,
+    cmds: readonly Cmd[] = [],
+  ) => {
     const events: AgentEvent<R>[] = [];
     // Boot leaves a retry wait untouched, including its saved outbox from the
     // failure that armed it. A fresh projector must not publish that note again.
@@ -416,12 +427,13 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
     if (!fresh) return events;
     projected.add(outbox);
     for (const note of outbox) {
-      const event = projectNote<R>(note, runId, state, opts?.payloadOf);
+      const event = projectNote<R>(note, runId, state, cmds, payloadOf);
       if (event !== null) events.push(event);
     }
     return events;
   };
   return Object.assign(project, {
+    [projectCommitted]: project,
     [recoveredDelivery]: projectRecoveredDelivery<R>,
   });
 }
@@ -492,7 +504,8 @@ function projectNote<R>(
   note: AgentLifecycleNote,
   runId: string,
   state: AgentState<R>,
-  payloadOf?: (state: AgentState<R>, purpose: string) => unknown,
+  cmds: readonly Cmd[],
+  payloadOf: (state: AgentState<R>, purpose: string) => unknown,
 ): AgentEvent<R> | null {
   switch (note.kind) {
     case "nudge_recorded":
@@ -507,7 +520,14 @@ function projectNote<R>(
         at: note.at,
         consecutiveFailures: note.consecutiveFailures,
       };
-    case "brain_started":
+    case "brain_started": {
+      const cmd = cmds.find(
+        (cmd): cmd is AgentLlmRunCmd | AgentCompactRunCmd =>
+          (cmd._tag === MsgType.ResilientRun ||
+            cmd._tag === MsgType.CompactRun) &&
+          "key" in cmd &&
+          cmd.key === note.purpose,
+      );
       return {
         _tag: "BrainStarted",
         runId,
@@ -516,8 +536,11 @@ function projectNote<R>(
         purpose: note.purpose,
         attempt: note.attempt,
         payload:
-          payloadOf === undefined ? null : payloadOf(state, note.purpose),
+          cmd === undefined
+            ? payloadOf(state, note.purpose)
+            : cmd.input.payload,
       };
+    }
     case "brain_failed":
       return {
         _tag: "BrainFailed",
