@@ -337,7 +337,15 @@ function subscribeTo<T>(set: Set<T>): (item: T) => () => void {
 /** Internal hook for events about recovered deliveries, which have no new Msg. */
 export const recoveredDelivery = Symbol("recoveredDelivery");
 
+/** Internal hook for projectors that read a transition's outgoing commands. */
+export const projectCommitted = Symbol("projectCommitted");
+
 type EventProjector<S, M, C, E> = ((msg: M, state: S) => readonly E[]) & {
+  readonly [projectCommitted]?: (
+    msg: M,
+    state: S,
+    cmds: readonly C[],
+  ) => readonly E[];
   readonly [recoveredDelivery]?: (cmd: C, state: S, at: number) => readonly E[];
 };
 
@@ -368,11 +376,16 @@ export function semanticEvents<S, M, C, E extends { _tag: string }>(
         loop.fanout(bucket, "event", (handler) => handler(event));
       }
     }
+    const commit = project?.[projectCommitted];
     const recover = project?.[recoveredDelivery];
     return {
-      commit(msg, state) {
+      commit(msg, state, cmds) {
         if (msg !== undefined && project !== undefined)
-          emit(() => project(msg, state));
+          emit(() =>
+            commit === undefined
+              ? project(msg, state)
+              : commit(msg, state, cmds),
+          );
       },
       recoveredDelivery(cmd, state) {
         if (recover !== undefined) emit(() => recover(cmd, state, clock()));

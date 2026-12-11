@@ -159,3 +159,44 @@ describe("createAgentHost — build-once cell is race-safe (#313)", () => {
     await host.reset();
   });
 });
+
+describe("createAgentHost — model prompt events", () => {
+  it.each([
+    true,
+    false,
+  ])("projects the sent prompt with wired events: %s", async (wiredEvents) => {
+    const sent: unknown[] = [];
+    const projected: unknown[] = [];
+    const agent = createAgent<typeof lookup>({
+      model: async (call) => {
+        sent.push(call.payload);
+        return { content: "done", toolCalls: [] };
+      },
+      tools: toolRouter([lookup]),
+      payloadOf: () => ({ prompt: "Look up the open invoices." }),
+    });
+    const host = createAgentHost<string, null>({
+      run,
+      buildMachine: () => {
+        const wired = agent.toMachine();
+        const { machine, interpret, subscribe } = wired;
+        return wiredEvents ? wired : { machine, interpret, subscribe };
+      },
+      store: freshStore(),
+      ctx: {},
+      toSseFrame: (event) => {
+        if (event._tag === "BrainStarted") projected.push(event.payload);
+        return null;
+      },
+      now: () => 0,
+    });
+    try {
+      const runtime = await host.runtime();
+      await runtime.dispatch({ _tag: "agent_start", runId: "prompt", at: 0 });
+      expect(sent).toEqual([{ prompt: "Look up the open invoices." }]);
+      expect(projected).toEqual(sent);
+    } finally {
+      await host.reset();
+    }
+  });
+});

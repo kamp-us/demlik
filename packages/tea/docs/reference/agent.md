@@ -389,7 +389,14 @@ interface AgentEventHead {
 
 ```ts
 function agentEvents<R, T extends AnyToolDef = never>(
-  opts?: { readonly tools?: ToolRouter<T> },
+  opts?: {
+    /**
+     * Pure prompt builder for direct projection from a Msg and State. Omitting
+     * it gives live `BrainStarted` events a null payload when no Cmd is supplied.
+     */
+    readonly payloadOf?: (state: AgentState<R>, purpose: string) => unknown;
+    readonly tools?: ToolRouter<T>;
+  },
 ): (
   msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,

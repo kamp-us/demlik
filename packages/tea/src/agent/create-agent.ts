@@ -109,7 +109,6 @@ import {
   type AgentCompactOkMsg,
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
-  type CompactionPurpose,
 } from "./compaction";
 import { fanOutInterpret } from "./fan-out-interpret";
 import {
@@ -685,7 +684,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
     return (slice.retry[key]?.attempt ?? 0) + 1;
   }
 
-  /** The `brain_started` note for the attempt of `key` about to go out. PURE. */
+  /** The lifecycle note for the model attempt about to go out. */
   function attemptStarted(
     s: State,
     key: string,
@@ -747,7 +746,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
   }
 
   /** Build the brain-call request for the conversation. PURE. */
-  function brainCall(s: State): LlmCall<"act"> {
+  function brainCall(s: AgentState<R>): LlmCall<"act"> {
     const conversation = s.conversation ?? freshConversation<R>();
     // `?? null`: a Model persisted before the slot existed rehydrates without it.
     const instructions = s.instructions ?? null;
@@ -759,33 +758,24 @@ export function createAgent<T extends AnyToolDef, D = never>(
     };
   }
 
-  /**
-   * Fire the brain call: build the request ({@link brainCall}), mark it
-   * running on the brain slice, and return the updated state + the run Cmd. THE
-   * shared epilogue of every verb that (re-)enters the brain path — `start`,
-   * `settleTool`'s drain, `compactOk`, `compactErr`, `boot` — each concats its
-   * OWN leading Cmds onto the returned Cmd. PURE — `at` is the only clock.
-   */
+  /** Mark the brain attempt running and build its prompt for the Cmd. */
   function fireBrainCall(
     s: State,
     at: number,
   ): readonly [State, readonly AgentCmd<TC>[]] {
-    const call = brainCall(s);
-    const resilience = attempt(s.resilience, call.purpose, call);
-    // The note names the call and does not copy it: `attempt` just keyed
-    // `call` on `resilience` by its purpose, and every verb that reaches here
-    // ends its transition on this call, so the projector reads the request off
-    // that slice — and a checkpoint holds the prompt once (#354).
-    const started = noted(s, attemptStarted(s, call.purpose, s.resilience, at));
+    const key = "act";
+    const resilience = attempt(s.resilience, key, {
+      purpose: key,
+      payload: null,
+    });
+    const cmd = brainRun({
+      key,
+      id: callIdFor(s, key, resilience),
+      input: brainCall(s),
+    });
     return [
-      { ...started, resilience },
-      [
-        brainRun({
-          key: call.purpose,
-          id: callIdFor(s, call.purpose, s.resilience),
-          input: call,
-        }),
-      ],
+      noted({ ...s, resilience }, attemptStarted(s, key, resilience, at)),
+      [cmd],
     ];
   }
 
@@ -807,38 +797,39 @@ export function createAgent<T extends AnyToolDef, D = never>(
     return calls.map((call) => ({ kind: "tool_started", call, at }));
   }
 
-  /**
-   * Build the compaction summarize request for a conversation + fold count — the
-   * `$compact` sibling of {@link brainCall}, so the summarize-request shape lives
-   * in ONE spot and both the trigger (`maybeCompact`) and the boot re-fire emit a
-   * byte-identical `LlmCall<$compact>`. PURE.
-   */
-  function compactionCall(
-    conv: Conversation<R>,
-    folding: number,
-  ): LlmCall<CompactionPurpose> {
+  function summaryPayload(conv: Conversation<R>, folding: number): unknown {
     const payloadOf = config.compaction?.payloadOf;
-    return {
-      purpose: COMPACTION_PURPOSE,
-      payload: payloadOf ? payloadOf(conv, folding) : null,
-    };
+    // Use the same turn-boundary conversation shape on first fire and re-issue.
+    return payloadOf
+      ? payloadOf({ ...conv, awaiting: { kind: "llm" } }, folding)
+      : null;
   }
 
-  /**
-   * The summarize call's run Cmd — the dedicated `compact_run`, never the
-   * brain's. It carries the id of the call it starts, from the state it starts
-   * it in.
-   */
-  function compactRun(
+  /** Mark the summary attempt running and build its prompt for the Cmd. */
+  function fireCompactionCall(
     s: State,
-    input: LlmCall<CompactionPurpose>,
-  ): AgentCompactRunCmd {
-    return {
+    at: number,
+  ): readonly [State, readonly AgentCmd<TC>[]] {
+    const conv = requireAwaiting(s, "compacting");
+    if (conv === null) return [s, []];
+    const key = COMPACTION_PURPOSE;
+    const compaction = attempt(s.compaction, key, {
+      purpose: key,
+      payload: null,
+    });
+    const cmd: AgentCompactRunCmd = {
       _tag: MsgType.CompactRun,
-      key: COMPACTION_PURPOSE,
-      id: callIdFor(s, COMPACTION_PURPOSE, s.compaction),
-      input,
+      key,
+      id: callIdFor(s, key, compaction),
+      input: {
+        purpose: key,
+        payload: summaryPayload(conv, conv.awaiting.folding),
+      },
     };
+    return [
+      noted({ ...s, compaction }, attemptStarted(s, key, compaction, at)),
+      [cmd],
+    ];
   }
 
   // === Verb: start =========================================================
@@ -1136,15 +1127,10 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // Compaction is forward progress (liveness) — bump the watchdog, NOT the
     // turn count (decision C: it is not model reasoning, must not trip maxTurns).
     const [runSlice] = run.progress(s.run, at);
-    const input = compactionCall(conv, folding);
-    const compaction = attempt(s.compaction, COMPACTION_PURPOSE, input);
-    return [
-      noted(
-        { ...s, run: runSlice, conversation: compactConv, compaction },
-        attemptStarted(s, COMPACTION_PURPOSE, s.compaction, at),
-      ),
-      [compactRun(s, input)],
-    ];
+    return fireCompactionCall(
+      { ...s, run: runSlice, conversation: compactConv },
+      at,
+    );
   }
 
   /**
@@ -1430,36 +1416,18 @@ export function createAgent<T extends AnyToolDef, D = never>(
     // The compaction slice's timer is keyed on the reserved `$compact` purpose
     // (the final part of the ID), distinct from every brain purpose, so the
     // suffix routes the fire to the right slice.
+    // The timer validates the saved wait. Rebuild the Cmd from State, even
+    // when a checkpoint from an older version still has a payload in its input.
     if (msg.id.endsWith(`:${COMPACTION_PURPOSE}`)) {
       const [compaction, due] = onRetryTimer(s.compaction, msg);
       return due === null
-        ? [{ ...s, compaction }, []]
-        : [
-            noted(
-              { ...s, compaction },
-              attemptStarted(s, due.key, s.compaction, msg.atMs),
-            ),
-            [compactRun(s, due.input)],
-          ];
+        ? [s, []]
+        : fireCompactionCall({ ...s, compaction }, msg.atMs);
     }
     const [resilience, due] = onRetryTimer(s.resilience, msg);
-    return [
-      due === null
-        ? { ...s, resilience }
-        : noted(
-            { ...s, resilience },
-            attemptStarted(s, due.key, s.resilience, msg.atMs),
-          ),
-      due === null
-        ? []
-        : [
-            brainRun({
-              key: due.key,
-              id: callIdFor(s, due.key, s.resilience),
-              input: due.input,
-            }),
-          ],
-    ];
+    return due === null
+      ? [s, []]
+      : fireBrainCall({ ...s, resilience }, msg.atMs);
   }
 
   // === Verb: boot ==========================================================
@@ -1502,15 +1470,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       // Re-fire the in-flight compaction round-trip (#85). The compaction slice
       // already tracks `$compact` running; re-issuing the same key just
       // re-marks it and re-emits the `compact_run` Cmd.
-      const input = compactionCall(conv, conv.awaiting.folding);
-      const compaction = attempt(resumed.compaction, COMPACTION_PURPOSE, input);
-      return [
-        noted(
-          { ...resumed, compaction },
-          attemptStarted(resumed, COMPACTION_PURPOSE, resumed.compaction, at),
-        ),
-        [compactRun(resumed, input)],
-      ];
+      return fireCompactionCall(resumed, at);
     }
 
     // awaiting tools → re-fire every running tool's effect Cmd. Every call still
@@ -1793,7 +1753,16 @@ export function createAgent<T extends AnyToolDef, D = never>(
       subscribe: { deadline: subscribeDeadline },
       // One projector per machine: it keeps the set of outboxes it has already
       // projected, so it belongs to the one run this machine drives.
-      events: agentEvents<R, T>({ tools }),
+      events: agentEvents<R, T>({
+        tools,
+        payloadOf: (state, purpose) => {
+          if (purpose === "act") return brainCall(state).payload;
+          const conv = requireAwaiting(state, "compacting");
+          return purpose === COMPACTION_PURPOSE && conv !== null
+            ? summaryPayload(conv, conv.awaiting.folding)
+            : null;
+        },
+      }),
     };
   }
 

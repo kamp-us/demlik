@@ -250,19 +250,16 @@ describe("a tool's content parts reach the model as parts (#330)", () => {
     });
   });
 
-  it("a checkpoint mid-brain-call holds the image no more often than the Model without its outbox (#354)", async () => {
+  it("a checkpoint mid-brain-call holds the image only in the conversation", async () => {
     const parked = await parkAfterFirstTool(page());
     // The saved Model is the one whose transition issued the brain call…
     expect(parked.lifecycle.map((note) => note.kind)).toContain(
       "brain_started",
     );
-    // …and the request it issued, screenshot included, is on the brain slice.
-    expect(JSON.stringify(parked.resilience)).toContain(JPEG);
-
     const copies = (model: unknown) =>
       JSON.stringify(model).split(JPEG).length - 1;
-    expect(copies(parked)).toBeGreaterThan(0);
-    expect(copies(parked)).toBe(copies({ ...parked, lifecycle: [] }));
+    expect(copies(parked.conversation)).toBe(1);
+    expect(copies(parked)).toBe(1);
   });
 });
 
