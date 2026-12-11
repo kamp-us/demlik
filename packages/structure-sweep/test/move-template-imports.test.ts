@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyHandPlan, applyManifest } from "../src/move/apply.js";
 import type { Manifest } from "../src/move/manifest.js";
-import { gitIn, repo, write } from "./helpers.js";
+import { gitIn, lockfileOnly, repo, write } from "./helpers.js";
 
 const TSC = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
@@ -54,7 +54,7 @@ function workspace(
     ),
     ...files,
   });
-  pnpm(root, "install", "--lockfile-only");
+  lockfileOnly(root);
   gitIn(root, "add", "-A");
   gitIn(root, "commit", "-q", "-m", "lockfile");
   return root;

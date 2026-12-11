@@ -16,7 +16,7 @@ import { applyHandPlan, applyManifest } from "../src/move/apply.js";
 import { moveCommand } from "../src/move/cli.js";
 import { onPath } from "../src/move/dependencies.js";
 import type { Manifest, MoveRow } from "../src/move/manifest.js";
-import { commit, gitIn, repo, write } from "./helpers.js";
+import { commit, gitIn, lockfileOnly, repo, write } from "./helpers.js";
 
 const tsconfig = JSON.stringify({
   compilerOptions: {
@@ -100,7 +100,7 @@ function workspace(extra: Readonly<Record<string, string>> = {}): string {
     ].join("\n"),
     ...extra,
   });
-  pnpm(root, "install", "--lockfile-only");
+  lockfileOnly(root);
   commit(root, "lockfile");
   return root;
 }

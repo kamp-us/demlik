@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TypeContext } from "../checker/context.js";
 import { SessionLost, type TypeQueries } from "../engine/tsgo.js";
 import { loadCheapProject } from "../extract/project.js";
+import { cliArgs } from "../test-cli/args.js";
 import { collectSpread } from "./collect.js";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -23,11 +24,11 @@ function fixture(files: Record<string, string>): string {
 }
 
 function run(root: string, ...flags: string[]) {
-  return spawnSync(
-    process.execPath,
-    ["--import", "tsx", path.join(packageDir, "src/index.ts"), root, "--spread", ...flags],
-    { cwd: packageDir, encoding: "utf8", timeout: 20_000 },
-  );
+  return spawnSync(process.execPath, cliArgs(root, "--spread", ...flags), {
+    cwd: packageDir,
+    encoding: "utf8",
+    timeout: 20_000,
+  });
 }
 
 function report(root: string, ...flags: string[]) {

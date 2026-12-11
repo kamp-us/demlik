@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { cliArgs } from "../test-cli/args.js";
 import { compileMatchers, layerOf } from "./classify.js";
 import { runLayerGate } from "./gate.js";
 import type { Layer } from "./rules.js";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 const scratch: string[] = [];
 afterAll(() => {
@@ -71,7 +71,7 @@ describe("a filename-role stack gates a repo whose roles live in file names", ()
   const run = (rules: object) =>
     spawnSync(
       process.execPath,
-      ["--import", "tsx", CLI, root, "--layers", "--layer-rules", rulesFile(root, rules)],
+      cliArgs(root, "--layers", "--layer-rules", rulesFile(root, rules)),
       { cwd: PACKAGE_DIR, encoding: "utf8" },
     );
 

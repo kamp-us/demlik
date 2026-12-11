@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyManifest } from "../src/move/apply.js";
 import type { Manifest, MoveRow } from "../src/move/manifest.js";
-import { commit, gitIn, repo } from "./helpers.js";
+import { commit, gitIn, lockfileOnly, repo } from "./helpers.js";
 
 const TSC = createRequire(import.meta.url).resolve("typescript/bin/tsc");
 
@@ -129,7 +129,7 @@ function bImportsA(resolution: keyof typeof options, ext: ".js" | "") {
     "packages/c/src/uses-three.ts":
       'import { three } from "@fixture/a/three";\n\nexport const c = three;\n',
   });
-  pnpm(root, "install", "--lockfile-only");
+  lockfileOnly(root);
   commit(root, "lockfile");
   return root;
 }
@@ -225,7 +225,7 @@ function moduleKinds(exportsOfB: unknown) {
     "packages/c/src/uses-too.mts":
       'import { m } from "../../a/src/m.mjs";\n\nexport const d = m;\n',
   });
-  pnpm(root, "install", "--lockfile-only");
+  lockfileOnly(root);
   commit(root, "lockfile");
   return root;
 }

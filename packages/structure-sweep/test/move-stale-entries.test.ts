@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { applyHandPlan, applyManifest } from "../src/move/apply.js";
 import type { Manifest, MoveRow, PathMove } from "../src/move/manifest.js";
-import { commit, gitIn, repo, write } from "./helpers.js";
+import { commit, gitIn, lockfileOnly, repo, write } from "./helpers.js";
 
 const BIN = join(import.meta.dirname, "../node_modules/.bin");
 
@@ -138,10 +138,7 @@ function splitWorkspace(): string {
     "packages/c/src/index.ts":
       'import { one } from "@fixture/a/one";\n\nexport const c = one;\n',
   });
-  execFileSync("pnpm", ["install", "--lockfile-only"], {
-    cwd: root,
-    stdio: "pipe",
-  });
+  lockfileOnly(root);
   commit(root, "lockfile");
   return root;
 }

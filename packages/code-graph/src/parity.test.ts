@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cliArgs } from "./test-cli/args.js";
 import { writeFakePackages } from "./test-helpers/fake-packages.js";
 
 // The goldens under test/parity/goldens were recorded from the ts-morph engine before the engine
@@ -14,7 +15,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..");
 const FIXTURE = path.join(PACKAGE_DIR, "test", "parity", "fixture");
 const GOLDENS = path.join(PACKAGE_DIR, "test", "parity", "goldens");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 const RECORD = process.env.CODE_GRAPH_PARITY_RECORD === "1";
 
 type View = { readonly name: string; readonly target: string; readonly args: readonly string[] };
@@ -68,7 +68,7 @@ function run(view: View): string {
   let stdout: string;
   let status = 0;
   try {
-    stdout = execFileSync(process.execPath, ["--import", "tsx", CLI, target, ...args], {
+    stdout = execFileSync(process.execPath, cliArgs(target, ...args), {
       cwd: PACKAGE_DIR,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cliArgs } from "../test-cli/args.js";
 
 // The committed ratchet fixture (test/api/ratchet): the package `@demo/pkg` with a `stable`, a
 // `battery` and an `experimental` subpath (`base/`), one overlay per branch (`branches/<name>/`,
@@ -13,7 +14,6 @@ export const PACKAGE_DIR = path.resolve(here, "..", "..");
 export const FIXTURE = path.join(PACKAGE_DIR, "test", "api", "ratchet");
 export const MAP_FILE = path.join(FIXTURE, "api-map.json");
 export const POLICY_FILE = path.join(FIXTURE, "policy.json");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 export const PACKAGE_NAME = "@demo/pkg";
 export const CALLOUT = "**Breaking:** callers must change.";
@@ -91,7 +91,7 @@ export function runCli(
   env: Readonly<Record<string, string>> = {},
 ): CliRun {
   try {
-    const stdout = execFileSync(process.execPath, ["--import", "tsx", CLI, ...args], {
+    const stdout = execFileSync(process.execPath, cliArgs(...args), {
       cwd: PACKAGE_DIR,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],

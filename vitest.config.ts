@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import { fastCheckPeerProjects } from "./packages/tea/fast-check-peers/projects.ts";
 import { reactPeerProjects } from "./packages/tea/react-peers/projects.ts";
+import LongestFirstSequencer from "./vitest.sequencer.ts";
 
 // One run over every package, each under its own `vitest.config.ts`, so CI's
 // JUnit report covers the whole workspace at once.
@@ -11,8 +12,12 @@ import { reactPeerProjects } from "./packages/tea/react-peers/projects.ts";
 // CI runs this project as the leg named `scripts` (`.github/ci/changes.mjs`).
 // `reactPeerProjects` runs tea's React hook on each React its peer range allows,
 // and `fastCheckPeerProjects` runs its `src/testing/pbt` on each fast-check.
+//
+// `sequence` runs the slowest files first across every project, so the workspace does not end
+// waiting on one project's slow file that vitest queued behind the others' (`vitest.sequencer.ts`).
 export default defineConfig({
   test: {
+    sequence: { sequencer: LongestFirstSequencer },
     projects: [
       "packages/*",
       {

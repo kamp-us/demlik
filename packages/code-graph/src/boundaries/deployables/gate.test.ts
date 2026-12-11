@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openTypeProgram, openTypeSession } from "../../engine/tsgo.js";
 import { loadBindingCatalog } from "../../extract/wrangler-config.js";
 import { workspacePackages } from "../../layers/resolve-target.js";
+import { cliArgs } from "../../test-cli/args.js";
 import { type BoundaryRepo, boundaryRepo } from "../../test-helpers/boundary-repo.js";
 import { entryLines, ledgerOf, ledgerText, reportOf } from "../../test-helpers/library-report.js";
 import {
@@ -299,16 +300,13 @@ describe("B21 through the --boundaries CLI", () => {
     const cli = (...flags: string[]) =>
       spawnSync(
         process.execPath,
-        [
-          "--import",
-          "tsx",
-          fileURLToPath(new URL("../../index.ts", import.meta.url)),
+        cliArgs(
           fs.realpathSync(run.root),
           "--boundaries",
           "--boundary-rules",
           run.rulesFile,
           ...flags,
-        ],
+        ),
         { cwd: fileURLToPath(new URL("../../..", import.meta.url)), encoding: "utf8" },
       );
     const report = cli("--json");
