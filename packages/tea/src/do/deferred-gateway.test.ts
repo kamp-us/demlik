@@ -8,8 +8,8 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
+import { pendingEffectsLedger } from "../internal/persistence/durable-log/durable-effects";
 import { deferredGateway, durableCommandCarrier } from "./deferred-gateway";
-import { pendingEffectsLedger } from "./durable-effects";
 import { stepHost } from "./step-host";
 
 const LONG = 1_000_000;
