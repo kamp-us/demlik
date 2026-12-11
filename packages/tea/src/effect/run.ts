@@ -249,13 +249,17 @@ export type EffectRunOptions<
 function timer<M>(sub: TimerSub<M>): Stream.Stream<M> {
   const { ms, msg } = sub.deps;
   const deadlineAtMs = timerDeadline(sub.deps);
-  const delay =
+  const wait =
     deadlineAtMs === undefined
-      ? Effect.succeed(ms)
-      : Effect.map(Clock.currentTimeMillis, (now) =>
-          Math.max(0, deadlineAtMs - now),
-        );
-  return Stream.fromEffect(Effect.as(Effect.flatMap(delay, Effect.sleep), msg));
+      ? Effect.sleep(ms)
+      : Effect.gen(function* () {
+          let remaining = deadlineAtMs - (yield* Clock.currentTimeMillis);
+          do {
+            yield* Effect.sleep(Math.max(0, remaining));
+            remaining = deadlineAtMs - (yield* Clock.currentTimeMillis);
+          } while (remaining > 0);
+        });
+  return Stream.fromEffect(Effect.as(wait, msg));
 }
 
 /** The Effect engine's built-in runners, keyed by the Sub type each runs. */

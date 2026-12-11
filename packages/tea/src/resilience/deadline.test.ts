@@ -216,6 +216,7 @@ describe("five reminders at absolute times", () => {
     ];
     expect(deadline.nextTimer(list, 400)).toEqual({
       ms: 600,
+      deadlineAtMs: 1_000,
       msg: deadline.exceeded("r1", 1_000),
     });
     expect(deadline.nextTimer(list, 5_000)?.ms).toBe(0);

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineMachine, replay, subId, subIdOf } from "../../../index";
+import { builtinRunners } from "../../engine/builtin-runners";
 import {
   type deadline,
   deadlineExceeded,
   deadlineSub,
   deadlines,
   deadlinesSub,
+  nextTimer,
   setTimeoutArmTimer,
   subscribeDeadline,
   subscribeWith,
@@ -53,6 +55,48 @@ describe("deadlineSub", () => {
 });
 
 describe("subscribeDeadline", () => {
+  it.each([
+    "deadline",
+    "timer",
+  ])("%s waits for the wall clock after an early timeout and cancels a re-arm", (runner) => {
+    vi.setSystemTime(BASE);
+    const wallClock = vi.spyOn(Date, "now").mockReturnValue(BASE);
+    const dispatch = vi.fn();
+    const cancelled = vi.fn();
+    const sub = running(deadlineSub("guard", BASE + 1));
+    const arm = (send: (msg: deadline.Exceeded) => void) => {
+      if (runner === "deadline") {
+        return subscribeDeadline(sub, undefined, send);
+      }
+      const deps = nextTimer(sub.deps, BASE);
+      if (deps === null) throw new Error("expected a timer");
+      return builtinRunners.timer(
+        { _tag: "timer", id: subIdOf("timer", deps), deps },
+        undefined,
+        send,
+      );
+    };
+
+    try {
+      arm(dispatch);
+      const cleanup = arm(cancelled);
+
+      vi.advanceTimersByTime(2);
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(cancelled).not.toHaveBeenCalled();
+
+      cleanup();
+      wallClock.mockReturnValue(BASE + 1);
+      vi.advanceTimersByTime(2);
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+        deadlineExceeded("guard", BASE + 1),
+      );
+      expect(cancelled).not.toHaveBeenCalled();
+    } finally {
+      wallClock.mockRestore();
+    }
+  });
+
   it("fires once after exactly (atMs - now), dispatching deadlineExceeded", () => {
     vi.setSystemTime(BASE);
     const dispatched: deadline.Exceeded[] = [];

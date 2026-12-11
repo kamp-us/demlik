@@ -61,6 +61,7 @@ import type {
   TimerDeps,
 } from "../../../index";
 import { subId } from "../../../index";
+import { setTimeoutAt } from "../../set-timeout-at";
 
 // The engine's `Sub`, under a name `deadline`'s own `Sub` does not shadow inside
 // its namespace. An import alias is not enough: the declaration bundler writes
@@ -175,22 +176,14 @@ export function subscribeWith<N extends string | undefined = undefined>(
 export function setTimeoutArmTimer<
   N extends string | undefined = undefined,
 >(): deadline.ArmTimer<deadline.Exceeded<N>> {
-  return (_id, atMs, msg, dispatch) => {
-    // Recompute the remaining delay from the CURRENT clock so a late start
-    // (post-rehydrate, or a restart) still targets the same absolute moment.
-    const handle = setTimeout(
-      () => dispatch(msg),
-      Math.max(0, atMs - Date.now()),
-    );
-    return () => clearTimeout(handle);
-  };
+  return (_id, atMs, msg, dispatch) => setTimeoutAt(atMs, () => dispatch(msg));
 }
 
 /**
  * The `deadline` runner for the DEFAULT `setTimeout` backing. Arms a one-shot
  * timer per listed deadline for its remaining delay `max(0, atMs - Date.now())`
- * and dispatches `deadlineExceeded(...)` when each fires; the cleanup clears
- * every pending timer.
+ * and checks the wall clock before dispatching `deadlineExceeded(...)`. An
+ * early wake re-arms for the remainder. Cleanup clears every pending timer.
  *
  * It is `subscribeWith(setTimeoutArmTimer())` — the default backing named, not
  * a separate implementation, so the host-plugged path and the default path can
@@ -253,7 +246,8 @@ export function deadlineMsgType<N extends string | undefined>(
  * `nowMs` is the instant the list was last computed against — the battery's
  * own record of its latest transition, never a clock read (invariant 2). The
  * countdown is `atMs - nowMs`, clamped at `0`, and because `ms` is part of the
- * deps, every new `nowMs` restarts the countdown from that instant. PURE.
+ * deps, every new `nowMs` restarts the timer. The runner uses the absolute
+ * target to compute the remaining time and check when it can fire. PURE.
  */
 export function nextTimer<N extends string | undefined = undefined>(
   list: readonly deadline.Sub<N>[],
@@ -266,10 +260,12 @@ export function nextTimer<N extends string | undefined = undefined>(
     }
   }
   if (soonest === undefined) return null;
-  return {
+  const deps = {
     ms: Math.max(0, soonest.atMs - nowMs),
+    deadlineAtMs: soonest.atMs,
     msg: deadlineExceeded(soonest.id, soonest.atMs, soonest.name),
   };
+  return deps;
 }
 
 // ===========================================================================
