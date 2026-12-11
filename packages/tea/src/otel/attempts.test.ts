@@ -5,7 +5,7 @@ import {
   type ReadableSpan,
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   AGENT_EVENT_TYPES,
@@ -233,6 +233,52 @@ describe("a traced run whose model fails twice and is summarized once", () => {
       expect(
         Object.keys(span.attributes).filter((key) => key.startsWith("gen_ai.")),
       ).toEqual([]);
+    }
+  });
+
+  it("keeps retries and their spans in order when a timeout wakes early", async () => {
+    vi.useFakeTimers();
+    let wallTime = Date.now();
+    const wallClock = vi.spyOn(Date, "now").mockImplementation(() => wallTime);
+    const events: DefinedAgentEvent<typeof capture>[] = [];
+    const { exporter, tracer } = exporterAndTracer();
+    const spans = agentSpans({ tracer });
+
+    try {
+      const result = scenario().run("pages 1 and 2", {
+        ctx: {},
+        onEvent(event) {
+          events.push(event);
+          spans.onEvent(event);
+        },
+      });
+      for (let retry = 0; retry < 2; retry++) {
+        await vi.advanceTimersByTimeAsync(1);
+        wallTime += 1;
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect((await result).output?.content).toBe("both pages are fine");
+
+      const times = events.map(({ at }) => at);
+      expect.soft(times).toEqual([...times].sort((a, b) => a - b));
+      const finished = exporter.getFinishedSpans();
+      const retried = finished.find(
+        (span) => span.attributes["tea.agent.attempts"] === 3,
+      );
+      if (retried === undefined) throw new Error("no retried call");
+      const attempts = finished.filter(
+        (span) =>
+          span.parentSpanContext?.spanId === retried.spanContext().spanId,
+      );
+      const ns = ([s, n]: readonly [number, number]) =>
+        BigInt(s) * 1_000_000_000n + BigInt(n);
+      expect(attempts).toHaveLength(3);
+      expect(
+        attempts.every((span) => ns(span.endTime) <= ns(retried.endTime)),
+      ).toBe(true);
+    } finally {
+      wallClock.mockRestore();
+      vi.useRealTimers();
     }
   });
 

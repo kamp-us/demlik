@@ -7,6 +7,7 @@
  */
 
 import type { BuiltinSubType, Dispose, TimerSub } from "../../pure/core";
+import { setTimeoutAt } from "../set-timeout-at";
 
 /** An absolute deadline carried by a timer, such as a classifier window. */
 export function timerDeadline(deps: object): number | undefined {
@@ -26,9 +27,10 @@ function timer<M>(
 ): Dispose {
   const { ms, msg } = sub.deps;
   const deadlineAtMs = timerDeadline(sub.deps);
-  const delay =
-    deadlineAtMs === undefined ? ms : Math.max(0, deadlineAtMs - Date.now());
-  const handle = setTimeout(() => dispatch(msg), delay);
+  if (deadlineAtMs !== undefined) {
+    return setTimeoutAt(deadlineAtMs, () => dispatch(msg));
+  }
+  const handle = setTimeout(() => dispatch(msg), ms);
   return () => clearTimeout(handle);
 }
 
