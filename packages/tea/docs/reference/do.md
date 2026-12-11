@@ -412,6 +412,7 @@ function deferredGateway<R>(): DeferredGateway<R>
 interface DeferredGateway<R> {
   await(callId: string, send: () => void, deadlineMs: number): Promise<R>;
   fail(callId: string, reason: string): void;
+  held(): readonly string[];
   inFlight(): readonly string[];
   settle(callId: string, result: R): void;
 }

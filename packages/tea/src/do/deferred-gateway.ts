@@ -38,11 +38,17 @@ interface PendingCall<R> {
  *     without re-firing `send` (the boot-reconcile re-fire is a no-op at the
  *     gateway, mirroring the agent's idempotent boot).
  *   - `settle(callId, result)` — the transport calls this on a reply; resolves
- *     the awaited promise. A settle for an unknown / already-settled id is a
- *     no-op (the callId guard the consumer used to keep in its pending Map).
+ *     the awaited promise. A settle for an already-answered id (settled, failed
+ *     or past its deadline) is a no-op (the callId guard the consumer used to
+ *     keep in its pending Map). A settle for an id that was never awaited keeps
+ *     the result for the first `await` of that id, which takes it at once and
+ *     does not fire `send`: after a restart the hands post the reply of the
+ *     call that was in flight before the replay has awaited that call again.
  *   - `fail(callId, reason)` — settle the round-trip as an error on demand
  *     (e.g. a transport-level close). Same unknown-id no-op.
  *   - `inFlight()` — the callIds with an open round-trip (tests / introspection).
+ *   - `held()` — the callIds whose reply is kept for a first `await`
+ *     (tests / introspection).
  *
  * The deadline → reject path is what makes "timeout is data": the tool cell's
  * `catch` maps the rejection to a `fail`, recorded on the conversation, never a
@@ -53,6 +59,7 @@ export interface DeferredGateway<R> {
   settle(callId: string, result: R): void;
   fail(callId: string, reason: string): void;
   inFlight(): readonly string[];
+  held(): readonly string[];
 }
 
 /**
@@ -67,6 +74,12 @@ export interface DeferredGateway<R> {
  */
 export function deferredGateway<R>(): DeferredGateway<R> {
   const pending = new Map<string, PendingCall<R>>();
+  // A reply that arrived for a call nobody has awaited yet, until the first
+  // `await` of that call takes it. Boxed so a reply of `undefined` is kept too.
+  const early = new Map<string, { readonly result: R }>();
+  // The calls this gateway has answered: settled, failed or past their
+  // deadline. A late or duplicate reply for one of them is dropped, not kept.
+  const answered = new Set<string>();
 
   return {
     await(callId, send, deadlineMs) {
@@ -74,6 +87,15 @@ export function deferredGateway<R>(): DeferredGateway<R> {
       // Idempotent re-fire (boot reconcile re-issues the same callId): return
       // the open promise, do NOT re-fire `send`.
       if (existing !== undefined) return existing.promise;
+
+      // The reply came before the replay got here: hand it over, the call needs
+      // no sending.
+      const arrived = early.get(callId);
+      if (arrived !== undefined) {
+        early.delete(callId);
+        return Promise.resolve(arrived.result);
+      }
+      answered.delete(callId);
 
       let resolve!: (r: R) => void;
       let reject!: (e: Error) => void;
@@ -83,6 +105,7 @@ export function deferredGateway<R>(): DeferredGateway<R> {
       });
       const timer = setTimeout(() => {
         if (pending.delete(callId)) {
+          answered.add(callId);
           reject(new Error(`deadline_exceeded after ${deadlineMs}ms`));
         }
       }, deadlineMs);
@@ -103,8 +126,13 @@ export function deferredGateway<R>(): DeferredGateway<R> {
 
     settle(callId, result) {
       const entry = pending.get(callId);
-      if (entry === undefined) return; // unknown / stale / already settled.
+      if (entry === undefined) {
+        // Already answered: stale or duplicate. Never awaited: keep it.
+        if (!answered.has(callId)) early.set(callId, { result });
+        return;
+      }
       pending.delete(callId);
+      answered.add(callId);
       entry.resolve(result);
     },
 
@@ -112,11 +140,16 @@ export function deferredGateway<R>(): DeferredGateway<R> {
       const entry = pending.get(callId);
       if (entry === undefined) return;
       pending.delete(callId);
+      answered.add(callId);
       entry.reject(new Error(reason));
     },
 
     inFlight() {
       return [...pending.keys()];
+    },
+
+    held() {
+      return [...early.keys()];
     },
   };
 }
@@ -178,8 +211,12 @@ export function durableDeferredGateway<R>(
     recordConfirmed(callId: string, event: EffectConfirmed): void;
   },
 ): DurableDeferredGateway<R> {
-  // callId → ledger deliveryId, so settle/fail can confirm the right entry.
+  // callId → ledger deliveryId, so settle/fail can confirm the right entry. A
+  // recorder restored on a wake already owes its survivors: they are known here
+  // too, so awaiting one again does not owe it a second time.
   const idByCallId = new Map<string, number>();
+  for (const { id, effect } of recorder.surviving())
+    idByCallId.set(effect.callId, id);
 
   return {
     recorder,
@@ -187,7 +224,9 @@ export function durableDeferredGateway<R>(
     await(callId, send, deadlineMs) {
       // Already owed (re-entrant await for an in-flight id) → don't re-owe;
       // delegate so the gateway returns the SAME open promise without re-send.
-      if (!idByCallId.has(callId)) {
+      // A reply the gateway already holds answers the call at once and nothing
+      // is sent, so nothing is owed.
+      if (!idByCallId.has(callId) && !inner.held().includes(callId)) {
         const { id, event } = recorder.owe({ callId });
         idByCallId.set(callId, id);
         // Persist the intent BEFORE the send fires (which `inner.await` does).
@@ -208,6 +247,10 @@ export function durableDeferredGateway<R>(
 
     inFlight() {
       return inner.inFlight();
+    },
+
+    held() {
+      return inner.held();
     },
   };
 
