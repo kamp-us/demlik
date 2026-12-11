@@ -17,6 +17,7 @@ import {
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
 } from "./compaction";
+import { startedCommands } from "./internal";
 import { endedStatus, isAwaitingRetry } from "./status-table";
 import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
 import type {
@@ -503,7 +504,8 @@ function projectNote<R>(
         at: note.at,
         consecutiveFailures: note.consecutiveFailures,
       };
-    case "brain_started":
+    case "brain_started": {
+      const cmd = startedCommands.get(note);
       return {
         _tag: "BrainStarted",
         runId,
@@ -511,8 +513,9 @@ function projectNote<R>(
         turn: note.turn,
         purpose: note.purpose,
         attempt: note.attempt,
-        payload: inFlightPayload(state, note.purpose),
+        payload: cmd === undefined ? null : cmd.input.payload,
       };
+    }
     case "brain_failed":
       return {
         _tag: "BrainFailed",
@@ -549,23 +552,6 @@ function projectNote<R>(
         : { _tag: "RunDone", runId, at: note.at, status };
     }
   }
-}
-
-// The request `payload` of the model call in flight under `key` (#354). A
-// `brain_started` note carries no copy of it, because the call is already on
-// `state.resilience` (or `state.compaction`, for the summarize call): every verb that notes one ends its transition on the
-// `attempt` that put it there, so the post-transition state the projector
-// reads holds it `running` (or `waiting_retry`, which keeps the same input).
-// The `null` arm is unreachable while that holds, and stays silent rather than
-// inventing a request if it ever stops holding.
-function inFlightPayload<R>(state: AgentState<R>, key: string): unknown {
-  const call =
-    key === COMPACTION_PURPOSE
-      ? state.compaction.calls[key]
-      : state.resilience.calls[key];
-  return call?.phase === "running" || call?.phase === "waiting_retry"
-    ? call.input.payload
-    : null;
 }
 
 // The agent's own Msg union, projected exhaustively. A Msg the router did not

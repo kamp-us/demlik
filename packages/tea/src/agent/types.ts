@@ -625,9 +625,7 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  *     re-fires, and a cold-wake `boot` that re-fires it. `attempt` counts from
  *     1. It names the call by its `purpose`, which is the call's key on
  *     {@link AgentState.resilience} (or `compaction`), and carries no copy of
- *     the request: the in-flight `LlmCall` is already on that slice, so a
- *     checkpoint holds the prompt once (#354). The projector reads the
- *     request's `payload` from there.
+ *     the request. The projector reads the request's `payload` from the run Cmd.
  *   - `brain_failed`  — that attempt failed. `retrying` says whether a retry is
  *     armed; when it is not, the brain call has ended the run and the summarize
  *     call has been given up on.

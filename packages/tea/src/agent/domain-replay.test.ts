@@ -158,7 +158,7 @@ async function recordWith<D>(wired: DefinedAgentWired<typeof tick, D>) {
 }
 
 describe("an agent with no domain", () => {
-  it("replays a recording made before the domain slice existed, with no domain key in any state", async () => {
+  it("replays the recorded run with no domain key in any state", async () => {
     const trace = parseJSONL<S, M>(readFileSync(INERT, "utf8"));
     expect(trace.steps?.length).toBe(trace.msgs.length);
     expect(trace.msgs.length).toBeGreaterThan(8);

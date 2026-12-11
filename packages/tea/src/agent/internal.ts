@@ -11,13 +11,23 @@
  * everything stays internal.
  */
 
+import type { AgentCompactRunCmd } from "./compaction";
+import type { AgentLlmRunCmd } from "./machine";
 import type {
+  AgentLifecycleNote,
   AgentState,
   AgentTurn,
   Conversation,
   ToolCall,
   TurnUsage,
 } from "./types";
+
+// Associate the live Cmd with its note for event projection without writing
+// the prompt to State. Logged recovery reads its Cmd directly.
+export const startedCommands = new WeakMap<
+  Extract<AgentLifecycleNote, { kind: "brain_started" }>,
+  AgentLlmRunCmd | AgentCompactRunCmd
+>();
 
 /** The running total before any turn has reported usage. */
 export const NO_USAGE: TurnUsage = { inputTokens: 0, outputTokens: 0 };
