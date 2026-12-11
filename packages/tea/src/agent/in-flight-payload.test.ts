@@ -47,6 +47,7 @@ async function open(
   model: ReturnType<typeof modelSpy>,
   compact = false,
   saved?: State,
+  cloneState: (state: State) => State = (state) => state,
 ) {
   const agent = defineAgent({
     model,
@@ -61,6 +62,7 @@ async function open(
   const checkpoints: string[] = [];
   const handle = run(wired.machine, {
     ...wired,
+    events: (msg, state) => wired.events(msg, cloneState(state)),
     // Deliver the retry timer explicitly after inspecting the parked checkpoint.
     subscribe: { deadline: () => () => {} },
     store: {
@@ -74,7 +76,11 @@ async function open(
   });
   const started: unknown[] = [];
   handle.on("BrainStarted", (event) =>
-    started.push(renderPrompt(event.payload as AgentPrompt<unknown>)),
+    started.push(
+      event.payload === null
+        ? null
+        : renderPrompt(event.payload as AgentPrompt<unknown>),
+    ),
   );
   const runtime = await handle.ready;
   return { runtime, checkpoints, started };
@@ -250,6 +256,39 @@ describe("agent checkpoint payloads", () => {
       expectConversationCopies(saved, 2);
     } finally {
       await resumed.runtime.stop();
+    }
+  });
+});
+
+describe.each([
+  ["structuredClone", (state: State) => structuredClone(state)],
+  ["JSON round-trip", (state: State) => readState(JSON.stringify(state))],
+] as const)("agent event projection after %s", (_name, cloneState) => {
+  it("projects the prompt received by the model on first fire, retry, and summary", async () => {
+    const model = modelSpy()
+      .mockRejectedValueOnce(new Error("Retry the first call"))
+      .mockResolvedValueOnce(ask("first"))
+      .mockResolvedValueOnce(ask("second"));
+    const { runtime, started } = await open(model, true, undefined, cloneState);
+    try {
+      await runtime.dispatch({
+        _tag: MsgType.AgentStart,
+        runId: "clone",
+        at: 0,
+      });
+      await runtime.dispatch(brainRetry(runtime.getState()));
+      // First fire, retry, the brain call between tools, the summary, and the
+      // brain call after folding all report the prompt sent to the model.
+      expect(model.mock.calls).toHaveLength(5);
+      expect(
+        started.map(
+          (payload, i) =>
+            JSON.stringify(payload) ===
+            JSON.stringify(model.mock.calls[i]?.[0]),
+        ),
+      ).toEqual([true, true, true, true, true]);
+    } finally {
+      await runtime.stop();
     }
   });
 });

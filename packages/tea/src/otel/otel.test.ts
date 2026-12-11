@@ -122,7 +122,10 @@ async function traced(
       return clock;
     },
     terminal: (s) => agent.isSettled(s),
-    events: agentEvents<string, Tools>({ tools: router }),
+    events: agentEvents<string, Tools>({
+      tools: router,
+      payloadOf: (state) => agent.brainCall(state).payload,
+    }),
   }).ready;
   const stop = traceAgent(runtime, { tracer, ...opts });
   await runtime.dispatch({ _tag: "agent_start", runId: "run-1", at: START });

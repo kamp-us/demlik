@@ -389,7 +389,10 @@ interface AgentEventHead {
 
 ```ts
 function agentEvents<R, T extends AnyToolDef = never>(
-  opts?: { readonly tools?: ToolRouter<T> },
+  opts?: {
+    readonly payloadOf?: (state: AgentState<R>, purpose: string) => unknown;
+    readonly tools?: ToolRouter<T>;
+  },
 ): (
   msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,

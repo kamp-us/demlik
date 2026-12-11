@@ -17,7 +17,6 @@ import {
   type AgentCompactRunCmd,
   COMPACTION_PURPOSE,
 } from "./compaction";
-import { startedCommands } from "./internal";
 import { endedStatus, isAwaitingRetry } from "./status-table";
 import type { AnyToolDef, ToolMsg, ToolRouter } from "./tool";
 import type {
@@ -343,14 +342,17 @@ export const AGENT_EVENT_TYPES = [
  * previous agent transition left it, and that transition's notes are not
  * projected a second time.
  *
- * Reads only the passed `(msg, state)` and the set of outboxes it has already
- * projected; no clock, no RNG, no throw.
+ * The wired projector rebuilds `BrainStarted.payload` from post-transition
+ * State using the agent's prompt builder. Supply `payloadOf` when wiring a
+ * standalone projector that needs prompt input. The builder must be pure.
+ * Without it, live `BrainStarted` events carry a null payload.
  *
  * @typeParam R     Tool result type.
  * @typeParam T     The router's tool defs, when one is wired.
  */
 export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
   readonly tools?: ToolRouter<T>;
+  readonly payloadOf?: (state: AgentState<R>, purpose: string) => unknown;
 }): (
   msg: AgentMachineMsg | ToolMsg<T>,
   state: AgentState<R>,
@@ -414,7 +416,7 @@ export function agentEvents<R, T extends AnyToolDef = never>(opts?: {
     if (!fresh) return events;
     projected.add(outbox);
     for (const note of outbox) {
-      const event = projectNote<R>(note, runId, state);
+      const event = projectNote<R>(note, runId, state, opts?.payloadOf);
       if (event !== null) events.push(event);
     }
     return events;
@@ -490,6 +492,7 @@ function projectNote<R>(
   note: AgentLifecycleNote,
   runId: string,
   state: AgentState<R>,
+  payloadOf?: (state: AgentState<R>, purpose: string) => unknown,
 ): AgentEvent<R> | null {
   switch (note.kind) {
     case "nudge_recorded":
@@ -504,8 +507,7 @@ function projectNote<R>(
         at: note.at,
         consecutiveFailures: note.consecutiveFailures,
       };
-    case "brain_started": {
-      const cmd = startedCommands.get(note);
+    case "brain_started":
       return {
         _tag: "BrainStarted",
         runId,
@@ -513,9 +515,9 @@ function projectNote<R>(
         turn: note.turn,
         purpose: note.purpose,
         attempt: note.attempt,
-        payload: cmd === undefined ? null : cmd.input.payload,
+        payload:
+          payloadOf === undefined ? null : payloadOf(state, note.purpose),
       };
-    }
     case "brain_failed":
       return {
         _tag: "BrainFailed",

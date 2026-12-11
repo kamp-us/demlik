@@ -625,7 +625,7 @@ export type AgentTerminalFailure = AgentFailure | RunFailure;
  *     re-fires, and a cold-wake `boot` that re-fires it. `attempt` counts from
  *     1. It names the call by its `purpose`, which is the call's key on
  *     {@link AgentState.resilience} (or `compaction`), and carries no copy of
- *     the request. The projector reads the request's `payload` from the run Cmd.
+ *     the request. The wired projector rebuilds the request's `payload` from State.
  *   - `brain_failed`  — that attempt failed. `retrying` says whether a retry is
  *     armed; when it is not, the brain call has ended the run and the summarize
  *     call has been given up on.

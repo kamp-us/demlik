@@ -117,7 +117,6 @@ import {
   foldSummary,
   freshConversation,
   NO_USAGE,
-  startedCommands,
   withStateDefaults,
   withTurnUsage,
 } from "./internal";
@@ -688,19 +687,17 @@ export function createAgent<T extends AnyToolDef, D = never>(
   /** The lifecycle note for the model attempt about to go out. */
   function attemptStarted(
     s: State,
-    cmd: AgentLlmRunCmd | AgentCompactRunCmd,
+    key: string,
     slice: Pick<CallSlice<unknown, unknown>, "retry">,
     at: number,
   ): AgentLifecycleNote {
-    const note = {
+    return {
       kind: "brain_started",
       turn: s.conversation?.turnCount ?? 0,
-      purpose: cmd.key,
-      attempt: attemptOf(cmd.key, slice),
+      purpose: key,
+      attempt: attemptOf(key, slice),
       at,
-    } as const;
-    startedCommands.set(note, cmd);
-    return note;
+    };
   }
 
   /**
@@ -749,7 +746,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
   }
 
   /** Build the brain-call request for the conversation. PURE. */
-  function brainCall(s: State): LlmCall<"act"> {
+  function brainCall(s: AgentState<R>): LlmCall<"act"> {
     const conversation = s.conversation ?? freshConversation<R>();
     // `?? null`: a Model persisted before the slot existed rehydrates without it.
     const instructions = s.instructions ?? null;
@@ -777,7 +774,7 @@ export function createAgent<T extends AnyToolDef, D = never>(
       input: brainCall(s),
     });
     return [
-      noted({ ...s, resilience }, attemptStarted(s, cmd, resilience, at)),
+      noted({ ...s, resilience }, attemptStarted(s, key, resilience, at)),
       [cmd],
     ];
   }
@@ -800,6 +797,14 @@ export function createAgent<T extends AnyToolDef, D = never>(
     return calls.map((call) => ({ kind: "tool_started", call, at }));
   }
 
+  function summaryPayload(conv: Conversation<R>, folding: number): unknown {
+    const payloadOf = config.compaction?.payloadOf;
+    // Use the same turn-boundary conversation shape on first fire and re-issue.
+    return payloadOf
+      ? payloadOf({ ...conv, awaiting: { kind: "llm" } }, folding)
+      : null;
+  }
+
   /** Mark the summary attempt running and build its prompt for the Cmd. */
   function fireCompactionCall(
     s: State,
@@ -812,25 +817,17 @@ export function createAgent<T extends AnyToolDef, D = never>(
       purpose: key,
       payload: null,
     });
-    const payloadOf = config.compaction?.payloadOf;
     const cmd: AgentCompactRunCmd = {
       _tag: MsgType.CompactRun,
       key,
       id: callIdFor(s, key, compaction),
       input: {
         purpose: key,
-        // The summary prompt describes the transcript at the turn boundary.
-        // Keep its conversation shape the same on first fire and re-issue.
-        payload: payloadOf
-          ? payloadOf(
-              { ...conv, awaiting: { kind: "llm" } },
-              conv.awaiting.folding,
-            )
-          : null,
+        payload: summaryPayload(conv, conv.awaiting.folding),
       },
     };
     return [
-      noted({ ...s, compaction }, attemptStarted(s, cmd, compaction, at)),
+      noted({ ...s, compaction }, attemptStarted(s, key, compaction, at)),
       [cmd],
     ];
   }
@@ -1756,7 +1753,16 @@ export function createAgent<T extends AnyToolDef, D = never>(
       subscribe: { deadline: subscribeDeadline },
       // One projector per machine: it keeps the set of outboxes it has already
       // projected, so it belongs to the one run this machine drives.
-      events: agentEvents<R, T>({ tools }),
+      events: agentEvents<R, T>({
+        tools,
+        payloadOf: (state, purpose) => {
+          if (purpose === "act") return brainCall(state).payload;
+          const conv = requireAwaiting(state, "compacting");
+          return purpose === COMPACTION_PURPOSE && conv !== null
+            ? summaryPayload(conv, conv.awaiting.folding)
+            : null;
+        },
+      }),
     };
   }
 

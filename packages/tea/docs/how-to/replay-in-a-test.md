@@ -74,6 +74,8 @@ machine's types: `replayStoredTrace` takes it as a `Trace<unknown, { readonly _t
 and returns `unknown` states. It trusts the recording to be the machine's own, which
 `replayTrace` checks at compile time and `replayStoredTrace` cannot. A `runStepLoop` drive records the same way: its `attach` option hands you the drive's runtime for `recorder`, and `stepLoopMachine` from `@demlik/tea/do` is the machine to replay it against. That is how a stuck run becomes a diff at one field instead of a re-run.
 
+Re-record a trace when an update changes the States or commands it captured.
+
 ## 4. Keep only the last N transitions of a long run
 
 A flight recorder on a long-running machine, one that saves the trace only when
