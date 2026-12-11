@@ -6,17 +6,17 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadBindingCatalog } from "../extract/wrangler-config.js";
 import { type DataReport, DataReportSchema, GraphSchema } from "../schema.js";
+import { cliArgs } from "../test-cli/args.js";
 import { AUTH_UNCLOSED } from "../test-helpers/wrangler-configs.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..");
 const FIXTURE = path.join(PACKAGE_DIR, "test", "data", "fixture");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 let root = "";
 
 function cliIn(dir: string, ...args: string[]): string {
-  return execFileSync(process.execPath, ["--import", "tsx", CLI, dir, ...args], {
+  return execFileSync(process.execPath, cliArgs(dir, ...args), {
     cwd: PACKAGE_DIR,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ApiDiff, ApiInputError, diffPublishedApi } from "../api.js";
 import { stableStringify } from "../render/json.js";
+import { cliArgs } from "../test-cli/args.js";
 
 // The committed fixture (test/api/diff): one package at two commits. `before/` is the base and
 // `after/` the branch: across three entries it adds a name (`format`), removes one (`legacy`),
@@ -17,7 +18,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..");
 const FIXTURE = path.join(PACKAGE_DIR, "test", "api", "diff");
 const MAP_FILE = path.join(FIXTURE, "api-map.json");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 const map: unknown = JSON.parse(fs.readFileSync(MAP_FILE, "utf8"));
 const quiet = { warn: () => {} };
 
@@ -276,7 +276,7 @@ describe("diffPublishedApi with a base-side map (SPEC §13.4)", () => {
 describe("code-graph --api --api-base", () => {
   const run = (cwd: string, args: readonly string[]) => {
     try {
-      const stdout = execFileSync(process.execPath, ["--import", "tsx", CLI, ...args], {
+      const stdout = execFileSync(process.execPath, cliArgs(...args), {
         cwd,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],

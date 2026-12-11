@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cliArgs } from "../test-cli/args.js";
 import { API_LEDGER_FILENAME } from "./ledger/names.js";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 // A workspace whose one package publishes three subpaths, each with an inferred return type, so a
 // view that fell back to source text or to no text would read differently. Everything runs through
@@ -102,11 +102,11 @@ function commitAll(message: string): string {
 
 // The run's temp folder lives under `tmp`, so a leftover one shows there.
 const cli = (...args: string[]) => {
-  const run = spawnSync(
-    process.execPath,
-    ["--import", "tsx", CLI, path.join(top, PKG), "--api", mapFile, ...args],
-    { cwd: PACKAGE_DIR, encoding: "utf8", env: { ...process.env, TMPDIR: tmp } },
-  );
+  const run = spawnSync(process.execPath, cliArgs(path.join(top, PKG), "--api", mapFile, ...args), {
+    cwd: PACKAGE_DIR,
+    encoding: "utf8",
+    env: { ...process.env, TMPDIR: tmp },
+  });
   return { code: run.status, stdout: run.stdout, stderr: run.stderr };
 };
 

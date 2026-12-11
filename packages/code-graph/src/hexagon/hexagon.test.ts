@@ -4,17 +4,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { cliArgs } from "../test-cli/args.js";
 import { runHexagon } from "./cli.js";
 
 const packageDir = fileURLToPath(new URL("../../", import.meta.url));
 const fixtures = path.join(packageDir, "test/hexagon");
-const cli = path.join(packageDir, "src/index.ts");
 const temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hexagon-")));
 
 afterAll(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
 function run(root: string, ...flags: string[]) {
-  return spawnSync(process.execPath, ["--import", "tsx", cli, root, "--hexagon", ...flags], {
+  return spawnSync(process.execPath, cliArgs(root, "--hexagon", ...flags), {
     cwd: packageDir,
     encoding: "utf8",
   });
