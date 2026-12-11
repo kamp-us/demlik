@@ -80,7 +80,7 @@ const PAGES: readonly Page[] = [
       "## 3. Persist across mounts with a `store`",
       // `profile` is the Effect how-to's machine, and `effect` is an optional
       // peer. `src/effect/use-machine-how-to.test.tsx` compiles and renders it.
-      "## 8. Run the hook on the Effect engine",
+      "## 7. Run the hook on the Effect engine",
     ],
   },
   {
@@ -204,10 +204,7 @@ describe("pages typecheck from their own text", { timeout: 120_000 }, () => {
   }) => {
     const page = pageOf("docs/how-to/handle-a-tool-failure.md");
     const markdown = await read(page);
-    const handlers = [
-      "async ({ key }, _ctx, { ok, fail }) =>",
-      "async ({ pair }, _ctx, { ok, fail }) =>",
-    ];
+    const handlers = ["async ({ key }, _ctx, { ok, fail }) =>"];
     for (const handler of handlers) expect(markdown).toContain(handler);
 
     const edited = handlers.reduce(

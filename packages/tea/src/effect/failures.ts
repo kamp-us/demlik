@@ -97,9 +97,9 @@ export function saveFailures<S, M, C>(): ExtensionFactory<S, M, C> {
   return () => ({
     store: (store: Store<S>): Store<S> => ({
       load: () => store.load(),
-      async save(state, msg, boundary) {
+      async save(state, msg) {
         try {
-          await store.save(state, msg, boundary);
+          await store.save(state, msg);
         } catch (cause) {
           throw new SaveFailure(cause);
         }

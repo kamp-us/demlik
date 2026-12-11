@@ -9,8 +9,7 @@
 //     the honest fix is to name a winner. The dishonest one is to star one
 //     module and enumerate the other, which compiles, picks a winner nobody
 //     chose, and leaves the loser's type unreachable under its own name.
-//   - a hand-enumerated module (this subpath has one: `resilient-call`) drifts
-//     the moment someone adds an export to it. Nothing fails; the name is
+//   - a hand-enumerated module drifts the moment someone adds an export to it. Nothing fails; the name is
 //     simply not on the subpath.
 //
 // So the check is per SYMBOL, not per name: every symbol a module behind a
@@ -22,11 +21,6 @@
 // The module list is the ruling's table, transcribed. Deriving it from the subpath
 // file instead would make a module dropped from the subpath invisible here, which
 // is the failure this file exists to catch.
-//
-// `./work-queue` is not in the table. ADR 0047 gives each concept one export, so
-// its barrel carries `workQueue` and nothing else, and the ops and the verb seam
-// behind it are internal on purpose. Its own test, `src/work-queue/work-queue.test.ts`,
-// holds that one name.
 // ═══════════════════════════════════════════════════════════════════════════
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,46 +35,12 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  */
 const SUBPATHS: ReadonlyMap<string, readonly string[]> = new Map([
   [
-    "idempotency",
-    [
-      "internal/idempotency/idempotency",
-      "internal/idempotency/idempotent-intake",
-    ],
-  ],
-  [
-    "flow",
-    [
-      "internal/flow/await-terminal",
-      "internal/flow/batch-window",
-      "internal/flow/fan-out",
-      "internal/flow/monitored-run",
-      "internal/flow/poller",
-      "internal/flow/reconciler",
-      "internal/flow/saga",
-      "internal/flow/workflow",
-    ],
-  ],
-  ["resilience", ["internal/resilience/retry-to-success"]],
-  [
-    "timing",
-    [
-      "internal/timing/debounce",
-      "internal/timing/throttle",
-      "internal/timing/throttled-input",
-    ],
-  ],
-  [
     "persistence",
     [
       "internal/persistence/recorder",
       "internal/persistence/row-store",
-      "internal/persistence/snapshot",
       "internal/persistence/trace-replay",
     ],
-  ],
-  [
-    "paginate",
-    ["internal/paginate/paginator", "internal/paginate/paginated-walk"],
   ],
   [
     "jev",

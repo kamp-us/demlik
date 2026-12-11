@@ -32,7 +32,7 @@ import type {
   RunHandlers,
   Sub,
 } from "../pure/core";
-import { applyCell, type Cmd, subEntriesOf } from "../pure/core";
+import { applyCellOrIgnore, type Cmd } from "../pure/core";
 import type {
   BootingRuntime,
   CtxArg,
@@ -82,7 +82,7 @@ export type PromiseRunOptions<
      * `onError` (`phase: "reduce"`); the strategy decides what the runtime does
      * next. Defaults to `"stop"`. See `Supervision`.
      */
-    supervision?: Supervision<S, M>;
+    supervision?: Supervision;
     /**
      * The run-terminality predicate — makes the run's outcome first-class. Fed to
      * `Runtime.result()` and `Runtime.done()`. PURE. Omit → never terminal.
@@ -122,11 +122,10 @@ export type PromiseRunOptions<
      * tea starts no store call after `stop()` has returned. A store call
      * already under way when `stop()` gave up is not cancelled and can
      * finish after `stop()` has returned. A fenced store refuses that late
-     * save with `StoreConflictError`, and so does `doEventSourcedStore` once
-     * a newer run has loaded its log. A custom plain store that waits before
+     * save with `StoreConflictError`. A custom plain store that waits before
      * it writes takes it over what a newer run saved, unless it checks at
      * its own write point. So a host that starts a new run on the same store
-     * after a `stop()` that gave up needs one of the first two. A run
+     * after a `stop()` that gave up needs a fenced store. A run
      * stopped while its `store.load()` was pending saves nothing when the
      * load returns: `ready` resolves with the loaded State, unsaved.
      */
@@ -272,8 +271,8 @@ export function run<
 
   const handle = startLoop<S, M, C, Ctx>({
     init: machine.init,
-    reduce: (state, msg) => applyCell<S, M, C>(machine, state, msg),
-    subs: subEntriesOf<S>(machine),
+    reduce: (state, msg) => applyCellOrIgnore<S, M, C>(machine, state, msg),
+    subs: machine.subs ?? [],
     runnerFor,
     gate: subGateOf(opts),
     handlerFor: (type) => interpretMap[type],

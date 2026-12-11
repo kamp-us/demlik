@@ -1,5 +1,6 @@
 /**
- * The recording format of a `doEventSourcedStore` log. A recording log keeps a
+ * The recording format the removed `doEventSourcedStore` wrote, read by
+ * `convertDoLog` only. A recording log keeps a
  * frame per cell instead of a bare Msg: an `init` frame for each boot save and a
  * `step` frame for each applied Msg, each with the State after it and the Cmds
  * the engine started for it. A cell is JSON text that starts with
@@ -13,7 +14,7 @@
  * Deltas are Fossil's; a read verifies each checksum.
  */
 
-import { applyDelta, createDelta } from "fossil-delta";
+import { applyDelta } from "fossil-delta";
 
 export const RECORDING_FORMAT = "recording/1";
 
@@ -158,14 +159,6 @@ function parseOversized(raw: Record<string, unknown>): OversizedMarker | null {
   return { of, seq, bytes };
 }
 
-/**
- * The cell written in place of a frame too large for a storage row. It names
- * the frame it replaces, its seq and the measured bytes, and nothing else.
- */
-export function encodeOversized(marker: OversizedMarker): string {
-  return `{"tea":"${RECORDING_FORMAT}","frame":"refused","reason":"oversized","of":"${marker.of}","seq":${marker.seq},"bytes":${marker.bytes}}`;
-}
-
 /** Parse a recording cell's JSON, or `null` when it is not a frame of this format. */
 export function parseFrame(raw: unknown): EncodedFrame | null {
   const cell = parseCellMsg(raw);
@@ -209,14 +202,6 @@ export function parseFrame(raw: unknown): EncodedFrame | null {
   };
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 32768) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 32768));
-  }
-  return btoa(binary);
-}
-
 function fromBase64(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -240,77 +225,6 @@ function evidenceBytes(stateJson: string, cmdsJson: string | null): Uint8Array {
       ? `{"state":${stateJson}}`
       : `{"state":${stateJson},"cmds":${cmdsJson}}`,
   );
-}
-
-/**
- * A frame's whole evidence: its State deflated, and its Cmds as a delta against
- * the State's JSON.
- */
-async function wholeEvidence(
-  stateJson: string,
-  cmdsJson: string | null,
-): Promise<string> {
-  const stateBytes = utf8.encode(stateJson);
-  const state = toBase64(
-    await through(stateBytes, new CompressionStream("deflate-raw")),
-  );
-  return cmdsJson === null
-    ? `{"full":"${state}"}`
-    : `{"full":"${state}","cmds":"${toBase64(createDelta(stateBytes, utf8.encode(cmdsJson)))}"}`;
-}
-
-/**
- * `target` as a delta against `basis`, and the length of the chain it makes, or
- * `null` when it cannot be stored as one: `basis` is not the frame just before
- * it, the chain is long enough to need a whole frame, or the delta is not
- * shorter than `target`.
- */
-function shorterDelta(
-  seq: number,
-  basis: Basis | null,
-  target: Uint8Array,
-): { readonly delta: string; readonly chain: number } | null {
-  if (
-    basis === null ||
-    basis.seq !== seq - 1 ||
-    basis.chain >= FULL_FRAME_EVERY - 1
-  ) {
-    return null;
-  }
-  const delta = toBase64(createDelta(basis.bytes, target));
-  return delta.length < target.length
-    ? { delta, chain: basis.chain + 1 }
-    : null;
-}
-
-/**
- * Write one frame at `seq`. A frame is a delta against `basis` when `basis` is
- * the frame just before it, the chain is not too long and the delta is shorter
- * than the evidence it rebuilds; otherwise it is whole, so a delta longer than
- * the evidence is never stored. The whole form is built only for a frame that
- * is whole. Returns the cell's text and the basis for the next frame.
- */
-export async function encodeFrame(
-  seq: number,
-  head: FrameHead,
-  evidence: FrameEvidence,
-  basis: Basis | null,
-): Promise<{ readonly json: string; readonly basis: Basis }> {
-  const stateJson = JSON.stringify(evidence.state);
-  const cmdsJson =
-    evidence.cmds === null ? null : JSON.stringify(evidence.cmds);
-  const target = evidenceBytes(stateJson, cmdsJson);
-  const kept = shorterDelta(seq, basis, target);
-  const stored =
-    kept === null
-      ? await wholeEvidence(stateJson, cmdsJson)
-      : `{"delta":"${kept.delta}"}`;
-  const chain = kept === null ? 0 : kept.chain;
-  const json =
-    head.frame === "init"
-      ? `{"tea":"${RECORDING_FORMAT}","frame":"init","restored":${head.restored},${(head.skipped ?? 0) > 0 ? `"skipped":${head.skipped},` : ""}"provenance":${JSON.stringify(head.provenance) ?? "null"},"evidence":${stored}}`
-      : `{"tea":"${RECORDING_FORMAT}","frame":"step","msg":${head.msgJson},"evidence":${stored}}`;
-  return { json, basis: { seq, bytes: target, chain } };
 }
 
 /**

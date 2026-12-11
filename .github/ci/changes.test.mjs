@@ -872,7 +872,7 @@ describe("this repository's legs", { timeout: 120_000 }, () => {
   it("the workspace lists the packages under packages/ and nothing else", () => {
     expect(packages).not.toBeNull();
     expect(packages?.every((dir) => /^packages\/[^/]+$/.test(dir))).toBe(true);
-    expect(packages?.length).toBeGreaterThanOrEqual(3);
+    expect(packages?.length).toBeGreaterThanOrEqual(2);
   });
 
   it("every (project, file) pair belongs to a leg of the every-test run, and no leg is empty", () => {

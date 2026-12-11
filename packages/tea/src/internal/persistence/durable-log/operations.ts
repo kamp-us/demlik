@@ -70,6 +70,8 @@ export type Operation<S, M, C> =
       readonly _tag: "birth";
       readonly step: Extract<LogStep<S, M, C>, { _tag: "birth" }>;
       readonly committed: Birth<S, M, C> | null;
+      /** The store's `provenance`, written onto the birth record. */
+      readonly provenance: unknown;
     }
   | {
       readonly _tag: "applied";
@@ -87,6 +89,8 @@ export type Operation<S, M, C> =
 export type Checkpoint = {
   readonly through: number;
   readonly anchor: Anchor;
+  /** The State after the frame's step, the checkpoint's State point (ADR 0049). */
+  readonly state: unknown;
 };
 export type Write<S, M, C> = {
   readonly _tag: "append_record";
@@ -154,25 +158,21 @@ const invalidCommitment = (): LogRefusal => ({
 
 function committed<S, M, C>(
   record: LogRecord<S, M, C> | null,
-  p: Projection<S, M, C>,
   version: number,
 ): LogCommit<S, C> | LogRefusal {
   if (record === null) return invalidCommitment();
-  const withState = (
-    r: Birth<S, M, C> | Extract<LogRecord<S, M, C>, { _tag: "applied" }>,
-  ): LogCommit<S, C> => ({
-    version,
-    state: r.state,
-    owed: r.owed.map(({ id, effect }) => ({ id, effect })),
-  });
   const readers = {
-    birth: withState,
-    applied: withState,
-    receipt: (): LogCommit<S, C> => ({
+    birth: (r): LogCommit<S, C> => ({
       version,
-      state: p.state as S,
-      owed: [],
+      state: r.state,
+      owed: r.owed.map(({ id, effect }) => ({ id, effect })),
     }),
+    // A step stores no State; a checkpoint's State is added where it is written.
+    applied: (r): LogCommit<S, C> => ({
+      version,
+      owed: r.owed.map(({ id, effect }) => ({ id, effect })),
+    }),
+    receipt: (): LogCommit<S, C> => ({ version, owed: [] }),
     message: invalidCommitment,
     confirmed: invalidCommitment,
   } satisfies RecordCases<S, M, C, LogCommit<S, C> | LogRefusal>;
@@ -222,14 +222,12 @@ function cases<S, M, C>(): Table<S, M, C> {
         };
   const commitment = (
     p: Projection<S, M, C>,
-    op: { readonly committed: Birth<S, M, C> | SourceCommit<S, M, C> | null },
+    op: {
+      readonly committed: Birth<S, M, C> | SourceCommit<S, M, C> | null;
+    },
     stored: PersistedLogRecord<LogRecord<S, M, C>> | null,
   ) =>
-    committed(
-      op.committed ?? stored?.record ?? null,
-      p,
-      stored?.seq ?? p.version,
-    );
+    committed(op.committed ?? stored?.record ?? null, stored?.seq ?? p.version);
   const operationCases = {
     append_message: {
       decide: (p, op) => {
@@ -286,6 +284,9 @@ function cases<S, M, C>(): Table<S, M, C> {
               state: op.step.state,
               owed: owe(p, op.step.cmds),
               timers: op.step.timers,
+              ...(op.provenance === undefined
+                ? {}
+                : { provenance: op.provenance }),
             }),
           ],
         ];
@@ -309,12 +310,15 @@ function cases<S, M, C>(): Table<S, M, C> {
               record: {
                 _tag: "applied",
                 sourceId: op.step.sourceId,
-                state: op.step.state,
                 owed: owe(p, op.step.cmds),
                 timers: op.step.timers,
               },
               checkpoint: dueFor(p, op.manual, policy)
-                ? { through: admission.seq, anchor: anchorOf(p) }
+                ? {
+                    through: admission.seq,
+                    anchor: anchorOf(p),
+                    state: op.step.state,
+                  }
                 : null,
             },
           ],

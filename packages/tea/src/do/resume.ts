@@ -100,17 +100,11 @@ export async function beginResume<
  * `cancelled`) are false.
  *
  * It reads the agent's own typed `status` channel (issue #49), so a failure
- * annotation on a still-`running` phase reads as `failed`, and a `stale` run
- * reads as `running`. The host does not inspect the slice's private `awaiting`
+ * annotation on a still-`running` phase reads as `failed`. The host does not inspect the slice's private `awaiting`
  * shape, and a new status kind is a compile error in the table that answers
  * this, not a silent `false` here.
  */
-export function agentIsResumable<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(state: AgentState<Stage, P, O, R>): boolean {
+export function agentIsResumable<R>(state: AgentState<R>): boolean {
   return isMidRun(state);
 }
 
@@ -124,14 +118,8 @@ export function agentIsResumable<
  *
  * `now` is injected (the host's only clock read for boot) so a test can pin it.
  */
-export async function autoBoot<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  E extends { _tag: string } = never,
->(
-  booting: RunHandle<AgentState<Stage, P, O, R>, AgentMachineMsg<P, O, R>, E>,
+export async function autoBoot<R, E extends { _tag: string } = never>(
+  booting: RunHandle<AgentState<R>, AgentMachineMsg, E>,
   now: () => number = Date.now,
 ): Promise<void> {
   await bootResume(booting, agentBootPort(), now);
@@ -142,12 +130,7 @@ export async function autoBoot<
  * agent-owned `agentBootMsg`. `autoBoot` and `createAgentHost` both read it, so
  * the pairing is written once.
  */
-export function agentBootPort<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(): ResumePort<AgentState<Stage, P, O, R>, AgentMachineMsg<P, O, R>> {
+export function agentBootPort<R>(): ResumePort<AgentState<R>, AgentMachineMsg> {
   return { isResumable: agentIsResumable, resumeMsg: agentBootMsg };
 }
 

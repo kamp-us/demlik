@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 const HERE = dirname(fileURLToPath(import.meta.url)); // .../src/pure
 const PURE_ENTRY = resolve(HERE, "index.ts");
 const RUNTIME_ROOT = resolve(HERE, "../index.ts"); // where run/Store/host live
-const PREDICTION_DIR = resolve(HERE, "../internal/prediction");
 
 function resolveSpec(fromFile: string, spec: string): string | null {
   if (!spec.startsWith(".")) return null; // external pkg — outside our graph
@@ -61,16 +60,13 @@ describe("@demlik/tea/pure import-graph boundary (ADR 0006, #213)", () => {
     expect(graph.has(RUNTIME_ROOT)).toBe(false);
   });
 
-  it("stays within the pure-core and prediction leaves", () => {
-    const stray = [...graph].filter(
-      (f) => !f.startsWith(HERE) && !f.startsWith(PREDICTION_DIR),
-    );
+  it("stays within the pure-core leaf", () => {
+    const stray = [...graph].filter((f) => !f.startsWith(HERE));
     expect(stray).toEqual([]);
   });
 
-  it("exposes the fold seam and the ack primitive from one client-safe path", async () => {
+  it("exposes the fold seam from the client-safe path", async () => {
     const mod = await import("./index");
     expect(typeof mod.foldMsgs).toBe("function");
-    expect(typeof mod.partitionByAck).toBe("function");
   });
 });

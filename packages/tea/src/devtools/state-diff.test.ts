@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { type Cmd, defineMachine, type NoCtx } from "../index";
+import { replayTrace } from "../persistence";
 import { diffState, formatDiff, type StateChange } from "./state-diff";
 
 describe("diffState", () => {
@@ -164,5 +166,53 @@ describe("formatDiff", () => {
         "\n",
       ),
     );
+  });
+});
+
+describe("agrees with replayTrace", () => {
+  type Cart = { items: { sku: string; qty: number }[]; total: number };
+  type CartMsg = { _tag: "add"; sku: string; price: number };
+  const cart = defineMachine({
+    types: {
+      model: {} as Cart,
+      msg: {} as CartMsg,
+      cmd: {} as Cmd<never>,
+      ctx: {} as NoCtx,
+    },
+    init: (loaded) => [loaded ?? { items: [], total: 0 }, []],
+    update: {
+      add: (s, m) => [
+        {
+          items: [...s.items, { sku: m.sku, qty: 1 }],
+          total: s.total + m.price,
+        },
+        [],
+      ],
+    },
+  });
+
+  it("names replayTrace's divergence path among diffState's paths", () => {
+    const msgs: CartMsg[] = [
+      { _tag: "add", sku: "a", price: 2 },
+      { _tag: "add", sku: "b", price: 3 },
+    ];
+    // A recording whose second item was saved with another quantity.
+    const recorded: Cart = {
+      items: [
+        { sku: "a", qty: 1 },
+        { sku: "b", qty: 4 },
+      ],
+      total: 5,
+    };
+    const result = replayTrace(cart, {
+      loaded: { items: [], total: 0 },
+      msgs,
+      finalState: recorded,
+    });
+    const path = result.divergence?.path;
+    expect(path).toBe("state.items[1].qty");
+    expect(
+      diffState(result.expected, result.actual).map((c) => c.path),
+    ).toContain(path);
   });
 });

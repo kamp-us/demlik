@@ -1,2 +1,0 @@
-1: `Store` is already declared in this file, so the import `Store` cannot be added
-8: `fromTimeout` cannot become `Sub.…` here: `Sub` is shadowed

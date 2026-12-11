@@ -8,9 +8,9 @@
  *
  * So every `ts` block on the page lives HERE, as real TypeScript in the test
  * program (`tsconfig.test.json`, gated in CI as `typecheck:test`), and the
- * tests below assert the page shows each `#region` verbatim. Both adapters are
+ * tests below assert the page shows each `#region` verbatim. The adapter is
  * then driven against a stubbed `fetch`, so the chat-completions mapping is
- * proven to run, and the page's `async` claim is checked against `defineAgent`.
+ * proven to run, and a model is checked to run whether or not it is `async`.
  *
  * `openai` is a devDependency and only this file imports it: the package's
  * `dependencies`, `peerDependencies` and export map are untouched.
@@ -26,12 +26,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
-import { DriveFailedError } from "@demlik/tea";
-import {
-  type DefinedAgentState,
-  PLAIN_MODEL_MISROUTE_REASON,
-  tool,
-} from "@demlik/tea/agent";
+import { isAgentTurn, tool } from "@demlik/tea/agent";
 
 // The wiring region builds its client at import, and the client refuses to
 // construct without a key — so the key the reader exports is set before it.
@@ -50,8 +45,10 @@ import {
   type AnyToolDef,
   type ResolvedContentPart,
   type ResolvedMediaSource,
+  type TurnUsage,
 } from "@demlik/tea/agent";
 import OpenAI from "openai";
+import type { CompletionUsage } from "openai/resources/completions";
 import type {
   ChatCompletionContentPart,
   ChatCompletionFunctionTool,
@@ -92,7 +89,28 @@ export function openaiCompatible(
     });
     const message = completion.choices[0]?.message;
     if (message === undefined) throw new Error("the endpoint sent no choice");
-    return turnOf(message);
+    // The model that answered and what it cost: a trace names and prices the
+    // call by them, and a token budget reads the cost.
+    return {
+      ...turnOf(message),
+      model: completion.model,
+      ...(completion.usage === undefined
+        ? {}
+        : { usage: usageOf(completion.usage) }),
+    };
+  };
+}
+
+/** What the call cost, as the endpoint reported it. */
+function usageOf(usage: CompletionUsage): TurnUsage {
+  const cached = usage.prompt_tokens_details?.cached_tokens;
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+  return {
+    // `prompt_tokens` already counts the cached ones: the whole prompt.
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
   };
 }
 
@@ -267,64 +285,6 @@ function urlOf(mediaType: string, source: ResolvedMediaSource): string {
 }
 // #endregion model
 
-// #region streaming
-import type { ModelStream } from "@demlik/tea/agent";
-
-/**
- * The same adapter on tea's streaming port, `(messages, { onChunk }) => turn`.
- * Text deltas go to `onChunk` as they arrive; tool-call fragments are joined
- * by their `index`; the promise resolves the settled turn, which is the only
- * thing tea folds into the Model.
- */
-export function openaiCompatibleStreaming(
-  endpoint: Endpoint,
-  tools: readonly AnyToolDef[],
-  readMedia: Parameters<typeof resolveMediaParts>[1],
-) {
-  const client = new OpenAI({
-    baseURL: endpoint.baseURL,
-    apiKey: endpoint.apiKey,
-  });
-  const declared = declaredTools(tools);
-  return async (
-    messages: readonly AgentMessage[],
-    { onChunk }: ModelStream,
-  ): Promise<AgentTurn> => {
-    const stream = await client.chat.completions.create({
-      model: endpoint.model,
-      messages: await toParams(messages, readMedia),
-      tools: declared,
-      stream: true,
-    });
-    let content = "";
-    const calls: { id: string; name: string; json: string }[] = [];
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        content += delta.content;
-        onChunk({ text: delta.content });
-      }
-      for (const part of delta?.tool_calls ?? []) {
-        calls[part.index] ??= { id: "", name: "", json: "" };
-        const call = calls[part.index];
-        if (call === undefined) continue;
-        if (part.id) call.id = part.id;
-        if (part.function?.name) call.name = part.function.name;
-        call.json += part.function?.arguments ?? "";
-      }
-    }
-    return {
-      content,
-      toolCalls: calls.map((c) => ({
-        callId: c.id,
-        name: c.name,
-        args: argsOf(c.json),
-      })),
-    };
-  };
-}
-// #endregion streaming
-
 /** The tutorial's `note` tool, so the wiring block below compiles as shown. */
 const note = tool(
   "note",
@@ -401,29 +361,12 @@ const json = (body: unknown): Response =>
     headers: { "content-type": "application/json" },
   });
 
-const sse = (chunks: readonly unknown[]): Response =>
-  new Response(
-    [
-      ...chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`),
-      "data: [DONE]\n\n",
-    ].join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
-
 const completion = (message: Record<string, unknown>) => ({
   id: "c1",
   object: "chat.completion",
   created: 0,
   model: "openai/gpt-5",
   choices: [{ index: 0, finish_reason: "stop", message }],
-});
-
-const chunk = (delta: Record<string, unknown>) => ({
-  id: "c1",
-  object: "chat.completion.chunk",
-  created: 0,
-  model: "openai/gpt-5",
-  choices: [{ index: 0, finish_reason: null, delta }],
 });
 
 afterEach(() => {
@@ -436,7 +379,7 @@ afterAll(() => {
 
 describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
   it("shows every compiled region verbatim, so the recipe cannot rot", async () => {
-    await expectPageMirrors(page, ["model", "streaming", "wire"].map(region), {
+    await expectPageMirrors(page, ["model", "wire"].map(region), {
       only: true,
     });
   });
@@ -476,7 +419,41 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
       content: "",
       toolCalls: [{ callId: "call_1", name: "note", args: { text: "red" } }],
       provider: { reasoning_details: details },
+      model: "openai/gpt-5",
     });
+  });
+
+  it("reports the model that answered and what the call cost", async () => {
+    stubFetch(() =>
+      json({
+        ...completion({ role: "assistant", content: "done", refusal: null }),
+        model: "openai/gpt-5-2026-11-01",
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 40,
+          total_tokens: 1240,
+          prompt_tokens_details: { cached_tokens: 1000 },
+          completion_tokens_details: { reasoning_tokens: 12 },
+        },
+      }),
+    );
+    const turn = await openaiCompatible(
+      ENDPOINT,
+      [],
+      noMedia,
+    )([{ role: "user", content: "go" }]);
+    expect(turn).toEqual({
+      content: "done",
+      toolCalls: [],
+      model: "openai/gpt-5-2026-11-01",
+      usage: {
+        inputTokens: 1200,
+        outputTokens: 40,
+        cachedInputTokens: 1000,
+        reasoningTokens: 12,
+      },
+    });
+    expect(isAgentTurn(turn)).toBe(true);
   });
 
   it("leaves provider off a turn whose endpoint added nothing", async () => {
@@ -488,7 +465,11 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
       [],
       noMedia,
     )([{ role: "user", content: "go" }]);
-    expect(turn).toEqual({ content: "done", toolCalls: [] });
+    expect(turn).toEqual({
+      content: "done",
+      toolCalls: [],
+      model: "openai/gpt-5",
+    });
   });
 
   it("sends the transcript as chat-completions messages, replaying provider unchanged", async () => {
@@ -745,65 +726,20 @@ describe("docs/how-to/supply-the-agents-model.md (#337)", () => {
     expect(image?.image_url?.url).toBe(png);
   });
 
-  it("streams text to onChunk and joins tool-call fragments by index", async () => {
-    stubFetch(() =>
-      sse([
-        chunk({ role: "assistant", content: "Sav" }),
-        chunk({ content: "ing." }),
-        chunk({
-          tool_calls: [
-            {
-              index: 0,
-              id: "call_1",
-              type: "function",
-              function: { name: "note", arguments: '{"te' },
-            },
-          ],
-        }),
-        chunk({
-          tool_calls: [{ index: 0, function: { arguments: 'xt":"red"}' } }],
-        }),
-      ]),
-    );
-    const deltas: string[] = [];
-    const turn = await openaiCompatibleStreaming(
-      ENDPOINT,
-      [note],
-      noMedia,
-    )([{ role: "user", content: "go" }], {
-      onChunk: (c) => deltas.push(c.text),
-    });
-    expect(deltas).toEqual(["Sav", "ing."]);
-    expect(turn).toEqual({
-      content: "Saving.",
-      toolCalls: [{ callId: "call_1", name: "note", args: { text: "red" } }],
-    });
-  });
-
-  it("fails a run whose promise-returning model is not declared async, naming plainModel", async () => {
-    const bare = (_messages: readonly AgentMessage[]) =>
-      Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] });
-    const failed = await defineAgent({
-      model: bare,
-      tools: [note],
-      instructions: "",
-    })
-      .run("go")
-      .catch((e: unknown) => e);
-    expect(failed).toBeInstanceOf(DriveFailedError);
-    const state = (failed as DriveFailedError<DefinedAgentState<typeof note>>)
-      .state;
-    expect(state.failure?.reason).toBe("llm");
-    expect(JSON.stringify(state.failure)).toContain(
-      PLAIN_MODEL_MISROUTE_REASON,
-    );
-  });
-
-  it("runs the same function once it is declared async", async () => {
-    const marked = async (_messages: readonly AgentMessage[]) =>
-      Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] });
+  it.each([
+    [
+      "returns a promise without being declared async",
+      (_messages: readonly AgentMessage[]) =>
+        Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] }),
+    ],
+    [
+      "is declared async",
+      async (_messages: readonly AgentMessage[]) =>
+        Promise.resolve<AgentTurn>({ content: "done", toolCalls: [] }),
+    ],
+  ])("runs a model that %s", async (_shape, model) => {
     const final = await defineAgent({
-      model: marked,
+      model,
       tools: [note],
       instructions: "",
     }).run("go");

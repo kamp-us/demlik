@@ -11,7 +11,12 @@ guides use are each defined in the [glossary](../glossary.md).
   reshaped API, before and after: [`run`](../glossary.md#run) on `@demlik/tea/promise`,
   [handlers](../glossary.md#handler) and [Sub](../glossary.md#sub) runners at `run`, Subs as `{ _tag, deps }` data, handler outcomes, the end
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
-  `@demlik/tea/testing/promise`, and `store.migrate`'s `Refusal`.
+  `@demlik/tea/testing`, and `store.migrate`'s `Refusal`.
+
+- [Convert every stored run once](./convert-stored-runs-once.md) — export each
+  old Durable Object run's history, move every stored run into the new log with
+  `convertDoLog` in one pass instead of at its first wake, verify, and expect
+  the converter to be removed in a later release.
 
 ## Adopt tea in existing code
 
@@ -54,15 +59,15 @@ guides use are each defined in the [glossary](../glossary.md).
   and start a run with no store so nothing saves over them.
 - [Change a saved state's shape without losing old saves](./migrate-a-saved-state.md) —
   keep a `version` in the Model and walk an old save up one step at a time
-  inside `migrate`, refusing a version no step reads.
+  inside `migrate`, refusing a version no step reads. For a logged run, upgrade
+  each old record inside the store's schemas, so nothing stored is rewritten.
 - [Skip saving short-lived states](./skip-saving-transient-states.md) — wrap
   your `Store` so `save` does nothing while a reply streams, on either engine,
   with no tea option behind it.
 - [Show a run's progress while it runs](./show-a-run-in-progress.md) — pass
   `onEvent` to `agent.run` and observe each model call and [tool](../glossary.md#tool) call start and
   settle, and the run's one `RunDone`, as the run produces them, instead of
-  waiting on the one promise that resolves at the end, and `onChunk` for the
-  token deltas below a turn.
+  waiting on the one promise that resolves at the end.
 - [Trace an agent run in Langfuse](./trace-an-agent-run-in-langfuse.md) — hand
   `traceAgent` from `@demlik/tea/otel` a tracer whose provider exports through
   `LangfuseSpanProcessor`, and every run lands as one trace — a run span, a
@@ -76,7 +81,7 @@ guides use are each defined in the [glossary](../glossary.md).
 
 - [Supply the agent's model](./supply-the-agents-model.md) — the contract tea's
   model function, `async (messages) => AgentTurn`, holds you to (`toolCalls`, the `provider`
-  round-trip, the `async` requirement, the streaming arity form), and one
+  round-trip, the `async` requirement), and one
   adapter over the `openai` SDK that reaches every provider behind an
   OpenAI-compatible endpoint such as Cloudflare AI Gateway or OpenRouter.
 
@@ -86,7 +91,7 @@ guides use are each defined in the [glossary](../glossary.md).
   did by [re-folding](../glossary.md#fold) its messages with [`replay`](../glossary.md#replay) and the `@demlik/tea/testing`
   assertions — pure, synchronous, no effects.
 - [Test a machine with `drive`](./test-a-machine-with-drive.md) — hand `drive`
-  from `@demlik/tea/testing/promise` or `@demlik/tea/testing/effect` fake
+  from `@demlik/tea/testing` or `@demlik/tea/testing/effect` fake
   [handlers](../glossary.md#handler), then assert on the final Model, on the
   whole [Cmds](../glossary.md#cmd) that ran in order, and on each failure path.
 - [Find a wrong machine with a law](./find-a-wrong-machine-with-a-law.md) —
@@ -95,31 +100,26 @@ guides use are each defined in the [glossary](../glossary.md).
   Effect Schema with `arbSchemaGuidedSequence` from `@demlik/tea/testing/effect`,
   and read the smallest list that breaks it when a machine charges the wrong
   amount.
-- [Gate a refactor on a parity check](./gate-a-refactor-on-parity.md) — record a run
-  with `@demlik/tea/parity`'s `recordRun`, re-fold it through the new machine with
-  `goldenReplay`, and take a normalized GO/NO-GO verdict from `parityEqual`.
+- [Draw a machine, diff two States, and watch a run](./debug-a-machine.md) —
+  draw a machine as a Mermaid diagram with `toMermaid`, list every cell two
+  States differ at with `diffState`, and watch a run's Msgs in React with
+  `@demlik/tea/devtools/react`.
 
 ## Build an agent
 
 - [Handle a tool failure](./handle-a-tool-failure.md) — declare an `err` tag, fail
   with it from the handler, and read the `ToolOutcome` the model gets back —
-  including the six failures you never declared.
+  including the four failures you never declared.
 - [Bound a `defineAgent` run](./bound-a-run.md) — stop a run that goes on too
   long by setting `maxTurns`, `deadlineMs`, `maxElapsedMs` and `stopWhen` one
   step at a time, then all four on one agent, with a token budget on the way.
 - [Wrap one tool's interpret cell](./wrap-one-tool-cell.md) — use
   `defineAgent(cfg).with({ interpret })` to give one tool a behaviour the [lid](../glossary.md#lid) has
-  no option for — a queue, an audit log — without rebuilding the agent with
-  `createAgent`.
+  no option for — a queue, an audit log.
 - [Keep an agent's domain state in its Model](./keep-domain-state-in-the-model.md) —
   give `defineAgent` a `domain: { init, step }` that folds each settled turn,
   tool outcome, nudge and compaction into a slice `stopWhen` and
   `continueWhen` read as `state.domain`, saved and replayed with the run.
-- [Delegate to a sub-agent](./delegate-to-a-sub-agent.md) — wrap a child
-  `defineAgent` with `agentTool` so a parent agent calls it like a tool and
-  waits for its typed result, with the child's run under its own Store, so an
-  evicted parent resumes the child instead of restarting it. Covers the Promise
-  engine and a Durable Object.
 
 ## Compose batteries in one Model
 
@@ -134,12 +134,9 @@ guides use are each defined in the [glossary](../glossary.md).
 - [Add retry and backoff to a call](./add-resilience.md) — fold
   `@demlik/tea/retry-backoff`'s pure ops into [`update`](../glossary.md#update) so a flaky call schedules a
   backed-off retry without your `update` authoring any timing. Ends with the
-  one-field version for a `defineAgent` model call, and the policy to declare
-  against a provider 429/529.
-- [Hand-wire a resilient call](./hand-wire-a-resilient-call.md) — wire
-  what `@demlik/tea/resilience`'s `resilientCall` returns into your own
-  `update` [cell](../glossary.md#cell) by cell, with `settle` and an `onSettle` helper of your own, so a call
-  gets retry, backoff and a circuit breaker from plain functions.
+  one-field version for a `defineAgent` model call, the policy to declare
+  against a provider 429/529, and how the step loop stops retrying a failure
+  that cannot succeed.
 
 ## Classify something
 

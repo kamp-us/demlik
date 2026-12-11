@@ -8,7 +8,7 @@ emits nothing more, then returns the final Model and everything that ran. The
 test needs no host and no `run`.
 
 `drive` has one export per [engine](../glossary.md#engine):
-`@demlik/tea/testing/promise` and `@demlik/tea/testing/effect`. Steps 1 to 4
+`@demlik/tea/testing` and `@demlik/tea/testing/effect`. Steps 1 to 4
 use the Promise engine. Step 5 runs the same tests on the Effect engine.
 
 To assert on a list of Msgs with no handlers at all, see
@@ -118,7 +118,7 @@ send, and one handler per Cmd. Write each handler the way you write it for
 `newOrder` from the machine file.
 
 ```ts
-import { drive } from "@demlik/tea/testing/promise";
+import { drive } from "@demlik/tea/testing";
 
 /** Drive one order to the end. Only the step that fails changes between tests. */
 function driveOrder(failure?: "out_of_stock" | "declined" | "no_carrier") {
@@ -348,7 +348,7 @@ steps 3 and 4 run against it unchanged.
 
 ## See also
 
-- [`@demlik/tea/testing/promise`](../reference/testing-promise.md) and
+- [`@demlik/tea/testing`](../reference/testing.md) and
   [`@demlik/tea/testing/effect`](../reference/testing-effect.md) for `drive`'s
   full signature, its options and the errors it fails with.
 - [Run a machine on the Effect engine](./run-on-the-effect-engine.md) for how

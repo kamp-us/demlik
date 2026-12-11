@@ -19,8 +19,8 @@ Reference: [`defineAgent`](./reference/agent.md#defineAgent). Why:
 
 A published named pattern built over the core: a piece of state and the plain
 functions that work on it, such as a retry ladder or a debounce. `battery` is
-also an export tier, the one whose subpaths (`@demlik/tea/resilience`,
-`@demlik/tea/flow` and the rest) may break in a minor. This is the current
+also an export tier, the one whose subpaths (`@demlik/tea/resilience`
+and the rest) may break in a minor. This is the current
 sense. The older "battery layer", the `mount*` and `with*` wrappers that wired
 a battery into a machine for you, was removed, and a battery is now wired by
 calling its functions from `update`.
@@ -141,26 +141,23 @@ Reference: [`@demlik/tea/jev`](./reference/jev.md). Why:
 ## law
 
 A rule a machine must keep on every list of Msgs. `lawInvariant`,
-`lawTerminates` and `lawTrace`, from `@demlik/tea/testing/effect` and
-`@demlik/tea/pbt`, each take one [fold](#fold) and a check you write, and judge
+`lawTerminates` and `lawTrace`, from `@demlik/tea/testing`, each take one [fold](#fold) and a check you write, and judge
 a different part of it: every step, the final state, or the steps and the final
 state together. A law answers `null` when the rule holds and a `LawBreak` when
 it does not. The `LawBreak`'s `reason` is the string your check returned, or
 `null` when the check returned `false` or an empty string; `lawTerminates` always
 leaves it `null`. All three are experimental.
-Reference: [`lawTrace`](./reference/testing-effect.md#lawTrace) and
-[`LawBreak`](./reference/testing-effect.md#LawBreak). How:
+Reference: [`lawTrace`](./reference/testing.md#lawTrace) and
+[`LawBreak`](./reference/testing.md#LawBreak). How:
 [Find a wrong machine with a law](./how-to/find-a-wrong-machine-with-a-law.md).
 Why:
 [ADR 0032](https://github.com/kamp-us/demlik/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md).
 
 ## lid
 
-`defineAgent` from `@demlik/tea/agent`: the short form that builds an agent
-from a model, tools and instructions. `createAgent`, in the same subpath, is
-the longer form underneath it.
-Reference: [`defineAgent`](./reference/agent.md#defineAgent) and
-[`createAgent`](./reference/agent.md#createAgent). Why:
+`defineAgent` from `@demlik/tea/agent`: the one function that builds an agent
+from a model, tools and instructions.
+Reference: [`defineAgent`](./reference/agent.md#defineAgent). Why:
 [ADR 0015](https://github.com/kamp-us/demlik/blob/main/.decisions/0015-hide-the-wiring-never-the-state.md).
 
 ## machine
@@ -175,7 +172,7 @@ Reference: [`defineMachine`](./reference/tea.md#defineMachine). Why:
 
 A verb, value, type or error that hangs on a [concept](#concept)'s export. You
 import the one export and write the member after it: `machine.apply(state, msg)`
-is a verb, `Store.ConflictError` is an error, and `workQueue.Item<J>` is a type.
+is a verb and `Store.ConflictError` is an error.
 A verb or value is a member when a consumer imports it, a guide names it, or the
 concept cannot be used without it. A type rides on the export when a member's
 signature names it. Everything else is internal: the code stays and the name
@@ -288,7 +285,7 @@ Reference: [`Reducer`](./reference/tea.md#Reducer) and
 ## verb
 
 A [member](#member) that acts: a function on a [concept](#concept)'s export,
-such as `machine.apply` or `workQueue(store).enqueue`. A battery's verbs take
+such as `machine.apply`. A battery's verbs take
 the battery's slice and return the next slice with the Cmds it wants run;
 `liftSlice` from `@demlik/tea` takes a verb's result.
 Reference: [`liftSlice`](./reference/tea.md#liftSlice). Why:

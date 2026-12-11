@@ -1,2 +1,0 @@
-28: `applyCell` is called on a bare object: wrap it in `defineMachine` first
-29: `applyCell` is used as a value, not called

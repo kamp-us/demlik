@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { Store } from "../index";
 import { memoryStore } from "../mem";
+import { createAgent } from "./create-agent";
 import {
   type AgentMessage,
   type AgentTurn,
   agentTurnSchema,
-  createAgent,
   type DefinedAgentEvent,
   type DefinedAgentState,
   defineAgent,
@@ -14,13 +14,14 @@ import {
   status,
   type TurnUsage,
   tool,
+  toolRouter,
 } from "./index";
 import { foldSummary, freshConversation } from "./internal";
 
 // ---------------------------------------------------------------------------
 // #332 — provider-reported token usage. A turn carries what the provider said
 // the call cost; the run sums it into its running total (`state.usage`, #354)
-// and the conversation keeps the latest context size; `compaction.afterContextTokens` folds on that size and
+// and the conversation keeps the latest context size; `compaction.compactWhen` folds on `contextTokens` and
 // `stopWhen` reads the total as a budget. Nothing here estimates a token.
 // ---------------------------------------------------------------------------
 
@@ -52,6 +53,7 @@ type S = DefinedAgentState<typeof search>;
 function metered(
   usages: readonly (TurnUsage | undefined)[],
   index: "call" | "prompt" = "call",
+  summaryUsage?: TurnUsage,
 ) {
   let calls = 0;
   let summaries = 0;
@@ -61,7 +63,10 @@ function metered(
     const head = messages[0];
     if (head?.role !== "system" || head.content !== INSTRUCTIONS) {
       summaries += 1;
-      return { content: "SUMMARY", toolCalls: [] };
+      const summary: AgentTurn = { content: "SUMMARY", toolCalls: [] };
+      return summaryUsage === undefined
+        ? summary
+        : { ...summary, usage: summaryUsage };
     }
     const k =
       index === "call"
@@ -212,7 +217,7 @@ describe("state.usage — the run's running total", () => {
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2 },
+      compaction: { compactWhen: (f) => f.turns >= 2 },
       stopWhen: afterTurns(3),
     }).run(INPUT);
 
@@ -223,6 +228,90 @@ describe("state.usage — the run's running total", () => {
       inputTokens: 350,
       outputTokens: 35,
     });
+  });
+
+  it("counts every model call, the summarize call included, and the events add up to it", async () => {
+    const brain = metered(
+      [
+        { inputTokens: 100, outputTokens: 10 },
+        { inputTokens: 200, outputTokens: 20 },
+        { inputTokens: 50, outputTokens: 5, cachedInputTokens: 40 },
+      ],
+      "call",
+      { inputTokens: 400, outputTokens: 40, reasoningTokens: 7 },
+    );
+    const reported: TurnUsage[] = [];
+    const final = await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: { compactWhen: (f) => f.turns >= 2 },
+      stopWhen: afterTurns(3),
+    }).run(INPUT, {
+      onEvent: (event) => {
+        if (
+          (event._tag === "TurnSettled" ||
+            event._tag === "CompactionSettled") &&
+          event.usage !== undefined
+        ) {
+          reported.push(event.usage);
+        }
+      },
+    });
+
+    expect(brain.summaries()).toBe(1);
+    expect(reported).toHaveLength(4);
+    expect(final.usage).toEqual({
+      inputTokens: 750,
+      outputTokens: 75,
+      reasoningTokens: 7,
+      cachedInputTokens: 40,
+    });
+    // The total is what the calls reported, one by one, and nothing else.
+    expect(final.usage).toEqual(
+      reported.reduce(
+        (sum, u) => ({
+          inputTokens: sum.inputTokens + u.inputTokens,
+          outputTokens: sum.outputTokens + u.outputTokens,
+          reasoningTokens:
+            (sum.reasoningTokens ?? 0) + (u.reasoningTokens ?? 0),
+          cachedInputTokens:
+            (sum.cachedInputTokens ?? 0) + (u.cachedInputTokens ?? 0),
+        }),
+        { inputTokens: 0, outputTokens: 0 } as TurnUsage,
+      ),
+    );
+  });
+
+  it("a summary's usage is not the context size: the fold still clears it", async () => {
+    const brain = metered(
+      [
+        { inputTokens: 100, outputTokens: 10 },
+        { inputTokens: 200, outputTokens: 20 },
+        { inputTokens: 50, outputTokens: 5 },
+        { inputTokens: 60, outputTokens: 6 },
+      ],
+      "call",
+      { inputTokens: 400, outputTokens: 40 },
+    );
+    const sizes: number[] = [];
+    await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: {
+        compactWhen: (f) => {
+          sizes.push(f.contextTokens);
+          return sizes.length === 2;
+        },
+      },
+      stopWhen: afterTurns(4),
+    }).run(INPUT);
+
+    // The reading after the fold is the next brain turn's, not the summary's
+    // 440.
+    expect(brain.summaries()).toBe(1);
+    expect(sizes).toEqual([110, 220, 55]);
   });
 
   it("a fold clears the context size, and has no total of its own to touch", () => {
@@ -239,21 +328,10 @@ describe("state.usage — the run's running total", () => {
     expect(folded.contextTokens).toBeNull();
   });
 
-  it("the next stage starts a fresh transcript but keeps the run's total", () => {
-    type Stage = "plan" | "act";
-    const agent = createAgent<
-      Stage,
-      "turn",
-      { turn: AgentTurn },
-      string,
-      { readonly _tag: "noop" },
-      unknown
-    >({
-      stages: ["plan", "act"],
+  it("a finished run clears its transcript but keeps its total", () => {
+    const agent = createAgent<typeof search>({
       model: async () => ({ content: "", toolCalls: [] }),
-      schemas: { turn: agentTurnSchema },
-      turnOf: () => "turn",
-      toolOf: () => ({ _tag: "noop" }),
+      tools: toolRouter([search]),
     });
     let [s] = agent.start(agent.init(), "r", 0);
     [s] = agent.turn(
@@ -266,10 +344,9 @@ describe("state.usage — the run's running total", () => {
       1,
     );
 
-    expect(agent.currentStage(s)).toBe("act");
-    expect(s.conversation?.turns).toEqual([]);
+    expect(status(s).kind).toBe("done");
+    expect(s.conversation).toBeNull();
     expect(s.usage).toEqual({ inputTokens: 70, outputTokens: 7 });
-    expect(s.conversation?.contextTokens).toBeNull();
 
     // A restart is a new run: its total starts from zero.
     [s] = agent.start(s, "r2", 2);
@@ -452,8 +529,40 @@ describe("stopWhen over the running total — a token budget with no new knob", 
   });
 });
 
+describe("a token budget counts the summarize call too", () => {
+  it("stops as soon as a summary's tokens push the total over, before another brain call", async () => {
+    const brain = metered(
+      Array.from({ length: 10 }, () => ({
+        inputTokens: 100,
+        outputTokens: 10,
+      })),
+      "call",
+      { inputTokens: 300, outputTokens: 30 },
+    );
+    const BUDGET = 400;
+    const final = await defineAgent({
+      model: brain.model,
+      tools: [search],
+      instructions: INSTRUCTIONS,
+      compaction: {
+        compactWhen: (f) => f.turns >= 2 && brain.summaries() === 0,
+      },
+      stopWhen: ({ usage }) => usage.inputTokens + usage.outputTokens >= BUDGET,
+    }).run(INPUT);
+
+    // 110, 220, then the summary's 330 makes 550: past 400 as the summary
+    // settles, so the run stops there and no third brain call goes out.
+    // Before, the stop was read only at turn boundaries, so a third call went
+    // out at 550; and before that, the summary was not counted at all, so the
+    // third boundary read 330 and a fourth call went out.
+    expect(brain.summaries()).toBe(1);
+    expect(status(final).kind).toBe("cancelled");
+    expect(brain.calls()).toBe(2);
+    expect(final.usage).toEqual({ inputTokens: 500, outputTokens: 50 });
+  });
+});
+
 describe("the run's total outlives the run (#354)", () => {
-  type Stage = "plan" | "act";
   const TURN_USAGES: readonly TurnUsage[] = [
     { inputTokens: 100, outputTokens: 10 },
     { inputTokens: 200, outputTokens: 20, cachedInputTokens: 50 },
@@ -466,33 +575,22 @@ describe("the run's total outlives the run (#354)", () => {
     reasoningTokens: 6,
   };
 
-  function pipeline() {
-    return createAgent<
-      Stage,
-      "turn",
-      { turn: AgentTurn },
-      string,
-      { readonly _tag: "noop" },
-      unknown
-    >({
-      stages: ["plan", "act"],
+  function agentOf() {
+    return createAgent<typeof search>({
       model: async () => ({ content: "", toolCalls: [] }),
-      schemas: { turn: agentTurnSchema },
-      turnOf: () => "turn",
-      toolOf: () => ({ _tag: "noop" }),
+      tools: toolRouter([search]),
     });
   }
 
-  it("a two-stage pipeline reports the sum of every turn once it is done", () => {
-    const agent = pipeline();
+  it("a run reports the sum of every turn once it is done", () => {
+    const agent = agentOf();
     const [u0, u1, u2] = TURN_USAGES;
     let [s] = agent.start(agent.init(), "r", 0);
-    // plan: a turn that asks for a tool, then one that ends the stage.
     [s] = agent.turn(
       s,
       {
         content: "look",
-        toolCalls: [{ callId: "c1", name: "noop", args: {} }],
+        toolCalls: [{ callId: "c1", name: "search", args: { q: "x" } }],
         usage: u0,
       },
       1,
@@ -500,10 +598,18 @@ describe("the run's total outlives the run (#354)", () => {
     // Live: the total is on the run, and the conversation holds no copy of it.
     expect(s.usage).toEqual(u0);
     expect(s.conversation !== null && "usage" in s.conversation).toBe(false);
-    [s] = agent.toolOk(s, "c1", "seen", 2);
-    [s] = agent.turn(s, { content: "planned", toolCalls: [], usage: u1 }, 3);
-    expect(agent.currentStage(s)).toBe("act");
-    // act: one turn ends the stage and the run.
+    [s] = agent.toolOk(s, "c1", { snippet: "seen" }, 2);
+    [s] = agent.turn(
+      s,
+      {
+        content: "look again",
+        toolCalls: [{ callId: "c2", name: "search", args: { q: "x" } }],
+        usage: u1,
+      },
+      3,
+    );
+    [s] = agent.toolOk(s, "c2", { snippet: "seen" }, 3);
+    // A turn that asks for no tool ends the run.
     const last: AgentTurn = { content: "acted", toolCalls: [], usage: u2 };
     [s] = agent.turn(s, last, 4);
 
@@ -544,7 +650,7 @@ describe("the run's total outlives the run (#354)", () => {
   });
 });
 
-describe("compaction.afterContextTokens — fold on the reported context size", () => {
+describe("compactWhen on contextTokens — fold on the reported context size", () => {
   it("folds once the latest context size reaches the threshold, and not twice off one reading", async () => {
     const brain = metered([
       { inputTokens: 100, outputTokens: 10 }, // 110 — under
@@ -556,7 +662,7 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 250 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 250 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
@@ -580,7 +686,7 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 250 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 250 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
@@ -597,20 +703,22 @@ describe("compaction.afterContextTokens — fold on the reported context size", 
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterContextTokens: 1 },
+      compaction: { compactWhen: (f) => f.contextTokens >= 1 },
       stopWhen: afterTurns(4),
     }).run(INPUT);
 
     expect(brain.summaries()).toBe(0);
   });
 
-  it("beside afterTurns, whichever is reached first folds", async () => {
+  it("a turns and a tokens test in one predicate: whichever is reached first folds", async () => {
     const brain = metered([]);
     await defineAgent({
       model: brain.model,
       tools: [search],
       instructions: INSTRUCTIONS,
-      compaction: { afterTurns: 2, afterContextTokens: 1_000_000 },
+      compaction: {
+        compactWhen: (f) => f.turns >= 2 || f.contextTokens >= 1_000_000,
+      },
       stopWhen: afterTurns(3),
     }).run(INPUT);
 

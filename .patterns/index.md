@@ -16,7 +16,6 @@ The rules a `@demlik/tea` machine is held to, and the theory behind them.
 | [tea/elm-canon.md](./tea/elm-canon.md) | The concept-by-concept mapping from Elm/TEA to the `@demlik/tea` packages | You know the Elm idea and need its TypeScript expression here |
 | [tea/naming-style.md](./tea/naming-style.md) | What to call the State / Msg / Cmd / Sub variants the canon defines | Naming the variants of a new machine's unions |
 | [tea/brain-hand-seam.md](./tea/brain-hand-seam.md) | Separating the pure reducer from the adapters that do IO — the untangling recipe | Pulling a tangled feature apart, or placing a new effect |
-| [tea/client-prediction.md](./tea/client-prediction.md) | Client-side prediction + server reconciliation over one reducer | Building an optimistic-UI or real-time client over a machine |
 
 `tea/machine-template.ts` sits beside these, and is not a doc: it is the shape a new machine starts from, with a `_tag` State, the transitions form and `Cmd.define`.
 

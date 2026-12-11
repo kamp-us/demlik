@@ -1,10 +1,10 @@
 # Add retry and backoff to a call
 
-> **Looking for a timeout or retry on an agent's tool?** You do not write any of
-> this. Declare `timeoutMs` / `retry` on the `tool()` spec and the agent's
-> reducer runs the ladder for you — see
-> [Bound a slow tool, or retry a flaky one](./handle-a-tool-failure.md#bound-a-slow-tool-or-retry-a-flaky-one).
-> This page is for retrying a call in a machine you wrote yourself.
+> **Looking for a retry on an agent's model call?** You do not write any of
+> this: `defineAgent`'s `retry` option runs the ladder for you. This page is for
+> retrying a call in a machine you wrote yourself. An agent's tool handler bounds
+> and retries itself — see
+> [A slow or flaky tool](./handle-a-tool-failure.md#a-slow-or-flaky-tool).
 
 To make a flaky call self-heal without your reducer authoring any timing logic,
 fold `@demlik/tea/retry-backoff`'s pure ops into `update` and let the failure Msg
@@ -66,7 +66,9 @@ clock.
 
 The `fetch` cell emits the Cmd. When the failure Msg arrives, the `fetch_err`
 cell records it, asks whether to retry, and — if so — schedules the next attempt
-using the delay the policy computes:
+using the delay the policy computes. The recorded failure time seeds the
+jitter along with the attempt number. Use a per-client seed captured in State
+or a Msg if clients may fail at the same instant.
 
 ```ts
 import {
@@ -103,7 +105,8 @@ const resilientFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, defaultRetryPolicy),
+          retryAtMs:
+            m.at + nextDelayMs(retry, defaultRetryPolicy, String(m.at)),
         },
         [],
       ];
@@ -122,7 +125,11 @@ sits beside the machine, not on it — hand it to `run`:
 import { run } from "@demlik/tea/promise";
 
 const ctx: Ctx = {
-  http: (url) => fetch(url).then((response) => response.text()),
+  http: async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  },
 };
 
 const interpret: Interpret<Msg, DoFetch, Ctx> = {
@@ -202,7 +209,7 @@ const outageBoundedFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, policy),
+          retryAtMs: m.at + nextDelayMs(retry, policy, String(m.at)),
         },
         [],
       ];
@@ -211,8 +218,8 @@ const outageBoundedFetch = defineMachine({
 });
 ```
 
-The clock stays an argument, so the reducer stays pure. Passing `m.at` to
-`recordFailure` is what makes the state a `TimedRetryState`; a policy carrying
+The reducer uses the recorded timestamp for the budget and the jitter seed.
+Passing `m.at` to `recordFailure` is what makes the state a `TimedRetryState`; a policy carrying
 `maxElapsedMs` will not type-check against a `shouldRetry` call that has no
 `nowMs`, so a declared outage budget can never be one that silently never
 fires. Add `maxAttempts` alongside `maxElapsedMs` to bound both ways — retry
@@ -226,16 +233,14 @@ resets the slice with `initRetry()`. To fire the scheduled retry automatically,
 declare the engine's built-in `timer` in `subs`, on only while you wait: store
 the delay beside `retryAtMs` and hand it over as
 `{ _tag: "timer", deps: (s) => s.phase === "waiting_retry" ? { ms, msg } : null }`.
-`run` needs no runner for it. The `resilient-fetch` example has the whole
-wiring.
+`run` needs no runner for it.
 
 ## 6. Retry a `defineAgent`'s brain call
 
 The recipe above is for a call your own reducer owns. An agent's brain call is
 already a resilient slice on the Model, so a `defineAgent` declares the policy
-and writes no timing at all — the lid's `retry` is threaded to the same
-`createAgent` knob, which is why the wait is durable and the attempt count
-survives a reload:
+and writes no timing at all — the lid's `retry` drives that slice, which is why
+the wait is durable and the attempt count survives a reload:
 
 ```ts
 import { defineAgent } from "@demlik/tea/agent";
@@ -272,29 +277,16 @@ the agent has.
 ## 7. Stop retrying a failure that cannot succeed
 
 Some failures are not worth another attempt: a rejected credential, a request
-the server calls malformed. `retryToSuccess` (from `@demlik/tea/resilience`) and
-the step loop's `runStepLoop` (from `@demlik/tea/do`) take an optional
+the server calls malformed. `runStepLoop` (from `@demlik/tea/do`), the loop a
+hand runs to drive a `/step` host, takes an optional
 `retryable: (error) => boolean`, which defaults to `() => true`. When it returns
-`false` for a failure, the retrying ends at once with no backoff sleep:
-`retryToSuccess` rejects with that error itself, not a `RetryExhaustedError`, and
-`runStepLoop` returns `gave_up` carrying it. `runStepLoop`'s `retry` also takes
-the duration bound of step 5, `maxElapsedMs`, measured on its `now()` from the
-first failed POST of a streak.
+`false` for a failed POST, the loop ends at once with no backoff sleep and
+returns `gave_up` carrying that error. The failure spends no budget. A
+`retryable` that throws replaces the failure it was asked about, and its throw
+is what rejects the drive.
 
-Some ports report failure as a returned value rather than a throw: a status
-object with `ok: false`, a result union's error arm. `retryToSuccess` also takes
-`accept: (value) => boolean`, beside `retryable`, which defaults to `() => true`.
-A value it refuses is a failure on the same ladder as a retryable throw: it uses
-budget, backs off, and when the budget runs out it is the `RetryExhaustedError`'s
-`lastError`. `retryable` never sees it. An `accept` that throws rejects at once
-with its own throw.
-
-```ts
-import { retryToSuccess } from "@demlik/tea/resilience";
-
-declare function sendReport(): Promise<{ readonly ok: boolean; readonly status: number }>;
-
-const sent = await retryToSuccess(sendReport, defaultRetryPolicy, {
-  accept: (reply) => reply.ok,
-});
-```
+`runStepLoop`'s `retry` also takes the duration bound of step 5,
+`maxElapsedMs`, measured on its `now()` from the first failed POST of a streak.
+A success ends the streak and resets the counter. In a reducer you write, the
+same choice is yours: when a failure cannot succeed, settle the call failed
+instead of passing the failure to `recordFailure`.

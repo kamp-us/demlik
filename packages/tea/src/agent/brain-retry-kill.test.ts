@@ -12,8 +12,8 @@
  * across the two processes and settle on a budget that had been silently
  * refilled.
  *
- * The harness is `./tool-retry-kill.test.ts`'s, which is the tutorial's
- * kill-and-resume harness.
+ * The harness is the tutorial's kill-and-resume one; see
+ * `../docs/tutorial/build-a-durable-agent.test.ts`.
  */
 
 import { type ChildProcess, spawn } from "node:child_process";

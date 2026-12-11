@@ -1,14 +1,15 @@
 // ---------------------------------------------------------------------------
-// The round loop both `drive`s run — `@demlik/tea/testing/promise` and
+// The round loop both `drive`s run — `@demlik/tea/testing` and
 // `@demlik/tea/testing/effect` — said once, so the two cannot drift.
 //
-// `bindMachine` hands back the Cmds a fold emitted and stops there; performing
-// them is the caller's. So every consumer test that exercises a Cmd-emitting
-// machine hand-writes the same fixture: step the Msg, await the real interpret
-// handler over each emitted Cmd, feed the settle Msg back, repeat until quiet,
-// with a hand-picked guard bound in the loop header. `drive` is that fixture as
-// one call, and this file is its loop. It composes `bindMachine`'s synchronous
-// 2-arg `step` and adds NO second reducer path.
+// A fold hands back the Cmds it emitted and stops there; performing them is the
+// caller's. So every consumer test that exercises a Cmd-emitting machine
+// hand-writes the same fixture: step the Msg, await the real interpret handler
+// over each emitted Cmd, feed the settle Msg back, repeat until quiet, with a
+// hand-picked guard bound in the loop header. `drive` is that fixture as one
+// call, and this file is its loop. It steps through `applyCellChecked`, the fold
+// every other `step` is, and adds NO second reducer path. It imports no test
+// runner, because `./testing/effect` shares this loop and needs only `effect`.
 //
 // What differs per engine is only how one Cmd is performed and whether Subs
 // run, so an engine hands this loop a `cellFor` lookup and, optionally, a
@@ -29,17 +30,15 @@
 
 import {
   type AnyCmdDef,
+  applyCellChecked,
   type Cmd,
   type CmdContract,
   cmdContractOver,
-  desiredSub,
   followUps,
   type Machine,
   type Sub,
-  subEntriesOf,
 } from "../pure/core";
 import type { CtxArg } from "../runtime-types";
-import { bindMachine } from "./bind-machine";
 
 /**
  * The default round bound when `opts.maxRounds` is omitted: **100**.
@@ -273,11 +272,9 @@ export async function driveLoop<
   machine: Machine<S, M, C, U, Ctx>,
   initial: S,
   msg: M,
-  ctx: Ctx,
   maxRounds: number,
   engine: DriveEngine<S, M, C>,
 ): Promise<DriveResult<S, M, C>> {
-  const bound = bindMachine(machine, ctx);
   const { contract, cellFor, subs } = engine;
 
   const trace: DriveTraceEntry<M, C>[] = [];
@@ -300,7 +297,11 @@ export async function driveLoop<
       const emitted: C[] = [];
       for (const next of folding) {
         trace.push({ kind: "msg", msg: next });
-        const [advanced, cmds] = bound.step(state, next);
+        const [advanced, cmds] = applyCellChecked<S, M, C>(
+          machine,
+          state,
+          next,
+        );
         state = advanced;
         emitted.push(...cmds);
         subs?.reconcile(state);
@@ -346,17 +347,4 @@ export async function driveLoop<
   }
 
   return { state, trace };
-}
-
-/** The Subs `machine` wants at `state`, keyed by the id the engines derive. */
-export function desiredSubs<S>(
-  machine: { readonly subs?: ReadonlyArray<unknown> },
-  state: S,
-): ReadonlyMap<string, Sub> {
-  const desired = new Map<string, Sub>();
-  for (const entry of subEntriesOf<S>(machine)) {
-    const sub = desiredSub(entry, state);
-    if (sub !== null) desired.set(sub.id, sub);
-  }
-  return desired;
 }

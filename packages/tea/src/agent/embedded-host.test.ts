@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { createAgent } from "./create-agent";
 import {
   type AgentEvent,
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentEvents,
-  createAgent,
-  type Schema,
-  type ToolCall,
+  tool,
+  toolRouter,
 } from "./index";
 
 // ---------------------------------------------------------------------------
@@ -17,31 +18,27 @@ import {
 // `agentEvents` must not project them a second time.
 // ---------------------------------------------------------------------------
 
-type Purpose = "act";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly act: AgentTurn;
-}
-type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
-type AgentMsg = AgentMachineMsg<Purpose, Outputs, string>;
-type Agent = AgentState<string, Purpose, Outputs, string>;
+const search = tool(
+  "search",
+  {
+    description: "Look a phrase up.",
+    input: z.object({ q: z.string() }),
+    ok: z.string(),
+    err: [],
+  },
+  async ({ q }, _ctx, { ok }) => ok(q),
+);
+type AgentMsg = AgentMachineMsg;
+type Agent = AgentState<string>;
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
 const ASK: AgentTurn = {
   content: "let me look",
   toolCalls: [{ callId: "c1", name: "search", args: { q: "x" } }],
 };
 
-const agent = createAgent<string, Purpose, Outputs, string, ToolCmd>({
-  stages: ["only"],
-  model: () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return { invoke: async (): Promise<T> => ASK as T };
-    },
-  }),
-  schemas: { act: turnSchema },
-  turnOf: () => "act",
-  toolOf: (c) => ({ _tag: "run_tool", ...c }),
-  rng: () => 0,
+const agent = createAgent<typeof search>({
+  model: async () => ASK,
+  tools: toolRouter([search]),
 });
 
 // The host's Model holds the agent as one slice beside its own state, and its
@@ -71,7 +68,7 @@ function update(s: Parent, msg: ParentMsg): Parent {
 
 /** Fold `msgs` from a fresh host, projecting each transition as a runtime would. */
 function fold(msgs: readonly ParentMsg[]) {
-  const project = agentEvents<string, Purpose, Outputs, string>();
+  const project = agentEvents<string>();
   let state: Parent = { agent: agent.init(), ticks: 0 };
   const perTransition: (readonly AgentEvent<string>["_tag"][])[] = [];
   for (const msg of msgs) {

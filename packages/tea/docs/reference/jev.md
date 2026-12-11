@@ -8,17 +8,17 @@ Tier: `battery`
 import { … } from "@demlik/tea/jev";
 ```
 
-## Exports (61)
+## Exports (62)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
-| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items and the id fan-out addresses it by. |
+| [`Batch`](#Batch) | Interface | battery | One flushed batch, as plain data: the items, the id that is a function of their keys, and the number of its launch. |
 | [`ClassifyBatchCmd`](#ClassifyBatchCmd) | Type | battery | The Cmd a flushed batch becomes — `../ask`'s, carrying the native request. |
 | [`ClassifyBatchConfig`](#ClassifyBatchConfig) | Interface | battery | The knob. |
 | [`ClassifyBatchErrMsg`](#ClassifyBatchErrMsg) | Type | battery | The failure settle Msg — `../ask`'s, with the typed JevAskErr. |
 | [`ClassifyBatchKnob`](#ClassifyBatchKnob) | Type | battery | The bound knob createClassifyBatch returns. |
 | [`ClassifyBatchOkMsg`](#ClassifyBatchOkMsg) | Type | battery | The success settle Msg — `../ask`'s, with the batch's answers. |
-| [`ClassifyBatchState`](#ClassifyBatchState) | Interface | battery | The slice: the three batteries' own slices, plus the one fact none of them holds — which keys a failed batch left unanswered. |
+| [`ClassifyBatchState`](#ClassifyBatchState) | Interface | battery | The slice: the open window, the batches waiting for a slot and the ones in flight, the answers kept and the keys whose batch failed. |
 | [`ClassifyCriteria`](#ClassifyCriteria) | Type | battery | The rubric every item is classified against: option key → description, or `null` where an option needs no extra detail. |
 | [`classifyStatus`](#classifyStatus) | Function | battery | Classify one HTTP status, per the reference page's error table. |
 | [`createClassifyBatch`](#createClassifyBatch) | Function | battery | Build a classify-batch knob from `config`. |
@@ -46,7 +46,7 @@ import { … } from "@demlik/tea/jev";
 | [`JevChoiceQuestion`](#JevChoiceQuestion) | Interface | battery | Pick one option from a set you define. |
 | [`JevCmd`](#JevCmd) | Type | battery | The Cmd type a host machine declares in `types.cmd` when it splices a createJevAsk knob in — JevAskCmd under the name a `types` block reads well with. |
 | [`JevErr`](#JevErr) | Type | battery | Every way a response can fail to be the answers to the questions asked. |
-| [`JevFailMsg`](#JevFailMsg) | Type | battery | The failure settle Msg the engine mints — resilient-call's. |
+| [`JevFailMsg`](#JevFailMsg) | Type | battery | The failure settle Msg the engine mints. |
 | [`JevFallback`](#JevFallback) | Type | battery | The pure decider that answers when the network cannot. |
 | [`JevHttpReply`](#JevHttpReply) | Interface | battery | What an HTTP call to Jev came back with: the status and the undecoded body. |
 | [`JevHttpStatus`](#JevHttpStatus) | Type | battery | What a caller does next with an HTTP status. |
@@ -64,13 +64,14 @@ import { … } from "@demlik/tea/jev";
 | [`JevScoreAnswer`](#JevScoreAnswer) | Interface | battery | The probability-weighted value across the levels — it can land BETWEEN levels, which is why `score` is a `number` and not an index. |
 | [`JevScoreCriteria`](#JevScoreCriteria) | Type | battery | A score question's rubric: an ORDERED list of level descriptions, at least two of them. |
 | [`JevScoreQuestion`](#JevScoreQuestion) | Interface | battery | Rate the state along an ordered rubric. |
+| [`JevSlice`](#JevSlice) | Interface | battery | The slice a jev ask owns in your Model, kept under `resilience`. |
 | [`JevState`](#JevState) | Type | battery | The content to evaluate: text, or structured data. |
-| [`JevSucceedMsg`](#JevSucceedMsg) | Type | battery | The success settle Msg — resilient-call's, with `value` narrowed to JevOk. |
+| [`JevSucceedMsg`](#JevSucceedMsg) | Type | battery | The success settle Msg the engine mints, with `value` narrowed to JevOk. |
 | [`JevText`](#JevText) | Type | battery | What every `instructions` and every criterion description accepts. |
-| [`JevTimerMsg`](#JevTimerMsg) | Type | battery | The retry / deadline timer Msg — resilient-call's. |
+| [`JevTimerMsg`](#JevTimerMsg) | Type | battery | The retry timer Msg. |
 | [`JevUsage`](#JevUsage) | Interface | battery | Token usage for the request. |
 | [`KeyAnswer`](#KeyAnswer) | Type | battery | What ClassifyBatchKnob.answerFor reports about one key. |
-| [`liftJevAsk`](#liftJevAsk) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience` — resilient-call's convenience, re-typed for this module's slice so a consumer wires one import. |
+| [`liftJevAsk`](#liftJevAsk) | Function | battery | Lift a knob result `[slice, cmds]` into a host `[State, cmds]` where the slice lives at `state.resilience`, so a consumer wires one import. |
 | [`offlineJevAnswer`](#offlineJevAnswer) | Function | battery | The outcome with no network at all: the fallback's answer, or its refusal, or `no_answer_path` when there is no fallback. |
 | [`parseAnswers`](#parseAnswers) | Function | battery | Turn an `unknown` response body into the typed answers for `questions`, or into one `JevErr`. |
 
@@ -84,6 +85,7 @@ import { … } from "@demlik/tea/jev";
 interface Batch<I> {
   readonly id: string;
   readonly items: readonly I[];
+  readonly launch: number;
 }
 ```
 
@@ -101,11 +103,11 @@ type ClassifyBatchCmd<C extends string> = JevAskCmd<ItemQuestions<C>>
 
 ```ts
 interface ClassifyBatchConfig<I, C extends string> {
-  /** Max batches in flight, forwarded to fan-out. */
+  /** Max batches in flight at once. Below one reads as one. */
   readonly concurrency: number;
   /** The rubric every item is classified against. Its keys are the answer domain. */
   readonly criteria: ClassifyCriteria<C>;
-  /** Eviction tick for the TTL cache. Omit and no eviction Sub is declared. */
+  /** Period of the tick that drops expired answers. Omit and no eviction Sub is declared. */
   readonly evictEveryMs?: number;
   /** The pure decider `offline` answers with, for a handler with no key. */
   readonly fallback?: JevFallback<Readonly<Record<string, ItemQuestion<C>>>>;
@@ -120,13 +122,13 @@ interface ClassifyBatchConfig<I, C extends string> {
    * string, so two transactions at the same shop share one answer. PURE.
    */
   readonly keyOf: (item: I) => string;
-  /** Size trigger, forwarded to the batch window. Defaults to DEFAULT_CLASSIFY_MAX_ITEMS. */
+  /** A full window flushes at this many items. Defaults to DEFAULT_CLASSIFY_MAX_ITEMS; below one reads as one. */
   readonly maxItems?: number;
-  /** Latency ceiling in ms, forwarded to the batch window. */
+  /** Latency ceiling in ms: the window flushes this long after its first item. */
   readonly maxMs: number;
   /** The model asked for. Forwarded to `../ask`'s default when omitted. */
   readonly model?: string;
-  /** How long a settled answer stays cached, forwarded to the TTL cache. */
+  /** How long a settled answer is kept, from the instant its batch settled. */
   readonly ttlMs: number;
 }
 ```
@@ -161,14 +163,30 @@ type ClassifyBatchOkMsg<C extends string> = JevSucceedMsg<ItemQuestions<C>>
 
 ```ts
 interface ClassifyBatchState<I, C extends string> {
-  /** The answers, keyed by `keyOf` — `../../resilience/cache`'s slice. */
-  readonly cache: ttlCache.State<JevChoiceAnswer<Extract<C, string>>>;
+  /** The answers, keyed by `keyOf`, each with the instant it expires. */
+  readonly answers: Readonly<Record<string, {
+    readonly answer: ItemAnswer<C>;
+    readonly expiresAtMs: number;
+  }>>;
   /** Keys whose batch settled `resilient_run_err`, with the error that settled it. */
   readonly failed: Readonly<Record<string, JevAskErr>>;
-  /** The in-flight batches — `../../flow/fan-out`'s slice. */
-  readonly fanOut: FanOutState<Batch<I>, JevOk<Readonly<Record<string, ItemQuestion<C>>>>>;
-  /** The open batch window — `../../flow/batch-window`'s slice. */
-  readonly window: BatchWindow<I>;
+  /** How many batches have been flushed, so the next one is launch `launches + 1`. */
+  readonly launches: number;
+  /** Flushed batches waiting for a free slot, oldest first. */
+  readonly pending: readonly Batch<I>[];
+  /** Batches whose ask Cmd is out; never more than `concurrency`. */
+  readonly running: readonly Batch<I>[];
+  /**
+   * The open window: items buffered, the instant the first one arrived (`null`
+   * when closed), and its `number`. A window takes the number after the last one
+   * when its first item arrives, and keeps it until the next window opens, so a
+   * closed window still holds the number of the one that closed.
+   */
+  readonly window: {
+    readonly buffer: readonly I[];
+    readonly number: number;
+    readonly openedAt: number | null;
+  };
 }
 ```
 
@@ -199,10 +217,10 @@ function createClassifyBatch<I, C extends string>(
   /**
    * Offer `item` to the pipeline at `at`. PURE.
    *
-   * An item whose key is cached, buffered, or already in a batch is DROPPED:
-   * the cache hit is the whole point of the cache, and the other two are what
-   * keeps one key out of two batches at once — which is the property that makes
-   * a batch's id a usable identity and an answer's key unambiguous.
+   * An item whose key is answered, buffered, or already in a batch is DROPPED:
+   * the answered case is the whole point of keeping answers, and the other two
+   * are what keeps one key out of two batches at once — which is the property
+   * that makes a batch's id a usable identity and an answer's key unambiguous.
    *
    * An item that is NOT dropped loses its standing failure mark, exactly as
    * onBatchOk clears one: from the instant the key is buffered it is in
@@ -219,11 +237,12 @@ function createClassifyBatch<I, C extends string>(
    * The host passes the `at` of the Msg it is handling.
    *
    * The precedence is ANSWER_ORDER, not this function's statement
-   * order; `absent` is what every slice deferring means.
+   * order; `absent` is what every step deferring means.
    */
   answerFor: (state: State, key: string, at: number) => KeyAnswer<C>;
   /** The ask Cmd def — list it in the machine's `cmds`. */
   ask: CmdDef<"resilient_run", {
+    readonly id?: string;
     readonly input: JevRequest;
     readonly key: string;
   }, JevOk<Readonly<Record<string, ItemQuestion<C>>>>, {
@@ -234,6 +253,22 @@ function createClassifyBatch<I, C extends string>(
     readonly _tag: "port_rejected";
   }>;
   /**
+   * Resume a State loaded from a store that holds only the State: ask again for
+   * saved work up to the current concurrency cap.
+   * PURE.
+   *
+   * A loaded State's `running` batches have no Cmd behind them: it died with the
+   * process, and no settle will come to free the slot. Each batch is asked under
+   * the launch number it already has, so its answer is taken as the first one
+   * would have been. Excess running batches go back to the front of the queue
+   * in their original order. Free slots take previously pending batches.
+   *
+   * Call it from `init` on a loaded State. A store with a log re-issues what it
+   * owes on its own and never calls `init` on a wake, so there it is not called,
+   * and a host that also called it from a Msg after boot would ask twice.
+   */
+  boot: (state: State) => readonly [State, Cmds];
+  /**
    * Your handler's outcome for Jev's reply to one batch — `../ask`'s
    * `decodeJevReply`, parsing against the questions the batch carried.
    */
@@ -241,60 +276,93 @@ function createClassifyBatch<I, C extends string>(
     request: JevRequest<Readonly<Record<string, ItemQuestion<C>>>>,
     reply: JevHttpReply,
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
-  /** The starting slice — each battery's own `init`, side by side. */
+  /** The starting slice: an empty window, nothing in flight, nothing answered. */
   init: () => State;
-  /** Your handler's outcome with no network — the configured `fallback`. */
+  /**
+   * Your handler's outcome with no network, from the configured `fallback`.
+   * Answers for unrequested keys cause a `malformed_body` error.
+   */
   offline: (
     request: JevRequest<Readonly<Record<string, ItemQuestion<C>>>>,
   ) => Outcome<JevOk<Readonly<Record<string, ItemQuestion<C>>>>, JevRejected>;
   /**
    * A batch settled `resilient_run_err`. PURE.
    *
-   * Each of its keys is marked failed with the error that settled it and the
-   * cache is NOT touched: a failure is not an answer, and writing one back under
+   * Each of its keys is marked failed with the error that settled it and
+   * `answers` is NOT touched: a failure is not an answer, and keeping one for
    * `ttlMs` would poison every later `add` for that key for the whole TTL. The
-   * key stays re-addable, because it is neither cached nor in flight once
-   * fan-out has moved the batch to `failed`.
+   * key stays re-addable, because it is neither answered nor in flight once the
+   * batch has left `running`. A settle for a launch that is not running changes
+   * nothing, as for onBatchOk.
    */
   onBatchErr: (state: State, msg: ClassifyBatchErrMsg) => readonly [State, Cmds];
   /**
    * A batch settled OK. PURE.
    *
-   * Every answer is written back to the cache with `ttlMs` at `msg.at`, the
-   * batch's keys lose any standing failure mark, and fan-out backfills the freed
-   * concurrency slot — so the returned Cmds are the next batches' asks.
+   * Answers for the matched batch are kept until `msg.at + ttlMs` and clear
+   * their keys' failure marks. Foreign keys are ignored. The freed slot is
+   * backfilled, so the returned Cmds are the next batches' asks.
+   *
+   * A settle for a launch that is not running changes nothing: it is a second
+   * copy of an answer already taken (which would keep the answers longer), or
+   * an answer that came after the batch was refused (which would overturn the
+   * refusal), or one for keys that a relaunch is asking now (which would take
+   * the relaunch's place, and leave its own answer to be dropped as a repeat).
    *
    * An answer arrives under the question id it was asked under, which is the
    * item's own key, so the write-back needs no positional matching between the
    * request `state` array and the answers map.
+   *
+   * A key of the batch the answers do not name is marked failed with
+   * `missing_answer` and its own id, as a reply that left a question out is. A
+   * reply decoded from Jev's response always names every question, so this is a
+   * `fallback` that answered some of a batch: its map is keyed by the caller's
+   * own item keys, which no type can hold it to. The key is neither answered nor
+   * in flight once the batch settles, so unmarked it would read as never seen,
+   * and a host polling it would wait for work that is not coming.
    */
   onBatchOk: (state: State, msg: ClassifyBatchOkMsg<C>) => readonly [State, Cmds];
-  /** The eviction tick fired: drop every entry expired at `at`. PURE. */
+  /** The eviction tick fired: drop every answer expired at `at`. PURE. */
   onEvict: (state: State, at: number) => readonly [State, Cmds];
-  /** The time window closed: flush whatever is buffered. PURE. */
-  onWindow: (state: State, at: number) => readonly [State, Cmds];
+  /**
+   * A window's timer fired: flush whatever is buffered, if the open window is
+   * the one the timer was armed for. Pass the same namespace used by
+   * `subs` or `subEntries` when it differs from the default. PURE.
+   *
+   * `fired` is the Msg the timer sent, whose `id` names its window. A timer that
+   * names another window changes nothing: it is the timer of a window that
+   * already flushed on size, or a second copy of one that flushed on its timer,
+   * and flushing now would send the next window's items before their own timer
+   * ran out. A timer whose `id` names no window changes nothing either.
+   */
+  onWindow: (
+    state: State,
+    fired: { readonly id: string },
+    id?: string,
+  ) => readonly [State, Cmds];
   /** Your handler's outcome when the call threw — `../ask`'s `jevCallThrew`. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /**
    * The machine's `subs` entries, over a host Model that holds the slice where
-   * `select` reads it: the window's built-in `timer`, plus the cache's eviction
-   * tick when `evictEveryMs` is configured.
+   * `select` reads it: the window's built-in `timer`, plus the eviction tick
+   * when `evictEveryMs` is configured.
    */
   subEntries: <Model>(
     select: (model: Model) => State,
     id?: string,
-  ) => readonly DepKeyedSub<Model, ttlCache.EvictionSub | TimerSub<BatchWindowExpired>>[];
+  ) => readonly DepKeyedSub<Model, EvictionSub | TimerSub<deadline.Exceeded<undefined>>>[];
   /**
-   * The window's flush deadline while a window is open. Fan-out lists none (it
-   * runs no timers). PURE.
+   * The window's flush deadline while a window is open. Nothing else here
+   * lists one. Its `id` names the window, so the Msg it fires says which window
+   * it is for. PURE.
    */
-  subs: (state: State, id?: string) => readonly BatchWindowSub[];
+  subs: (state: State, id?: string) => readonly deadline.Sub<undefined>[];
   /**
    * The runners the `subEntries` Subs need beyond the built-in `timer`, handed
-   * to `run` as `subscribe`: the cache's eviction tick.
+   * to `run` as `subscribe`: the eviction tick.
    */
   subscribers: () => {
-    cache: SubscribeHandler<ttlCache.EvictionSub, ttlCache.EvictMsg, unknown>;
+    cache: SubscribeHandler<EvictionSub, EvictMsg, unknown>;
   };
 }
 ```
@@ -309,12 +377,11 @@ function createJevAsk<
   N extends string = "resilient",
 >(
   config: JevAskConfig<Q, N>,
-  rng?: () => number,
 ): {
   /**
    * Ask the configured questions about `content` under `key`. PURE — it builds
    * the plain-data request (no closures: `state`, `model` and `questions` are
-   * all values) and delegates straight to resilient-call's gate.
+   * all values), marks the call running and emits its run Cmd.
    */
   attempt: (
     s: State,
@@ -322,20 +389,19 @@ function createJevAsk<
     content: JevState,
     at: number,
   ) => readonly [State, readonly JevAskCmd<Q, N>[]];
-  /** The call's deadlines — resilient-call's retry and deadline timers. */
-  deadlines: (s: State) => readonly deadline.Sub<resilientCall.DeadlineNameOf<N>>[];
+  /** The retry timers this slice is waiting on, one per call backing off. */
+  deadlines: (s: State) => readonly deadline.Sub<DeadlineNameOf<N>>[];
   /** Your handler's outcome for an HTTP reply — decodeJevReply. */
   decode: (request: JevRequest<Q>, reply: JevHttpReply) => Outcome<JevOk<Q>, JevRejected>;
   /**
-   * Record a failure. PURE. The backoff itself is resilient-call's — nothing
-   * here recomputes a delay, counts an attempt or reads a clock. What this verb
+   * Record a failure. PURE. The backoff itself is the call slice's — nothing
+   * here computes a delay, counts an attempt or reads a clock. What this verb
    * adds is the routing the typed error makes possible, and it is two
    * decisions:
    *
-   *   1. A TERMINAL error settles through `settleFailed`, which ends the call
-   *      without touching the breaker or the retry counter. Handing a 401 or a
-   *      parse failure to `settle` instead would re-issue the identical request
-   *      and trip a breaker over a backend that is perfectly healthy.
+   *   1. A TERMINAL error settles the call at once and leaves its retry
+   *      counter alone. Handing a 401 or a parse failure to the backoff
+   *      instead would re-issue the identical request.
    *   2. When the transient path EXHAUSTS the retry budget and a `fallback` is
    *      configured, the fallback answers instead of the call settling failed.
    *      This is the one place that can be observed — exhaustion is a fact of
@@ -344,19 +410,30 @@ function createJevAsk<
    *
    * The slice's `failed` phase stores the typed JevAskErr, never the
    * JevRejected carrier.
+   *
+   * Only the call that is out can fail. A failure that arrives while a retry
+   * waits, after the call settled, or for an attempt the call has since retried,
+   * answers a call that is no longer the live one, and folding it would end a
+   * call that is only backing off, or spend an attempt the next one is owed.
    */
   fail: (s: State, msg: JevFailMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
-  /** The starting slice — resilient-call's. */
+  /** The starting slice: nothing in flight. */
   init: () => State;
   name: N;
   /** Your handler's outcome with no network — offlineJevAnswer. */
   offline: (request: JevRequest<Q>) => Outcome<JevOk<Q>, JevRejected>;
-  /** A retry / deadline timer fired. PURE — resilient-call's `onTimer`. */
+  /**
+   * A retry timer fired. PURE — the call it was armed for goes back to running
+   * and is re-issued. A fire that names another wait, or a call that is not
+   * waiting, changes nothing, the instant included: a stale timer is no
+   * transition.
+   */
   onTimer: (s: State, msg: JevTimerMsg<N>) => readonly [State, readonly JevAskCmd<Q, N>[]];
   /** Your handler's outcome when the call threw — jevCallThrew. */
   rejected: (cause: unknown) => Outcome<never, JevRejected>;
   /** The `Cmd.define`d run Cmd — list it in the machine's `cmds`. */
   run: CmdDef<`${N}_run`, {
+    readonly id?: string;
     readonly input: JevRequest;
     readonly key: string;
   }, JevOk<Q>, {
@@ -366,15 +443,16 @@ function createJevAsk<
     readonly [detail: string]: unknown;
     readonly _tag: "port_rejected";
   }>;
-  /** Record a settled answer. PURE — resilient-call's `settle`. */
+  /**
+   * Record a settled answer. PURE. A settle that is not for the call out for its
+   * key changes nothing.
+   */
   succeed: (
     s: State,
     msg: JevSucceedMsg<Q, N>,
   ) => readonly [State, readonly JevAskCmd<Q, N>[]];
-  /** The built-in `timer` Sub's deps — resilient-call's `timer`. */
-  timer: (
-    s: resilientCall.State<JevRequest<Q>, JevOk<Q>>,
-  ) => TimerDeps<resilientCall.TimerMsg<N>> | null;
+  /** The built-in `timer` Sub's deps: the soonest retry, counted down from the slice's `clockMs`. */
+  timer: (s: State) => TimerDeps<deadline.Exceeded<DeadlineNameOf<N>>> | null;
 }
 ```
 
@@ -485,7 +563,7 @@ type JevAnswers<Q extends JevQuestionMap> = { readonly [K in keyof Q]: JevAnswer
 ### `JevAskCmd`
 
 ```ts
-type JevAskCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.RunCmd<JevRequest<Q>, N, JevOk<Q>>
+type JevAskCmd<Q extends JevQuestionMap, N extends string = DefaultName> = RunCmd<JevRequest<Q>, JevOk<Q>, N>
 ```
 
 <a id="jevAskCmdDef"></a>
@@ -499,6 +577,7 @@ function jevAskCmdDef<
 >(
   name?: N,
 ): CmdDef<`${N}_run`, {
+  readonly id?: string;
   readonly input: JevRequest;
   readonly key: string;
 }, JevOk<Q>, {
@@ -515,7 +594,7 @@ function jevAskCmdDef<
 ### `JevAskConfig`
 
 ```ts
-interface JevAskConfig<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> {
+interface JevAskConfig<Q extends JevQuestionMap, N extends string = DefaultName> {
   /** The pure decider for the no-key and budget-spent paths. Absent → those settle as an error. */
   readonly fallback?: JevFallback<Q>;
   /** The model id asked for. Defaults to DEFAULT_JEV_MODEL. */
@@ -530,8 +609,13 @@ interface JevAskConfig<Q extends JevQuestionMap, N extends string = resilientCal
   readonly name?: N;
   /** The question map every request carries; its keys type the answers. */
   readonly questions: Q;
-  /** Backoff policy, composed into `../../resilience/resilient-call`. Omit → no backoff. */
+  /** Backoff policy for a transient failure. Omit → the first one is terminal. */
   readonly retry?: RetryPolicy;
+  /**
+   * A stable host-supplied seed for retry jitter. Use distinct seeds for
+   * independent instances and reuse the original seed when restoring or replaying.
+   */
+  readonly seed: string;
 }
 ```
 
@@ -611,7 +695,7 @@ interface JevChoiceQuestion<C extends JevChoiceCriteria = JevChoiceCriteria> {
 ### `JevCmd`
 
 ```ts
-type JevCmd<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = JevAskCmd<Q, N>
+type JevCmd<Q extends JevQuestionMap, N extends string = DefaultName> = JevAskCmd<Q, N>
 ```
 
 <a id="JevErr"></a>
@@ -659,7 +743,12 @@ type JevErr =
 ### `JevFailMsg`
 
 ```ts
-type JevFailMsg<N extends string = resilientCall.DefaultName> = resilientCall.FailMsg<N>
+type JevFailMsg<N extends string = DefaultName> = {
+  readonly _tag: `${N}_run_err`;
+  readonly at: number;
+  readonly cmd: SettledCmd<N>;
+  readonly error: TaggedError<"deadline_exceeded" | "port_rejected"> | MalformedResult;
+}
 ```
 
 <a id="JevFallback"></a>
@@ -850,6 +939,23 @@ interface JevScoreQuestion {
 }
 ```
 
+<a id="JevSlice"></a>
+
+### `JevSlice`
+
+```ts
+interface JevSlice<Q extends JevQuestionMap> extends CallSlice<JevRequest<Q>, JevOk<Q>> {
+  /**
+   * How many times each key has been asked. With the key's failure count it
+   * names the call that is out, so a settle of an earlier ask of the key is told
+   * from the live one. Never reset: a key asked again is a new call.
+   */
+  readonly asks: Readonly<Record<string, number>>;
+  /** The `at` of the latest `attempt`, settle or timer fire. `0` until the first. */
+  readonly clockMs: number;
+}
+```
+
 <a id="JevState"></a>
 
 ### `JevState`
@@ -863,7 +969,12 @@ type JevState = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevSucceedMsg`
 
 ```ts
-type JevSucceedMsg<Q extends JevQuestionMap, N extends string = resilientCall.DefaultName> = resilientCall.SucceedMsg<JevOk<Q>, N>
+type JevSucceedMsg<Q extends JevQuestionMap, N extends string = DefaultName> = {
+  readonly _tag: `${N}_run_ok`;
+  readonly at: number;
+  readonly cmd: SettledCmd<N>;
+  readonly value: JevOk<Q>;
+}
 ```
 
 <a id="JevText"></a>
@@ -879,7 +990,7 @@ type JevText = string | Readonly<Record<string, unknown>> | readonly unknown[]
 ### `JevTimerMsg`
 
 ```ts
-type JevTimerMsg<N extends string = resilientCall.DefaultName> = resilientCall.TimerMsg<N>
+type JevTimerMsg<N extends string = DefaultName> = deadline.Exceeded<DeadlineNameOf<N>>
 ```
 
 <a id="JevUsage"></a>
@@ -917,14 +1028,12 @@ type KeyAnswer<C extends string> =
 
 ```ts
 function liftJevAsk<
-  S extends {
-    resilience: resilientCall.State<JevRequest<Q>, JevOk<Q>>;
-  },
+  S extends { resilience: JevSlice<Q> },
   Q extends Readonly<Record<string, JevQuestion>>,
   C extends Cmd,
 >(
   state: S,
-  result: readonly [resilientCall.State<JevRequest<Q>, JevOk<Q>>, readonly C[]],
+  result: readonly [JevSlice<Q>, readonly C[]],
 ): readonly [S, readonly C[]]
 ```
 

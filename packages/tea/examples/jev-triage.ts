@@ -12,12 +12,11 @@ import {
   createJevAsk,
   type JevCmd,
   type JevHttpReply,
-  type JevOk,
   type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
   jevQuestions,
 } from "@demlik/tea/jev";
-import type { resilientCall } from "@demlik/tea/resilience";
 
 // ---------------------------------------------------------------------------
 // The rubric. Its keys are the answer's `choice` domain — `Category` below is
@@ -49,11 +48,8 @@ type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 interface State {
-  /** The knob's slice — resilient-call's, so a rehydrate costs nothing. */
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  /** The knob's slice — plain data, so a rehydrate costs nothing. */
+  readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -232,6 +228,7 @@ const EXPENSES = [
 
 async function main() {
   const ask = createJevAsk({
+    seed: crypto.randomUUID(),
     questions,
     retry: {
       baseMs: 200,

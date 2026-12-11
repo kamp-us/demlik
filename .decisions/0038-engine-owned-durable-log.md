@@ -1,7 +1,7 @@
 ---
 id: 0038
 title: Engine-owned durable log
-status: amended-in-part by [0046](0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md)
+status: amended-in-part by [0046](0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md), [0049](0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)
 date: 2026-11-16
 tags: [tea, persistence, recovery]
 ---

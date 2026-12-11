@@ -17,7 +17,7 @@ The port is `async (messages) => turn`. `messages` is the transcript tea
 rendered from the durable Model: the `instructions` as a `system` message, the
 run's input as a `user` message, then each earlier turn as an `assistant`
 message followed by one `tool` message per call it made. The turn you resolve
-is an `AgentTurn`, and four rules apply to it.
+is an `AgentTurn`, and two rules apply to it.
 
 **Return the tool calls in `toolCalls`.** Each entry is
 `{ callId, name, args }`: the id the provider minted, the tool's name (its
@@ -38,25 +38,6 @@ rest of the Model, so it must be JSON-serializable. A
 [compaction](https://github.com/kamp-us/demlik/blob/main/.decisions/0004-agent-context-compaction.md) fold summarises
 old turns into text and drops their `provider` with them. That is fine, because
 nothing replays a summarised turn.
-
-**Declare the function `async`.** tea's lower-level `ModelPort` accepts either
-this function or a factory `(modelId) => Llm`, and both are one-argument
-functions. The only runtime mark that tells them apart is the `AsyncFunction`
-tag an `async` declaration carries, and that tag is what tea's internal
-`asModelFactory` reads when it resolves the port. A plain function that returns
-a promise, such as `(m) => client.chat(m)`, is read as a factory. The run then fails with
-an `llm` failure whose reason is `PLAIN_MODEL_MISROUTE_REASON`. Declaring the
-function `async`, or wrapping the call in `async (m) => client.chat(m)`, fixes
-it. On `createAgent`, which takes the `ModelPort` directly, `plainModel(fn)` is
-the explicit route: it lifts a promise-returning function into the factory
-shape, so nothing depends on the tag.
-
-**Take a second parameter to stream.** The streaming form is
-`async (messages, { onChunk }) => turn`. `defineAgent` reads the function's
-arity: two declared parameters mean streaming, one means plain. Call `onChunk`
-with each text delta while the turn is in flight, then resolve the settled
-turn. Deltas are never state: they are not journaled, not stored and not folded
-into the Model, so a streamed run settles the same turn a plain one would.
 
 ## Adapt an OpenAI-compatible endpoint
 
@@ -80,8 +61,10 @@ import {
   type AnyToolDef,
   type ResolvedContentPart,
   type ResolvedMediaSource,
+  type TurnUsage,
 } from "@demlik/tea/agent";
 import OpenAI from "openai";
+import type { CompletionUsage } from "openai/resources/completions";
 import type {
   ChatCompletionContentPart,
   ChatCompletionFunctionTool,
@@ -122,7 +105,28 @@ export function openaiCompatible(
     });
     const message = completion.choices[0]?.message;
     if (message === undefined) throw new Error("the endpoint sent no choice");
-    return turnOf(message);
+    // The model that answered and what it cost: a trace names and prices the
+    // call by them, and a token budget reads the cost.
+    return {
+      ...turnOf(message),
+      model: completion.model,
+      ...(completion.usage === undefined
+        ? {}
+        : { usage: usageOf(completion.usage) }),
+    };
+  };
+}
+
+/** What the call cost, as the endpoint reported it. */
+function usageOf(usage: CompletionUsage): TurnUsage {
+  const cached = usage.prompt_tokens_details?.cached_tokens;
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+  return {
+    // `prompt_tokens` already counts the cached ones: the whole prompt.
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    ...(cached === undefined ? {} : { cachedInputTokens: cached }),
+    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
   };
 }
 
@@ -323,77 +327,6 @@ These details in the adapter carry the contract:
 This sample reads the tool schemas with `z.toJSONSchema`, so it assumes your
 tools declare their `input` with Zod. A tool declared with another Standard
 Schema library needs that library's JSON Schema export instead.
-
-## Stream the turn
-
-The streaming variant reuses `declaredTools`, `toParams` and `argsOf` from the
-block above. Only the request and the assembly of the turn change:
-
-```ts
-import type { ModelStream } from "@demlik/tea/agent";
-
-/**
- * The same adapter on tea's streaming port, `(messages, { onChunk }) => turn`.
- * Text deltas go to `onChunk` as they arrive; tool-call fragments are joined
- * by their `index`; the promise resolves the settled turn, which is the only
- * thing tea folds into the Model.
- */
-export function openaiCompatibleStreaming(
-  endpoint: Endpoint,
-  tools: readonly AnyToolDef[],
-  readMedia: Parameters<typeof resolveMediaParts>[1],
-) {
-  const client = new OpenAI({
-    baseURL: endpoint.baseURL,
-    apiKey: endpoint.apiKey,
-  });
-  const declared = declaredTools(tools);
-  return async (
-    messages: readonly AgentMessage[],
-    { onChunk }: ModelStream,
-  ): Promise<AgentTurn> => {
-    const stream = await client.chat.completions.create({
-      model: endpoint.model,
-      messages: await toParams(messages, readMedia),
-      tools: declared,
-      stream: true,
-    });
-    let content = "";
-    const calls: { id: string; name: string; json: string }[] = [];
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        content += delta.content;
-        onChunk({ text: delta.content });
-      }
-      for (const part of delta?.tool_calls ?? []) {
-        calls[part.index] ??= { id: "", name: "", json: "" };
-        const call = calls[part.index];
-        if (call === undefined) continue;
-        if (part.id) call.id = part.id;
-        if (part.function?.name) call.name = part.function.name;
-        call.json += part.function?.arguments ?? "";
-      }
-    }
-    return {
-      content,
-      toolCalls: calls.map((c) => ({
-        callId: c.id,
-        name: c.name,
-        args: argsOf(c.json),
-      })),
-    };
-  };
-}
-```
-
-It replays text and tool calls but stores nothing in `provider`. If your
-endpoint streams blocks it needs back, such as OpenRouter's
-`reasoning_details`, collect them from the deltas into `provider`, or use the
-plain adapter for that model.
-
-Read the deltas off the run with the `onChunk` run option. See
-[Show a run's progress while it runs](./show-a-run-in-progress.md).
 
 ## Wire it into the agent
 

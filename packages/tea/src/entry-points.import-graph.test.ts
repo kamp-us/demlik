@@ -3,26 +3,30 @@
 //
 // The package has three engine entry points: the core at `@demlik/tea`, the
 // Promise engine at `@demlik/tea/promise`, and the Effect engine at
-// `@demlik/tea/effect` — and `drive` has one testing entry per engine beside
-// the neutral `@demlik/tea/testing` (#321). A Promise user must install and
-// bundle no Effect code, and the core must stay usable by either engine. Four
-// rules hold that:
+// `@demlik/tea/effect`. A Promise user must install and bundle no Effect code,
+// and the core must stay usable by either engine. Three rules hold that:
 //
 //   1. the core's import graph reaches neither engine;
 //   2. `./promise` and `./effect` never reach each other;
 //   3. no module outside `src/effect/` and `src/testing/effect/` imports the
-//      `effect` package;
-//   4. `./testing` and `./testing/promise` reach neither `src/effect/` nor
-//      `src/testing/effect/`.
+//      `effect` package.
 //
-// Property testing runs on both engines with no bridge between their
-// generators (#749): `./pbt` is fast-check's and `./testing/effect` is Effect's
-// `Arbitrary`, and they share only the laws and the fold. Two more rules:
+// The testing entries are split by the one optional peer each needs (#321,
+// #749): `./testing` needs `vitest`, `./testing/effect` needs `effect`, and
+// `./testing/pbt` needs `fast-check`. They share the laws and the fold, which
+// live in `./testing` and import none of the three. So:
 //
-//   5. nothing reachable from `./testing/effect` imports `fast-check`, so it
-//      carries no fast-check runner;
-//   6. nothing reachable from `./pbt` imports `effect` or reaches
-//      `src/effect/` or `src/testing/effect/`.
+//   4. `./testing` reaches neither `src/effect/` nor `src/testing/effect/`;
+//   5. nothing reachable from `./testing` or `./testing/effect` imports
+//      `fast-check`;
+//   6. nothing reachable from `./testing/pbt` imports `effect` or reaches
+//      `src/effect/` or `src/testing/effect/`;
+//   7. nothing reachable from `./testing/pbt` imports `vitest`;
+//   8. nothing reachable from `./testing/effect` imports `vitest`.
+//
+// A test of an Effect machine runs under whatever test runner its author chose,
+// and `vitest` is an optional peer: `./testing/effect` needs `effect` and nothing
+// else, so rule 8 holds the same line as rule 7 does for `./testing/pbt`.
 //
 // The walk is the one `src/pure/import-graph.test.ts` uses: every `from "…"`
 // and bare `import "…"` specifier, relative ones followed. Type-only imports
@@ -50,7 +54,8 @@ type Violation =
       readonly specifier: string;
     }
   | {
-      readonly rule: "testing-effect-imports-fast-check";
+      readonly rule: "testing-imports-fast-check";
+      readonly entry: string;
       readonly file: string;
       readonly specifier: string;
     }
@@ -58,6 +63,16 @@ type Violation =
       readonly rule: "pbt-reaches-effect";
       readonly file: string;
       readonly specifier: string | null;
+    }
+  | {
+      readonly rule: "pbt-imports-vitest";
+      readonly file: string;
+      readonly specifier: string;
+    }
+  | {
+      readonly rule: "testing-effect-imports-vitest";
+      readonly file: string;
+      readonly specifier: string;
     };
 
 const ENGINES = ["promise", "effect"] as const;
@@ -114,8 +129,10 @@ const EFFECT_HOMES = ["effect/", "testing/effect/"] as const;
 const inEffectHome = (file: string): boolean =>
   EFFECT_HOMES.some((home) => file.startsWith(home));
 
-/** The testing entries a Promise user imports, which must stay Effect-free. */
-const EFFECT_FREE_TESTING = ["testing/index.ts", "testing/promise/index.ts"];
+/** The three testing entries, one per optional peer. */
+const TESTING = "testing/index.ts";
+const TESTING_EFFECT = "testing/effect/index.ts";
+const TESTING_PBT = "testing/pbt/index.ts";
 
 const isEffectPackage = (spec: string): boolean =>
   spec === "effect" ||
@@ -125,7 +142,12 @@ const isEffectPackage = (spec: string): boolean =>
 const isFastCheck = (spec: string): boolean =>
   spec === "fast-check" || spec.startsWith("fast-check/");
 
-/** Every way `tree` breaks the six entry-point rules. Empty means clean. */
+const isVitest = (spec: string): boolean =>
+  spec === "vitest" ||
+  spec.startsWith("vitest/") ||
+  spec.startsWith("@vitest/");
+
+/** Every way `tree` breaks the eight entry-point rules. Empty means clean. */
 function entryPointViolations(tree: Tree): Violation[] {
   const out: Violation[] = [];
 
@@ -144,11 +166,9 @@ function entryPointViolations(tree: Tree): Violation[] {
     }
   }
 
-  for (const entry of EFFECT_FREE_TESTING) {
-    for (const file of graphOf(tree, entry)) {
-      if (inEffectHome(file)) {
-        out.push({ rule: "testing-reaches-effect", entry, file });
-      }
+  for (const file of graphOf(tree, TESTING)) {
+    if (inEffectHome(file)) {
+      out.push({ rule: "testing-reaches-effect", entry: TESTING, file });
     }
   }
 
@@ -161,25 +181,39 @@ function entryPointViolations(tree: Tree): Violation[] {
     }
   }
 
-  for (const file of graphOf(tree, "testing/effect/index.ts")) {
-    for (const specifier of specifiers(tree.get(file) ?? "")) {
-      if (isFastCheck(specifier)) {
-        out.push({
-          rule: "testing-effect-imports-fast-check",
-          file,
-          specifier,
-        });
+  for (const entry of [TESTING, TESTING_EFFECT]) {
+    for (const file of graphOf(tree, entry)) {
+      for (const specifier of specifiers(tree.get(file) ?? "")) {
+        if (isFastCheck(specifier)) {
+          out.push({
+            rule: "testing-imports-fast-check",
+            entry,
+            file,
+            specifier,
+          });
+        }
       }
     }
   }
 
-  for (const file of graphOf(tree, "pbt/index.ts")) {
+  for (const file of graphOf(tree, TESTING_PBT)) {
     if (inEffectHome(file)) {
       out.push({ rule: "pbt-reaches-effect", file, specifier: null });
     }
     for (const specifier of specifiers(tree.get(file) ?? "")) {
       if (isEffectPackage(specifier)) {
         out.push({ rule: "pbt-reaches-effect", file, specifier });
+      }
+      if (isVitest(specifier)) {
+        out.push({ rule: "pbt-imports-vitest", file, specifier });
+      }
+    }
+  }
+
+  for (const file of graphOf(tree, TESTING_EFFECT)) {
+    for (const specifier of specifiers(tree.get(file) ?? "")) {
+      if (isVitest(specifier)) {
+        out.push({ rule: "testing-effect-imports-vitest", file, specifier });
       }
     }
   }
@@ -211,6 +245,7 @@ function readSrcTree(): Tree {
 // `effect` import when the real-tree scan below walks it.
 const EFFECT_PACKAGE = "effect";
 const FAST_CHECK = "fast-check";
+const VITEST = "vitest";
 
 /** A tree that obeys every rule — each case below breaks exactly one. */
 const clean = (): Map<string, string> =>
@@ -226,18 +261,20 @@ const clean = (): Map<string, string> =>
       "effect/index.ts",
       `import { Effect } from "${EFFECT_PACKAGE}";\nexport {};`,
     ],
-    ["testing/index.ts", 'export * from "./assertions";'],
-    ["testing/assertions.ts", 'import type { Machine } from "../pure";'],
-    ["testing/promise/index.ts", 'export * from "../assertions";'],
+    [TESTING, 'export * from "./assertions";\nexport * from "./laws";'],
     [
-      "testing/effect/index.ts",
-      `import { Effect } from "${EFFECT_PACKAGE}";\nimport "../../effect";\nexport * from "../../pbt/laws";`,
+      "testing/assertions.ts",
+      `import { expect } from "${VITEST}";\nimport type { Machine } from "../pure";`,
+    ],
+    ["testing/laws.ts", 'import type { Machine } from "../pure";'],
+    [
+      TESTING_EFFECT,
+      `import { Effect } from "${EFFECT_PACKAGE}";\nimport "../../effect";`,
     ],
     [
-      "pbt/index.ts",
-      `import * as fc from "${FAST_CHECK}";\nexport * from "./laws";`,
+      TESTING_PBT,
+      `import * as fc from "${FAST_CHECK}";\nimport { lawTrace } from "../laws";`,
     ],
-    ["pbt/laws.ts", 'import type { Machine } from "../pure";'],
   ]);
 
 describe("the entry-point rules fire on each break", () => {
@@ -299,25 +336,22 @@ describe("the testing entries keep Effect out of a Promise test (#321)", () => {
     expect(entryPointViolations(clean())).toEqual([]);
   });
 
-  it.each([
-    "testing/index.ts",
-    "testing/promise/index.ts",
-  ])("fails when %s reaches ./testing/effect", (entry) => {
+  it("fails when ./testing reaches ./testing/effect", () => {
     const tree = clean();
-    tree.set(entry, 'export * from "./effect";\nexport * from "../effect";');
+    tree.set(TESTING, 'export * from "./effect";');
     expect(entryPointViolations(tree)).toContainEqual({
       rule: "testing-reaches-effect",
-      entry,
-      file: "testing/effect/index.ts",
+      entry: TESTING,
+      file: TESTING_EFFECT,
     });
   });
 
-  it("fails when ./testing/promise reaches the Effect engine", () => {
+  it("fails when ./testing reaches the Effect engine", () => {
     const tree = clean();
-    tree.set("testing/promise/index.ts", 'import "../../effect";');
+    tree.set(TESTING, 'import "../effect";');
     expect(entryPointViolations(tree)).toContainEqual({
       rule: "testing-reaches-effect",
-      entry: "testing/promise/index.ts",
+      entry: TESTING,
       file: "effect/index.ts",
     });
   });
@@ -338,69 +372,126 @@ describe("the testing entries keep Effect out of a Promise test (#321)", () => {
   });
 });
 
-describe("property testing keeps fast-check and Effect apart (#749)", () => {
-  it("lets ./pbt and ./testing/effect share the laws", () => {
+describe("each testing entry loads only its own peer (#749)", () => {
+  it("lets ./testing/pbt run the laws ./testing holds", () => {
     expect(entryPointViolations(clean())).toEqual([]);
   });
 
-  it("fails when a law ./testing/effect reaches imports fast-check", () => {
+  it("fails when a law imports fast-check", () => {
     const tree = clean();
-    tree.set("pbt/laws.ts", `import * as fc from "${FAST_CHECK}";`);
+    tree.set("testing/laws.ts", `import * as fc from "${FAST_CHECK}";`);
     expect(entryPointViolations(tree)).toEqual([
       {
-        rule: "testing-effect-imports-fast-check",
-        file: "pbt/laws.ts",
+        rule: "testing-imports-fast-check",
+        entry: TESTING,
+        file: "testing/laws.ts",
         specifier: FAST_CHECK,
       },
     ]);
   });
 
-  it("fails when ./testing/effect reaches a fast-check runner", () => {
+  it.each([
+    [TESTING, 'export * from "./pbt";'],
+    [
+      TESTING_EFFECT,
+      `import { Effect } from "${EFFECT_PACKAGE}";\nexport * from "../pbt";`,
+    ],
+  ])("fails when %s reaches ./testing/pbt", (entry, source) => {
     const tree = clean();
-    tree.set(
-      "testing/effect/index.ts",
-      `import { Effect } from "${EFFECT_PACKAGE}";\nexport * from "../../pbt";`,
-    );
+    tree.set(entry, source);
     expect(entryPointViolations(tree)).toContainEqual({
-      rule: "testing-effect-imports-fast-check",
-      file: "pbt/index.ts",
+      rule: "testing-imports-fast-check",
+      entry,
+      file: TESTING_PBT,
       specifier: FAST_CHECK,
     });
   });
 
-  it("fails when ./pbt reaches ./testing/effect", () => {
+  it("fails when ./testing/pbt reaches ./testing/effect", () => {
     const tree = clean();
-    tree.set("pbt/laws.ts", 'export * from "../testing/effect";');
+    tree.set(TESTING_PBT, 'export * from "../effect";');
     expect(entryPointViolations(tree)).toContainEqual({
       rule: "pbt-reaches-effect",
-      file: "testing/effect/index.ts",
+      file: TESTING_EFFECT,
       specifier: null,
     });
   });
 
-  it("fails when a ./pbt module imports effect", () => {
+  it("fails when a ./testing/pbt module imports effect", () => {
     const tree = clean();
-    tree.set("pbt/laws.ts", `import { Arbitrary } from "${EFFECT_PACKAGE}";`);
+    tree.set(TESTING_PBT, `import { Arbitrary } from "${EFFECT_PACKAGE}";`);
     expect(entryPointViolations(tree)).toContainEqual({
       rule: "pbt-reaches-effect",
-      file: "pbt/laws.ts",
+      file: TESTING_PBT,
       specifier: EFFECT_PACKAGE,
     });
+  });
+
+  it.each([
+    [TESTING_PBT, "pbt-imports-vitest"],
+    [TESTING_EFFECT, "testing-effect-imports-vitest"],
+  ])("fails when %s re-exports laws through the Vitest entry", (entry, rule) => {
+    const tree = clean();
+    tree.set(entry, 'export { lawTrace } from "../index";');
+    expect(entryPointViolations(tree)).toEqual([
+      {
+        rule,
+        file: "testing/assertions.ts",
+        specifier: VITEST,
+      },
+    ]);
+  });
+});
+
+describe("./testing/effect needs `effect` and no test runner", () => {
+  it("lets ./testing/effect reach the engine-neutral modules ./testing shares", () => {
+    const tree = clean();
+    tree.set("testing/drive-loop.ts", 'import { x } from "../pure/core";');
+    tree.set(TESTING_EFFECT, `import "../../effect";\nimport "./drive-loop";`);
+    tree.set("pure/core.ts", "export const x = 1;");
+    expect(entryPointViolations(tree)).toEqual([]);
+  });
+
+  it("fails when ./testing/effect reaches a module that imports vitest", () => {
+    const tree = clean();
+    tree.set(TESTING_EFFECT, `import "../../effect";\nimport "../assertions";`);
+    expect(entryPointViolations(tree)).toEqual([
+      {
+        rule: "testing-effect-imports-vitest",
+        file: "testing/assertions.ts",
+        specifier: VITEST,
+      },
+    ]);
+  });
+
+  it("fails when ./testing/effect imports vitest itself", () => {
+    const tree = clean();
+    tree.set(
+      TESTING_EFFECT,
+      `import { Effect } from "${EFFECT_PACKAGE}";\nimport { expect } from "${VITEST}";`,
+    );
+    expect(entryPointViolations(tree)).toEqual([
+      {
+        rule: "testing-effect-imports-vitest",
+        file: TESTING_EFFECT,
+        specifier: VITEST,
+      },
+    ]);
   });
 });
 
 describe("src/ obeys the entry-point rules", () => {
   const tree = readSrcTree();
 
-  it("reads the three entries it guards", () => {
+  it("reads the entries it guards", () => {
     for (const entry of [
       "index.ts",
       "promise/index.ts",
       "effect/index.ts",
-      ...EFFECT_FREE_TESTING,
-      "testing/effect/index.ts",
-      "pbt/index.ts",
-      "pbt/laws.ts",
+      TESTING,
+      TESTING_EFFECT,
+      TESTING_PBT,
+      "testing/laws.ts",
     ]) {
       expect(tree.has(entry)).toBe(true);
     }
@@ -417,21 +508,34 @@ describe("src/ obeys the entry-point rules", () => {
     expect(typeof promise.run).toBe("function");
   });
 
-  it("exports the laws from ./pbt and ./testing/effect, and no runner from ./testing/effect", async () => {
-    const pbt = (await import("./pbt")) as Record<string, unknown>;
+  it("shares the fold and laws across testing entries while keeping the runners in ./testing/pbt", async () => {
+    const testing = (await import("./testing")) as Record<string, unknown>;
     const effect = (await import("./testing/effect")) as Record<
       string,
       unknown
     >;
-    for (const law of ["lawInvariant", "lawTerminates", "lawTrace"]) {
-      expect(effect[law]).toBe(pbt[law]);
+    const pbt = (await import("./testing/pbt")) as Record<string, unknown>;
+    for (const law of [
+      "lawInvariant",
+      "lawTerminates",
+      "lawTrace",
+      "foldEvents",
+    ]) {
+      expect(typeof testing[law]).toBe("function");
+      expect(effect[law]).toBe(testing[law]);
+      expect(pbt[law]).toBe(testing[law]);
     }
     for (const runner of [
       "propertyTerminates",
       "propertyInvariant",
       "propertyTrace",
+      "journalConformance",
     ]) {
+      expect(typeof pbt[runner]).toBe("function");
+      expect(runner in testing).toBe(false);
       expect(runner in effect).toBe(false);
     }
+    expect(typeof testing.drive).toBe("function");
+    expect(effect.drive).not.toBe(testing.drive);
   });
 });

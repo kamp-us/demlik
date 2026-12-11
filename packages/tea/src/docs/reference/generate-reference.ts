@@ -75,9 +75,9 @@ interface StartHere {
 }
 
 interface Curated {
-  /** package.json exports subpath, e.g. "." or "./pbt". */
+  /** package.json exports subpath, e.g. "." or "./testing/pbt". */
   readonly subpath: string;
-  /** Import specifier shown on the page, e.g. "@demlik/tea/pbt". */
+  /** Import specifier shown on the page, e.g. "@demlik/tea/testing/pbt". */
   readonly importPath: string;
   /** Output page filename under docs/reference/. */
   readonly file: string;
@@ -147,13 +147,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     group: "Adapters",
   },
   {
-    subpath: "./extension",
-    importPath: "@demlik/tea/extension",
-    file: "extension.md",
-    typedocName: "extension",
-    group: "Adapters",
-  },
-  {
     subpath: "./agent",
     importPath: "@demlik/tea/agent",
     file: "agent.md",
@@ -180,11 +173,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
         reachFor:
           "Type the Model a defined agent persists — what a `Store` reads and writes.",
       },
-      {
-        symbol: "createAgent",
-        reachFor:
-          "Drop below the lid, once you need to walk a stage pipeline `defineAgent` does not express.",
-      },
     ],
   },
   {
@@ -207,6 +195,20 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     ],
   },
   {
+    subpath: "./devtools",
+    importPath: "@demlik/tea/devtools",
+    file: "devtools.md",
+    typedocName: "devtools",
+    group: "Testing",
+  },
+  {
+    subpath: "./devtools/react",
+    importPath: "@demlik/tea/devtools/react",
+    file: "devtools-react.md",
+    typedocName: "devtools/react",
+    group: "Testing",
+  },
+  {
     subpath: "./retry-backoff",
     importPath: "@demlik/tea/retry-backoff",
     file: "retry-backoff.md",
@@ -221,27 +223,6 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
     group: "Resilience",
   },
   {
-    subpath: "./timing",
-    importPath: "@demlik/tea/timing",
-    file: "timing.md",
-    typedocName: "timing",
-    group: "Resilience",
-  },
-  {
-    subpath: "./flow",
-    importPath: "@demlik/tea/flow",
-    file: "flow.md",
-    typedocName: "flow",
-    group: "Batteries",
-  },
-  {
-    subpath: "./idempotency",
-    importPath: "@demlik/tea/idempotency",
-    file: "idempotency.md",
-    typedocName: "idempotency",
-    group: "Batteries",
-  },
-  {
     subpath: "./persistence",
     importPath: "@demlik/tea/persistence",
     file: "persistence.md",
@@ -252,7 +233,7 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
 The experimental K1–K10 kit checks a driver for \`eventSourcedStore\`: exact record order, exclusive reads, atomic batches, reopen, append cost, stream isolation, optional fencing, torn tails and, for a driver that sets \`ranged\`, a read cut to its \`limit\` and refusal of an invalid limit.
 
 \`\`\`ts
-import { journalConformance, type JournalKitFactory } from "@demlik/tea/pbt";
+import { journalConformance, type JournalKitFactory } from "@demlik/tea/testing/pbt";
 \`\`\`
 
 Install \`@demlik/tea\` and \`fast-check\`. A \`JournalKitFactory\` creates fresh, isolated storage for each history and returns a fixture with these members:
@@ -272,20 +253,6 @@ Call \`await journalConformance(make, { records: 10000, now: () => performance.n
 A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenced\`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose \`writePoints\` returns no point gets K3 \`failed\` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.`,
   },
   {
-    subpath: "./paginate",
-    importPath: "@demlik/tea/paginate",
-    file: "paginate.md",
-    typedocName: "paginate",
-    group: "Batteries",
-  },
-  {
-    subpath: "./work-queue",
-    importPath: "@demlik/tea/work-queue",
-    file: "work-queue.md",
-    typedocName: "work-queue",
-    group: "Batteries",
-  },
-  {
     subpath: "./jev",
     importPath: "@demlik/tea/jev",
     file: "jev.md",
@@ -300,13 +267,6 @@ A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenc
     group: "Testing",
   },
   {
-    subpath: "./testing/promise",
-    importPath: "@demlik/tea/testing/promise",
-    file: "testing-promise.md",
-    typedocName: "testing/promise",
-    group: "Testing",
-  },
-  {
     subpath: "./testing/effect",
     importPath: "@demlik/tea/testing/effect",
     file: "testing-effect.md",
@@ -314,31 +274,10 @@ A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenc
     group: "Testing",
   },
   {
-    subpath: "./pbt",
-    importPath: "@demlik/tea/pbt",
-    file: "pbt.md",
-    typedocName: "pbt",
-    group: "Testing",
-  },
-  {
-    subpath: "./devtools",
-    importPath: "@demlik/tea/devtools",
-    file: "devtools.md",
-    typedocName: "devtools",
-    group: "Testing",
-  },
-  {
-    subpath: "./machine-viz",
-    importPath: "@demlik/tea/machine-viz",
-    file: "machine-viz.md",
-    typedocName: "machine-viz",
-    group: "Testing",
-  },
-  {
-    subpath: "./parity",
-    importPath: "@demlik/tea/parity",
-    file: "parity.md",
-    typedocName: "parity",
+    subpath: "./testing/pbt",
+    importPath: "@demlik/tea/testing/pbt",
+    file: "testing-pbt.md",
+    typedocName: "testing/pbt",
     group: "Testing",
   },
 ];

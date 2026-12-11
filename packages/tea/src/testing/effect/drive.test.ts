@@ -14,7 +14,7 @@ import { Cause, Context, Effect, Exit, Layer, Option, Stream } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import { Cmd, defineMachine, type Settled, type Sub } from "../../index";
-import { drive as drivePromise } from "../promise";
+import { drive as drivePromise } from "..";
 import {
   DriveNoHandlerError,
   type DriveResult,

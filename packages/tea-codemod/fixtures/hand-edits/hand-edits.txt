@@ -1,6 +1,0 @@
-1: namespace import of `@demlik/tea/pbt`: it has no static member list, rewrite its uses by hand
-6: re-export of `replay` from `@demlik/tea`: it moves, rewrite the export by hand
-7: re-export of everything from `@demlik/tea/flow`: its names change, rewrite the export by hand
-8: `fromTimeout` is re-exported: change the export by hand
-12: `applyCell` is called on a bare object: wrap it in `defineMachine` first
-13: `import()` of `@demlik/tea/flow`: the names it reads cannot be rewritten

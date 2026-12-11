@@ -4,13 +4,12 @@
  * from its options through {@link builtinExtensions}, which fixes their order.
  */
 
-import type { AnyCmdDef, CellTable, Identity, Port } from "../../pure/core";
+import type { AnyCmdDef, CellTable, Port } from "../../pure/core";
 import {
   checkedStep,
   cmdContractOver,
   cmdEdge,
   lookupCell,
-  matchesIdentity,
   NoCellError,
   Outcome,
 } from "../../pure/core";
@@ -35,8 +34,7 @@ type AnyExtension<S, M, C> = ExtensionFactory<S, M, C>;
 /**
  * Supervision: a throw from the fold (the reducer, or any update middleware
  * inside this one) is reported under `"reduce"` for every strategy, then
- * `restart` commits the host's rehydrated State with no Cmds, `escalate`
- * rethrows with the runtime still live, and `stop` (the default) halts the run
+ * `escalate` rethrows with the runtime still live, and `stop` (the default) halts the run
  * and rethrows, so THIS dispatch rejects too and `done()` answers with the throw
  * (see {@link terminality}). The halt starts the same stop a Sub failure starts:
  * the Msgs already in line fold, then the Subs close, the final save runs and,
@@ -45,12 +43,11 @@ type AnyExtension<S, M, C> = ExtensionFactory<S, M, C>;
  * A Msg the current State has no cell for is not a reducer throw — no machine
  * code ran, the caller dispatched something this State does not accept (#310).
  * Its `NoCellError` rejects only that dispatch and keeps the run alive under
- * every strategy: it is not reported under `"reduce"`, `restart` does not
- * rehydrate, and `stop` does not halt. The refusal stays loud; it just is not
+ * every strategy: it is not reported under `"reduce"`, and `stop` does not halt. The refusal stays loud; it just is not
  * the program's failure.
  */
 export function supervision<S, M extends { _tag: string }, C>(
-  declared: Supervision<S, M> | undefined,
+  declared: Supervision | undefined,
   machine: CellTable<S, M>,
 ): AnyExtension<S, M, C> {
   const policy =
@@ -70,9 +67,6 @@ export function supervision<S, M extends { _tag: string }, C>(
         }
         loop.report(reduceError, "reduce");
         switch (policy.strategy) {
-          case "restart":
-            // A throw inside `rehydrate` is NOT caught — it reaches the caller.
-            return [policy.rehydrate(state, msg, reduceError), []];
           case "escalate":
             throw reduceError;
           default:
@@ -102,33 +96,20 @@ function isRefusal<S, M extends { _tag: string }>(
   );
 }
 
-/**
- * The instance-identity filter: drop a Msg addressed to a DIFFERENT instance
- * than the one this State owns, before the reducer sees it. A Msg with no
- * identity, or a State that has none yet, always proceeds. The drop is no
- * transition, and it RESOLVES the dispatch — a mis-addressed Msg is not the
- * caller's error — so it is reported as an `IdentityDropNotice` (warn by
- * default) or the caller could not tell "applied" from "discarded". The pure
- * folds (`applyCell` and everything over it) ask the same `matchesIdentity`
- * through `lookupCell` and treat a drop as the cell that changes nothing; this
- * is the engine's half of it, the part that reports and skips the commit.
- *
- * Sits INSIDE {@link supervision}, so a throwing `ofMsg` / `ofState` is reported
- * and supervised exactly like a reducer throw (spike #264 run 3).
- */
-export function identityFilter<S, M extends { _tag: string }, C>(
-  identity: Identity<S, M> | undefined,
-): AnyExtension<S, M, C> {
-  return (loop) => {
-    if (identity === undefined) return {};
-    return {
-      update: (next) => (state, msg) => {
-        if (matchesIdentity(identity, state, msg)) return next(state, msg);
+/** Report an identity drop during live dispatch inside supervision. */
+function reportIdentityDrop<S, M extends { _tag: string }, C>(): AnyExtension<
+  S,
+  M,
+  C
+> {
+  return (loop) => ({
+    update: (next) => (state, msg) => {
+      const transition = next(state, msg);
+      if (transition === null)
         loop.report(new IdentityDropNotice(msg._tag), "identity-drop");
-        return null;
-      },
-    };
-  };
+      return transition;
+    },
+  });
 }
 
 /**
@@ -353,33 +334,48 @@ function subscribeTo<T>(set: Set<T>): (item: T) => () => void {
   };
 }
 
+/** Internal hook for events about recovered deliveries, which have no new Msg. */
+export const recoveredDelivery = Symbol("recoveredDelivery");
+
+type EventProjector<S, M, C, E> = ((msg: M, state: S) => readonly E[]) & {
+  readonly [recoveredDelivery]?: (cmd: C, state: S, at: number) => readonly E[];
+};
+
 /**
  * The semantic event channel: `project` maps each APPLIED transition to zero or
  * more public events, and `on(type, handler)` receives only its own type. The
  * machine's private Msg names never reach `on`. A throw in the projector or a
- * handler is isolated under `"event"`. Boot projects nothing.
+ * handler is isolated under `"event"`. Logged recovery can also project a delivery.
  */
 export function semanticEvents<S, M, C, E extends { _tag: string }>(
-  project: ((msg: M, state: S) => readonly E[]) | undefined,
+  project: EventProjector<S, M, C, E> | undefined,
+  clock: () => number,
 ): AnyExtension<S, M, C> {
   return (loop) => {
     const handlers = new Map<string, Set<(event: E) => void>>();
+    function emit(read: () => readonly E[]): void {
+      if (handlers.size === 0) return;
+      let events: readonly E[];
+      try {
+        events = read();
+      } catch (err) {
+        loop.report(err, "event");
+        return;
+      }
+      for (const event of events) {
+        const bucket = handlers.get(event._tag);
+        if (bucket === undefined) continue;
+        loop.fanout(bucket, "event", (handler) => handler(event));
+      }
+    }
+    const recover = project?.[recoveredDelivery];
     return {
       commit(msg, state) {
-        if (msg === undefined || project === undefined || handlers.size === 0)
-          return;
-        let events: readonly E[];
-        try {
-          events = project(msg, state);
-        } catch (err) {
-          loop.report(err, "event");
-          return;
-        }
-        for (const event of events) {
-          const bucket = handlers.get(event._tag);
-          if (bucket === undefined) continue;
-          loop.fanout(bucket, "event", (handler) => handler(event));
-        }
+        if (msg !== undefined && project !== undefined)
+          emit(() => project(msg, state));
+      },
+      recoveredDelivery(cmd, state) {
+        if (recover !== undefined) emit(() => recover(cmd, state, clock()));
       },
       handle: {
         on(type: string, handler: (event: E) => void): () => void {
@@ -530,7 +526,7 @@ export interface BuiltinOptions<
 > {
   readonly clock?: () => number;
   readonly events?: (msg: M, state: S) => readonly E[];
-  readonly supervision?: Supervision<S, M>;
+  readonly supervision?: Supervision;
   readonly terminal?: (state: S) => boolean;
   readonly telemetry?: TelemetrySink;
 }
@@ -539,8 +535,8 @@ export interface BuiltinOptions<
  * The built-ins, in the one order that gives them their meaning. Every engine
  * builds its loop from this list, so a machine means the same thing on each.
  *
- * Update middleware nests first-outermost: supervision wraps the identity
- * filter (a throwing `ofMsg` is supervised like a reducer throw — spike #264
+ * Update middleware nests first-outermost: supervision wraps identity-drop
+ * reporting (a throwing `ofMsg` is supervised like a reducer throw — spike #264
  * run 3), which wraps the dev checks around the reducer itself. A Msg with no
  * cell rejects through supervision unsupervised (#310). Change listeners hear
  * before the Cmds. Commit callbacks run after them, in order: `observe` /
@@ -560,13 +556,13 @@ export function builtinExtensions<
   const clock = opts.clock ?? Date.now;
   return [
     supervision(opts.supervision, machine),
-    identityFilter(machine.identity),
+    reportIdentityDrop(),
     devChecks(),
     cmdDefinitions(machine.cmds ?? [], clock),
     fencing(),
     ports(),
     observation(),
-    semanticEvents(opts.events),
+    semanticEvents(opts.events, clock),
     terminality(opts.terminal),
     telemetry(opts.telemetry, clock),
   ];

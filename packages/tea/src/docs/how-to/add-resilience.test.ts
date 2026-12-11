@@ -91,7 +91,8 @@ const resilientFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, defaultRetryPolicy),
+          retryAtMs:
+            m.at + nextDelayMs(retry, defaultRetryPolicy, String(m.at)),
         },
         [],
       ];
@@ -104,7 +105,11 @@ const resilientFetch = defineMachine({
 import { run } from "@demlik/tea/promise";
 
 const ctx: Ctx = {
-  http: (url) => fetch(url).then((response) => response.text()),
+  http: async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.text();
+  },
 };
 
 const interpret: Interpret<Msg, DoFetch, Ctx> = {
@@ -171,7 +176,7 @@ const outageBoundedFetch = defineMachine({
           ...s,
           retry,
           phase: "waiting_retry",
-          retryAtMs: m.at + nextDelayMs(retry, policy),
+          retryAtMs: m.at + nextDelayMs(retry, policy, String(m.at)),
         },
         [],
       ];

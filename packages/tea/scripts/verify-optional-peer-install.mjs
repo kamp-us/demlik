@@ -15,8 +15,8 @@
 // `@demlik/tea/otel` may name it — and once a consumer installs it, that subpath
 // must import and hand back `traceAgent`.
 //
-// `effect` is the third (#321): `.`, `./promise`, `./testing` and
-// `./testing/promise` must import without it.
+// `effect` is the third (#321): `.`, `./promise` and `./testing` must import
+// without it.
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -135,7 +135,7 @@ run("node", [probe], project);
 
 // ── 3. The Effect-free subpaths import with no `effect` installed. ─────────────
 // `effect` is the optional peer only `./effect` and `./testing/effect` may
-// import (#321). `./testing` and `./testing/promise` need `vitest`, their own
+// import (#321). `./testing` needs `vitest`, its own
 // optional peer, so it goes in first — and must not bring `effect` with it.
 run("npm", ["install", "--no-audit", "--no-fund", "vitest@^5"], project);
 for (const peer of ["effect", "fast-check"]) {
@@ -151,9 +151,8 @@ writeFileSync(
   [
     'import { defineMachine } from "@demlik/tea";',
     'import { run } from "@demlik/tea/promise";',
-    'import { expectFinalState } from "@demlik/tea/testing";',
-    'import { drive } from "@demlik/tea/testing/promise";',
-    "for (const [name, value] of Object.entries({ defineMachine, run, expectFinalState, drive })) {",
+    'import { drive, expectFinalState, lawTrace } from "@demlik/tea/testing";',
+    "for (const [name, value] of Object.entries({ defineMachine, run, expectFinalState, drive, lawTrace })) {",
     '  if (typeof value !== "function") throw new Error(`${name} is not a function`);',
     "}",
     "",
@@ -164,7 +163,7 @@ console.log(
   "verify-optional-peer-install: ./testing imports with vitest and without fast-check",
 );
 
-// A separate consumer proves the converse: ./pbt needs fast-check, not vitest.
+// A separate consumer proves the converse: ./testing/pbt needs fast-check, not vitest.
 const pbtProject = join(work, "pbt-consumer");
 mkdirSync(pbtProject);
 writeFileSync(
@@ -187,14 +186,14 @@ const pbtProbe = join(pbtProject, "probe-pbt.mjs");
 writeFileSync(
   pbtProbe,
   [
-    'import { journalConformance } from "@demlik/tea/pbt";',
+    'import { journalConformance } from "@demlik/tea/testing/pbt";',
     'if (typeof journalConformance !== "function") throw new Error("journalConformance is not a function");',
     "",
   ].join("\n"),
 );
 run("node", [pbtProbe], pbtProject);
 console.log(
-  "verify-optional-peer-install: ./pbt imports with fast-check and without vitest",
+  "verify-optional-peer-install: ./testing/pbt imports with fast-check and without vitest",
 );
 
 // ── 4. With the peer installed, the otel subpath imports. ─────────────────────
@@ -215,5 +214,5 @@ writeFileSync(
 run("node", [otelProbe], project);
 
 console.log(
-  "verify-optional-peer-install: @demlik/tea/node and /agent import with no `ws` or `@opentelemetry/api` installed; ., /promise, /testing and /testing/promise with no `effect`; /otel imports once `@opentelemetry/api` is",
+  "verify-optional-peer-install: @demlik/tea/node and /agent import with no `ws` or `@opentelemetry/api` installed; ., /promise, and /testing with no `effect`; /otel imports once `@opentelemetry/api` is",
 );

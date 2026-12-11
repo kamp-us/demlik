@@ -161,7 +161,6 @@ Where the State lives decides how the machine runs:
 | A React component | `useMachine` | [Drive a machine from React](./drive-from-react.md) |
 | A Durable Object | `doStore` | [Deploy an agent to a Durable Object](./deploy-an-agent-to-a-durable-object.md) |
 | A log you can append to | `eventSourcedStore` | [Make a machine durable](./make-durable.md) |
-| A wait in a CLI or script | `runToTerminal` from `@demlik/tea/flow` | [`flow`](../reference/flow.md) |
 
 For a row, keep the columns you have and translate them at the edge: `parse`
 reads a row into the State, or refuses one it cannot read, and `encode` writes
@@ -262,8 +261,8 @@ The table only owns the rule once nothing else writes the field:
 ## 7. Prove the new machine behaves like the old code
 
 - When the old code is a machine already (a reducer, a hand-written state
-  object), record a production run and replay it through the new one: [Gate a
-  refactor on a parity check](./gate-a-refactor-on-parity.md).
+  object), record a production run with `recorder` and replay it through the new one
+  with `replayTrace`: [Replay a recorded run in a test](./replay-in-a-test.md).
 - Drive each path with fake handlers and assert the final State and the Cmds:
   [Test a machine with `drive`](./test-a-machine-with-drive.md).
 - State the rule the old code broke as a law ("a cancelled job never ends

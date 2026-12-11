@@ -4,6 +4,7 @@ import { eventSourcedStore } from "../../persistence";
 import { run as promiseRun } from "../../promise";
 import { type FencedJournal, type Journal, memoryJournal } from "../journal";
 import { cacheContract } from "./cache-contract.fixture";
+import { viewOf } from "./durable-log/format";
 import { createLogStore } from "./log-store";
 import { birth, boundaryContract, options, stream } from "./log-store.fixture";
 
@@ -13,12 +14,14 @@ boundaryContract(
 );
 
 describe("factory boundary", { timeout: 240_000 }, () => {
-  test("non-JSON stored records fail load and readLog with a durable log diagnostic", async () => {
+  test("non-JSON stored records fail a wake and readLog with a durable log diagnostic", async () => {
     const journal = memoryJournal();
     await createLogStore(journal, options).store.commitStep(birth);
     await journal.append(stream, ["not json"]);
     const { store } = createLogStore(journal, options);
-    await expect(store.load()).rejects.toThrow("Invalid durable log object");
+    await expect(viewOf(store).recover()).rejects.toThrow(
+      "Invalid durable log object",
+    );
     await expect(store.readLog()).rejects.toThrow("Invalid durable log object");
   });
 
@@ -123,7 +126,7 @@ describe("factory boundary", { timeout: 240_000 }, () => {
       command: z.object({ _tag: z.literal("work") }),
     });
     calls.length = 0;
-    await countedStore.load();
+    await viewOf(countedStore).recover();
     expect(calls.map((call) => call.method)).toEqual(["read", "read"]);
     const count = async (
       operation: string,
@@ -183,7 +186,7 @@ describe("factory boundary", { timeout: 240_000 }, () => {
     // A manual checkpoint is a request for the next applied commit to carry one: no journal call.
     await count("checkpoint", () => countedStore.checkpoint(), 0);
     await count("repeated checkpoint", () => countedStore.checkpoint(), 0);
-    await count("load", () => countedStore.load(), 0);
+    await count("wake read", () => viewOf(countedStore).recover(), 0);
     // `readLog` reads the whole log, and the sibling stream 0.39 wrote to, into a throwaway.
     await count("readLog", () => countedStore.readLog(), 0, 2);
     const ignored = { ...admitted, id: "ignored" };

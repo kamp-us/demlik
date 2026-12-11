@@ -1,21 +1,17 @@
 /**
- * How the @demlik/tea behavior modules compose INSIDE a machine.
+ * A fetch that retries with exponential backoff, written in the machine's own
+ * `update`.
  *
- * A resilient fetch: serve-from-cache → circuit-breaker gate → rate-limit gate
- * → fetch → on failure, exponential-backoff retry scheduled by a timer Sub.
- *
- * The whole point of this file: each module shape has ONE home in a machine.
- *
- *   • Pure state+ops (circuit-breaker, rate-limit, retry-backoff, cache) live
- *     as FIELDS in the Model. You call their pure ops inside `update` to decide
- *     which Cmds to emit. They never run effects; they just transform state.
- *   • Subs (the retry timer) are data in `subs`: a type plus the state slice
- *     they depend on. `timer` is built into the engine, so `run` needs no
- *     runner for it; the engine starts/stops it as that slice changes.
- *   • The real effect (the HTTP call) lives in `interpret`, via `tryInterpret`.
- *   • Time is DATA: every Msg that drives a time-dependent op carries `at`.
- *     The reducer never reads the clock — `interpret` stamps `Date.now()` when
- *     it turns a result back into a Msg. Reducers stay pure (invariant 2).
+ *   • The retry counter is a field in the Model. `update` folds
+ *     `@demlik/tea/retry-backoff`'s pure ops to decide whether to try again and
+ *     how long to wait. They never run effects.
+ *   • The retry timer is the engine's built-in `timer` Sub, on only while a
+ *     retry is waiting, so `run` needs no runner for it.
+ *   • The HTTP call lives in `interpret`, via `tryInterpret`.
+ *   • Time is data: every Msg that drives a time-dependent op carries `at`, and
+ *     `interpret` stamps it. The reducer never reads the clock.
+ *   • Replies and retry ticks carry the attempt number, so only the current
+ *     attempt can change the machine.
  */
 
 import {
@@ -25,7 +21,6 @@ import {
   tryInterpret,
 } from "@demlik/tea";
 import { run } from "@demlik/tea/promise";
-import { circuitBreaker, rateLimit, ttlCache } from "@demlik/tea/resilience";
 import {
   defaultRetryPolicy,
   initRetry,
@@ -35,114 +30,30 @@ import {
   shouldRetry,
 } from "@demlik/tea/retry-backoff";
 
-// === Model: reliability modules composed as plain fields ===
-type Phase =
-  | "idle"
-  | "fetching"
-  | "waiting_retry"
-  | "circuit_open"
-  | "succeeded"
-  | "failed";
+type Phase = "idle" | "fetching" | "waiting_retry" | "succeeded" | "failed";
 
 interface State {
   phase: Phase;
+  request: number;
   url: string | null;
   body: string | null;
   error: string | null;
   /** When the armed retry is due, and how long the wait is from arming it. */
   retryAtMs: number;
   retryInMs: number;
-  // Each behavior module's state is just a field. update() folds their pure ops.
-  circuit: circuitBreaker.State;
-  bucket: rateLimit.TokenBucket;
   retry: RetryState;
-  cache: ttlCache.State<string>;
 }
 
-// === Msgs: note `at` rides on every time-driven Msg ===
 type Msg =
   | { _tag: "fetch"; url: string; at: number }
-  | { _tag: "fetch_ok"; url: string; body: string; at: number }
-  | { _tag: "fetch_err"; url: string; error: string; at: number }
-  | { _tag: "retry_due"; atMs: number }; // the retry timer fired
+  | { _tag: "fetch_ok"; request: number; body: string; at: number }
+  | { _tag: "fetch_err"; request: number; error: string; at: number }
+  | { _tag: "retry_due"; request: number; atMs: number };
 
-// === Cmd: the one effect, as data ===
-type DoFetch = Cmd<"do_fetch"> & { url: string };
+type DoFetch = Cmd<"do_fetch"> & { url: string; request: number };
 
-// === Ctx ===
 interface Ctx {
   http: (url: string) => Promise<string>;
-}
-
-const CACHE_TTL_MS = 60_000;
-
-// Shared "try to fetch now" decision — used by the initial `fetch` Msg AND by
-// the retry timer (`retry_due`). This is where four modules compose in
-// one pure function: cache read → circuit gate → rate-limit gate → emit effect.
-function attempt(
-  state: State,
-  url: string,
-  at: number,
-): readonly [State, readonly DoFetch[]] {
-  // 1) Serve from cache if still fresh — no effect at all.
-  const cached = ttlCache.get(state.cache, url, at);
-  if (cached !== undefined) {
-    return [
-      { ...state, phase: "succeeded", url, body: cached, error: null },
-      [],
-    ];
-  }
-
-  // 2) Circuit-breaker gate. canPass returns [nextCircuit, allowed] — pure.
-  const [circuit, circuitOk] = circuitBreaker.canPass(
-    state.circuit,
-    circuitBreaker.defaultPolicy,
-    at,
-  );
-  if (!circuitOk) {
-    return [{ ...state, circuit, phase: "circuit_open", url }, []];
-  }
-
-  // 3) Rate-limit gate. tryConsume returns [nextBucket, allowed] — pure.
-  const [bucket, hasToken] = rateLimit.tryConsume(state.bucket, at);
-  if (!hasToken) {
-    // Rate-limited: treat as a transient failure and back off via retry-backoff.
-    const retry = recordFailure(state.retry, "rate_limited");
-    if (!shouldRetry(retry, defaultRetryPolicy)) {
-      return [
-        {
-          ...state,
-          circuit,
-          bucket,
-          retry,
-          phase: "failed",
-          url,
-          error: "rate limited; out of retries",
-        },
-        [],
-      ];
-    }
-    const retryInMs = nextDelayMs(retry, defaultRetryPolicy);
-    return [
-      {
-        ...state,
-        circuit,
-        bucket,
-        retry,
-        phase: "waiting_retry",
-        url,
-        retryAtMs: at + retryInMs,
-        retryInMs,
-      },
-      [],
-    ];
-  }
-
-  // 4) All gates passed — emit the effect as data.
-  return [
-    { ...state, circuit, bucket, phase: "fetching", url, error: null },
-    [{ _tag: "do_fetch", url }],
-  ];
 }
 
 export const resilientFetch = defineMachine({
@@ -152,60 +63,71 @@ export const resilientFetch = defineMachine({
     cmd: {} as DoFetch,
     ctx: {} as Ctx,
   },
+  identity: {
+    ofState: (s) => s.request,
+    ofMsg: (m) => (m._tag === "fetch" ? undefined : m.request),
+  },
   init: (loaded) =>
     loaded !== null
       ? [loaded, []]
       : [
           {
             phase: "idle",
+            request: 0,
             url: null,
             body: null,
             error: null,
             retryAtMs: 0,
             retryInMs: 0,
-            circuit: circuitBreaker.init(),
-            bucket: rateLimit.initBucket(10, 5, 0), // 10 tokens, refill 5/sec
             retry: initRetry(),
-            cache: ttlCache.init<string>(),
           },
           [],
         ],
 
   update: {
-    fetch: (s, m) => attempt(s, m.url, m.at),
-
-    fetch_ok: (s, m) => [
-      {
-        ...s,
-        circuit: circuitBreaker.onSuccess(
-          s.circuit,
-          circuitBreaker.defaultPolicy,
-        ), // success closes the breaker
-        cache: ttlCache.set(s.cache, m.url, m.body, m.at, CACHE_TTL_MS), // remember the response
-        retry: initRetry(), // reset the retry counter
-        phase: "succeeded",
-        body: m.body,
-        error: null,
-      },
-      [],
-    ],
-
-    fetch_err: (s, m) => {
-      const circuit = circuitBreaker.onFailure(
-        s.circuit,
-        circuitBreaker.defaultPolicy,
-        m.at,
-      ); // may trip the breaker
-      const retry = recordFailure(s.retry, m.error);
-      if (!shouldRetry(retry, defaultRetryPolicy)) {
-        return [{ ...s, circuit, retry, phase: "failed", error: m.error }, []];
-      }
-      // Schedule a retry: the timer Sub (declared below) fires after retryInMs.
-      const retryInMs = nextDelayMs(retry, defaultRetryPolicy);
+    fetch: (s, m) => {
+      const request = s.request + 1;
       return [
         {
           ...s,
-          circuit,
+          request,
+          phase: "fetching",
+          url: m.url,
+          error: null,
+          retry: initRetry(),
+        },
+        [{ _tag: "do_fetch", url: m.url, request }],
+      ];
+    },
+
+    fetch_ok: (s, m) =>
+      s.phase === "fetching"
+        ? [
+            {
+              ...s,
+              retry: initRetry(),
+              phase: "succeeded",
+              body: m.body,
+              error: null,
+            },
+            [],
+          ]
+        : [s, []],
+
+    fetch_err: (s, m) => {
+      if (s.phase !== "fetching") return [s, []];
+      const retry = recordFailure(s.retry, m.error);
+      if (!shouldRetry(retry, defaultRetryPolicy)) {
+        return [{ ...s, retry, phase: "failed", error: m.error }, []];
+      }
+      const retryInMs = nextDelayMs(
+        retry,
+        defaultRetryPolicy,
+        `${m.at}:${m.request}:${s.url}`,
+      );
+      return [
+        {
+          ...s,
           retry,
           phase: "waiting_retry",
           retryAtMs: m.at + retryInMs,
@@ -215,15 +137,18 @@ export const resilientFetch = defineMachine({
       ];
     },
 
-    // The retry timer fired — re-attempt (re-gates the circuit + bucket at this time).
-    retry_due: (s, m) =>
-      s.phase === "waiting_retry" && s.url !== null
-        ? attempt(s, s.url, m.atMs)
-        : [s, []],
+    retry_due: (s) => {
+      if (s.phase !== "waiting_retry" || s.url === null) return [s, []];
+      const request = s.request + 1;
+      return [
+        { ...s, request, phase: "fetching" },
+        [{ _tag: "do_fetch", url: s.url, request }],
+      ];
+    },
   },
 
-  // The built-in `timer` is on ONLY while we're waiting to retry. When the
-  // phase changes, the engine stops it automatically — no manual clearTimeout.
+  // The built-in `timer` is on only while a retry is waiting. When the phase
+  // changes, the engine stops it.
   subs: [
     {
       _tag: "timer",
@@ -231,7 +156,11 @@ export const resilientFetch = defineMachine({
         s.phase === "waiting_retry"
           ? {
               ms: s.retryInMs,
-              msg: { _tag: "retry_due", atMs: s.retryAtMs } as const,
+              msg: {
+                _tag: "retry_due",
+                request: s.request,
+                atMs: s.retryAtMs,
+              } as const,
             }
           : null,
     },
@@ -239,27 +168,35 @@ export const resilientFetch = defineMachine({
 });
 
 // The handlers ride beside the machine, never on it: `run` takes them.
-// The effect. tryInterpret routes Ok/Err to two Msgs — and stamps the time:
-// this is the ONE place a clock read is allowed (interpret is impure).
+// tryInterpret routes Ok/Err to two Msgs and stamps the time: interpret is the
+// one place a clock read is allowed.
 export const resilientFetchInterpret: Interpret<Msg, DoFetch, Ctx> = {
   do_fetch: tryInterpret<DoFetch, string, Msg, Ctx>(
     (cmd, ctx) => ctx.http(cmd.url),
-    (body, cmd) => ({ _tag: "fetch_ok", url: cmd.url, body, at: Date.now() }),
+    (body, cmd) => ({
+      _tag: "fetch_ok",
+      request: cmd.request,
+      body,
+      at: Date.now(),
+    }),
     (err, cmd) => ({
       _tag: "fetch_err",
-      url: cmd.url,
+      request: cmd.request,
       error: String(err),
       at: Date.now(),
     }),
   ),
 };
 
-// === Wiring it up — the layers OUTSIDE the machine ===
-export function startResilientFetch() {
-  const runtime = run(resilientFetch, {
-    interpret: resilientFetchInterpret,
-    ctx: { http: (url) => fetch(url).then((r) => r.text()) },
-  });
+async function fetchText(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
 
-  return runtime;
+export function startResilientFetch() {
+  return run(resilientFetch, {
+    interpret: resilientFetchInterpret,
+    ctx: { http: fetchText },
+  });
 }

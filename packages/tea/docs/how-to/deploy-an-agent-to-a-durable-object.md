@@ -26,7 +26,14 @@ interface Env {
 }
 
 export class Notebook extends DurableObject<Env> {
+  private answer?: Promise<string | undefined>;
+
   async fetch(request: Request): Promise<Response> {
+    this.answer ??= this.run(request);
+    return Response.json({ answer: await this.answer });
+  }
+
+  private async run(request: Request): Promise<string | undefined> {
     const agent = defineAgent({
       model: anthropic([note], this.env.ANTHROPIC_API_KEY),
       tools: [note],
@@ -35,19 +42,21 @@ export class Notebook extends DurableObject<Env> {
     const final = await agent.run(await request.text(), {
       store: doStore(this.ctx.storage, (raw) => raw as DefinedAgentState<typeof note>),
     });
-    return Response.json({ answer: final.output?.content });
+    return final.output?.content;
   }
 }
 ```
 
 `doStore(storage, parse)` reads and writes one key of `DurableObjectStorage`;
 the `parse` is the same trust-the-file function as the tutorial's, because this
-DO is the only writer of that key.
+runtime is the only writer of that key. The instance saves the promise before
+awaiting it, so requests that arrive while the model is in flight share the
+same run. Each request gets its own response body.
 
 ## 2. Route a request at one DO per run
 
-One Durable Object instance is one run: its storage holds one Model, and
-`agent.run` reads it on every request. Name the instance by the run:
+One Durable Object instance serves one run. It loads the saved Model once per
+activation and shares the result across requests. Name the instance by the run:
 
 ```ts
 export default {
@@ -73,7 +82,8 @@ If the runtime evicts the DO while `agent.run` is awaiting the model, the Model
 in storage already holds every transition up to that call. The next request to
 the same instance runs the same `agent.run`, which boots the stored Model at its
 outstanding effect — same `runId`, the tool outcomes already folded — and
-finishes. A request to an instance whose run is `done` gets the stored answer
+finishes. A saved retry wait resumes at its original deadline. A request to an
+instance whose run is `done` gets the stored answer
 back without a model call; a fresh input needs a fresh instance name.
 
 ## 4. Compose the host yourself: wake, stop and deadline
@@ -81,13 +91,13 @@ back without a model call; a fresh input needs a fresh instance name.
 The sections above use `defineAgent` and `agent.run`, which build and boot their
 own run. A Durable Object that holds the run itself, answers `/step` pulls from a
 driver and wakes on an alarm composes the pieces from `@demlik/tea/do` instead:
-a `createAgent` agent wired through `toMachine` and `createAgentHost`. That is a
+the same `defineAgent` agent's `agent.machine(input)` and `createAgentHost`. That is a
 different host with a different owner of boot, so use one host or the other for a
 run, never both. Each block below is a piece of that Durable Object.
 
 ### Wake: reissue the outstanding operation once
 
-`host.runtime()` builds the machine from the stored Model, waits for it to boot,
+With a snapshot store, `host.runtime()` builds the machine from the stored Model, waits for it to boot,
 and dispatches `agent_boot` once if the run was `running` or `suspended`. That
 covers a run lost while its model call or its compaction was in flight, and one
 lost while its tools were. The one outstanding operation is issued again, and the
@@ -97,10 +107,13 @@ on a tool your driver has not answered does not hold it up. A run that is `idle`
 `done`, `failed` or `cancelled` is left alone. Do not dispatch `agent_boot`
 yourself beside it, or the run boots twice.
 
+With `eventSourcedStore`, the engine reissues owed deliveries from the log.
+The host leaves that recovery to the engine.
+
 ```ts
 const host = createAgentHost({
   run,
-  buildMachine: () => agent.toMachine<object>({ toolInterpret }),
+  buildMachine: () => agent.machine(input),
   store: doStore(this.ctx.storage, parse),
   ctx: {},
   toSseFrame: () => null,
@@ -113,32 +126,45 @@ const runtime = await host.runtime();
 Call it from the request or alarm that wakes the object: `host.runtime()` is the
 point where a restored run starts working again.
 
-To keep the run's messages as a log as well as its State, give the host the store
-`doEventSourcedStore` builds in place of `doStore`:
+To keep the run's messages as a log as well as its State, give the host an
+`eventSourcedStore` over `doJournal(this.ctx.storage)` in place of `doStore`.
+It reads each record through the schemas you give it for the State, the Msgs and
+the Cmds:
 
 ```ts
-const wired = agent.toMachine<object>({ toolInterpret });
-const events = doEventSourcedStore(this.ctx.storage, wired.machine, {}, { snapshotEvery: 50 });
+const wired = agent.machine(input);
+const store = eventSourcedStore(doJournal(this.ctx.storage), {
+  state: agentState,
+  message: agentMsg,
+  command: agentCmd,
+  snapshotEvery: 50,
+  fenced: true,
+});
 
 const host = createAgentHost({
   run,
   buildMachine: () => wired,
-  store: events.store,
+  store,
+  onError: (error) => console.error(error),
   ctx: {},
   toSseFrame: () => null,
 });
 ```
 
-The store appends each applied message from `save`, before the command it starts
-runs, and takes a snapshot every 50 events, all in one transaction. A run lost
-inside a model call wakes `running` with that call's input already in the log,
-and `host.runtime()` issues the call again. Nothing in your host appends: do not
-write the log from `runtime.observe`, which fires after the commands, and do not
-append a message before you dispatch it, or the run records it twice.
+The store logs each message before the reducer runs, then the State and the
+commands it started, and takes a checkpoint every 50 messages. A run lost inside
+a model call wakes with that call still owed, and `host.runtime()` issues it
+again. Nothing in your host appends: do not write the log from
+`runtime.observe`, and do not append a message before you dispatch it.
 
-The store takes the log when a run loads it. A `reset()` whose `stop()` gave up
-on a save at `disposeTimeoutMs` cannot then write over the run that replaced it:
-the late save is refused with `StoreConflictError`, and the new run's State stays.
+The store is fenced: a run that loads the log takes it. A `reset()` whose
+`stop()` gave up on a save at `disposeTimeoutMs` cannot then write over the run
+that replaced it, so the new run's State stays. A fenced store needs `onError`.
+
+An object that ran on the removed `doEventSourcedStore` has its old run moved into
+this log once, by [`convertDoLog`](../reference/do.md#convertDoLog) with the same
+options. Do it for every stored run in one pass, before the host builds:
+[Convert every stored run once](./convert-stored-runs-once.md).
 
 ### Stop: the run's signal
 
@@ -158,7 +184,7 @@ const host = createAgentHost({
       ...options,
       cancellation: { signal: stop.signal, cancel },
     }),
-  buildMachine: () => agent.toMachine<object>({ toolInterpret }),
+  buildMachine: () => agent.machine(input),
   store: doStore(this.ctx.storage, parse),
   ctx: {},
   toSseFrame: () => null,

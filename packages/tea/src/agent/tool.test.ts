@@ -5,14 +5,14 @@ import { run } from "../promise";
 import { MsgType } from "../protocol";
 import { cmdEdgeOver } from "../pure/core";
 import { bindMachine } from "../testing";
+import { toolBatchIdOf } from "./call";
+import { createAgent } from "./create-agent";
+import { brainCmdOf, brainOk } from "./fixtures/by-hand";
 import {
   type AgentEvent,
-  type AgentLlmOkMsg,
   type AgentTurn,
   agentEvents,
-  createAgent,
   isReservedToolName,
-  type Schema,
   type ToolCall,
   type ToolConstructors,
   type ToolRecord,
@@ -186,7 +186,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
   const declare = (name: string) => () => tool(name, spec, noop);
 
   it.each([
-    "agent_tool",
     "resilient",
     "compact",
     "tool_rejected",
@@ -199,7 +198,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
   it("the interpret keys `toMachine` merges under are reserved too", () => {
     expect(declare("compact_run")).toThrow(/is reserved/);
     expect(declare("resilient_run")).toThrow(/is reserved/);
-    expect(declare("snapshot_write")).toThrow(/is reserved/);
   });
 
   it("a name beside the reserved ones still constructs", () => {
@@ -214,7 +212,6 @@ describe("tool() — a reserved name is a declaration bug, refused at constructi
       if (prefix !== undefined) expect(isReservedToolName(prefix)).toBe(true);
     }
     expect(isReservedToolName("tool_rejected")).toBe(true);
-    expect(isReservedToolName("snapshot_write")).toBe(true);
     expect(isReservedToolName("search")).toBe(false);
   });
 });
@@ -318,54 +315,27 @@ describe("toolRouter() — toolOf is total and parses args at the edge", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The wired loop: `toMachine({ tools })` folds the router's settles into the
-// conversation exactly as `agent_tool_ok` / `agent_tool_err` would.
+// The wired loop: the agent folds the router's settles into the conversation.
 // ---------------------------------------------------------------------------
 
-type Stage = "plan";
-type Purpose = "plan_turn";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan_turn: AgentTurn;
-}
 type Turns = readonly AgentTurn[];
-
-const turnSchema: Schema<AgentTurn> = {
-  parse: (v) => v as AgentTurn,
-};
 
 function fakeModel(turns: Turns) {
   let i = 0;
-  return () => ({
-    withStructuredOutput<T>(_s: Schema<T>) {
-      return {
-        invoke: async () => {
-          const t = turns[i] ?? { content: "", toolCalls: [] };
-          i += 1;
-          return t as T;
-        },
-      };
-    },
-  });
+  return async () => {
+    const t = turns[i] ?? { content: "", toolCalls: [] };
+    i += 1;
+    return t;
+  };
 }
 
 async function drive(turns: Turns) {
-  const agent = createAgent<
-    Stage,
-    Purpose,
-    Outputs,
-    { snippet: string } | number,
-    ReturnType<typeof tools.toolOf>,
-    unknown
-  >({
-    stages: ["plan"],
+  const agent = createAgent<typeof search | typeof count>({
     model: fakeModel(turns),
-    schemas: { plan_turn: turnSchema },
-    turnOf: () => "plan_turn",
-    toolOf: tools.toolOf,
+    tools,
     toolConcurrency: 8,
-    rng: () => 0,
   });
-  const { machine, interpret, subscribe } = agent.toMachine({ tools });
+  const { machine, interpret, subscribe } = agent.toMachine();
   const events: AgentEvent<{ snippet: string } | number>[] = [];
   let clock = 100;
   const runtime = await run(machine, {
@@ -378,9 +348,6 @@ async function drive(turns: Turns) {
     },
     terminal: (s) => s.run.phase === "done" || s.run.phase === "failed",
     events: agentEvents<
-      Stage,
-      Purpose,
-      Outputs,
       { snippet: string } | number,
       typeof search | typeof count
     >({ tools }),
@@ -391,7 +358,7 @@ async function drive(turns: Turns) {
   runtime.on("ToolFailed", (e) => {
     events.push(e);
   });
-  // The stage retire clears the conversation, so keep the fullest record set
+  // Finishing clears the conversation, so keep the fullest record set
   // seen on the way — that is the fold this test reads.
   let records: readonly ToolRecord<{ snippet: string } | number>[] = [];
   runtime.observe((_msg, state) => {
@@ -427,7 +394,7 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
 
     expect(final.run.phase).toBe("done");
     expect(final.failure).toBeNull();
-    // The conversation was cleared on stage retire; the fold happened — every
+    // The conversation was cleared on finish; the fold happened — every
     // tool settled once and the run advanced past the fan-out to the final turn.
     expect(final.tools.running).toEqual([]);
     expect(final.output).toEqual({ content: "done", toolCalls: [] });
@@ -500,64 +467,49 @@ describe("toMachine({ tools }) — the router's settles fold into the loop", () 
   });
 
   // #72 — the regression the last-wins spread would hide: with a router wired,
-  // the agent's own `agent_tool_ok` / `resilient_run_ok` / `compact_ok` cells are
-  // still the agent's verbs, not the router's fold (which returns `[s, []]`
-  // for any Msg outside its own `<name>_ok` / `<name>_err`).
+  // the agent's own `resilient_run_ok` / `compact_ok` cells are still the
+  // agent's verbs, not the router's fold (which returns `[s, []]` for any Msg
+  // outside its own `<name>_ok` / `<name>_err`).
   it("the agent's own settle cells survive the router merge", () => {
-    const agent = createAgent<
-      Stage,
-      Purpose,
-      Outputs,
-      { snippet: string } | number,
-      ReturnType<typeof tools.toolOf>,
-      unknown
-    >({
-      stages: ["plan"],
+    const agent = createAgent<typeof search | typeof count>({
       model: fakeModel([]),
-      schemas: { plan_turn: turnSchema },
-      turnOf: () => "plan_turn",
-      toolOf: tools.toolOf,
-      rng: () => 0,
+      tools,
     });
-    const { machine } = agent.toMachine({ tools });
+    const { machine } = agent.toMachine();
 
     // The router's two cells per def are one fold; the agent's cells are not it.
     const fold = machine.update.search_ok;
     expect(machine.update.search_err).toBe(fold);
-    expect(machine.update.agent_tool_ok).not.toBe(fold);
     expect(machine.update.resilient_run_ok).not.toBe(fold);
     expect(machine.update.compact_ok).not.toBe(fold);
 
     // And they still fold the loop: the brain settle folds the turn and fans
-    // the tool out, the legacy tool settle folds the record and re-fires the
-    // brain. Under the router's fold both would have been no-ops.
-    const brainOk: AgentLlmOkMsg<Purpose, Outputs> = {
-      _tag: "resilient_run_ok",
-      cmd: {
-        _tag: "resilient_run",
-        key: "plan_turn",
-        input: { purpose: "plan_turn", model: null, payload: null },
-      },
-      value: {
-        key: "plan_turn",
-        purpose: "plan_turn",
-        output: {
-          content: "look",
-          toolCalls: [call("c1", "search", { q: "tea" })],
-        },
-      },
-      at: 10,
-    };
+    // the tool out, the router's settle folds the record and re-fires the
+    // brain. Under the router's fold the brain settle would have been a no-op.
+    const started = { _tag: "agent_start", runId: "r", at: 0 } as const;
+    const brain = brainCmdOf(
+      agent.start(agent.init(), started.runId, started.at)[1],
+    );
     const { state, cmds } = bindMachine(machine, ctx).replay({
       msgs: [
-        { _tag: "agent_start", runId: "r", at: 0 },
-        brainOk,
-        {
-          _tag: "agent_tool_ok",
-          callId: "c1",
-          result: { snippet: "s" },
-          at: 20,
-        },
+        started,
+        brainOk(
+          brain,
+          {
+            content: "look",
+            toolCalls: [call("c1", "search", { q: "tea" })],
+          },
+          10,
+        ),
+        search.ok(
+          search({
+            callId: "c1",
+            id: toolBatchIdOf("r", 0),
+            args: { q: "tea" },
+          }),
+          { snippet: "s" },
+          20,
+        ),
       ],
     });
     expect(state.conversation?.turnCount).toBe(1);

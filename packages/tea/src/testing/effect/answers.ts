@@ -5,7 +5,7 @@
 // its `ok` schema and its `err` tags, so nobody writes its answers a second time.
 //
 // The lists are drawn as blind events and folded through the machine by the
-// same rule `arbGuidedSequence` uses (`src/pbt/arbitraries/guided-fold.ts`), so
+// same rule `arbGuidedSequence` uses (`src/testing/pbt/arbitraries/guided-fold.ts`), so
 // every answer answers a Cmd that was sent and not yet answered. Only the
 // generator differs: Effect's `Arbitrary` here, fast-check there. Nothing here
 // imports fast-check, and nothing here runs a check: the caller runs
@@ -15,18 +15,18 @@
 
 import { Arbitrary, Data, Result, Schema } from "effect";
 import {
-  type Answerer,
-  type BlindEvent,
-  MAX_PICK,
-  resolveGuided,
-} from "../../pbt/arbitraries/guided-fold";
-import {
   type AnyCmdDef,
   assertDistinctCmdNames,
   type Cmd,
   type Machine,
   type Sub,
 } from "../../pure/core";
+import {
+  type Answerer,
+  type BlindEvent,
+  MAX_PICK,
+  resolveGuided,
+} from "../pbt/arbitraries/guided-fold";
 
 /**
  * The machine has no `cmds` list, so there is no schema to draw an answer from.
@@ -183,11 +183,7 @@ function outcomesOf(def: AnyCmdDef): Arbitrary.Arbitrary<Outcome> | null {
  * ```ts
  * import type { CmdOf, Machine, Settled } from "@demlik/tea";
  * import { Cmd } from "@demlik/tea/effect";
- * import {
- *   arbSchemaGuidedSequence,
- *   foldEvents,
- *   lawInvariant,
- * } from "@demlik/tea/testing/effect";
+ * import { arbSchemaGuidedSequence, foldEvents, lawInvariant } from "@demlik/tea/testing/effect";
  * import { Arbitrary, Effect, Result, Schema } from "effect";
  *
  * const fetchCount = Cmd.make("fetch_count", {

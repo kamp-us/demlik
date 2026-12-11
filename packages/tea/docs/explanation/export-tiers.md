@@ -28,13 +28,8 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 
 | Subpath | What is behind it |
 |---|---|
-| `@demlik/tea/idempotency` | dedupe by key, cache the result, replay it to every duplicate arrival |
-| `@demlik/tea/flow` | fan-out, saga, workflow, poller, reconciler, batch window, monitored run, await-terminal |
-| `@demlik/tea/resilience` | deadlines, retries, circuit breakers, rate limits, TTL cache, token refresh — plain functions you call from `update` |
-| `@demlik/tea/timing` | debounce, throttle, throttled input |
+| `@demlik/tea/resilience` | `deadline`: deadlines kept in State, armed through the `timer` Sub |
 | `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
-| `@demlik/tea/paginate` | the cursor walk, and the resumable end-to-end traversal over it |
-| `@demlik/tea/work-queue` | the queue lifecycle over `Store<S>`: one export, `workQueue(store)`, with its types on `workQueue.*` |
 | `@demlik/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
 | `@demlik/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |
 
@@ -42,9 +37,10 @@ Grouped rather than one subpath per module on purpose: a subpath is a permanent
 promise and a maintenance cost, so a few of them is a bill this library can pay
 where forty was not. Within a subpath, the whole group moves at the group's tier.
 
-**`experimental` — no stability promise.** Today `./agent`, and `./otel`, which
-reads the agent's events and graduates with it. Either may change or disappear
-in **any** release. The agent layer carries the highest strategic weight and the
+**`experimental` — no stability promise.** Today `./agent`; `./otel`, which
+reads the agent's events and graduates with it; and the debugging tools
+`./devtools`, `./devtools/react` and `./devtools/styles.css`. Any of them may
+change or disappear in **any** release. The agent layer carries the highest strategic weight and the
 least mileage, which is exactly the combination that must not be dressed up as
 stable. Moving to `battery` or `stable` is a deliberate re-stamp, not something
 that happens by drift.
@@ -60,7 +56,7 @@ that happens by drift.
   path into `src/internal/`. The subpath is the promise; the file layout behind it
   is not, and the two are deliberately allowed to diverge.
 - **An import that is not in the export map is not a public API.** The package
-  has real internal code — the journal, the prediction and LLM-call plumbing —
+  has real internal code — the journal and the LLM-call plumbing —
   that it depends on and does not invite you to import. It has no tier
   and no promise, and it can move or vanish with no changelog entry at all. If you
   can only reach something by a deep path into files, that is the library telling
@@ -84,9 +80,10 @@ and read the changelog before you bump.
 
 `eventSourcedStore`, `rowStore` with `RowPort` and `RowStoreOptions`, and the
 journal types on `./persistence`, `memoryJournal` on `./mem`, and
-`journalConformance` with its fixture, result and option types on `./pbt` also
+`journalConformance` with its fixture, result and option types on `./testing/pbt` also
 carry `@experimental`. The conformance runner uses `fast-check`; its Vitest
-wrapper `describeJournalConformance` stays internal.
+wrapper `describeJournalConformance` stays internal. `doJournal` and `convertDoLog`
+on `./do` carry it too, and `convertDoLog` is temporary: a later release removes it.
 
 ## Why not one flat promise
 

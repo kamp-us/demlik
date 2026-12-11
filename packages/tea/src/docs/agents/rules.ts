@@ -57,7 +57,7 @@ export const rules: readonly Rule[] = [
   {
     when: "Check whether your storage driver preserves order and atomic batches",
     use: "journalConformance",
-    from: "@demlik/tea/pbt",
+    from: "@demlik/tea/testing/pbt",
     page: "docs/reference/persistence.md#check-a-host-written-journal",
     instead: "a home-grown driver test suite; inspect failed and skipped cases",
   },
@@ -76,6 +76,14 @@ export const rules: readonly Rule[] = [
     page: "docs/how-to/make-durable.md#6-hand-long-work-to-an-external-owner",
     instead:
       "a second pending-work list; read logLedger(await store.readLog()).surviving()",
+  },
+  {
+    when: "Read a stored run's current State without waking it",
+    use: "logState",
+    from: "@demlik/tea",
+    page: "docs/how-to/make-durable.md#5-end-each-call-and-return-the-next-alarm",
+    instead:
+      "folding await store.readLog() from birth, which costs the whole history and runs messages today's update may refuse; logState(machine, store) starts at the newest checkpoint",
   },
   {
     when: "The host must wake the machine at its next deadline after the call ends",
@@ -102,59 +110,11 @@ export const rules: readonly Rule[] = [
       "repeated boundary parsing; give Store.migrate a schemaMigrate(schema, upcast)",
   },
   {
-    when: "The same request or job can arrive twice (a retry, a redelivery after a crash); do its work once per id",
-    use: "createIntake, seen, remember",
-    from: "@demlik/tea/idempotency",
-    page: "docs/reference/idempotency.md",
+    when: "A logged run's Msg, State or Cmd shape changed and its old records must still read",
+    use: "eventSourcedStore",
+    from: "@demlik/tea/persistence",
+    page: "docs/how-to/migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed",
     instead:
-      "a hand-kept Set of processed ids in State; keep an IdempotencyStore in the Model and check seen before the work",
-  },
-  {
-    when: "A failing backend should stop getting calls for a cooldown, then be probed before it is trusted again",
-    use: "circuitBreaker.canPass, circuitBreaker.onFailure",
-    from: "@demlik/tea/resilience",
-    page: "docs/reference/resilience.md",
-    instead:
-      "a hand-counted failure streak and cooldown timestamp in State; keep circuitBreaker.init() in the Model, ask canPass before each call and fold onSuccess or onFailure after it",
-  },
-  {
-    when: "Calls to one target must stay under a rate: a burst up to a size, or at most N per window",
-    use: "rateLimit.tryConsume, rateLimit.record",
-    from: "@demlik/tea/resilience",
-    page: "docs/reference/resilience.md",
-    instead:
-      "a hand-rolled counter and timestamp in State; keep rateLimit.initBucket(...) or rateLimit.initWindow(...) in the Model and fold tryConsume or record at each call",
-  },
-  {
-    when: "Serve a recent answer instead of calling again, and let old answers expire",
-    use: "ttlCache.get, ttlCache.set",
-    from: "@demlik/tea/resilience",
-    page: "docs/reference/resilience.md",
-    instead:
-      "a Map of values and timestamps in State; keep ttlCache.init() in the Model, set each value with its ttlMs, get it at the current time and sweep with evictExpired",
-  },
-  {
-    when: "A request carries a bearer token that expires, and a 401 must get a fresh one",
-    use: "tokenRefresh, tokenRefresh.cmd",
-    from: "@demlik/tea/resilience",
-    page: "docs/reference/resilience.md",
-    instead:
-      "a hand-kept expiry time and refresh flag in State; keep tokenRefresh.init() in the Model, ask needsRefresh before each call and fold on401 and refreshed",
-  },
-  {
-    when: "One call needs a cache, a circuit breaker, a rate limit, retry with backoff and a time budget together",
-    use: "resilientCall, resilientCall.cmd",
-    from: "@demlik/tea/resilience",
-    page: "docs/how-to/hand-wire-a-resilient-call.md",
-    instead:
-      "four hand-wired bricks threaded through one update; resilientCall({ cache, circuit, rateLimit, retry, deadline }) returns the verbs and the Cmd",
-  },
-  {
-    when: "A call carries a credential that must be minted before it goes out and minted again when the server answers 401",
-    use: "authedCall",
-    from: "@demlik/tea/resilience",
-    page: "docs/reference/resilience.md",
-    instead:
-      "a resilient call and a hand-wired token refresh in one reducer; authedCall(config) composes both and replays a call once after its 401",
+      "rewriting the stored log; upgrade each old record inside the state, message and command schemas",
   },
 ] satisfies readonly Rule[];

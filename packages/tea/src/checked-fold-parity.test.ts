@@ -23,10 +23,9 @@ import {
   replay,
   tryFoldMsgs,
 } from "./index";
-import { foldEvents } from "./pbt";
-import { resolveGuided } from "./pbt/arbitraries/guided-fold";
 import { run } from "./promise";
-import { drive } from "./testing/promise";
+import { drive, foldEvents } from "./testing";
+import { resolveGuided } from "./testing/pbt/arbitraries/guided-fold";
 
 interface Ledger {
   readonly balance: number;

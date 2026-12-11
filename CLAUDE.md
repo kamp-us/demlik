@@ -6,7 +6,6 @@ A pnpm workspace; every package under `packages/` publishes to npm on its own ve
 |---|---|
 | [`packages/tea`](./packages/tea) — `@demlik/tea` | TEA / Elm-Architecture library for durable, replayable state machines — one pure reducer, every host adapter. |
 | [`packages/code-graph`](./packages/code-graph) — `@demlik/code-graph` | Agent-native TypeScript code-graph + smell CLI (oxc + tsgo → deterministic JSON). |
-| [`packages/tea-codemod`](./packages/tea-codemod) — `@demlik/tea-codemod` | The one-export codemod (ADR 0047): rewrites a consumer's old tea imports and calls to the concept members, and lists what needs a hand edit. Private until a slice needs consumers to run it. |
 
 Each package's export map in its `package.json` **is** its contract. For tea,
 [`MAINTAINING.md`](./packages/tea/MAINTAINING.md) stamps every subpath with the promise it

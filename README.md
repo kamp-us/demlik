@@ -6,7 +6,6 @@ The demlik monorepo. Each package publishes to npm on its own version.
 |---|---|
 | [`@demlik/tea`](./packages/tea) | A TEA / Elm-Architecture TypeScript library for durable, replayable state machines: one pure reducer, every host adapter. |
 | [`@demlik/code-graph`](./packages/code-graph) | Scan TypeScript for refactor targets, call graphs, and architecture violations. |
-| [`@demlik/tea-codemod`](./packages/tea-codemod) | Rewrites a codebase's old `@demlik/tea` imports and calls to the one-export shape of ADR 0047, and lists anything it cannot rewrite safely. Private for now. |
 
 ## Working here
 
