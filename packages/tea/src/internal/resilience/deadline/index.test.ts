@@ -68,8 +68,11 @@ describe("subscribeDeadline", () => {
       if (runner === "deadline") {
         return subscribeDeadline(sub, undefined, send);
       }
-      const deps = nextTimer(sub.deps, BASE);
-      if (deps === null) throw new Error("expected a timer");
+      const deps = {
+        ms: 1,
+        deadlineAtMs: BASE + 1,
+        msg: deadlineExceeded("guard", BASE + 1),
+      };
       return builtinRunners.timer(
         { _tag: "timer", id: subIdOf("timer", deps), deps },
         undefined,
@@ -95,6 +98,52 @@ describe("subscribeDeadline", () => {
     } finally {
       wallClock.mockRestore();
     }
+  });
+
+  it("uses the caller's relative delay when nextTimer's clock differs", () => {
+    vi.setSystemTime(BASE);
+    const deps = nextTimer([deadlineSub("guard", 50)], 0);
+    if (deps === null) throw new Error("expected a timer");
+    const dispatch = vi.fn();
+    builtinRunners.timer(
+      { _tag: "timer", id: subIdOf("timer", deps), deps },
+      undefined,
+      dispatch,
+    );
+
+    vi.advanceTimersByTime(49);
+    expect(dispatch).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      deadlineExceeded("guard", 50),
+    );
+  });
+
+  it("leaves an infinite future deadline unarmed", () => {
+    const dispatch = vi.fn();
+    const cleanup = subscribeDeadline(
+      running(deadlineSub("guard", Infinity)),
+      undefined,
+      dispatch,
+    );
+
+    expect(vi.getTimerCount()).toBe(0);
+    cleanup();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    -Infinity,
+    NaN,
+  ])("dispatches a %s deadline on the next tick", (atMs) => {
+    const dispatch = vi.fn();
+    subscribeDeadline(running(deadlineSub("guard", atMs)), undefined, dispatch);
+
+    expect(dispatch).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      deadlineExceeded("guard", atMs),
+    );
   });
 
   it("fires once after exactly (atMs - now), dispatching deadlineExceeded", () => {

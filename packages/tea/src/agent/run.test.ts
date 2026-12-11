@@ -336,16 +336,6 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
   it("the watchdog Sub is desired while running and tracks the latest progress seq", () => {
     const { machine } = makeMachine({ deadlineMs: 1000 });
     const bound = bindMachine(machine, ctx);
-    // The latest progress at 100 sets the watchdog for 1100 and bumps its seq.
-    const deps = {
-      ms: 1000,
-      deadlineAtMs: 1100,
-      msg: {
-        _tag: "deadline_exceeded",
-        id: "monitored:safety:r:1",
-        atMs: 1100,
-      },
-    } as const;
     bound.expectActiveSubs(
       {
         msgs: [
@@ -355,9 +345,25 @@ describe("createMonitoredRun — wired in a machine (replay)", () => {
       },
       [
         {
-          id: subIdOf("timer", deps),
+          // `deadlineMs` counted from the latest progress (`at` 100), firing
+          // the alarm keyed on the bumped seq.
+          id: subIdOf("timer", {
+            ms: 1000,
+            msg: {
+              _tag: "deadline_exceeded",
+              id: "monitored:safety:r:1",
+              atMs: 1100,
+            },
+          }),
           _tag: "timer",
-          deps,
+          deps: {
+            ms: 1000,
+            msg: {
+              _tag: "deadline_exceeded",
+              id: "monitored:safety:r:1",
+              atMs: 1100,
+            },
+          },
         },
       ],
     );

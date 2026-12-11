@@ -268,7 +268,6 @@ describe("createJevAsk — the call slice and its verbs", () => {
     ]);
     expect(ask.timer(t)).toEqual({
       ms: 200,
-      deadlineAtMs: 200,
       msg: {
         _tag: "deadline_exceeded",
         id: "resilient:retry-wait:1:k",
@@ -330,7 +329,6 @@ describe("createJevAsk — a slice holding fields the knob no longer keeps", () 
 
     expect(ask.timer(loaded)).toEqual({
       ms: 200,
-      deadlineAtMs: 200,
       msg: { _tag: "deadline_exceeded", id: "resilient:retry:k", atMs: 200 },
     });
     const [running, cmds] = ask.onTimer(loaded, {
@@ -659,7 +657,6 @@ describe("createJevAsk — a named knob", () => {
     const [waiting] = ask.fail(running, failed);
     expect(ask.timer(waiting)).toEqual({
       ms: 200,
-      deadlineAtMs: 200,
       msg: { _tag: "judge_deadline", id: "judge:retry-wait:1:k", atMs: 200 },
     });
   });

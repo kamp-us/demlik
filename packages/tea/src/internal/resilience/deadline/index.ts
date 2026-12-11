@@ -246,8 +246,7 @@ export function deadlineMsgType<N extends string | undefined>(
  * `nowMs` is the instant the list was last computed against — the battery's
  * own record of its latest transition, never a clock read (invariant 2). The
  * countdown is `atMs - nowMs`, clamped at `0`, and because `ms` is part of the
- * deps, every new `nowMs` restarts the timer. The runner uses the absolute
- * target to compute the remaining time and check when it can fire. PURE.
+ * deps, every new `nowMs` restarts the countdown from that instant. PURE.
  */
 export function nextTimer<N extends string | undefined = undefined>(
   list: readonly deadline.Sub<N>[],
@@ -260,12 +259,10 @@ export function nextTimer<N extends string | undefined = undefined>(
     }
   }
   if (soonest === undefined) return null;
-  const deps = {
+  return {
     ms: Math.max(0, soonest.atMs - nowMs),
-    deadlineAtMs: soonest.atMs,
     msg: deadlineExceeded(soonest.id, soonest.atMs, soonest.name),
   };
-  return deps;
 }
 
 // ===========================================================================

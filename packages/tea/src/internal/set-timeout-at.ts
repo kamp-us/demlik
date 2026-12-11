@@ -3,6 +3,8 @@ const maxTimeoutMs = 2 ** 31 - 1;
 
 /** Wait for an absolute wall-clock deadline, including after an early wake. */
 export function setTimeoutAt(atMs: number, fire: () => void): () => void {
+  if (atMs === Infinity) return () => {};
+
   const wake = () => {
     const remaining = atMs - Date.now();
     // A timeout can wake before the wall clock reaches the target.
@@ -12,9 +14,7 @@ export function setTimeoutAt(atMs: number, fire: () => void): () => void {
       fire();
     }
   };
-  let handle = setTimeout(
-    wake,
-    Math.min(Math.max(0, atMs - Date.now()), maxTimeoutMs),
-  );
+  const delay = Number.isFinite(atMs) ? Math.max(0, atMs - Date.now()) : 0;
+  let handle = setTimeout(wake, Math.min(delay, maxTimeoutMs));
   return () => clearTimeout(handle);
 }
