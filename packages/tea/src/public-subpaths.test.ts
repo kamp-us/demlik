@@ -35,25 +35,26 @@ const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WORKSPACE_ROOT = resolve(PKG_ROOT, "../..");
 
 /**
- * The public subpaths, exactly. Twenty-six module subpaths plus the two non-module
- * entries — `./package.json` (metadata passthrough) and
- * `./devtools/styles.css` (the asset stays with its subpath).
+ * The public subpaths, exactly: the module subpaths plus `./package.json`
+ * (metadata passthrough).
  *
  * `./promise` and `./effect` are the two engines beside the neutral core at
  * `.` (#274 R2.1).
  *
- * `./devtools`, `./machine-viz` and `./parity` are here rather than folded
- * because each has a live external callsite (ADR 0016 as amended by #83): a
- * part someone imports keeps its own subpath.
- *
- * `./testing/promise` and `./testing/effect` are `drive`'s two forms, one per
- * engine, beside the engine-neutral `./testing` (#321, ruled R13.1 in #325):
- * `./testing/effect` is the one subpath outside `./effect` that imports `effect`,
- * so a Promise test never installs it.
+ * The three testing subpaths are split by the one optional peer each needs:
+ * `./testing` needs `vitest` (its helpers, the Promise engine's `drive`, the
+ * laws), `./testing/effect` needs `effect` (the Effect engine's `drive`), and
+ * `./testing/pbt` needs `fast-check` (generators, property runners, the journal
+ * kit). So a Promise test installs neither `effect` nor `fast-check`.
  *
  * `./otel` is a subpath because it is the one module that imports
  * `@opentelemetry/api`, an optional peer (#331): folding it into `./agent`
  * would make every agent consumer install OpenTelemetry.
+ *
+ * `./devtools` is the debugging tools: a Mermaid drawing of a machine and a
+ * State diff. Their React views are `./devtools/react`, a subpath of its own so
+ * that drawing a machine never needs React, and `./devtools/styles.css` is their
+ * stylesheet.
  *
  * The seven grouped `battery` subpaths are the sweep's other direction (#205),
  * and `./jev` is the eighth, opened on the same terms (#219).
@@ -74,25 +75,17 @@ const PUBLIC_SUBPATHS = [
   "./node",
   "./mem",
   "./react",
-  "./extension",
   "./testing",
-  "./testing/promise",
   "./testing/effect",
-  "./pbt",
+  "./testing/pbt",
   "./agent",
   "./retry-backoff",
-  "./idempotency",
-  "./flow",
   "./resilience",
-  "./timing",
   "./persistence",
-  "./paginate",
-  "./work-queue",
   "./jev",
-  "./devtools",
-  "./machine-viz",
-  "./parity",
   "./otel",
+  "./devtools",
+  "./devtools/react",
   "./devtools/styles.css",
   "./package.json",
 ] as const;

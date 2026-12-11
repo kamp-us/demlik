@@ -1,6 +1,6 @@
 # @demlik/tea — reference
 
-Generated API reference for `@demlik/tea` **v0.39.0**.
+Generated API reference for `@demlik/tea` **v0.40.1**.
 
 One page per curated public module. Every export — including the plumbing
 subpaths that have no dedicated page — is listed in [all-modules.md](./all-modules.md).
@@ -25,7 +25,6 @@ defined in the [glossary](../glossary.md).
 - [`@demlik/tea/do`](./do.md) — stable
 - [`@demlik/tea/node`](./node.md) — stable
 - [`@demlik/tea/mem`](./mem.md) — stable
-- [`@demlik/tea/extension`](./extension.md) — stable
 
 ## Machines
 
@@ -36,23 +35,16 @@ defined in the [glossary](../glossary.md).
 
 - [`@demlik/tea/retry-backoff`](./retry-backoff.md) — battery
 - [`@demlik/tea/resilience`](./resilience.md) — battery
-- [`@demlik/tea/timing`](./timing.md) — battery
 
 ## Batteries
 
-- [`@demlik/tea/flow`](./flow.md) — battery
-- [`@demlik/tea/idempotency`](./idempotency.md) — battery
 - [`@demlik/tea/persistence`](./persistence.md) — battery
-- [`@demlik/tea/paginate`](./paginate.md) — battery
-- [`@demlik/tea/work-queue`](./work-queue.md) — battery
 - [`@demlik/tea/jev`](./jev.md) — battery
 
 ## Testing
 
+- [`@demlik/tea/devtools`](./devtools.md) — experimental
+- [`@demlik/tea/devtools/react`](./devtools-react.md) — experimental
 - [`@demlik/tea/testing`](./testing.md) — stable
-- [`@demlik/tea/testing/promise`](./testing-promise.md) — stable
 - [`@demlik/tea/testing/effect`](./testing-effect.md) — stable
-- [`@demlik/tea/pbt`](./pbt.md) — stable
-- [`@demlik/tea/devtools`](./devtools.md) — stable
-- [`@demlik/tea/machine-viz`](./machine-viz.md) — stable
-- [`@demlik/tea/parity`](./parity.md) — stable
+- [`@demlik/tea/testing/pbt`](./testing-pbt.md) — stable

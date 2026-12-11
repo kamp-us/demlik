@@ -15,7 +15,7 @@
  *      mismatch is `parse`'s to answer with `refuse(reason)` (#316).
  *
  *   2. `deferredGateway` + `createAgentHost` (from `./host`) — THE transport for
- *      a DO-hosted agent. A `createAgent().toMachine()` machine owns exactly one
+ *      a DO-hosted agent. A `defineAgent(...).machine(input)` machine owns exactly one
  *      Sub type, `deadline.Subs` (the agent's own retry + watchdog timers); it has
  *      no DO-native Sub variant to compose, and it needs none. The gateway owns
  *      each deferred tool round-trip as a Promise the interpret cell awaits:
@@ -39,26 +39,20 @@
 import type { DeletableStore, FencedStore, Migrated } from "../index";
 import { StoreConflictError } from "../index";
 
-// Durable pending-effects ledger (ADR 0003 primitive #1 — durable effects).
-// A pure fold over `effect_owed` / `effect_confirmed` events (NOT a side
-// table): owed adds, confirmed removes, and the surviving entries re-emit on
-// activation, idempotent by monotonic delivery id. Persist the two events into
-// the same log `doEventSourcedStore` appends and the ledger rebuilds for free.
+// Moves a run the old store kept into the doJournal log, once, inside the object.
 export {
-  applyEffectEvent,
-  type DeliveryId,
-  type EffectConfirmed,
-  type EffectLedgerEvent,
-  type EffectOwed,
-  emptyLedger,
-  foldLedger,
-  isOwed,
-  type OwedEffect,
-  type PendingEffectsLedger,
-  type PendingEffectsRecorder,
-  pendingEffectsLedger,
-  survivingEffects,
-} from "./durable-effects";
+  type ConvertDoLogOptions,
+  type ConvertDoLogStorage,
+  convertDoLog,
+  type DoLogConversion,
+} from "./convert-do-log";
+// The Durable Object journal for `eventSourcedStore` from `@demlik/tea/persistence`:
+// a run's log in the object's own SQLite storage, one row per record.
+export {
+  type DoJournalOptions,
+  type DoJournalStorage,
+  doJournal,
+} from "./do-journal";
 // The first-class durable-timer / alarm-carrier (#180). Every native-DO grain
 // (raft's election/heartbeat deadline, vortex's game tick) hand-rolled the same
 // compute-next-deadline → `setAlarm` → `alarm()` → fire → re-arm loop after the
@@ -72,35 +66,7 @@ export {
   type DurableTimerConfig,
   durableTimer,
 } from "./durable-timer";
-// Opt-in event-sourcing persistence mode. `doStore` below stays the DEFAULT
-// (snapshot-only, byte-for-byte unchanged); `doEventSourcedStore` is the
-// explicit alternative that appends each Msg to a log, snapshots periodically,
-// and rebuilds state by folding the log on the latest snapshot at activation.
-// `doEventLogReader` reads that same log read-only, without loading the agent.
-export {
-  doEventLogReader,
-  doEventSourcedStore,
-  type EventLogHead,
-  type EventLogRange,
-  type EventLogReader,
-  type EventLogReaderOptions,
-  type EventSourcedOptions,
-  type EventSourcedStore,
-  type FrameReadOptions,
-  type PersistedEvent,
-  type RecordedTrace,
-  type RecordingBreak,
-  RecordingUnavailableError,
-  type RestoreAttempt,
-  RestoreInterruptedError,
-  readTrace,
-  type StoredEvent,
-  type StoredEventRange,
-  type StoredEventRefusal,
-  type StoredFrame,
-  type TraceUnavailableReason,
-} from "./event-sourced-store";
-// The minimum-viable DO HOST for a `createAgent` runtime — the deferred-tool
+// The minimum-viable DO HOST for a `defineAgent` runtime — the deferred-tool
 // gateway, auto-boot, WS accept + inbound bridge, runtime→SSE plumbing, the
 // terminal-output capture. Kept in a sibling file so this
 // module stays the durability + subs surface; the host re-exports through the
@@ -135,49 +101,6 @@ export {
   sseHub,
   sseProjection,
 } from "./host";
-// The receiver/effect-side dedup half of durable effects (#227). The ledger
-// above is at-least-once (surviving owed effects re-fire on activation); this
-// brick swallows the duplicate at the external write, keyed by a caller-supplied
-// durable `EffectKey` folded into the Store alongside State (an `effect_applied`
-// marker, pruned by `effect_forgotten` — the ledger's confirm-removes-entry
-// retention). Together: effectively-once. See `./idempotent-effect`.
-export {
-  type AppliedEffects,
-  type AppliedEffectsEvent,
-  type AppliedEffectsGuard,
-  appliedEffects,
-  applyAppliedEvent,
-  type EffectApplied,
-  type EffectForgotten,
-  type EffectKey,
-  emptyApplied,
-  foldApplied,
-  type IdempotentEffect,
-  type IdempotentOutcome,
-  idempotentEffect,
-  isApplied,
-} from "./idempotent-effect";
-// Generic hibernatable PRESENCE + BROADCAST for a NATIVE (non-agent) DO grain
-// (#181). The `./host` broadcast/accept helpers above are framed for the
-// LLM-agent deferred-tool gateway (`createAgentHost`); these are the decoupled,
-// transport/Msg-agnostic equivalents a game / presence / collab grain uses —
-// `broadcastFrame` takes the socket SET as input (DI-friendly, pure, testable
-// with fakes), and `acceptPresenceSocket` / `registerHibernatableSocket` lift
-// the `WebSocketPair` + `ctx.acceptWebSocket` + `serializeAttachment` boilerplate.
-export {
-  type AttachableSocket,
-  acceptPresenceSocket,
-  type BroadcastOptions,
-  type BroadcastReport,
-  broadcastFrame,
-  type PresenceCtx,
-  type PresenceSocket,
-  type PresenceUpgrade,
-  presenceCount,
-  type RegisterOptions,
-  registerHibernatableSocket,
-  WS_READY_STATE_OPEN,
-} from "./presence";
 // CQRS projections as a first-class seam (#69). One write model, many
 // projections: each is an independent `(events|Model) → view` fold into its own
 // id-scoped read model with an EXCLUSIVE offset (resume + idempotent apply are
@@ -198,12 +121,6 @@ export {
   rebuildProjection,
   runProjection,
 } from "./projection";
-export type {
-  EvidenceEncoding,
-  FrameEvidence,
-  FrameRefusal,
-  LogFormat,
-} from "./recording-frames";
 // The HTTP-PULL control carrier (#92) — a hibernation-correct SIBLING to
 // `acceptCommandSocket`. The hands drive a `/step` loop (execute a tool, POST
 // the result, get the next tool); each POST wakes the DO, settles the result
@@ -249,9 +166,7 @@ export {
 const DEFAULT_STATE_KEY = "@@state";
 
 /**
- * Options for {@link doStore}. Mirrors the optional-bag shape
- * `doEventSourcedStore` already uses for its `parse`/`keys`, so the two DO
- * stores read alike.
+ * Options for {@link doStore}.
  */
 export interface DoStoreOptions<S> {
   /** Storage key the snapshot cell lives at. Defaults to `@@state`. */

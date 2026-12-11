@@ -8,11 +8,12 @@
  * `{ callId, args }` — with the handler colocated on the constructor. The
  * router folds a set of them into one `toolOf` and one interpret table; the
  * handlers settle through the minted `<name>_ok` / `<name>_err` Msgs, errors as
- * `{ _tag }` data (ADR 0011). `createAgent(...).toMachine({ tools })` folds
- * those settles into the conversation, so a consumer names nothing twice.
+ * `{ _tag }` data (ADR 0011). The agent folds those settles into the
+ * conversation, so a consumer names nothing twice.
  */
 
 import type { StandardSchemaV1 } from "@standard-schema/spec";
+import { describeError } from "../describe-error";
 import {
   type AnyCmdDef,
   Cmd,
@@ -29,46 +30,174 @@ import {
   type TaggedError,
 } from "../index";
 import { rejectAll, unchecked } from "../internal/schema";
+import { MsgType, type MsgTypeValue } from "../protocol";
 import {
   assertDistinctCmdNames,
-  cmdEdgeOf,
-  detachWorkOf,
   type HandlerCtx,
   malformedResult,
   validateSync,
 } from "../pure/core";
 import type { ContentPart } from "./content";
-import { definedTool, type NotReserved, REJECTED_TYPE } from "./tool-cell";
-import type {
-  TaggedFailure,
-  ToolCall,
-  ToolOutcome,
-  ToolResilience,
-  ToolResilienceError,
-} from "./types";
+import type { TaggedFailure, ToolCall, ToolOutcome } from "./types";
 
-export { isReservedToolName, type ReservedToolName } from "./tool-cell";
+// ===========================================================================
+// Reserved names — the agent's own Msg vocabulary a tool may not mint over.
+// ===========================================================================
+
+/**
+ * The prefix a protocol discriminant was minted from: `resilient_run_ok` →
+ * `resilient_run`, `compact_run` → `compact`. A tool named by that prefix would
+ * mint the same `<name>_ok` / `<name>_err` the agent's reducer already owns.
+ */
+type SettlePrefixOf<T extends string> = T extends
+  | `${infer P}_ok`
+  | `${infer P}_err`
+  | `${infer P}_run`
+  ? P
+  : never;
+
+const REJECTED_TYPE = "tool_rejected";
+
+/**
+ * A tool name `tool()` refuses. A tool's name is its Cmd `_tag` — so
+ * its interpret key — and the prefix of its settle Msgs, so every string
+ * already spoken by the protocol is taken twice over: the settle prefixes
+ * (`resilient_run`, `compact`) would overwrite the agent's own reducer
+ * handlers through `toMachine`'s last-wins spread, and the discriminants
+ * themselves (`compact_run`, `resilient_run`, …) would shadow the interpret
+ * handler of that name. `resilient` is reserved as a Cmd prefix — the part
+ * before `_run` in the brain Cmd `resilient_run` — not as a settle prefix: its
+ * `resilient_ok` / `resilient_err` name nothing the agent settles. Both halves
+ * derive from `MsgType`: a new entry there
+ * reserves its name and its prefix with no second edit. The one name outside
+ * the protocol is the router's own `tool_rejected`.
+ */
+export type ReservedToolName =
+  | MsgTypeValue
+  | SettlePrefixOf<MsgTypeValue>
+  | typeof REJECTED_TYPE;
+
+const SETTLE_SUFFIX = /_(?:ok|err|run)$/;
+
+/** The runtime mirror of `ReservedToolName`, read off the same `MsgType`. */
+const reservedToolNames: ReadonlySet<string> = new Set<string>([
+  ...Object.values(MsgType),
+  ...Object.values(MsgType).flatMap((t) => {
+    const suffix = SETTLE_SUFFIX.exec(t);
+    return suffix === null ? [] : [t.slice(0, suffix.index)];
+  }),
+  REJECTED_TYPE,
+]);
+
+/** Whether `name` is one a tool constructor refuses — the set `ReservedToolName` types. */
+export function isReservedToolName(name: string): name is ReservedToolName {
+  return reservedToolNames.has(name);
+}
+
+/**
+ * Widens to `unknown` for a name outside the reserved set and to `never`
+ * inside it, so `Name & NotReserved<Name>` is the name itself or
+ * unconstructible. A widened `string` passes here — the runtime check in
+ * `definedTool` is what catches a reserved name built from one.
+ */
+type NotReserved<Name extends string> = Name extends ReservedToolName
+  ? never
+  : unknown;
+
+/** The spec fields every tool constructor shares. */
+interface ToolSpec<Args, Ok> {
+  readonly description: string;
+  readonly input: StandardSchemaV1<unknown, Args>;
+  readonly ok: StandardSchemaV1<unknown, Ok>;
+  readonly content?: (result: Ok) => readonly ContentPart[];
+}
+
+/**
+ * Build one tool definition from its spec, its declared tags and the cell that
+ * runs a call. `E` is the WHOLE failure union the Cmd settles with, `thrown`
+ * included: a cell that throws something other than a declared `{ _tag }`
+ * settles `{ _tag: "thrown", message }`, never a rejection out of interpret.
+ */
+function definedTool<Name extends string, Args, Ok, E extends Tagged, Ctx>(
+  name: Name,
+  spec: ToolSpec<Args, Ok>,
+  declaredTags: readonly string[],
+  cell: (
+    cmd: CmdValue<Name, ToolInput<Args>, Ok, E>,
+    ctx: HandlerCtx<Ctx>,
+  ) => Promise<Outcome<Ok, E>>,
+): ToolDef<Name, Args, Ok, E, Ctx> {
+  if (isReservedToolName(name)) {
+    throw new Error(
+      `tool: "${name}" is reserved — it is an agent-owned Msg prefix`,
+    );
+  }
+  // The router parses `args` against `spec.input` before it builds the Cmd,
+  // so the Cmd's own input schema only names the type. `Cmd.define` types its
+  // failures off the tag list alone; `E` is the richer union the constructor declared
+  // over those same tags, so the def is read at that type.
+  const def = Cmd.define(name, {
+    input: unchecked<ToolInput<Args>>(),
+    ok: spec.ok,
+    err: [...declaredTags, "thrown"],
+  }) as unknown as CmdDef<Name, ToolInput<Args>, Ok, E>;
+  const declared = new Set<string>(declaredTags);
+  const asDeclared = (thrown: unknown): E =>
+    (isTagged(thrown) && declared.has(thrown._tag)
+      ? thrown
+      : { _tag: "thrown", message: describeError(thrown) }) as E;
+  // A throw is data here, not a contract breach: `thrown` is one of the tool's
+  // declared tags, so the engine mints it into `<name>_err` like any other.
+  const interpret = async (
+    cmd: CmdValue<Name, ToolInput<Args>, Ok, E>,
+    ctx: HandlerCtx<Ctx>,
+  ): Promise<Outcome<Ok, E>> => {
+    try {
+      return await cell(cmd, ctx);
+    } catch (thrown) {
+      return Outcome.err(asDeclared(thrown));
+    }
+  };
+  return Object.assign(def, {
+    description: spec.description,
+    args: spec.input,
+    content: spec.content ?? null,
+    interpret,
+  });
+}
+
+function isTagged(value: unknown): value is Tagged {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { _tag?: unknown })._tag === "string"
+  );
+}
 
 // ===========================================================================
 // tool() — one declaration: the Cmd, its channels, and the handler.
 // ===========================================================================
 
 /**
- * The input a tool Cmd carries: the model's `callId` (the fan-out identity the
+ * The input a tool Cmd carries: the model's `callId` (the ledger's identity the
  * settle folds back on) and the `args` already parsed against the tool's
  * `input` schema — the boundary parses, the handler trusts.
+ *
+ * `id` names the turn the call was asked in, by run and turn. The agent writes
+ * it on every Cmd it issues and the settle Msg carries the Cmd back, so the
+ * agent can tell an answer to this turn's call from an answer to an earlier
+ * turn's call that has the same `callId`. A model may reuse a `callId` across
+ * turns, so `callId` alone does not say which. The agent always sets it, and an
+ * agent run takes no tool answer whose Cmd carries none: it is addressed to no
+ * turn, so it is dropped as an answer for another run is. The type leaves it
+ * optional because a router can be used without an agent, and its Cmds then
+ * name no turn.
  */
 export type ToolInput<Args> = {
   readonly callId: string;
+  readonly id?: string;
   readonly args: Args;
 };
-
-/**
- * The router-minted failure beside a tool's declared tags: the handler threw
- * (or rejected) with something that is not a declared `{ _tag }`. Plain data
- * the model sees as a reason, never a rejection out of the interpret handler.
- */
-export type ToolThrown = { readonly _tag: "thrown"; readonly message: string };
 
 /**
  * The typed success constructor a handler receives: `ok(value)` with `Ok`
@@ -127,11 +256,6 @@ export type ToolDef<
   readonly description: string;
   readonly args: StandardSchemaV1<unknown, Args>;
   /**
-   * The timeout / retry knob this tool declared, or `null` when it declared
-   * neither. `toolRouter` serves it to the agent as `resilienceOf`.
-   */
-  readonly resilience: ToolResilience | null;
-  /**
    * The parts the model reads for an `ok` result, or `null` when the tool
    * declared no `content` and the model reads the result as data.
    */
@@ -152,7 +276,6 @@ export type ToolDef<
 export type AnyToolDef = AnyCmdDef & {
   readonly description: string;
   readonly args: StandardSchemaV1;
-  readonly resilience: ToolResilience | null;
   readonly content: ((result: never) => readonly ContentPart[]) | null;
   readonly interpret: (cmd: never, ctx: never) => Promise<unknown>;
 };
@@ -184,6 +307,8 @@ export type AnyToolDef = AnyCmdDef & {
  * A `ReservedToolName` does not compile as `name`, and one that reaches here
  * as a widened `string` throws — the same declaration-bug refusal
  * `toolRouter` gives a name declared twice.
+ *
+ * To hand a job to another agent, call its `run(input)` inside the handler.
  */
 export function tool<
   const Name extends string,
@@ -198,25 +323,6 @@ export function tool<
     readonly input: StandardSchemaV1<unknown, Args>;
     readonly ok: StandardSchemaV1<unknown, Ok>;
     readonly err: Tags;
-    /**
-     * The budget one call of this tool gets, in ms — the overall cap, measured
-     * from the first attempt and not restarted by a retry. When it elapses the
-     * call settles as a `ToolOutcome` error carrying `_tag: "timeout"` beside
-     * its `reason`, and the loop moves on; the attempt is NOT cancelled (a promise cannot be), so it runs to its
-     * own end and its late settle folds nothing. Omit → no cap.
-     */
-    readonly timeoutMs?: number;
-    /**
-     * The backoff ladder a failed attempt of this tool climbs — the same
-     * `{ baseMs, factor, capMs, jitter, maxAttempts }` shape the brain call's
-     * `retry` takes. The ladder is folded into the Model and its wait is a timer
-     * Sub, so a process killed between two attempts resumes at the attempt it
-     * was on. A spent budget settles as a `ToolOutcome` error carrying
-     * `_tag: "retry_exhausted"` beside its `reason`, with the attempt count and
-     * the last attempt's reason as the `attempts` / `last` fields.
-     * Omit → the first failure is the outcome.
-     */
-    readonly retry?: ToolResilience["retry"];
     /**
      * What the model SEES of an `ok` result, as content parts. A screenshot
      * tool whose result is `{ jpeg }` (base64) declares
@@ -235,7 +341,6 @@ export function tool<
     fail: Outcome.err,
   };
   return definedTool<Name, Args, Ok, TaggedError<Tags[number] | "thrown">, Ctx>(
-    "tool",
     name,
     spec,
     spec.err,
@@ -267,6 +372,7 @@ export type ToolRejection =
 const rejected = Cmd.define(REJECTED_TYPE, {
   input: unchecked<{
     readonly callId: string;
+    readonly id?: string;
     readonly error: ToolRejection;
   }>(),
   ok: rejectAll,
@@ -276,7 +382,7 @@ const rejected = Cmd.define(REJECTED_TYPE, {
 /** The Cmd `tool_rejected` builds — the router-owned variant of `ToolCmd`. */
 export type ToolRejectedCmd = CmdOf<typeof rejected>;
 
-/** The Cmd union a router's `toolOf` produces — `TC` for `createAgent`. */
+/** The Cmd union a router's `toolOf` produces. */
 export type ToolCmd<T extends AnyToolDef> = CmdOf<T> | ToolRejectedCmd;
 
 /** The ctx one tool's handler reads; `unknown` for a handler that reads none. */
@@ -308,42 +414,26 @@ export type ToolsCtx<T extends AnyToolDef> = UnionToIntersection<
   KnownToolCtx<ToolCtxBoxed<T>>
 >;
 
-/** The settled Msg union a router's handlers return — folded by `toMachine`. */
+/** The settled Msg union a router's handlers return — folded by the agent. */
 export type ToolMsg<T extends AnyToolDef> =
   | Settled<T>
   | Settled<typeof rejected>;
 
-/**
- * `ToolCmd<T>` as `toMachine` reads it: `never` for `T = never` — the "no
- * router" reading it defaults to — so the router-owned `tool_rejected` arm
- * does not leak into a machine that wired no router.
- */
-export type WiredToolCmd<T extends AnyToolDef> = [T] extends [never]
-  ? never
-  : ToolCmd<T>;
-
-/** `ToolMsg<T>` as `toMachine` / `agentEvents` read it — see `WiredToolCmd`. */
-export type WiredToolMsg<T extends AnyToolDef> = [T] extends [never]
-  ? never
-  : ToolMsg<T>;
-
-/** The union of every tool's `ok` value — `R` for `createAgent`. */
+/** The union of every tool's `ok` value — what a conversation's tool records carry. */
 export type ToolResult<T extends AnyToolDef> = OkOf<T>;
 
 /**
  * Every failure a router over `T` can settle with — the union `outcomeOf`'s
- * error arm is typed from. Five sources, and a consumer branching on `_tag`
- * meets all five: each tool's DECLARED tags plus the `thrown` `tool()` appends
- * (`ErrOf<T>`), the kernel's `malformed_result` (a handler returned a value its
- * own `ok` schema rejects), the router's own `unknown_tool` / `malformed_args`
- * rejections, and the ladder's `timeout` / `retry_exhausted` (#117) — which end
- * a call from outside the handler and so are nothing a tool can declare.
+ * error arm is typed from. Three sources, and a consumer branching on `_tag`
+ * meets all of them: each tool's DECLARED tags plus the `thrown` `tool()`
+ * appends (`ErrOf<T>`), the kernel's `malformed_result` (a handler returned a
+ * value its own `ok` schema rejects), and the router's own `unknown_tool` /
+ * `malformed_args` rejections.
  */
 export type ToolError<T extends AnyToolDef> =
   | ErrOf<T>
   | MalformedResult
-  | ToolRejection
-  | ToolResilienceError;
+  | ToolRejection;
 
 /**
  * The error outcome a router over `T` produces: `{ kind: "error", _tag,
@@ -352,34 +442,34 @@ export type ToolError<T extends AnyToolDef> =
  */
 export type ToolFailureOf<T extends AnyToolDef> = TaggedFailure<ToolError<T>>;
 
-/** One settled tool, read back off a `ToolMsg` by `outcomeOf`. */
+/**
+ * One settled tool, read back off a `ToolMsg` by `outcomeOf`. `id` is the turn
+ * id the Cmd carried (see {@link ToolInput}), absent when the Cmd named none.
+ */
 export type ToolSettlement<R, E extends Tagged = Tagged> = {
   readonly callId: string;
+  readonly id?: string;
   readonly outcome:
     | { readonly kind: "ok"; readonly result: R }
     | TaggedFailure<E>;
 };
 
 /**
- * What `toolRouter()` returns: the derived `toolOf` for `createAgent`'s config,
- * the interpret table `toMachine({ tools })` merges, the defs it puts on
+ * What `toolRouter()` returns: the derived `toolOf` the agent maps a model's
+ * call with, the interpret table it merges, the defs it puts on
  * `Machine.cmds`, and the one reader that turns a settled Msg back into the
  * conversation's `ToolOutcome`.
  */
 export interface ToolRouter<T extends AnyToolDef> {
   /** Every def the router settles through — hand to `Machine.cmds`. */
   readonly defs: readonly AnyCmdDef[];
-  /** The `toolOf` for `createAgent`: total, pure, parses `args` at the edge. */
-  readonly toolOf: (call: ToolCall) => ToolCmd<T>;
+  /**
+   * Maps a model's call to the tool's Cmd: total, pure, parses `args` at the
+   * edge. `id`, when given, is written on the Cmd ({@link ToolInput}).
+   */
+  readonly toolOf: (call: ToolCall, id?: string) => ToolCmd<T>;
   /** One interpret handler per tool plus the `tool_rejected` handler. */
   readonly interpret: Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>;
-  /**
-   * The timeout / retry knob the called tool declared — `AgentConfigCore`'s
-   * `toolResilienceOf` seam, filled from the `tool()` specs. `null` for a tool
-   * that declared neither field and for a call no tool answers (the rejection
-   * path settles in the reducer and never runs an effect to time out). PURE.
-   */
-  readonly resilienceOf: (call: ToolCall) => ToolResilience | null;
   /**
    * The parts the model reads for one settled call: the called tool's
    * `content` over an `ok` result. `null` for a failure, for a tool that
@@ -402,8 +492,8 @@ export interface ToolRouter<T extends AnyToolDef> {
 
 /**
  * Fold a set of `tool()`s into one router — pass it the tools, get back the
- * lookup `createAgent` needs, the handlers `toMachine` merges, and a reader that
- * turns a settled message back into a plain outcome.
+ * lookup the agent needs, the handlers it merges, and a reader that turns a
+ * settled message back into a plain outcome.
  *
  * Two tools with one name is a declaration bug, refused here with
  * `CmdNameCollisionError` rather than by a silent last-wins map.
@@ -417,11 +507,13 @@ export function toolRouter<T extends AnyToolDef>(
   const okTypes = new Map(defs.map((d) => [d.okType, d]));
   const errTypes = new Map(defs.map((d) => [d.errType, d]));
 
-  const toolOf = (call: ToolCall): ToolCmd<T> => {
+  const toolOf = (call: ToolCall, id?: string): ToolCmd<T> => {
+    const named = id === undefined ? {} : { id };
     const t = byName.get(call.name);
     if (t === undefined) {
       return rejected({
         callId: call.callId,
+        ...named,
         error: { _tag: "unknown_tool", name: call.name },
       });
     }
@@ -433,6 +525,7 @@ export function toolRouter<T extends AnyToolDef>(
     if (parsed.issues !== undefined) {
       return rejected({
         callId: call.callId,
+        ...named,
         error: {
           _tag: "malformed_args",
           name: call.name,
@@ -443,7 +536,7 @@ export function toolRouter<T extends AnyToolDef>(
     // `t` is the def the name resolved to, so its constructor builds exactly
     // the `CmdOf<T>` arm for that name; `AnyToolDef` erases the call signature.
     const build = t as unknown as (input: ToolInput<unknown>) => CmdOf<T>;
-    return build({ callId: call.callId, args: parsed.value });
+    return build({ callId: call.callId, ...named, args: parsed.value });
   };
 
   const handlers: Record<string, unknown> = {
@@ -465,6 +558,7 @@ export function toolRouter<T extends AnyToolDef>(
       const ok = msg as unknown as SettledShape<ToolResult<T>>;
       return {
         callId: ok.cmd.callId,
+        ...idOf(ok.cmd),
         outcome: { kind: "ok", result: ok.value },
       };
     }
@@ -472,6 +566,7 @@ export function toolRouter<T extends AnyToolDef>(
       const err = msg as unknown as SettledShape<ToolResult<T>>;
       return {
         callId: err.cmd.callId,
+        ...idOf(err.cmd),
         // The tag and its payload spread FIRST, so `kind` and `reason` are
         // written over anything a payload field of those names carries: the
         // discriminant and the model's channel are the router's to state, and a
@@ -487,9 +582,6 @@ export function toolRouter<T extends AnyToolDef>(
     return null;
   };
 
-  const resilienceOf = (call: ToolCall): ToolResilience | null =>
-    byName.get(call.name)?.resilience ?? null;
-
   const partsOf = (
     call: ToolCall,
     outcome: ToolOutcome<unknown>,
@@ -503,102 +595,21 @@ export function toolRouter<T extends AnyToolDef>(
     );
   };
 
-  return { defs, toolOf, interpret, outcomeOf, resilienceOf, partsOf };
+  return { defs, toolOf, interpret, outcomeOf, partsOf };
 }
-
-// ===========================================================================
-// fanOutInterpret() — ADR 0018 option (c): overlap INSIDE the Cmd handler.
-// ===========================================================================
-
-/** One interpret cell, erased of its per-tool narrowing. */
-type AnyCell = (
-  cmd: never,
-  ctx: never,
-  dispatch?: (msg: never) => void,
-) => Promise<unknown>;
-
-/**
- * Give a router's interpret cells real wall-clock overlap without touching the
- * kernel — pass the table `toolRouter` built, get back one whose cells launch
- * their tool and RETURN, so `runInterpret` reaches the next Cmd of the turn
- * while the first tool is still running.
- *
- * This is ADR 0018's option (c), and the whole of it. `runInterpret` stays the
- * serial loop the ADR ruled it must be: it still awaits one handler before
- * reaching the next Cmd — the handlers just stop being the thing that takes the
- * time. Three properties are what make that safe, and each is a line below:
- *
- * - **Settles fold in Cmd-EMISSION order, never completion order.** Each cell
- *   chains its dispatch behind the previous cell's, so two tools that overlap
- *   on the clock still settle a-then-b when a's Cmd was emitted first, whichever
- *   finished first. That is invariant 2's serializability, and it is what keeps
- *   a replay of a fanned run identical to the run itself.
- * - **The settle crosses the SAME edge.** A returned Msg is parsed and stamped
- *   by `run`'s `cmdEdge`; a dispatched one would not be, so the cell settles
- *   through `cmdEdgeOf(ctx)` — the edge `run` hands handlers for exactly this.
- *   One parse, one clock, fanned or not.
- * - **The work stays counted.** The promise the cell does not return is enlisted
- *   with `detachWorkOf(ctx)`, so `inFlightCmds` and the dispatch tail see it and
- *   `stop()` / `idle()` answer under fan-out what they answer serially.
- *
- * The ordering has a price, and it is the honest one: a call whose Cmd was
- * emitted FIRST holds its siblings' settles until it finishes. They still RUN
- * in parallel — the turn costs the slowest call, not the sum — but a first call
- * that never returns leaves the later folds parked behind it, exactly as a
- * serial run would leave them unstarted. `timeoutMs` on the tool is what bounds
- * that, fanned or not.
- *
- * The per-turn LIMIT is not this function's: the agent's fan-out slice already
- * launches at most `toolConcurrency` calls per transition, so the table simply
- * must not block. Nothing here is applied below that knob — `toMachine` wires
- * the bare cells at the serial default, and a tool that never overlaps is the
- * exact function `toolRouter` built.
- */
-export function fanOutInterpret<T extends AnyToolDef>(
-  interpret: Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>,
-): Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>> {
-  // The release chain: one per table, so the ordering it imposes is the
-  // ordering of the Cmds that entered THIS machine's interpret.
-  let release: Promise<void> = Promise.resolve();
-  const fanned: Record<string, AnyCell> = {};
-  for (const [type, cell] of Object.entries(
-    interpret as unknown as Record<string, AnyCell>,
-  )) {
-    fanned[type] = async (cmd, ctx, dispatch) => {
-      const edge = cmdEdgeOf(ctx);
-      const detach = detachWorkOf(ctx);
-      // Launched, NOT awaited — this one line is the overlap.
-      const work = (async () => cell(cmd, ctx, dispatch))();
-      const prior = release;
-      const settled = work.then(async (follow) => {
-        // The wait is here rather than before `work` so the tools overlap and
-        // only their SETTLES queue: a tool whose Cmd came second still starts
-        // at once and merely waits its turn to fold.
-        await prior;
-        const msg = edge(cmd, follow);
-        if (msg === undefined || msg === null) return;
-        dispatch?.(msg as never);
-      });
-      // A rejecting cell must not strand the tools behind it — `detach` is what
-      // routes that rejection to the runtime's sink.
-      release = settled.then(swallow, swallow);
-      detach(settled);
-      return undefined;
-    };
-  }
-  return fanned as unknown as Interpret<ToolMsg<T>, ToolCmd<T>, ToolsCtx<T>>;
-}
-
-/** The release chain carries no value and must not break — both arms land here. */
-function swallow(): void {}
 
 // The two settled arms share one shape once the `_tag` has been matched
 // against the router's own def; `value` / `error` are read per arm.
 type SettledShape<R> = {
-  readonly cmd: { readonly callId: string };
+  readonly cmd: { readonly callId: string; readonly id?: string };
   readonly value: R;
   readonly error: Tagged;
 };
+
+/** The Cmd's turn id as a settlement field, left off when the Cmd has none. */
+function idOf(cmd: { readonly id?: string }): { readonly id?: string } {
+  return cmd.id === undefined ? {} : { id: cmd.id };
+}
 
 /**
  * Turn a tool failure into the human-readable reason string the conversation

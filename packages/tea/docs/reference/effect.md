@@ -83,6 +83,39 @@ type Cmd<T extends string = string, Ok = unknown, E = unknown> = CoreCmd<T, Ok, 
 
 const Cmd: {
   /**
+   * A cell's in-cell answers, read off the `ctx` the cell is handed (#1060).
+   * In a logged run (a store that keeps a log) a cell saves each step's
+   * answer before it goes on, and a rerun of the same delivery after a stop
+   * reads back what was kept and skips that step's work:
+   *
+   *   work: (cmd, ctx) => Effect.gen(function* () {
+   *     const answers = Cmd.answers<Msg>(ctx);
+   *     if (answers === undefined) return yield* Effect.die("needs a log");
+   *     for (const part of [1, 2, 3]) {
+   *       if ((yield* answers.kept(part)) !== undefined) continue;
+   *       const value = yield* step(part);
+   *       yield* answers.save({ _tag: "stepped", part, value }, part);
+   *     }
+   *   })
+   *
+   * `save(msg, part)` puts `msg` on the log as this delivery's answer `part`
+   * and succeeds once the log keeps it; the part is the answer's id, so the
+   * same answer sent in any order on a rerun keeps one id. A part the log
+   * already holds writes nothing. `kept(part)` is the answer the log keeps
+   * under `part`, or `undefined`. A part that is not a whole number of 1 or
+   * more, and a refused or failed admission, fail the cell as a defect.
+   *
+   * It is `undefined` outside a logged run, where there is no log to save to.
+   * The Promise engine's handler saves the same way through its third
+   * argument, `dispatch(msg, part)`.
+   */
+  readonly answers: <M extends { readonly _tag: string }>(
+    ctx: unknown,
+  ) => {
+    readonly kept: (part: number) => Effect<M | undefined>;
+    readonly save: (msg: M, part: number) => Effect<void>;
+  } | undefined;
+  /**
    * Flat concat of cmd arrays. Use when a cell composes effects from
    * multiple conditional sources:
    *
@@ -345,18 +378,16 @@ type EffectRunOptions<
    *
    * A store call is not interrupted. tea starts none after `stop()` has
    * returned, but one already under way when `stop()` gave up can finish
-   * after it. A fenced store refuses that late save, and so does
-   * `doEventSourcedStore` once a newer run has loaded its log. A custom
-   * plain store that waits before it writes takes it over what a newer run
-   * saved, unless it checks at its own write point. So a host that starts a
-   * new run on the same store after a `stop()` that gave up needs one of the
-   * first two.
+   * after it. A fenced store refuses that late save. A custom plain store
+   * that waits before it writes takes it over what a newer run saved, unless
+   * it checks at its own write point. So a host that starts a new run on the
+   * same store after a `stop()` that gave up needs a fenced store.
    */
   readonly disposeTimeoutMs?: number;
   /** Projects each applied transition to the public events `on` serves. */
   readonly events?: (msg: M, state: S) => readonly E[];
   /** The policy for a reducer throw. Defaults to `"stop"`. */
-  readonly supervision?: Supervision<S, M>;
+  readonly supervision?: Supervision;
   /** A fire-and-forget sink for every applied transition. */
   readonly telemetry?: TelemetrySink;
   /** The terminal predicate `result()` and `done()` read. */

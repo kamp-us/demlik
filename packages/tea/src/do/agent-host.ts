@@ -11,7 +11,6 @@ import {
   type AgentMachineMsg,
   type AgentStateOf,
   type AgentStatus,
-  type AgentTurn,
   agentEvents,
   status,
 } from "../agent/index";
@@ -34,7 +33,7 @@ import {
   RuntimeStoppedError,
   sinkOrDefault,
 } from "../internal/engine/loop";
-import { DispatchDiscardedError } from "../runtime-types";
+import { DispatchDiscardedError, isLoggedStore } from "../runtime-types";
 import {
   type Deferred,
   deferred,
@@ -52,7 +51,7 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
 // createAgentHost — the runtime+events+autoBoot assembly + the test seam, ONCE
 // (issue #53).
 //
-// Every DO that drives a `createAgent` runtime hand-rolls the SAME ordered
+// Every DO that drives a `defineAgent` runtime hand-rolls the SAME ordered
 // wiring inside its `getRuntime()`: build the machine → `doStore` → `run(...)`
 // with `terminal` + `events: agentEvents()` → wire `sseFromAgentEvents` →
 // `autoBoot` → `await ready` → cache. And every one re-exposes the SAME
@@ -79,47 +78,41 @@ import { type SseHub, sseFromAgentEvents, sseHub } from "./sse";
 
 /**
  * What the consumer supplies to {@link createAgentHost} — the domain mappings,
- * nothing of the wiring. `Stage`/`P`/`O`/`R` are the agent slice's type
- * parameters (the consumer names them once); `Frame` is its SSE event shape.
+ * nothing of the wiring. `R` is the agent slice's tool-result type (the
+ * consumer names it once); `Frame` is its SSE event shape.
  * `C`/`U`/`Ctx` are the machine's own Cmd/Sub/Ctx — inferred from
  * `buildMachine` at the `createAgentHost` call site (never name them by hand;
  * an erased `any` here cost consumers all checking on this layer — #278).
  *
  * `M` carries the machine's message union, including registered tools' settle
- * messages. The wired machine must accept `AgentMachineMsg<P, O, R> | M`,
+ * messages. The wired machine must accept `AgentMachineMsg | M`,
  * so the host can always send the agent protocol. It defaults to that protocol.
  *
  * `store` is required, and a fenced one needs an `onError` (see
  * {@link StoreAndOnError}).
  */
 export type AgentHostConfig<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
-> = AgentHostWiring<Stage, P, O, R, Frame, C, U, Ctx, M, D> &
-  StoreAndOnError<AgentStateOf<Stage, P, O, R, D>> & {
+> = AgentHostWiring<R, Frame, C, U, Ctx, M, D> &
+  StoreAndOnError<AgentStateOf<R, D>> & {
     /** The durable `Store` for the agent slice (typically `doStore(storage, parse)`). */
-    readonly store: Store<AgentStateOf<Stage, P, O, R, D>>;
+    readonly store: Store<AgentStateOf<R, D>>;
   };
 
 /** The part of {@link AgentHostConfig} that is not the store and its sink. */
 export interface AgentHostWiring<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
@@ -128,8 +121,8 @@ export interface AgentHostWiring<
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
   readonly run: EngineRun<
-    AgentStateOf<Stage, P, O, R, D>,
-    AgentMachineMsg<P, O, R> | NoInfer<M>,
+    AgentStateOf<R, D>,
+    AgentMachineMsg | NoInfer<M>,
     C,
     U,
     Ctx,
@@ -139,16 +132,29 @@ export interface AgentHostWiring<
    * Build the wired agent machine and the handlers it runs under — its
    * `interpret` table and `subscribe` runners (a machine carries none — #278,
    * #279). Called once per host build (per activation), AFTER the previous
-   * runtime — if any — was torn down. The consumer wires its per-tool interpret
-   * here, and `agent.toMachine({ toolInterpret })` already returns exactly this.
+   * runtime — if any — was torn down. `defineAgent(...).machine(input)` already
+   * returns exactly this.
+   *
+   * The wired machine may carry `events`, the projector for its own run, and
+   * `defineAgent`'s does: the host runs the machine under it, and that is how
+   * a settled tool reaches `toSseFrame` as `ToolSettled`. A machine without one
+   * is projected with no tool router, so it reports no `ToolSettled`.
    */
   readonly buildMachine: () => Wired<
-    AgentStateOf<Stage, P, O, R, D>,
-    AgentMachineMsg<P, O, R> | M,
+    AgentStateOf<R, D>,
+    AgentMachineMsg | M,
     C,
     U,
     Ctx
-  >;
+  > & {
+    // Named so this is not a weak type, of only optional members, which a
+    // `Wired` would not be assignable to.
+    readonly machine: unknown;
+    readonly events?: (
+      msg: NoInfer<AgentMachineMsg | M>,
+      state: NoInfer<AgentStateOf<R, D>>,
+    ) => readonly AgentEvent<R>[];
+  };
   /** The plain Ctx the machine threads to its interpret cells. */
   readonly ctx: Ctx;
   /**
@@ -157,7 +163,7 @@ export interface AgentHostWiring<
    * `maxElapsedMs` or an exhausted brain retry stopped counts, though its
    * `run.phase` stays `running`) or `cancelled`.
    */
-  readonly terminal?: (state: AgentStateOf<Stage, P, O, R, D>) => boolean;
+  readonly terminal?: (state: AgentStateOf<R, D>) => boolean;
   /**
    * Map one semantic {@link AgentEvent} to the consumer's SSE frame, or `null`
    * to skip it. This is the ONLY place the consumer touches the SSE seam — the
@@ -173,31 +179,26 @@ export interface AgentHostWiring<
  * owned ONCE. A DO holds one `AgentHost` and delegates to it; its own surface
  * shrinks to the domain (the gateway, the WS bridge, the command-send mapping).
  *
- * @typeParam Stage Pipeline stage type.
- * @typeParam P     Brain-call purposes.
- * @typeParam O     Per-purpose outputs (bound to {@link AgentTurn}).
  * @typeParam R     Tool result type.
  * @typeParam Frame The consumer's SSE event shape.
  * @typeParam M The machine's messages, combined with the required agent protocol.
  */
 export interface AgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 > {
   /**
    * Get (or build) the booted runtime. Build-once-boot-once: the first call
    * builds the machine, wires SSE off the semantic event stream, awaits the boot
-   * gate, dispatches `agent_boot` for a rehydrated running or suspended run (one
+   * gate, dispatches `agent_boot` for a running or suspended snapshot (one
    * that was waiting on its model call, its compaction or its tools), and caches
    * the booted handle; subsequent calls return the cached handle. The single
    * assembly every consumer used to hand-roll in `getRuntime()`.
    *
-   * The call resolves once `agent_boot` is queued, not when the work it
+   * Logged stores reissue their owed deliveries through the engine. With a
+   * snapshot, the call resolves once `agent_boot` is queued, not when the work it
    * re-fired is done. That work can wait on a tool whose result a driver has not
    * posted yet, and the driver reaches the run through this call, so waiting for
    * it would deadlock. Read how far the run got from `getState()`, `subscribe` or
@@ -206,11 +207,7 @@ export interface AgentHost<
    * @throws {HostOverlapError} While a `reset()` is still stopping the run.
    */
   runtime(): Promise<
-    BootedRunHandle<
-      AgentStateOf<Stage, P, O, R, D>,
-      AgentMachineMsg<P, O, R> | M,
-      AgentEvent<R>
-    >
+    BootedRunHandle<AgentStateOf<R, D>, AgentMachineMsg | M, AgentEvent<R>>
   >;
   /**
    * The agent's lifecycle status (#49) — the ONE typed channel a consumer reads
@@ -220,7 +217,7 @@ export interface AgentHost<
    * `suspended` / `done` / `failed`). A hydrated DO that has not yet seen
    * `agent_start` reads `idle`, not `running` (#92).
    */
-  status(): Promise<AgentStatus<Stage>>;
+  status(): Promise<AgentStatus>;
   /**
    * The run's terminal State (#46), or `undefined` while in flight. A run that
    * failed (a turn or time limit, a model error) is terminal too, and its
@@ -228,7 +225,7 @@ export interface AgentHost<
    * reading the product (e.g. `result()?.output`). Replaces the per-consumer
    * `verdict` plumbing's source. Ensures the runtime is built first.
    */
-  result(): Promise<AgentStateOf<Stage, P, O, R, D> | undefined>;
+  result(): Promise<AgentStateOf<R, D> | undefined>;
   /**
    * The SSE hub — the route (`host.sse.open()`) AND the test seam
    * (`host.sse.register(sink)`). The host drives `hub.emit` off the semantic
@@ -264,41 +261,34 @@ export interface AgentHost<
  *
  * @example
  * ```ts
- * import type { Interpret, Migrated } from "@demlik/tea";
- * import type {
- *   AgentKnob,
- *   AgentMachineMsg,
- *   AgentState,
- *   AgentTurn,
- *   ToolCall,
+ * import type { Migrated } from "@demlik/tea";
+ * import {
+ *   type DefinedAgent,
+ *   type DefinedAgentState,
+ *   type ToolResult,
+ *   tool,
  * } from "@demlik/tea/agent";
  * import { createAgentHost, doStore } from "@demlik/tea/do";
  * import { run } from "@demlik/tea/promise";
  *
- * type Stage = "plan" | "act";
- * type Purpose = "plan_turn" | "act_turn";
- * type Outputs = Record<Purpose, AgentTurn>;
- * type ClientResult = string;
- * type ToolCmd = { readonly _tag: "run_tool" } & ToolCall;
+ * declare const lookup: ReturnType<typeof tool<"lookup", { q: string }, string, []>>;
+ * type Result = ToolResult<typeof lookup>;
  * type SseEvent =
- *   | { kind: "result"; callId: string; result: ClientResult }
+ *   | { kind: "result"; callId: string; result: Result }
  *   | { kind: "verdict"; verdict: string }
  *   | { kind: "phase"; phase: string };
- * interface Ctx { readonly apiKey: string }
- * type S = AgentState<Stage, Purpose, Outputs, ClientResult>;
+ * type S = DefinedAgentState<typeof lookup>;
  *
- * // From `createAgent(...)`, and the interpret for its tool Cmd.
- * declare const agent: AgentKnob<Stage, Purpose, Outputs, ClientResult, ToolCmd, false, false>;
- * declare const toolInterpret: Interpret<AgentMachineMsg<Purpose, Outputs, ClientResult>, ToolCmd, Ctx>;
+ * // From `defineAgent({ model, tools: [lookup], instructions })`.
+ * declare const agent: DefinedAgent<typeof lookup>;
  * declare const storage: DurableObjectStorage;
  * declare const parse: (raw: unknown) => Migrated<S>;
- * declare const ctx: Ctx;
  *
  * const host = createAgentHost({
  *   run,
- *   buildMachine: () => agent.toMachine<Ctx>({ toolInterpret }),
+ *   buildMachine: () => agent.machine("Find the open invoices."),
  *   store: doStore(storage, parse),
- *   ctx,
+ *   ctx: {},
  *   toSseFrame: (e): SseEvent | null =>
  *     e._tag === "ToolSettled" ? { kind: "result", callId: e.callId, result: e.result } :
  *     e._tag === "TurnSettled" && e.turn.toolCalls.length === 0
@@ -314,21 +304,18 @@ export interface AgentHost<
  * ```
  */
 export function createAgentHost<
-  Stage,
-  P extends string,
-  O extends Record<P, AgentTurn>,
   R,
   Frame,
   C extends Cmd = Cmd,
   U extends Sub = Sub,
   Ctx = unknown,
-  M extends Tagged = AgentMachineMsg<P, O, R>,
+  M extends Tagged = AgentMachineMsg,
   D = never,
 >(
-  config: AgentHostConfig<Stage, P, O, R, Frame, C, U, Ctx, M, D>,
-): AgentHost<Stage, P, O, R, Frame, M, D> {
-  type S = AgentStateOf<Stage, P, O, R, D>;
-  type Msg = AgentMachineMsg<P, O, R> | M;
+  config: AgentHostConfig<R, Frame, C, U, Ctx, M, D>,
+): AgentHost<R, Frame, M, D> {
+  type S = AgentStateOf<R, D>;
+  type Msg = AgentMachineMsg | M;
   type E = AgentEvent<R>;
 
   const sse = sseHub<Frame>();
@@ -402,7 +389,9 @@ export function createAgentHost<
     const { signal } = mine.abort;
     // `run()` hands back a `RunHandle` synchronously (#45). Wire the SEMANTIC
     // event projector (#47) so `runtime.on(...)` lights up, then drive the SSE
-    // hub off that named stream (never the private-Msg firehose).
+    // hub off that named stream (never the private-Msg firehose). The machine
+    // brings the projector that knows its tool router; one that brings none
+    // gets a projector without one.
     const wired = config.buildMachine();
     // `ctx` goes in as its own `CtxArg<Ctx>`: over a generic `Ctx` that
     // conditional stays deferred, and tsc relates it only to itself, not to an
@@ -416,7 +405,7 @@ export function createAgentHost<
       ...ctxArg,
       store: config.store,
       onError: config.onError,
-      events: agentEvents<Stage, P, O, R>(),
+      events: wired.events ?? agentEvents<R>(),
     } as RunOptions<S, Msg, C, U, Ctx, E>);
     // Held from the moment `run` returns it, before any await, so `reset()`
     // can stop this run whatever its boot is waiting on. Until then the table
@@ -429,7 +418,7 @@ export function createAgentHost<
     // down in `reset()`, dropping every subscription with it.
     sseFromAgentEvents(booting, sse, config.toSseFrame);
 
-    // Re-fire the one outstanding operation (model call, compaction or tool
+    // For a snapshot wake, re-fire the outstanding operation (model call, compaction or tool
     // effects) IFF this wake rehydrated a running or suspended run (no-op on a
     // fresh DO). The gate opens once `agent_boot` is queued, not when the work
     // it re-fired is done: that work can be waiting on a tool the driver has
@@ -440,7 +429,10 @@ export function createAgentHost<
     // (invariant 6) and is never dropped. It is teardown, and left out, only
     // when this build was reset AND the engine rejected with one of the values
     // it refuses work with once stopped: the engine already reported that.
-    const resumed = await beginResume(booting, agentBootPort(), now, signal);
+    // Logged stores already reissue owed deliveries during engine boot.
+    const resumed = isLoggedStore(config.store)
+      ? null
+      : await beginResume(booting, agentBootPort(), now, signal);
     resumed?.finished.catch((error: unknown) => {
       const teardown =
         signal.aborted &&
@@ -468,7 +460,7 @@ export function createAgentHost<
 
   return {
     runtime,
-    async status(): Promise<AgentStatus<Stage>> {
+    async status(): Promise<AgentStatus> {
       return status((await runtime()).getState());
     },
     async result(): Promise<S | undefined> {

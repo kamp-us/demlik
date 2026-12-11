@@ -10,7 +10,7 @@ import { reactPeerProjects } from "./packages/tea/react-peers/projects.ts";
 // files live under .github/ so the control-plane owners review a change to them.
 // CI runs this project as the leg named `scripts` (`.github/ci/changes.mjs`).
 // `reactPeerProjects` runs tea's React hook on each React its peer range allows,
-// and `fastCheckPeerProjects` runs its `src/pbt` on each fast-check.
+// and `fastCheckPeerProjects` runs its `src/testing/pbt` on each fast-check.
 export default defineConfig({
   test: {
     projects: [

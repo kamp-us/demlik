@@ -1,22 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
-import {
-  type FencedStore,
-  type OnError,
-  type Store,
-  StoreConflictError,
-} from "../index";
+import { type FencedStore, type OnError, StoreConflictError } from "../index";
 import { memoryStore } from "../mem";
-import {
-  type AgentTurn,
-  agentTool,
-  type DefinedAgent,
-  type DefinedAgentState,
-  defineAgent,
-} from "./index";
+import { type AgentTurn, type DefinedAgentState, defineAgent } from "./index";
 
 // A defined agent has to carry the `onError` a fenced store needs (ADR 0031), on
-// its own `run` and for an `agentTool`'s child.
+// its own `run`.
 
 type NoTools = never;
 type State = DefinedAgentState<NoTools>;
@@ -53,30 +41,5 @@ describe("a defined agent's onError", () => {
     expect(onError).toHaveBeenCalledWith(expect.any(StoreConflictError), {
       phase: "stop-save",
     });
-  });
-
-  it("`agentTool` hands it to the child's run", async () => {
-    const onError = vi.fn<OnError>();
-    const run = vi.fn(async () => ({ run: { phase: "done" }, output: FINAL }));
-    const child = { run } as unknown as DefinedAgent<NoTools>;
-    const store: Store<State> = memoryStore<State>();
-
-    const asTool = agentTool("child", {
-      description: "",
-      input: z.object({}),
-      ok: z.object({}),
-      agent: child,
-      prompt: () => "go",
-      result: () => ({}),
-      namespace: () => "n",
-      store: () => store,
-      onError,
-    });
-    await asTool.interpret(asTool({ callId: "c", args: {} }), {} as never);
-
-    expect(run).toHaveBeenCalledWith(
-      "go",
-      expect.objectContaining({ store, onError }),
-    );
   });
 });

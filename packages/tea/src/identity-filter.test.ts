@@ -252,16 +252,13 @@ describe("Identity — a throwing projection is supervised, not raw", () => {
     const rt = await run(throwing("ofState"), {
       ctx: undefined,
       onError: (error) => reports.push(error),
-      supervision: {
-        strategy: "restart",
-        rehydrate: (s) => ({ ...s, applied: [...s.applied, "rehydrated"] }),
-      },
+      supervision: "escalate",
     }).ready;
 
-    // `restart` means the transition CONTINUES from host-supplied state — the
-    // dispatch resolves, exactly as it does for a throwing reducer.
-    await rt.dispatch({ _tag: "work", runId: "r1" });
-    expect(rt.getState().applied).toEqual(["rehydrated"]);
+    // `escalate` rejects the dispatch and keeps the run live, exactly as it
+    // does for a throwing reducer.
+    await expect(rt.dispatch({ _tag: "work", runId: "r1" })).rejects.toThrow();
+    expect(rt.getState().applied).toEqual([]);
     expect(reports).toHaveLength(1);
   });
 });

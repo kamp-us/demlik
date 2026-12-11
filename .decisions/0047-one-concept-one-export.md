@@ -1,7 +1,7 @@
 ---
 id: 0047
 title: "One concept, one export: a concept's verbs are its members and its types ride on it"
-status: accepted
+status: superseded by [0048](0048-tea-is-cut-not-reshaped.md)
 date: 2026-11-29
 tags: [tea, exports, api, codemod]
 ---

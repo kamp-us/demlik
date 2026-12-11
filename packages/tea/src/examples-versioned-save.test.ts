@@ -108,7 +108,10 @@ describe("the migrate-a-saved-state how-to", () => {
   it("the page shows the example verbatim", async () => {
     await expectPageMirrors(
       new URL("../docs/how-to/migrate-a-saved-state.md", import.meta.url),
-      [fileMirror(new URL("../examples/versioned-save.ts", import.meta.url))],
+      [
+        fileMirror(new URL("../examples/versioned-save.ts", import.meta.url)),
+        fileMirror(new URL("../examples/versioned-log.ts", import.meta.url)),
+      ],
     );
   });
 });

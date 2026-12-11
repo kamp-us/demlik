@@ -51,10 +51,17 @@
  * `stop()` gives up on the queue (ADR 0025), never backwards.
  */
 
-import type { DeliveryId, Dispose, Sub, SubEntry } from "../../pure/core";
+import type {
+  CellResult,
+  DeliveryId,
+  Dispose,
+  Sub,
+  SubEntry,
+} from "../../pure/core";
 import {
+  __DEV__,
   deliveryId,
-  desiredSub,
+  desiredSubs,
   detachWork,
   followUps,
   type Owed,
@@ -67,7 +74,6 @@ import type {
   OnError,
   RuntimeErrorContext,
   RuntimeErrorPhase,
-  SaveBoundary,
   Store,
 } from "../../runtime-types";
 import {
@@ -80,12 +86,13 @@ import {
 } from "../../runtime-types";
 import { integer } from "../persistence/durable-log/codec";
 import type { OwedEffect } from "../persistence/durable-log/durable-effects";
-import { messageId } from "../persistence/durable-log/format";
+import { messageId, replayApplied } from "../persistence/durable-log/format";
 import type { AnswerDecision } from "../persistence/durable-log/operations";
 import { refusalMessage } from "../persistence/durable-log/refusals";
+import { deepEqual } from "../persistence/trace-replay";
 import { type InstalledStateRead, installedState } from "./installed-state";
 import { restore } from "./restore";
-import { handlerFailed, storeSession } from "./store-session";
+import { handlerFailed, keptAnswer, storeSession } from "./store-session";
 import type { SubAdmission } from "./sub-gate";
 
 // === The extension points ===
@@ -97,13 +104,42 @@ export type Transition<S, C> = readonly [S, readonly C[]];
 export type Step<S, M, C> = (state: S, msg: M) => Transition<S, C> | null;
 
 /**
+ * The dispatch a Cmd handler is handed (#1060). In a logged delivery it puts
+ * the Msg on the log as this delivery's answer and returns the admission,
+ * which settles once the log keeps it; `part`, a whole number of 1 or more,
+ * is the answer's own id, so a rerun sends the same answer under the same id.
+ * It returns nothing when the Msg is refused, and outside a logged delivery,
+ * where `part` means nothing.
+ */
+export type HandlerDispatch<M> = (
+  msg: M,
+  part?: number,
+) => Promise<void> | undefined;
+
+/** A caller-chosen answer part: a whole number of 1 or more. */
+export function isAnswerPart(part: unknown): part is number {
+  return typeof part === "number" && Number.isSafeInteger(part) && part >= 1;
+}
+
+/** Why a part was refused, in the words both engines report it with. */
+export function answerPartMessage(part: unknown): string {
+  return `@demlik/tea: an answer's part must be a whole number of 1 or more, not ${String(part)}`;
+}
+
+// A caller-chosen part has its own id space, so it never meets the loop's
+// single answer (0) or its auto-numbered ones (1, 2, … in send order).
+function answerPartId(delivery: DeliveryId, part: number): string {
+  return messageId("answer", delivery, "part", part);
+}
+
+/**
  * One Cmd's handler call; resolves to the Msg to dispatch, a list of them in
  * order, or nothing. `dispatch` is what the handler is handed for Msgs it fires
  * itself, so an extension can check them on the way out.
  */
 export type InterpretStep<C, M> = (
   cmd: C,
-  dispatch: (msg: M) => void,
+  dispatch: HandlerDispatch<M>,
   failed?: () => void,
 ) => Promise<unknown>;
 
@@ -150,6 +186,7 @@ export interface Extension<S, M, C> {
   readonly store?: (store: Store<S>) => Store<S>;
   readonly installed?: () => void;
   readonly commit?: (msg: M | undefined, state: S, cmds: readonly C[]) => void;
+  readonly recoveredDelivery?: (cmd: C, state: S) => void;
   readonly saveFailed?: (state: S, error: unknown) => void;
   readonly subFailed?: (error: unknown) => void;
   readonly halted?: (error: unknown) => void;
@@ -167,7 +204,7 @@ export type ExtensionFactory<S, M, C> = (
 export type LoopHandler<M> = (
   cmd: never,
   ctx: unknown,
-  dispatch: (msg: M) => void,
+  dispatch: HandlerDispatch<M>,
 ) => unknown;
 
 /**
@@ -186,7 +223,7 @@ export type LoopRunner<Ctx, M> = (
 export interface LoopConfig<S, M extends { _tag: string }, C, Ctx> {
   readonly init: (loaded: S | null, ctx: Ctx) => Transition<S, C>;
   /** The innermost fold: the machine's own `update`. */
-  readonly reduce: (state: S, msg: M) => Transition<S, C>;
+  readonly reduce: (state: S, msg: M) => CellResult<S, C>;
   readonly subs: readonly SubEntry<S>[];
   readonly runnerFor: (type: string) => LoopRunner<Ctx, M> | undefined;
   /**
@@ -559,6 +596,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // by `trackInFlight`, read by `stop()` to make a mid-flight teardown LOUD
   // instead of silent (#365) and to name what it gave up on.
   const inFlight = new Set<{ readonly cmdType: string | undefined }>();
+  const detachedWork = new Set<Promise<void>>();
 
   interface Invocation {
     readonly id: DeliveryId;
@@ -627,7 +665,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // that ask for it. `reduceRight` makes the first extension the outermost.
   const update: Step<S, M, C> = extensions.reduceRight<Step<S, M, C>>(
     (next, ext) => (ext.update ? ext.update(next) : next),
-    config.reduce,
+    (state, msg) => {
+      const step = config.reduce(state, msg);
+      return typeof step === "symbol" ? null : step;
+    },
   );
   const interpret: InterpretStep<C, M> = extensions.reduceRight<
     InterpretStep<C, M>
@@ -724,14 +765,15 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   /**
-   * Wait for the tail, up to the limit, and settle the gate on what happened.
+   * Wait for the tail and detached work, up to the limit, then settle the gate.
    * On expiry report a `DrainTimeoutNotice` naming the handlers still awaiting
    * and counting the Msgs on the line, and leave the gate `"abandoned"`, which
    * is what drops their late work and those Msgs. The gate has refused new work
    * since `stop()` began, so the count cannot grow after this.
    */
   async function drainTail(): Promise<void> {
-    if ((await withinLimit(tail)) === "settled") {
+    const draining = tail.then(() => Promise.all(detachedWork));
+    if ((await withinLimit(draining)) === "settled") {
       gate = "closed";
       return;
     }
@@ -778,18 +820,12 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     const remember = (err: unknown): void => {
       if (firstError === null) firstError = err;
     };
-    const desired = new Map<string, Sub>();
     // Types whose entry could not be read this pass: keep what is running.
     const unreadTypes = new Set<string>();
-    for (const entry of config.subs) {
-      try {
-        const sub = desiredSub(entry, state as S);
-        if (sub !== null) desired.set(sub.id, sub);
-      } catch (err) {
-        remember(err);
-        unreadTypes.add(entry._tag);
-      }
-    }
+    const desired = desiredSubs(config, state as S, (err, entry) => {
+      remember(err);
+      unreadTypes.add(entry._tag);
+    });
 
     stopSubs(
       [...subRegistry].flatMap(([id, running]) =>
@@ -957,20 +993,16 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   /**
    * Enlist work a handler will NOT return — the `detachWork` key on ctx. A
    * handler that fans out inside its own Cmd (ADR 0018) returns before its
-   * effect finishes; handing the promise here puts it back on both accountings
-   * a returned promise had: `trackInFlight`, so `stop()` still reports it, and
-   * the serial `tail`, so `idle()` drains it. The tail extension is
-   * SYNCHRONOUS, so a `drainToQuiescence` that already read `tail` sees the
-   * reference change and loops again.
+   * effect finishes; track it for stop and quiescence while leaving the serial
+   * Msg queue free to accept new inputs and answers from other handlers.
    */
   function detachInFlight(work: Promise<unknown>): void {
-    const tracked = trackInFlight(work);
-    tracked.catch(reportUndelivered);
-    tail = tail
-      .then(async () => {
-        await tracked;
-      })
-      .catch(() => {});
+    const tracked = trackInFlight(work)
+      .then(() => undefined, reportUndelivered)
+      .finally(() => {
+        detachedWork.delete(tracked);
+      });
+    detachedWork.add(tracked);
   }
 
   function returnedHandler(returned: unknown, own?: Invocation): unknown {
@@ -989,7 +1021,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // The innermost interpret step: call the Cmd's handler, if one is wired. A
   // missing handler returns nothing, which is invariant 6's forward progress
   // for a miswired consumer.
-  function callHandler(cmd: C, dispatch: (msg: M) => void): Promise<unknown> {
+  function callHandler(cmd: C, dispatch: HandlerDispatch<M>): Promise<unknown> {
     const { _tag: type } = cmd as { _tag: string };
     const handler = config.handlerFor(type);
     if (handler === undefined) {
@@ -1002,8 +1034,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         type,
       ).then((returned) => returnedHandler(returned));
     const own = invocation;
+    const logged = session;
     const ctx = Object.assign({}, handlerCtx, {
       [deliveryId]: own.id,
+      [keptAnswer]: async (part: number) =>
+        (await logged.admitted(answerPartId(own.id, part)))?.msg,
       [handlerFailed]: () => {
         own.failed = true;
       },
@@ -1044,7 +1079,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       let call: Promise<unknown>;
       let returned: unknown;
       try {
-        call = interpret(cmd, dispatchUnawaited);
+        call = interpret(cmd, (msg) => {
+          dispatchUnawaited(msg);
+          return undefined;
+        });
         returned = await (released === undefined
           ? call
           : Promise.race([call, released]));
@@ -1061,7 +1099,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     return gate !== "abandoned" && !storeClosed && !session?.poisoned();
   }
 
-  async function runDeliveries(owed: readonly OwedEffect<C>[]): Promise<void> {
+  async function runDeliveries(
+    owed: readonly OwedEffect<C>[],
+    recoveredState?: S,
+  ): Promise<void> {
     for (const { id, effect } of owed) {
       if (gate === "abandoned" || session?.poisoned() || storeClosed) return;
       if (!session || !(await session.owes(id))) continue;
@@ -1075,26 +1116,46 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
         detached: [],
         admissions: [],
       };
-      const send = (msg: M, single = false): void => {
+      // A caller-chosen `part` names the answer's id; without one the id
+      // follows send order, and a returned single Msg is answer 0.
+      const send = (
+        msg: M,
+        single = false,
+        part?: number,
+      ): Promise<void> | undefined => {
         if (own.closed) {
           report(new Error("Callback after delivery completion"), "follow-up");
-          return;
+          return undefined;
         }
         if (gate !== "open") {
           own.failed = true;
           report(new DispatchDiscardedError(msg._tag), "discard");
-          return;
+          return undefined;
         }
-        const inputId = messageId("answer", id, single ? 0 : ++own.ordinal);
+        if (part !== undefined && !isAnswerPart(part)) {
+          own.failed = true;
+          report(new Error(answerPartMessage(part)), "follow-up");
+          return undefined;
+        }
+        const inputId =
+          part === undefined
+            ? messageId("answer", id, single ? 0 : ++own.ordinal)
+            : answerPartId(id, part);
         const turn = admitLogged(msg, "loop", inputId);
         own.admissions.push(turn.admitted);
         turn.folded.catch(reportUndelivered);
+        return turn.admitted;
       };
+      if (recoveredState !== undefined) {
+        for (const ext of extensions)
+          ext.recoveredDelivery?.(effect, recoveredState);
+        if (!canCompleteDelivery()) return;
+      }
       invocation = own;
       try {
         const returned = await interpret(
           effect,
-          (msg) => send(msg),
+          (msg, part) => send(msg, false, part),
           () => {
             own.failed = true;
           },
@@ -1128,6 +1189,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     msg: M | undefined,
     cmds: readonly C[],
     owed: readonly OwedEffect<C>[],
+    recovering = false,
   ): Promise<void> {
     state = next;
     saveStatus = { _tag: "saved" };
@@ -1135,7 +1197,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     installed = next;
     for (const callback of installedCallbacks) callback();
     try {
-      await runDeliveries(owed);
+      await runDeliveries(owed, recovering ? next : undefined);
     } finally {
       for (const callback of commitCallbacks) callback(msg, next, cmds);
     }
@@ -1152,6 +1214,19 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     refused = false;
     try {
       transition = update(state, source.msg);
+      // A wake runs this message through update again (ADR 0049): catch an update
+      // that would answer differently there, in development, before it is logged.
+      if (__DEV__ && transition !== null) {
+        const again = config.reduce(state, source.msg);
+        if (
+          again === null ||
+          typeof again === "symbol" ||
+          !deepEqual(again[0], transition[0])
+        )
+          throw new Error(
+            `update is not pure: "${source.msg._tag}" gave two different States from one State and Msg. A wake replays it and would get another State`,
+          );
+      }
     } catch (error) {
       await session.write((store) =>
         store.commitStep({
@@ -1193,10 +1268,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const ext of extensions) ext.saveFailed?.(next, error);
       throw error;
     }
-    state = committed.state;
+    // Where the store wrote a State, continue from the State a wake would decode.
+    state = committed.state === undefined ? next : committed.state;
     if (!recovering)
       await publishLogged(
-        committed.state,
+        state,
         source.msg,
         committed.owed.map(({ effect }) => effect),
         committed.owed,
@@ -1268,7 +1344,10 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     // Reserve the turn synchronously; append acknowledgement never waits for a fold.
     const folded = enqueueStep(msg, origin, async () => {
       const ack = await appended;
-      if (ack.appended) await stepLogged(ack.entry.record);
+      // `appended: false` is either a repeat the log already applied, or a won retry:
+      // the first write landed, its answer was lost, and the message is still pending.
+      if (ack.appended || (await session.pending(inputId)))
+        await stepLogged(ack.entry.record);
     });
     const turn = { admitted, folded };
     turns.set(inputId, turn);
@@ -1305,13 +1384,12 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     cmds: readonly C[],
     // The State is the store's own (a restored boot): nothing to write.
     saved = false,
-    boundary: SaveBoundary = { _tag: "step", cmds },
   ): Promise<void> {
     state = next;
     saveStatus = { _tag: saved ? "saved" : "pending" };
     if (store && gate !== "abandoned" && !saved) {
       try {
-        await store.save(next, msg, boundary);
+        await store.save(next, msg);
         persisted = next;
         saveStatus = { _tag: "saved" };
       } catch (error) {
@@ -1369,22 +1447,24 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
             timers: [],
           }),
         );
+        // The birth's State as a wake decodes it.
+        state = result.state === undefined ? initial : result.state;
         admitReady();
         await publishLogged(
-          result.state,
+          state,
           undefined,
           result.owed.map(({ effect }) => effect),
           result.owed,
         );
         return;
       }
-      state = recovered.state;
+      state = replayApplied(recovered.state, recovered.replay, config.reduce);
       // Pending sources can owe new work; hand it out only after all sources are consumed.
       const surviving = [...recovered.owed];
       for (const source of recovered.pending)
         surviving.push(...(await stepLogged(source, true)));
       admitReady();
-      await publishLogged(state, undefined, [], surviving);
+      await publishLogged(state, undefined, [], surviving, true);
       return;
     }
     // `storeless` is null exactly when a store was handed over.
@@ -1403,7 +1483,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       undefined,
       started,
       wake && Object.is(initial, loaded),
-      { _tag: "init", cmds: started },
     );
   }
 
@@ -1503,9 +1582,9 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   /**
-   * Drain the serial tail to quiescence. Every follow-up reassigns `tail`
-   * SYNCHRONOUSLY before its parent step resolves, so awaiting the current
-   * `tail` and re-reading it catches every transitively enqueued follow-up.
+   * Drain the serial tail and detached work to quiescence. A follow-up
+   * replaces `tail` before the work that enqueued it resolves, so checking
+   * both accounts catches every transitively enqueued follow-up.
    * Bounded by `idleCap` — on cap REJECT with `QuiescenceTimeoutError`, keeping
    * a livelock distinguishable from quiescence (invariant 6).
    */
@@ -1513,7 +1592,8 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     for (let i = 0; i < idleCap; i++) {
       const observed = tail;
       await observed;
-      if (tail === observed) return;
+      if (tail === observed && detachedWork.size === 0) return;
+      await Promise.all(detachedWork);
     }
     throw new QuiescenceTimeoutError(idleCap);
   }
@@ -1612,7 +1692,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       bootError === null
     ) {
       try {
-        await store.save(state, undefined, { _tag: "stop" });
+        await store.save(state);
       } catch (error) {
         report(error, "stop-save");
       }

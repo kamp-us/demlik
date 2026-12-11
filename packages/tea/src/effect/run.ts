@@ -20,6 +20,7 @@
 
 import {
   Cause,
+  Clock,
   Context,
   Effect,
   Exit,
@@ -28,6 +29,7 @@ import {
   Scope,
   Stream,
 } from "effect";
+import { timerDeadline } from "../internal/engine/builtin-runners";
 import {
   builtinExtensions,
   refuseFencedRunWithoutSink,
@@ -54,13 +56,7 @@ import type {
   Sub,
   TimerSub,
 } from "../pure/core";
-import {
-  applyCell,
-  Outcome,
-  type Owed,
-  owed,
-  subEntriesOf,
-} from "../pure/core";
+import { applyCellOrIgnore, Outcome, type Owed, owed } from "../pure/core";
 import type {
   CtxArg,
   Runtime,
@@ -68,6 +64,7 @@ import type {
   Supervision,
   TelemetrySink,
 } from "../runtime-types";
+import { withAnswers } from "./answers";
 import { spawnedScope } from "./children";
 import { CellFailure, saveFailures, unwrapped } from "./failures";
 import { type EffectBootingRun, effectHandle } from "./handle";
@@ -223,7 +220,7 @@ export type EffectRunOptions<
     /** Projects each applied transition to the public events `on` serves. */
     readonly events?: (msg: M, state: S) => readonly E[];
     /** The policy for a reducer throw. Defaults to `"stop"`. */
-    readonly supervision?: Supervision<S, M>;
+    readonly supervision?: Supervision;
     /** The terminal predicate `result()` and `done()` read. */
     readonly terminal?: (state: S) => boolean;
     /** A fire-and-forget sink for every applied transition. */
@@ -236,12 +233,10 @@ export type EffectRunOptions<
      *
      * A store call is not interrupted. tea starts none after `stop()` has
      * returned, but one already under way when `stop()` gave up can finish
-     * after it. A fenced store refuses that late save, and so does
-     * `doEventSourcedStore` once a newer run has loaded its log. A custom
-     * plain store that waits before it writes takes it over what a newer run
-     * saved, unless it checks at its own write point. So a host that starts a
-     * new run on the same store after a `stop()` that gave up needs one of the
-     * first two.
+     * after it. A fenced store refuses that late save. A custom plain store
+     * that waits before it writes takes it over what a newer run saved, unless
+     * it checks at its own write point. So a host that starts a new run on the
+     * same store after a `stop()` that gave up needs a fenced store.
      */
     readonly disposeTimeoutMs?: number;
     /** `"restored"`: this start is a wake; see `run` in `@demlik/tea/promise`. */
@@ -250,9 +245,17 @@ export type EffectRunOptions<
 
 // === Built-in runners ===
 
-/** `timer`: emit `deps.msg` once, `deps.ms` after the Sub starts. */
+/** Emit the timer message once, after its deadline or relative delay. */
 function timer<M>(sub: TimerSub<M>): Stream.Stream<M> {
-  return Stream.fromEffect(Effect.as(Effect.sleep(sub.deps.ms), sub.deps.msg));
+  const { ms, msg } = sub.deps;
+  const deadlineAtMs = timerDeadline(sub.deps);
+  const delay =
+    deadlineAtMs === undefined
+      ? Effect.succeed(ms)
+      : Effect.map(Clock.currentTimeMillis, (now) =>
+          Math.max(0, deadlineAtMs - now),
+        );
+  return Stream.fromEffect(Effect.as(Effect.flatMap(delay, Effect.sleep), msg));
 }
 
 /** The Effect engine's built-in runners, keyed by the Sub type each runs. */
@@ -469,7 +472,10 @@ function start<
   function handlerFor(type: string): LoopHandler<M> | undefined {
     const cell = interpret[type];
     if (cell === undefined) return undefined;
-    return (cmd, ctx) => settle(cell, cmd, ctx);
+    // A logged delivery's cell reaches the loop's dispatch through
+    // `Cmd.answers(ctx)` (#1060); elsewhere the ctx passes unchanged.
+    return (cmd, ctx, dispatch) =>
+      settle(cell, cmd, withAnswers(ctx, dispatch));
   }
 
   // The Cause the run's own Scope closes with when a Sub fails: the Stream's own
@@ -507,8 +513,8 @@ function start<
 
   const handle = startLoop<S, M, C, Ctx>({
     init: machine.init,
-    reduce: (state, msg) => applyCell<S, M, C>(machine, state, msg),
-    subs: subEntriesOf<S>(machine),
+    reduce: (state, msg) => applyCellOrIgnore<S, M, C>(machine, state, msg),
+    subs: machine.subs ?? [],
     runnerFor,
     gate: subGateOf(opts),
     handlerFor,

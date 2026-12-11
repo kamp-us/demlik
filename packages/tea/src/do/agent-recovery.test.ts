@@ -39,30 +39,40 @@
  * Globals are NOT enabled in vitest.config.ts — describe/it/expect are imported.
  */
 import { describe, expect, it } from "vitest";
-import { fakeDoStorage } from "../__fixtures__/do-storage";
+import { z } from "zod";
+import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
+import { createAgent } from "../agent/create-agent";
 import {
-  type AgentCompactOkMsg,
-  type AgentCompactRunCmd,
+  type AgentEvent,
   type AgentMachineMsg,
   type AgentState,
   type AgentTurn,
   agentBootMsg,
   agentCancelMsg,
   COMPACTION_PURPOSE,
-  createAgent,
-  type Schema,
+  type LlmCall,
   status,
-  type ToolCall,
+  type ToolMsg,
+  tool,
+  toolRouter,
 } from "../agent/index";
-import type { Cmd, Interpret, Migrated, Store, Wired } from "../index";
+import {
+  type Cmd,
+  type Schema as LogSchema,
+  logUpdates,
+  type Migrated,
+  type Store,
+  type Wired,
+} from "../index";
 import { RuntimeStoppedError } from "../internal/engine/loop";
 import type { deadline } from "../internal/resilience/deadline";
+import { eventSourcedStore } from "../persistence";
 import { run } from "../promise";
 import { DispatchDiscardedError } from "../runtime-types";
 import { createAgentHost } from "./agent-host";
 import { type DeferredGateway, deferredGateway } from "./deferred-gateway";
 import { HostOverlapError } from "./host-lifecycle";
-import { doEventSourcedStore, doStore } from "./index";
+import { doJournal, doStore } from "./index";
 import {
   type DeferredStepOutcome,
   type StepEngine,
@@ -70,16 +80,23 @@ import {
   stepHost,
 } from "./step-host";
 
-type Stage = "work";
-type Purpose = "turn";
-
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly turn: AgentTurn;
-}
-
-type ReadCmd = { readonly _tag: "read" } & ToolCall;
-type S = AgentState<Stage, Purpose, Outputs, string>;
-type M = AgentMachineMsg<Purpose, Outputs, string>;
+// The one tool: it reads document `n` through `take`, which is the mailbox, the
+// deferred gateway or a plain value, as the case needs.
+type Take = (callId: string) => Promise<string>;
+const readWith = (take: Take) =>
+  tool(
+    "read",
+    {
+      description: "Read one document.",
+      input: z.object({ n: z.number() }),
+      ok: z.string(),
+      err: [],
+    },
+    async ({ n }, _ctx, { ok }) => ok(await take(`document-${n}`)),
+  );
+type Read = ReturnType<typeof readWith>;
+type S = AgentState<string>;
+type M = AgentMachineMsg | ToolMsg<Read>;
 type AgentWired<C extends Cmd> = Wired<S, M, C, deadline.Subs, object>;
 
 const DOCUMENTS = 4;
@@ -88,7 +105,6 @@ const ANSWER: AgentTurn = { content: "four documents checked", toolCalls: [] };
 const REPEATS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const INTENTIONAL_TEARDOWN = ["RuntimeDiscardedError", "DrainTimeoutNotice"];
 
-const turnSchema: Schema<AgentTurn> = { parse: (v) => v as AgentTurn };
 const retry = {
   baseMs: 100,
   factor: 2,
@@ -115,62 +131,60 @@ const gate = () => {
   return { reached, release };
 };
 
-const model = (invoke: () => Promise<AgentTurn>) => () => ({
-  withStructuredOutput<T>(_schema: Schema<T>) {
-    return { invoke: invoke as () => Promise<T> };
-  },
-});
+// The summarize call reaches the same model; its request's purpose says which
+// call it is.
+const model =
+  (invoke: () => Promise<AgentTurn>, summarize?: Compact) =>
+  async (call: LlmCall<string>) =>
+    call.purpose === COMPACTION_PURPOSE && summarize !== undefined
+      ? summarize()
+      : invoke();
 
-const base = (invoke: () => Promise<AgentTurn>) => ({
-  stages: ["work"] as readonly Stage[],
-  model: model(invoke),
-  schemas: { turn: turnSchema },
-  turnOf: (): Purpose => "turn",
-  toolOf: (call: ToolCall): ReadCmd => ({ _tag: "read", ...call }),
+const base = (
+  invoke: () => Promise<AgentTurn>,
+  take: Take,
+  summarize?: Compact,
+) => ({
+  model: model(invoke, summarize),
+  tools: toolRouter([readWith(take)]),
   retry,
 });
 
-const plainAgent = (invoke: () => Promise<AgentTurn>) =>
-  createAgent<Stage, Purpose, Outputs, string, ReadCmd, string>(base(invoke));
+const plainAgent = (invoke: () => Promise<AgentTurn>, take: Take) =>
+  createAgent<Read>(base(invoke, take));
 
-const compactingAgent = (invoke: () => Promise<AgentTurn>) =>
-  createAgent<Stage, Purpose, Outputs, string, ReadCmd, string>({
-    ...base(invoke),
+const compactingAgent = (
+  invoke: () => Promise<AgentTurn>,
+  summarize: Compact,
+  take: Take,
+) =>
+  createAgent<Read>({
+    ...base(invoke, take, summarize),
     compaction: {
       planCompaction: (conversation) =>
         conversation.turns.length === DOCUMENTS - 1 ? DOCUMENTS - 1 : 0,
     },
   });
 
-const settled = (cmd: ReadCmd): M => ({
-  _tag: "agent_tool_ok",
-  callId: cmd.callId,
-  result: VALUE,
-  at: 1,
+// A read that returns the document at once, noting which call it answered.
+const reading =
+  (completed: string[]): Take =>
+  async (callId) => {
+    completed.push(callId);
+    return VALUE;
+  };
+
+const compacted = (): AgentTurn => ({
+  content: "first three documents checked",
+  toolCalls: [],
 });
 
-const compacted = (): AgentCompactOkMsg => ({
-  _tag: "compact_ok",
-  key: COMPACTION_PURPOSE,
-  result: {
-    key: COMPACTION_PURPOSE,
-    purpose: COMPACTION_PURPOSE,
-    output: { summary: "first three documents checked" },
-  },
-  at: 1,
-});
+type Compact = () => Promise<AgentTurn>;
 
-type Read = Interpret<M, ReadCmd, object>["read"];
-type Compact = Interpret<M, AgentCompactRunCmd, object>["compact_run"];
+const wirePlain = (agent: ReturnType<typeof plainAgent>) => agent.toMachine();
 
-const wirePlain = (agent: ReturnType<typeof plainAgent>, read: Read) =>
-  agent.toMachine<object>({ toolInterpret: { read } });
-
-const wireCompacting = (
-  agent: ReturnType<typeof compactingAgent>,
-  read: Read,
-  compact: Compact,
-) => agent.toMachine<object>({ toolInterpret: { read, compact_run: compact } });
+const wireCompacting = (agent: ReturnType<typeof compactingAgent>) =>
+  agent.toMachine();
 
 // A store that holds a clone of what was saved, the way a durable object does.
 function storage(seed: S | null = null) {
@@ -193,17 +207,16 @@ function hostOver<C extends Cmd>(
   wired: AgentWired<C>,
   store: Store<S>,
   signal?: AbortSignal,
+  events?: AgentEvent<string>[],
 ) {
   const teardown: string[] = [];
   const host = createAgentHost<
-    Stage,
-    Purpose,
-    Outputs,
     string,
     null,
     C,
     deadline.Subs,
-    object
+    object,
+    ToolMsg<Read>
   >({
     run: (machine, options) =>
       signal === undefined
@@ -220,7 +233,10 @@ function hostOver<C extends Cmd>(
     buildMachine: () => wired,
     store,
     ctx: {},
-    toSseFrame: () => null,
+    toSseFrame: (event) => {
+      events?.push(event);
+      return null;
+    },
     now: () => 2,
   });
   return { host, teardown };
@@ -241,21 +257,24 @@ async function lostDuring(mode: "model" | "compaction") {
     }
     return turn(attempt);
   };
-  const read: Read = async (cmd) => {
-    completed.push(cmd.callId);
-    return settled(cmd);
-  };
+  const take = reading(completed);
   const saved = storage();
   const { host, teardown } =
     mode === "compaction"
       ? hostOver(
-          wireCompacting(compactingAgent(invoke), read, async () => {
-            reached.release();
-            return hangs<AgentCompactOkMsg>();
-          }),
+          wireCompacting(
+            compactingAgent(
+              invoke,
+              async () => {
+                reached.release();
+                return hangs<AgentTurn>();
+              },
+              take,
+            ),
+          ),
           saved.store,
         )
-      : hostOver(wirePlain(plainAgent(invoke), read), saved.store);
+      : hostOver(wirePlain(plainAgent(invoke, take)), saved.store);
   const old = await host.runtime();
   void old.dispatch(start(mode));
   await reached.reached;
@@ -272,21 +291,24 @@ async function wakeOver(
   let attempts = 3;
   let compactions = 0;
   const invoke = async () => turn(++attempts);
-  const read: Read = async (cmd) => {
-    completed.push(cmd.callId);
-    return settled(cmd);
-  };
+  const take = reading(completed);
   const persisted = storage(checkpoint);
   const { host } =
     mode === "compaction"
       ? hostOver(
-          wireCompacting(compactingAgent(invoke), read, async () => {
-            compactions++;
-            return compacted();
-          }),
+          wireCompacting(
+            compactingAgent(
+              invoke,
+              async () => {
+                compactions++;
+                return compacted();
+              },
+              take,
+            ),
+          ),
           persisted.store,
         )
-      : hostOver(wirePlain(plainAgent(invoke), read), persisted.store);
+      : hostOver(wirePlain(plainAgent(invoke, take)), persisted.store);
   return {
     host,
     persisted,
@@ -344,8 +366,10 @@ describe("cold wake over a run that is not mid-run", () => {
     const saved = storage();
     const { host } = hostOver(
       wirePlain(
-        plainAgent(async () => ANSWER),
-        async (cmd) => settled(cmd),
+        plainAgent(
+          async () => ANSWER,
+          async () => VALUE,
+        ),
       ),
       saved.store,
     );
@@ -465,25 +489,25 @@ function reaches(
   });
 }
 
-// The hands' results, handed to the tool cell that waits for them. A result that
-// arrives before the cell has been reissued is kept for it.
+// The hands' results, handed to the tool cell that waits for them. A result
+// stays for the call it answers: a call that `agent_boot` issues again while the
+// first one is still waiting is answered too, as the deferred gateway answers
+// every wait on one call id.
 function mailbox() {
   const kept = new Map<string, string>();
-  const waiting = new Map<string, (result: string) => void>();
+  const waiting = new Map<string, Array<(result: string) => void>>();
   return {
     deliver(callId: string, result: string) {
-      const wake = waiting.get(callId);
-      if (wake === undefined) return void kept.set(callId, result);
+      kept.set(callId, result);
+      for (const wake of waiting.get(callId) ?? []) wake(result);
       waiting.delete(callId);
-      wake(result);
     },
     take(callId: string) {
       const result = kept.get(callId);
-      if (result !== undefined) {
-        kept.delete(callId);
-        return Promise.resolve(result);
-      }
-      return new Promise<string>((resolve) => waiting.set(callId, resolve));
+      if (result !== undefined) return Promise.resolve(result);
+      return new Promise<string>((resolve) => {
+        waiting.set(callId, [...(waiting.get(callId) ?? []), resolve]);
+      });
     },
   };
 }
@@ -542,26 +566,21 @@ function activation(
     w.returned.push(next);
     return turn(next);
   };
-  const read: Read = async (cmd) => ({
-    _tag: "agent_tool_ok",
-    callId: cmd.callId,
-    result: await results.take(cmd.callId),
-    at: 1,
-  });
+  const take: Take = (callId) => results.take(callId);
   const compact: Compact = async () => {
     w.compactions.started++;
     if (hangOn === "compaction") {
       reached.release();
-      return hangs<AgentCompactOkMsg>();
+      return hangs<AgentTurn>();
     }
     w.compactions.folded++;
     return compacted();
   };
   if (mode === "compaction") {
-    const wired = wireCompacting(compactingAgent(invoke), read, compact);
+    const wired = wireCompacting(compactingAgent(invoke, compact, take));
     return assemble(wired, r, results, reached.reached, deferred, wiring);
   }
-  const wired = wirePlain(plainAgent(invoke), read);
+  const wired = wirePlain(plainAgent(invoke, take));
   return assemble(wired, r, results, reached.reached, deferred, wiring);
 }
 
@@ -717,9 +736,9 @@ const finished: Outcome = {
   body: { done: true, output: ANSWER.content },
 };
 
-// The first acceptance case: the run's log is the retained event store, not a
-// snapshot. Ten runs keep their history in ONE backing store under their own key
-// prefixes, as ten Durable Object ids sharing a namespace would.
+// The first acceptance case: the run's log is the retained event log, not a
+// snapshot. Ten runs keep their history in ONE SQLite storage under their own stream
+// keys, as ten Durable Object ids sharing a namespace would.
 //
 // What a retried and evicted run owes: each model turn is made once, a request
 // posted twice (or three times at once) is answered from the State its resume
@@ -729,12 +748,23 @@ describe(
   { timeout: 30_000 },
   () => {
     const DOCUMENT = "document ".repeat(8192);
-    const keysOf = (id: string) => ({
-      snapshot: `${id}/snapshot`,
-      meta: `${id}/meta`,
-      eventPrefix: `${id}/event/`,
+    const histories = fakeDoSqlStorage();
+    /** Accepts any value: the agent's State is checked by the run, not here. */
+    const anything = <T>(): LogSchema<T> => ({
+      safeParse: (raw: unknown) => ({ success: true, data: raw as T }),
     });
-    const histories = new Map<string, string>();
+    const open = (id: string, snapshotEvery = 100) =>
+      eventSourcedStore(
+        doJournal(histories.storage as unknown as DurableObjectStorage),
+        {
+          state: anything<S>(),
+          message: anything<{ _tag: string }>(),
+          command: anything<Cmd>(),
+          key: id,
+          snapshotEvery,
+          fenced: true,
+        },
+      );
     const capability = "retained-capability";
 
     const request = (
@@ -754,19 +784,12 @@ describe(
 
     // One activation: a host over the event store, a step host over the host's
     // runtime. `reads` is the status every request read the run in.
-    function over(
-      provider: () => Promise<AgentTurn>,
-      id: string,
-      backing: Map<string, string>,
-    ) {
-      const wired = wirePlain(plainAgent(provider), async () => undefined);
-      const events = doEventSourcedStore(
-        fakeDoStorage(backing).storage,
-        wired.machine,
-        {},
-        { snapshotEvery: 2, keys: keysOf(id) },
-      );
-      const { host, teardown } = hostOver(wired, events.store);
+    function over(provider: () => Promise<AgentTurn>, id: string) {
+      const results = mailbox();
+      const wired = wirePlain(plainAgent(provider, results.take));
+      const events = open(id, 2);
+      const lifecycle: AgentEvent<string>[] = [];
+      const { host, teardown } = hostOver(wired, events, undefined, lifecycle);
       const reads: string[] = [];
       const read = async () => {
         const kind = status((await host.runtime()).getState());
@@ -776,12 +799,17 @@ describe(
       const engine: StepEngine<string, Hands, string> = {
         tokenFor: () => capability,
         async resume(_runId, posted) {
-          await (await host.runtime()).dispatch({
-            _tag: "agent_tool_ok",
-            callId: posted.callId,
-            result: posted.result,
-            at: 1,
-          });
+          const runtime = await host.runtime();
+          results.deliver(posted.callId, posted.result);
+          await reaches(
+            runtime,
+            (s) =>
+              s.kind !== "running" &&
+              !(
+                s.kind === "suspended" &&
+                s.pending.some((call) => call.callId === posted.callId)
+              ),
+          );
         },
         async nextStep() {
           const now = await read();
@@ -799,14 +827,13 @@ describe(
         { storage: { setAlarm: (at) => void alarms.push(at) } },
         engine,
       );
-      return { host, handle, reads, teardown, events };
+      return { host, handle, reads, teardown, events, wired, lifecycle };
     }
 
     it.each(
       REPEATS,
     )("makes every model turn once, answers every request from a settled State, and reissues only the interrupted call (repeat %i)", async (repeat) => {
       const id = `documents-${repeat}`;
-      const keys = keysOf(id);
       const attempts: number[] = [];
       const duringTurnTwo = gate();
       const releaseTurnTwo = gate();
@@ -828,14 +855,22 @@ describe(
         completed++;
         return turn(n);
       };
-      const old = over(provider, id, histories);
+      const old = over(provider, id);
       let wake: ReturnType<typeof over> | undefined;
       try {
         const runtime = await old.host.runtime();
+        // A start does not settle while its read waits for the hands, so none
+        // is awaited: the run is started twice at once, then once more after it
+        // is waiting on its first read.
         const begin = () =>
-          runtime.dispatch({ _tag: "agent_start", runId: id, at: 0 });
-        await Promise.all([begin(), begin()]);
-        await begin();
+          void runtime
+            .dispatch({ _tag: "agent_start", runId: id, at: 0 })
+            .catch(noop);
+        begin();
+        begin();
+        await reaches(runtime, (now) => now.kind === "suspended");
+        begin();
+        await new Promise<void>((resolve) => setImmediate(resolve));
         expect(
           attempts,
           "concurrent and retried starts share one first call",
@@ -867,26 +902,17 @@ describe(
         void old.handle(posted2, 3).catch(noop);
         await reachedTurnThree.reached;
 
-        const tail = Number(
-          JSON.parse(histories.get(keys.meta) ?? "{}").lastSeq,
-        );
-        const snapshot = JSON.parse(histories.get(keys.snapshot) ?? "null");
-        expect(snapshot, "a snapshot exists").not.toBeNull();
-        expect(tail, "events follow the snapshot").toBeGreaterThan(
-          snapshot.seq,
-        );
-        const recovered = await doEventSourcedStore(
-          fakeDoStorage(new Map(histories)).storage,
-          wirePlain(plainAgent(provider), async () => undefined).machine,
-          {},
-          { keys },
-        ).store.load();
+        // What a wake reads back: the last State the log holds.
+        const recovered = logUpdates(
+          old.wired.machine,
+          (await open(id).readLog()) as never,
+        ).at(-1)?.state;
         expect(status(recovered as S).kind).toBe("running");
         expect((recovered as S).conversation?.toolRecords).toHaveLength(2);
         expect(JSON.stringify(recovered).length).toBeGreaterThan(100_000);
         await old.host.reset();
 
-        wake = over(provider, id, histories);
+        wake = over(provider, id);
         const woken = await wake.host.runtime();
         await reaches(woken, (now) => now.kind !== "running");
         expect(stepOf(await wake.handle(posted2, 4))).toBe("document-3");
@@ -905,6 +931,26 @@ describe(
           ),
         ).toEqual({ status: 200, body: { done: true, output: "done" } });
 
+        expect(wake.lifecycle.map((event) => event._tag)).toEqual([
+          "BrainStarted",
+          "TurnSettled",
+          "ToolStarted",
+          "ToolSettled",
+          "BrainStarted",
+          "TurnSettled",
+          "ToolStarted",
+          "ToolSettled",
+          "BrainStarted",
+          "TurnSettled",
+          "RunDone",
+        ]);
+        expect(wake.lifecycle[0]).toMatchObject({
+          _tag: "BrainStarted",
+          runId: id,
+          turn: 2,
+          purpose: "act",
+          attempt: 1,
+        });
         expect(attempts).toEqual([1, 2, 3, 3, 4, 5]);
         expect(completed).toBe(DOCUMENTS + 1);
         expect(wake.reads).not.toContain("running");
@@ -1109,7 +1155,7 @@ describe.each([
 });
 
 type Booting = {
-  dispatch(msg: AgentMachineMsg<Purpose, Outputs, string>): Promise<void>;
+  dispatch(msg: AgentMachineMsg): Promise<void>;
   stop(): Promise<void>;
 };
 
@@ -1124,29 +1170,22 @@ function hostReporting<C extends Cmd>(
   built: (handle: Booting, index: number) => void = noop,
 ) {
   let builds = 0;
-  return createAgentHost<
-    Stage,
-    Purpose,
-    Outputs,
-    string,
-    null,
-    C,
-    deadline.Subs,
-    object
-  >({
-    run: (machine, options) => {
-      const booting = run(machine, { ...options, disposeTimeoutMs: 0 });
-      void booting.ready.then(() => booted(booting));
-      built(booting, builds++);
-      return booting;
+  return createAgentHost<string, null, C, deadline.Subs, object, ToolMsg<Read>>(
+    {
+      run: (machine, options) => {
+        const booting = run(machine, { ...options, disposeTimeoutMs: 0 });
+        void booting.ready.then(() => booted(booting));
+        built(booting, builds++);
+        return booting;
+      },
+      onError,
+      buildMachine: () => wired,
+      store,
+      ctx: {},
+      toSseFrame: () => null,
+      now: () => 2,
     },
-    onError,
-    buildMachine: () => wired,
-    store,
-    ctx: {},
-    toSseFrame: () => null,
-    now: () => 2,
-  });
+  );
 }
 
 describe("a restored run whose agent_boot fails to save", () => {
@@ -1171,11 +1210,7 @@ describe("a restored run whose agent_boot fails to save", () => {
       },
     };
     const wired = wirePlain(
-      plainAgent(async () => turn(++attempts)),
-      async (cmd) => {
-        completed.push(cmd.callId);
-        return settled(cmd);
-      },
+      plainAgent(async () => turn(++attempts), reading(completed)),
     );
     const host = hostReporting(
       wired,
@@ -1352,11 +1387,7 @@ describe.each(
       },
     };
     const wired = wirePlain(
-      plainAgent(async () => turn(++attempts)),
-      async (cmd) => {
-        completed.push(cmd.callId);
-        return settled(cmd);
-      },
+      plainAgent(async () => turn(++attempts), reading(completed)),
     );
     const host: ReturnType<typeof hostReporting> = hostReporting(
       wired,
@@ -1373,7 +1404,7 @@ describe.each(
             stops[index] = (stops[index] ?? 0) + 1;
             return stop();
           },
-          dispatch: (msg: AgentMachineMsg<Purpose, Outputs, string>) => {
+          dispatch: (msg: AgentMachineMsg) => {
             dispatches[index] = (dispatches[index] ?? 0) + 1;
             return dispatch(msg);
           },
@@ -1500,10 +1531,7 @@ describe("a teardown in flight: tearingDown × reset", () => {
     const { checkpoint, completed } = await lostDuring("model");
     const held = overlapping(checkpoint);
     const reports: Array<{ error: unknown; phase: string }> = [];
-    const wired = wirePlain(plainAgent(held.invoke), async (cmd) => {
-      completed.push(cmd.callId);
-      return settled(cmd);
-    });
+    const wired = wirePlain(plainAgent(held.invoke, reading(completed)));
     const host = hostReporting(
       wired,
       held.store,
@@ -1548,10 +1576,7 @@ describe("a teardown in flight: tearingDown × runtime", () => {
   )("runtime() throws, and the next runtime() after the teardown boots once (repeat %i)", async () => {
     const { checkpoint, completed } = await lostDuring("model");
     const held = overlapping(checkpoint);
-    const wired = wirePlain(plainAgent(held.invoke), async (cmd) => {
-      completed.push(cmd.callId);
-      return settled(cmd);
-    });
+    const wired = wirePlain(plainAgent(held.invoke, reading(completed)));
     const host = hostReporting(wired, held.store, noop, noop, held.built);
 
     await host.runtime();

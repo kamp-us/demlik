@@ -33,6 +33,18 @@ export function storeSession<S, M, C>(
       refusing(() => view.recover(), "durable log could not be read"),
     answer: (id: DeliveryId, inputId: string) =>
       refusing(() => view.answer(id, inputId), "durable log could not be read"),
+    // Behind every write already queued, so a read after an admission sees it.
+    admitted: (inputId: string) =>
+      refusing(
+        () => tail.then(() => view.admitted(inputId)),
+        "durable log could not be read",
+      ),
+    // Behind every write already queued, so a source folded just before is already settled.
+    pending: (inputId: string) =>
+      refusing(
+        () => tail.then(() => view.pending(inputId)),
+        "durable log could not be read",
+      ),
     write<T>(use: (store: LoggedStore<S, M, C>) => Promise<T>): Promise<T> {
       const next = tail.then(async () => {
         if (failed) throw failed;
@@ -58,4 +70,21 @@ export const handlerFailed: unique symbol = Symbol("tea.handlerFailed");
 export function failHandler(ctx: unknown): void {
   if (typeof ctx === "object" && ctx !== null)
     (ctx as { [handlerFailed]?: () => void })[handlerFailed]?.();
+}
+
+/**
+ * Read the answer this delivery already keeps under a caller-chosen part
+ * (#1060): the Msg on the log, or `undefined` when the part holds none. Only a
+ * logged delivery's ctx carries it.
+ */
+export type KeptAnswer<M> = (part: number) => Promise<M | undefined>;
+
+/** Invocation-local key for a logged delivery's {@link KeptAnswer} read. */
+export const keptAnswer: unique symbol = Symbol("tea.keptAnswer");
+
+/** This invocation's {@link KeptAnswer} read, when it is a logged delivery. */
+export function keptAnswerOf<M>(ctx: unknown): KeptAnswer<M> | undefined {
+  return typeof ctx === "object" && ctx !== null
+    ? (ctx as { [keptAnswer]?: KeptAnswer<M> })[keptAnswer]
+    : undefined;
 }

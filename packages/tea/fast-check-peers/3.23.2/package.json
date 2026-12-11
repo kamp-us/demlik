@@ -2,7 +2,7 @@
   "name": "@demlik/tea-fast-check-peer-3.23.2",
   "version": "0.0.0",
   "private": true,
-  "description": "fast-check 3.23.2, for the tea tests and typecheck of src/pbt across the published peer range.",
+  "description": "fast-check 3.23.2, for the tea tests and typecheck of src/testing/pbt across the published peer range.",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

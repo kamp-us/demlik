@@ -16,11 +16,8 @@
 
 import { run } from "@demlik/tea/promise";
 import { describe, expect, it } from "vitest";
-import { downloader, type Msg, type State } from "../../../examples/downloader";
-import { fakeDoStorage } from "../../__fixtures__/do-storage";
-import { resilientFetch } from "../../../examples/resilient-fetch";
-
-const ctx = { http: () => Promise.resolve("ok") };
+import { downloader, type Msg } from "../../../examples/downloader";
+import { fetchUser, profile } from "../../../examples/profile-lookup";
 
 // #region replay
 import { replay } from "@demlik/tea";
@@ -48,9 +45,9 @@ expectFinalState(
 );
 
 expectCmdEmitted(
-  resilientFetch,
-  { msgs: [{ _tag: "fetch", url: "/x", at: 1000 }], ctx },
-  { _tag: "do_fetch", url: "/x" },
+  profile,
+  { msgs: [{ _tag: "look_up", id: "u1" }], ctx: undefined },
+  fetchUser({ id: "u1" }),
 );
 // #endregion assertions
 
@@ -68,39 +65,6 @@ expect(trace.skipped).toBe(2);
 expect(replayTrace(downloader, trace).matches).toBe(true);
 // #endregion window
 await live.stop();
-
-const { storage } = fakeDoStorage();
-
-// #region store
-import {
-  doEventLogReader,
-  doEventSourcedStore,
-  readTrace,
-} from "@demlik/tea/do";
-import { writeTrace } from "@demlik/tea/persistence";
-
-const kept = run(downloader, { terminal: (s) => s._tag === "done" });
-const capture = recorder(kept, { captureSteps: true, window: 2 });
-await kept.ready;
-for (const msg of msgs) await kept.dispatch(msg);
-
-const es = doEventSourcedStore(
-  storage,
-  downloader,
-  {},
-  {
-    recording: { provenance: { test: "download" }, maxRowBytes: 1_000_000 },
-  },
-);
-await writeTrace(es.store, capture.dump());
-
-const back = await readTrace<State, Msg>(doEventLogReader<Msg>(storage));
-if (back._tag !== "trace") throw new Error(`unavailable: ${back.reason}`);
-expect(back.trace.skipped).toBe(2);
-expect(replayTrace(downloader, back.trace).matches).toBe(true);
-// #endregion store
-await kept.stop();
-capture.stop();
 
 describe("docs/how-to/replay-in-a-test.md — it runs", () => {
   it("a live run folds to the state `replay` reconstructs", async () => {

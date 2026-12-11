@@ -1,9 +1,5 @@
 import { applyCell, refuse, type Store } from "@demlik/tea";
-import {
-  type AgentEndedStatus,
-  type AgentEvent,
-  agentEvents,
-} from "@demlik/tea/agent";
+import type { AgentEndedStatus, AgentEvent } from "@demlik/tea/agent";
 import type { fileJournal } from "@demlik/tea/node";
 import { run } from "@demlik/tea/promise";
 import { investigation, type Ports, reason } from "./agent";
@@ -17,7 +13,7 @@ import {
 
 export type CaseJournal = ReturnType<typeof fileJournal>;
 type Wiring = ReturnType<typeof investigation>;
-type Model = ReturnType<Wiring["agent"]["init"]>;
+type Model = ReturnType<Wiring["init"]>;
 type State = ReturnType<Wiring["machine"]["init"]>[0];
 type Settled = Extract<
   AgentEvent<Evidence>,
@@ -134,14 +130,9 @@ export async function openCase(
 ): Promise<CaseHost> {
   runIdSchema.parse(runId);
   const wired = investigation(ports);
-  const events = agentEvents<
-    "investigate",
-    "investigate",
-    { investigate: import("@demlik/tea/agent").AgentTurn },
-    Evidence
-  >();
+  const { events } = wired;
   const initial: Committed = {
-    model: wired.agent.init(),
+    model: wired.init(),
     view: {
       runId,
       revision: 0,
@@ -339,7 +330,7 @@ export async function openCase(
       ensureOpen();
       if (
         current().model.run.phase !== "idle" &&
-        !wired.agent.isSettled(current().model)
+        !wired.isSettled(current().model)
       ) {
         await runtime.dispatch({ _tag: "agent_boot", at: ports.now() });
       }

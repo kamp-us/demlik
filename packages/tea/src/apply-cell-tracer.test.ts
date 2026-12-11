@@ -9,14 +9,14 @@ import {
   replay,
   type Transitions,
 } from "./index";
-import { toMermaid } from "./machine-viz";
-import { foldEvents, msgTypeKeys } from "./pbt";
 import { run } from "./promise";
+import { foldEvents } from "./testing";
+import { msgTypeKeys } from "./testing/pbt";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Vertical tracer (#275): ONE machine, the exact shape `__form` disambiguates,
 // stepped/classified by EVERY dispatch consumer — production `run`, the pure
-// folds, the PBT fold runner, machine-viz and msg-keys —
+// folds, the PBT fold runner and msg-keys —
 // asserting they all agree. Pre-#275 the verification tools re-derived the
 // update form with a local structural heuristic frozen at the pre-`__form`
 // snapshot, so they could disagree with production on this machine; every
@@ -104,12 +104,6 @@ describe("applyCell vertical tracer — every consumer agrees on the __form-disa
       GO,
     ]);
     expect(finalState).toEqual({ _tag: "green" });
-  });
-
-  it("machine-viz classifies it as Transitions form", () => {
-    const out = toMermaid(disambiguatedMachine());
-    expect(out).toContain("Transitions-form machine.");
-    expect(out).not.toContain("Reducer-form machine");
   });
 
   it("msgTypeKeys reads the Msg set, not the state set", () => {

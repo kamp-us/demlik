@@ -1,131 +1,85 @@
 import { applyCell, type Machine, type Reducer } from "@demlik/tea";
 import {
+  type AgentMessage,
   type AgentTurn,
-  agentTurnSchema,
   compactionSummarySchema,
-  createAgent,
-  type Schema,
-  type ToolCall,
+  type DefinedAgentCmd,
+  type DefinedAgentState,
+  defineAgent,
+  isAgentTurn,
+  status,
 } from "@demlik/tea/agent";
-import {
-  type Evidence,
-  evidenceSchema,
-  type Msg,
-  requestSchema,
-  type Search,
-  searchArgsSchema,
-} from "./source";
+import { type Msg, type SearchPort, search } from "./source";
 
-export interface Ports {
+export interface Ports extends SearchPort {
   readonly model: (turn: number) => Promise<unknown>;
-  readonly search: (turn: number) => Promise<unknown>;
   readonly summarize: (payload: unknown) => Promise<unknown>;
   readonly now: () => number;
 }
 
 export const MAX_MODEL_TURNS = 32;
 
+/** What the agent is told to do; a call without it is the summarize call. */
+const INSTRUCTIONS =
+  "Investigate the case: read one source per turn, then conclude.";
+const INPUT = "Reopen investigation 593.";
+
+/** The highest source number the visible transcript has asked for, or 0. */
+function lastSearched(messages: readonly AgentMessage[]): number {
+  let last = 0;
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const call of message.toolCalls) {
+      const turn = (call.args as { readonly turn?: unknown }).turn;
+      if (typeof turn === "number" && turn > last) last = turn;
+    }
+  }
+  return last;
+}
+
 export function investigation(ports: Ports) {
-  const agent = createAgent<
-    "investigate",
-    "investigate",
-    { investigate: AgentTurn },
-    Evidence,
-    Search,
-    { readonly turn: number }
-  >({
-    stages: ["investigate"],
-    model: () => ({
-      withStructuredOutput<T>(schema: Schema<T>) {
-        return {
-          invoke: async (messages: readonly { readonly turn: number }[]) => {
-            const request = requestSchema.parse(messages[0]);
-            try {
-              return schema.parse(await ports.model(request.turn));
-            } catch (error) {
-              throw reason(error);
-            }
-          },
-        };
-      },
-    }),
-    schemas: { investigate: agentTurnSchema },
-    turnOf: () => "investigate",
-    payloadOf: (_stage, conversation) => ({ turn: conversation.turnCount }),
-    loadMessages: async (call) => [requestSchema.parse(call.payload)],
-    toolOf: (call: ToolCall): Search => ({ _tag: "search", ...call }),
+  // The agent summarizes with its own model, so the scripted model answers both
+  // calls. The next turn is read off the transcript: compaction keeps the most
+  // recent turn, so the last search it asked for is always visible.
+  const model = async (
+    messages: readonly AgentMessage[],
+  ): Promise<AgentTurn> => {
+    try {
+      const [head] = messages;
+      if (head?.role !== "system" || head.content !== INSTRUCTIONS) {
+        const { summary } = compactionSummarySchema.parse(
+          await ports.summarize(messages),
+        );
+        return { content: summary, toolCalls: [] };
+      }
+      const turn = await ports.model(lastSearched(messages));
+      if (!isAgentTurn(turn)) throw new Error("the model sent no turn");
+      return turn;
+    } catch (error) {
+      throw new Error(reason(error));
+    }
+  };
+  const agent = defineAgent({
+    model,
+    tools: [search],
+    instructions: INSTRUCTIONS,
     maxTurns: MAX_MODEL_TURNS,
-    rng: () => 0,
-    compaction: {
-      planCompaction: (conversation) =>
-        conversation.turns.length >= 6 ? 5 : 0,
-      payloadOf: (conversation, folding) => ({
-        turns: conversation.turns.slice(0, folding),
-      }),
-    },
+    compaction: { compactWhen: (f) => f.turns >= 6, keepTurns: 1 },
   });
+  const wired = agent.machine(INPUT);
 
-  const wired = agent.toMachine<Ports>({
-    toolInterpret: {
-      search: async (cmd, ctx) => {
-        try {
-          const { turn } = searchArgsSchema.parse(cmd.args);
-          const result = evidenceSchema.parse(await ctx.search(turn));
-          return {
-            _tag: "agent_tool_ok",
-            callId: cmd.callId,
-            result,
-            at: ctx.now(),
-          };
-        } catch (error) {
-          return {
-            _tag: "agent_tool_err",
-            callId: cmd.callId,
-            reason: reason(error),
-            at: ctx.now(),
-          };
-        }
-      },
-      compact_run: async (cmd, ctx) => {
-        try {
-          const output = compactionSummarySchema.parse(
-            await ctx.summarize(cmd.input.payload),
-          );
-          return {
-            _tag: "compact_ok",
-            key: cmd.key,
-            result: { key: cmd.key, purpose: cmd.key, output },
-            at: ctx.now(),
-          };
-        } catch (error) {
-          const text = reason(error);
-          return {
-            _tag: "compact_err",
-            key: cmd.key,
-            error: {
-              key: cmd.key,
-              purpose: cmd.key,
-              reason: text,
-              error: text,
-            },
-            at: ctx.now(),
-          };
-        }
-      },
-    },
-  });
-
-  type Model = ReturnType<typeof agent.init>;
-  type Cmd =
-    | Parameters<typeof wired.interpret.search>[0]
-    | Parameters<typeof wired.interpret.compact_run>[0]
-    | Parameters<typeof wired.interpret.resilient_run>[0];
+  type Model = DefinedAgentState<typeof search>;
+  type Cmd = DefinedAgentCmd<typeof search>;
   type Sub = Parameters<typeof wired.subscribe.deadline>[0];
   type State = {
     readonly agent: Model;
     readonly msg: Msg | null;
     readonly revision: number;
   };
+  const init = (): Model => wired.machine.init(null, ports)[0];
+  // The agent's one Sub: its deadlines (the watchdog and any retry backoff).
+  const deadlines = wired.machine.subs?.find((sub) => sub._tag === "deadline");
+  if (deadlines?._tag !== "deadline") throw new Error("no deadline Sub");
   const step = (state: State, msg: Msg): readonly [State, readonly Cmd[]] => {
     const [next, cmds] = applyCell<Model, Msg, Cmd>(
       wired.machine,
@@ -134,22 +88,14 @@ export function investigation(ports: Ports) {
     );
     return [{ agent: next, msg, revision: state.revision + 1 }, cmds];
   };
-  const update: Reducer<State, Msg, Cmd> = {
-    agent_start: step,
-    agent_boot: step,
-    agent_cancel: step,
-    agent_tool_ok: step,
-    agent_tool_err: step,
-    resilient_run_ok: step,
-    resilient_run_err: step,
-    compact_ok: step,
-    compact_err: step,
-    deadline_exceeded: step,
-  };
+  // Every Msg the agent folds is stepped and kept, whatever its tag.
+  const update = Object.fromEntries(
+    Object.keys(wired.machine.update).map((tag) => [tag, step]),
+  ) as Reducer<State, Msg, Cmd>;
   const machine: Machine<State, Msg, Cmd, Sub, Ports> = {
     init: (loaded) => [
       {
-        agent: loaded?.agent ?? agent.init(),
+        agent: loaded?.agent ?? init(),
         msg: null,
         revision: loaded?.revision ?? 0,
       },
@@ -157,13 +103,16 @@ export function investigation(ports: Ports) {
     ],
     update,
     cmds: wired.machine.cmds,
-    subs: [{ _tag: "deadline", deps: (state) => agent.subs(state.agent) }],
+    subs: [{ _tag: "deadline", deps: (state) => deadlines.deps(state.agent) }],
   };
   return {
-    agent,
+    init,
+    isSettled: (model: Model) =>
+      ["done", "failed", "cancelled"].includes(status(model).kind),
     machine,
     interpret: wired.interpret,
     subscribe: wired.subscribe,
+    events: wired.events,
   };
 }
 

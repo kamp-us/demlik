@@ -9,22 +9,17 @@
  * it. Before #278 the three `any` params meant every `@ts-expect-error` below
  * was unused — the erasure accepted anything — and this file failed to compile.
  */
-import type { AgentMachineMsg, AgentState, AgentTurn } from "../agent/index";
+import type { AgentMachineMsg, AgentState } from "../agent/index";
 import type { Cmd, Interpret, Machine, Store, Subscribe } from "../index";
 import type { deadline } from "../internal/resilience/deadline";
 import { run } from "../promise";
 import { type AgentHost, type AgentHostConfig, createAgentHost } from "./host";
 
-type Stage = "scan" | "done";
-type Purpose = "plan";
-interface Outputs extends Record<Purpose, AgentTurn> {
-  readonly plan: AgentTurn;
-}
 type ToolResult = { readonly ok: boolean };
 type Frame = { readonly kind: "phase" };
 
-type S = AgentState<Stage, Purpose, Outputs, ToolResult>;
-type M = AgentMachineMsg<Purpose, Outputs, ToolResult>;
+type S = AgentState<ToolResult>;
+type M = AgentMachineMsg;
 
 type MyCmd = Cmd<"tool_run"> & { readonly arg: string };
 type MySub = deadline.Subs;
@@ -40,16 +35,7 @@ declare const toSseFrame: (event: unknown) => Frame | null;
 
 // ── The happy path: a consumer names its Cmd/Sub/Ctx through the config's
 //    generics and the machine + ctx line up — compiles with zero casts. ──────
-const wellTyped: AgentHostConfig<
-  Stage,
-  Purpose,
-  Outputs,
-  ToolResult,
-  Frame,
-  MyCmd,
-  MySub,
-  MyCtx
-> = {
+const wellTyped: AgentHostConfig<ToolResult, Frame, MyCmd, MySub, MyCtx> = {
   run,
   buildMachine: () => ({ machine, interpret, subscribe }),
   store,
@@ -60,16 +46,7 @@ createAgentHost(wellTyped);
 
 // ── Ctx is checked: a ctx that isn't the machine's Ctx is rejected. Under the
 //    pre-#278 erasure `ctx` sat next to an `any`-Ctx machine unchecked. ───────
-const badCtx: AgentHostConfig<
-  Stage,
-  Purpose,
-  Outputs,
-  ToolResult,
-  Frame,
-  MyCmd,
-  MySub,
-  MyCtx
-> = {
+const badCtx: AgentHostConfig<ToolResult, Frame, MyCmd, MySub, MyCtx> = {
   run,
   buildMachine: () => ({ machine, interpret, subscribe }),
   store,
@@ -81,16 +58,7 @@ void badCtx;
 
 // ── The machine itself is checked: a machine built for a DIFFERENT Ctx no
 //    longer erases through `any` into a host that threads the wrong ctx. ─────
-const badMachine: AgentHostConfig<
-  Stage,
-  Purpose,
-  Outputs,
-  ToolResult,
-  Frame,
-  MyCmd,
-  MySub,
-  MyCtx
-> = {
+const badMachine: AgentHostConfig<ToolResult, Frame, MyCmd, MySub, MyCtx> = {
   run,
   buildMachine: () => ({
     // @ts-expect-error — Machine<…, OtherCtx> is not Machine<…, MyCtx>
@@ -115,15 +83,12 @@ const host = createAgentHost({
     e._tag === "RunDone" ? { kind: "phase" } : null,
 });
 // the host surface keeps the agent-slice params (Frame included):
-const _host: AgentHost<Stage, Purpose, Outputs, ToolResult, Frame> = host;
+const _host: AgentHost<ToolResult, Frame> = host;
 void _host;
 
 // ── The engine is an input (#281): the host imports none, so a `run` that is
 //    not the Promise engine's boots it just the same. ───────────────────────
 declare const otherRun: AgentHostConfig<
-  Stage,
-  Purpose,
-  Outputs,
   ToolResult,
   Frame,
   MyCmd,

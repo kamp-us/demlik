@@ -4,17 +4,13 @@
  * NOT part of the public `./agent` barrel: these are the reducer core's pure
  * conversation / state operations, factored OUT of the `createAgent` closure so
  * the factory module holds only the verbs that genuinely close over the composed
- * bricks (`run` / `llm` / `fan` / `compactRc` / `config`). Each function here is
- * pure and generic over the same `Stage / P / O / R` params the closure fixes,
+ * bricks (`run` / `config`). Each function here is
+ * pure and generic over the same `R` param the closure fixes,
  * so the call sites inside `createAgent` read identically (TS infers the params
  * from the state argument). The barrel `index.ts` never re-exports this file, so
  * everything stays internal.
  */
 
-import type { LlmRunCmd } from "../internal/llm-call";
-import { MsgType } from "../protocol";
-import type { AgentCompactRunCmd, CompactionPurpose } from "./compaction";
-import { COMPACTION_PURPOSE } from "./compaction";
 import type {
   AgentState,
   AgentTurn,
@@ -67,13 +63,8 @@ export function addUsage(total: TurnUsage, turn: TurnUsage): TurnUsage {
  * the previous turn reported no longer describes the transcript, and a stale
  * reading is exactly what must never fire a size-based fold. PURE.
  */
-export function withTurnUsage<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(
-  s: AgentState<Stage, P, O, R>,
+export function withTurnUsage<R>(
+  s: AgentState<R>,
   conv: Conversation<R>,
   turn: AgentTurn,
 ): readonly [TurnUsage, Conversation<R>] {
@@ -99,24 +90,162 @@ type PersistedConversation<R> = Omit<
 };
 
 /**
+ * A run slice persisted before 0.41, when the run kept a stage queue. Under
+ * `defineAgent` the one running stage WAS the user's input.
+ */
+type PersistedRun = {
+  readonly stepStates?: readonly {
+    readonly status: string;
+    readonly input: unknown;
+  }[];
+};
+
+/**
+ * The agent slice as a Model persisted before this release may hold it: with
+ * the per-tool timeout / retry ladders and the list of refused `callId`s, both
+ * of which it removed.
+ */
+type PersistedSlice = {
+  readonly toolResilience?: unknown;
+  readonly refusedCalls?: unknown;
+  readonly lifecycle?: readonly object[];
+};
+
+/**
+ * A call slice as a Model persisted before the agent owned its call slice may
+ * hold it. Its calls carried the resilient-call's unused bricks (`circuit`,
+ * `bucket`, `cache`, `clockMs` on the slice, `budget` on a running or waiting
+ * call), and an in-flight call's input carried a `model` field that was always
+ * `null` under `defineAgent`.
+ */
+type PersistedCalls = {
+  readonly calls?: Readonly<Record<string, object | undefined>>;
+};
+
+const RETIRED_SLICE_KEYS = ["circuit", "bucket", "cache", "clockMs"] as const;
+
+/** The call's input when it has one: only a running or waiting call does. */
+function inputOf(call: object | undefined): object | null {
+  const input = (call as { input?: unknown } | undefined)?.input;
+  return typeof input === "object" ? input : null;
+}
+
+function holdsOldCall(call: object | undefined): boolean {
+  const input = inputOf(call);
+  return (
+    (call !== undefined && "budget" in call) ||
+    (input !== null && "model" in input)
+  );
+}
+
+function holdsOldSlice(slice: PersistedCalls | undefined): boolean {
+  return (
+    slice !== undefined &&
+    (RETIRED_SLICE_KEYS.some((key) => key in slice) ||
+      Object.values(slice.calls ?? {}).some(holdsOldCall))
+  );
+}
+
+/** The call without its `budget`, and its input without the `model` id. PURE. */
+function currentCall(call: object | undefined): object | undefined {
+  if (call === undefined || !holdsOldCall(call)) return call;
+  const { budget: _budget, ...rest } = call as { budget?: unknown };
+  const input = inputOf(rest);
+  if (input === null || !("model" in input)) return rest;
+  const { model: _model, ...kept } = input as { model?: unknown };
+  return { ...rest, input: kept };
+}
+
+/** The slice with the retired bricks and the `model` id dropped. PURE. */
+function currentSlice<S extends PersistedCalls>(slice: S): S {
+  if (!holdsOldSlice(slice)) return slice;
+  const {
+    circuit: _circuit,
+    bucket: _bucket,
+    cache: _cache,
+    clockMs: _clock,
+    ...kept
+  } = slice as S & Record<(typeof RETIRED_SLICE_KEYS)[number], unknown>;
+  return {
+    ...kept,
+    calls: Object.fromEntries(
+      Object.entries(slice.calls ?? {}).map(([key, call]) => [
+        key,
+        currentCall(call),
+      ]),
+    ),
+  } as unknown as S;
+}
+
+/**
+ * The tool ledger as a Model persisted before the agent owned it may hold it:
+ * with the work-queue records and the wave bookkeeping of the fan-out it was
+ * built on, none of which a one-batch ledger reads.
+ */
+const RETIRED_LEDGER_KEYS = [
+  "items",
+  "waveDoneFrom",
+  "waveFailedFrom",
+  "joined",
+] as const;
+
+function holdsOldLedger(ledger: object): boolean {
+  return RETIRED_LEDGER_KEYS.some((key) => key in ledger);
+}
+
+/** The ledger without its retired keys. PURE. */
+function currentLedger<L extends object>(ledger: L): L {
+  if (!holdsOldLedger(ledger)) return ledger;
+  const kept = { ...ledger } as Record<string, unknown>;
+  for (const key of RETIRED_LEDGER_KEYS) delete kept[key];
+  return kept as L;
+}
+
+function noteHoldsModelId(note: object): boolean {
+  return "model" in note;
+}
+
+/** The note with the `model` field dropped. PURE. */
+function dropNoteModelId<N extends object>(note: N): N {
+  if (!noteHoldsModelId(note)) return note;
+  const { model: _model, ...rest } = note as N & { model?: unknown };
+  return rest as unknown as N;
+}
+
+/** The input an old Model kept as its running stage, or `null`. PURE. */
+function legacyInput(run: PersistedRun): string | null {
+  const stage = run.stepStates?.find((i) => i.status === "running")?.input;
+  return typeof stage === "string" ? stage : null;
+}
+
+/**
  * The state rehydration guard, run on entry to every transition. The run's
  * total lives on `state.usage` and nowhere else; a Model persisted before that
  * held it on `conversation.usage`, and one persisted by 0.17.x held no usage at
  * all. This lifts an old conversation's total onto the run and drops the
  * conversation's copy, starts a total that was never kept from zero, and fills
- * in a missing context size as `null` and missing nudges as `[]`. Identity on
- * a Model that needs none of it. PURE.
+ * in a missing context size as `null` and missing nudges as `[]`. A Model
+ * persisted before 0.41 kept the user's input as its running stage; that moves
+ * to `state.input` and the stage queue is dropped. The same Model carried a
+ * `toolResilience` slice for per-tool timeouts and retries; it is dropped, and
+ * a call that was waiting on one of those retries is simply re-fired by the
+ * next `boot`, like any other call still in flight. A `refusedCalls` list an
+ * older Model kept is dropped too, and so is the `model` id an older Model kept
+ * on each in-flight call's input and on each `brain_started` note. Identity on a
+ * Model that needs none of it.
+ * PURE.
  */
-export function withStateDefaults<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
-  S extends AgentState<Stage, P, O, R>,
->(s: S): S {
-  const persisted: Partial<AgentState<Stage, P, O, R>> = s;
+export function withStateDefaults<R, S extends AgentState<R>>(s: S): S {
+  const persisted: Partial<AgentState<R>> = s;
   const conv = s.conversation as PersistedConversation<R> | null;
   const current =
+    !("toolResilience" in s) &&
+    !("refusedCalls" in s) &&
+    !holdsOldSlice(s.resilience) &&
+    !holdsOldSlice(s.compaction) &&
+    !holdsOldLedger(s.tools) &&
+    !((s as S & PersistedSlice).lifecycle ?? []).some(noteHoldsModelId) &&
+    persisted.input !== undefined &&
     persisted.usage !== undefined &&
     (conv === null ||
       (conv.usage === undefined &&
@@ -132,8 +261,23 @@ export function withStateDefaults<
       nudges: rest.nudges ?? [],
     };
   }
+  const { stepStates: _queue, ...run } = s.run as AgentState<R>["run"] &
+    PersistedRun;
+  const {
+    toolResilience: _ladders,
+    refusedCalls: _refused,
+    ...slice
+  } = s as S & PersistedSlice;
   return {
-    ...s,
+    ...(slice as S),
+    resilience: currentSlice(s.resilience),
+    compaction: currentSlice(s.compaction),
+    tools: currentLedger(s.tools),
+    ...(slice.lifecycle === undefined
+      ? {}
+      : { lifecycle: slice.lifecycle.map(dropNoteModelId) }),
+    run,
+    input: persisted.input ?? legacyInput(s.run as PersistedRun),
     usage: persisted.usage ?? conv?.usage ?? NO_USAGE,
     conversation,
   };
@@ -141,7 +285,7 @@ export function withStateDefaults<
 
 /**
  * Collapse a turn's tool calls to one per `callId` (first occurrence wins).
- * `callId` is the fan-out identity (`idOf`); duplicates in one batch are a
+ * `callId` is the ledger's identity for a call; duplicates in one batch are a
  * model defect that, un-deduped, would double-execute the tool and wedge the
  * batch (one settle Msg cannot close two same-id `running` entries). PURE —
  * preserves order, allocates no Error.
@@ -197,26 +341,5 @@ export function foldSummary<R>(
       .map((n) => ({ ...n, turn: n.turn - shift })),
     awaiting: { kind: "llm" },
     contextTokens: null,
-  };
-}
-
-/** The current pipeline stage value (`undefined` for a single-shot run). */
-export function currentStage<
-  Stage,
-  P extends string,
-  O extends Record<P, unknown>,
-  R,
->(s: AgentState<Stage, P, O, R>): Stage | undefined {
-  return s.run.stepStates.find((i) => i.status === "running")?.input;
-}
-
-/** Re-key a composed compaction `resilient_run` Cmd to the dedicated `compact_run`. */
-export function toCompactRunCmd(
-  cmd: LlmRunCmd<CompactionPurpose>,
-): AgentCompactRunCmd {
-  return {
-    _tag: MsgType.CompactRun,
-    key: COMPACTION_PURPOSE,
-    input: cmd.input,
   };
 }

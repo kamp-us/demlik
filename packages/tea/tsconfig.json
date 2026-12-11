@@ -16,7 +16,7 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "verbatimModuleSyntax": false,
-    "types": ["node", "chrome", "react", "react-dom"]
+    "types": ["node", "react", "react-dom"]
   },
   "include": ["src"],
   "exclude": [

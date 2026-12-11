@@ -41,8 +41,8 @@
  * fold shape `replay` / `foldLedger` use. This makes the marker live "alongside
  * State (single authority)" for BOTH persistence modes:
  *
- *   - `doEventSourcedStore`: persist the two events into the SAME log it already
- *     appends; folding the log on activation rebuilds the applied set for free.
+ *   - a logged store: persist the two events as Msgs in the log; folding it on
+ *     activation rebuilds the applied set for free.
  *   - default snapshot `doStore`: carry the `AppliedEffects` set as a field of
  *     the Model, round-tripped by the store's `serialize`/`parse` hooks (a `Set`
  *     flattens under `JSON.stringify`, exactly the `Map` sharp edge #182), so it
@@ -74,7 +74,7 @@ import type { Cmd } from "../../../pure/core";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The two events the applied-marker set folds. Ordinary `Cmd` (Msg) variants —
-// persist them into the same log `doEventSourcedStore` appends, or carry the
+// persist them as Msgs in a logged store's log, or carry the
 // folded set in the snapshot Model; either way the set rebuilds with no side
 // table. Mirrors `durable-effects.ts`'s `effect_owed`/`effect_confirmed`.
 // ─────────────────────────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@
  * (`tsconfig.test.json`, gated in CI as `typecheck:test`), and the tests below
  * assert the page's `ts` blocks are this file's `#region` bodies verbatim. The
  * page cannot drift from a compiling artifact, because the page IS the
- * artifact. The last region is driven through `@demlik/tea/testing/promise`'s `drive`
+ * artifact. The last region is driven through `@demlik/tea/testing`'s `drive`
  * against a scripted Jev, so the recipe is proven to RUN and not only to
  * compile.
  */
@@ -57,11 +57,10 @@ import { defineMachine } from "@demlik/tea";
 import {
   createJevAsk,
   type JevCmd,
-  type JevOk,
   type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
 } from "@demlik/tea/jev";
-import type { resilientCall } from "@demlik/tea/resilience";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -69,11 +68,8 @@ export type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 export interface ExpenseState {
-  /** The knob's own slice — resilient-call's, so a rehydrate is free. */
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  /** The knob's own slice, plain data, so a rehydrate is free. */
+  readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -151,7 +147,7 @@ export function expenseMachine(ask: Ask) {
         settle(s, m.cmd.key, ask.succeed(s.resilience, m)),
       resilient_run_err: (s, m) =>
         settle(s, m.cmd.key, ask.fail(s.resilience, m)),
-      // A retry fires, or a deadline settles a call `failed` in the slice.
+      // A retry timer fires: the call that waited is asked again.
       deadline_exceeded: (s, m) => {
         const [resilience, cmds] = ask.onTimer(s.resilience, m);
         const verdicts = { ...s.verdicts };
@@ -240,7 +236,7 @@ export function fakeJev(
 // #endregion handler
 
 // #region drive
-import { drive } from "@demlik/tea/testing/promise";
+import { drive } from "@demlik/tea/testing";
 
 /**
  * Feed one `classify` and let `drive` do what the runtime does: run the real
@@ -281,21 +277,20 @@ export const reviewQuestions = jevQuestions({
 export type ReviewQuestions = typeof reviewQuestions;
 
 /** Two knobs, two names. Both type parameters infer from the config. */
-export const categoryAsk = createJevAsk({ questions, name: "category" });
+export const categoryAsk = createJevAsk({
+  seed: "test-host",
+  questions,
+  name: "category",
+});
 export const reviewAsk = createJevAsk({
+  seed: "test-host",
   questions: reviewQuestions,
   name: "review",
 });
 
 export interface LedgerState {
-  readonly category: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
-  readonly review: resilientCall.State<
-    JevRequest<ReviewQuestions>,
-    JevOk<ReviewQuestions>
-  >;
+  readonly category: JevSlice<Questions>;
+  readonly review: JevSlice<ReviewQuestions>;
 }
 
 /** A named knob's timer Msg is `<name>_deadline`. */
@@ -426,7 +421,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#576) — two knobs run", () 
 
 describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
   it("books a confident answer under its narrowed category", async () => {
-    const ask = createJevAsk({ questions });
+    const ask = createJevAsk({ seed: "test-host", questions });
     const { state, trace } = await classifyOne(
       ask,
       fakeJev([["dining", 0.93]]),
@@ -443,7 +438,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
   });
 
   it("sends a low-confidence answer to triage instead of booking it", async () => {
-    const ask = createJevAsk({ questions });
+    const ask = createJevAsk({ seed: "test-host", questions });
     const { state } = await classifyOne(
       ask,
       fakeJev([["transport", 0.41]]),
@@ -458,6 +453,7 @@ describe("docs/how-to/ask-jev-a-typed-question.md (#219) — it runs", () => {
 
   it("answers from the fallback when the handler has no key", async () => {
     const ask = createJevAsk({
+      seed: "test-host",
       questions,
       fallback: () => ({
         category: {

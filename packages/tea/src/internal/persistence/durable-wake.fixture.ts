@@ -3,10 +3,13 @@
 //   what it sees after a wake from the same storage, and both equal the model.
 //
 // MUST PASS: every assertion below, 200 runs per engine, under 20s per engine.
+// ADR 0049: a step's State is update's own value; only a checkpoint stores the
+// State, and from there live continues from the decoded State a wake reads.
+//
 // MUST FAIL (prove each once by breaking the code, then restore):
 //   F1. an ignored or rejected step writes State again      -> A1 fails
 //   F2. manual checkpoint writes a decoded State back       -> A1 fails
-//   F3. the engine keeps the reducer's own State object     -> A2 fails
+//   F3. live keeps update's State at a checkpoint           -> A2 fails
 //   F4. a listener is told about an ignored message         -> A4 fails
 //   F5. a repeated id folds twice                           -> A2 fails
 import { isDeepStrictEqual } from "node:util";
@@ -25,7 +28,7 @@ type State = { value: unknown; count: number };
 type Msg = { _tag: "set"; value: unknown; to?: string } | { _tag: "boom" };
 type Cmd = { _tag: "see"; n: number; value: unknown };
 
-const program = defineMachine({
+export const program = defineMachine({
   types: { model: {} as State, msg: {} as Msg, cmd: {} as Cmd },
   // A `set` addressed to someone else is dropped by the identity filter: the
   // "ignored" step.
@@ -153,6 +156,11 @@ export function liveEqualsWake(
             // What each handler was given, by the step that owed it.
             const seenLive = new Map<number, unknown>();
             let model: State = { value: null, count: 0 };
+            // The decoded value each handler was given, and the applied steps since the
+            // last checkpoint. The `checkpoint` op asks a store of its own, which no
+            // live write reads, so only the cadence places checkpoints.
+            let seenCmd: unknown;
+            let sinceCheckpoint = 0;
             let last: { msg: Msg; id: string } | undefined;
             let heard = 0;
             let heardState: State | undefined;
@@ -187,8 +195,11 @@ export function liveEqualsWake(
                 const msg: Msg = { _tag: "set", value: step.make() };
                 last = { msg, id: `m${i}` };
                 await send(msg, last.id);
+                const checkpointed = sinceCheckpoint + 1 >= snapshotEvery;
+                sinceCheckpoint = checkpointed ? 0 : sinceCheckpoint + 1;
+                seenCmd = decode(json(msg.value));
                 model = {
-                  value: decode(json(msg.value)),
+                  value: checkpointed ? seenCmd : json(msg.value),
                   count: model.count + 1,
                 };
               } else if (step.op === "ignored" && "make" in step) {
@@ -234,7 +245,7 @@ export function liveEqualsWake(
               // A3. Each handler was given the decoded stored Cmd.
               if (step.op === "set")
                 expect(
-                  isDeepStrictEqual(seenLive.get(model.count), model.value),
+                  isDeepStrictEqual(seenLive.get(model.count), seenCmd),
                 ).toBe(true);
 
               // A4. Only an applied step tells a listener; what it reads is the

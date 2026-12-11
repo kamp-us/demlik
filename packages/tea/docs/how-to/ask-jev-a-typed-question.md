@@ -46,11 +46,17 @@ being exhaustive says so at compile time.
 
 ## 2. Build the knob and wire it into your reducer
 
-`createJevAsk` returns a knob over
-[`@demlik/tea/resilience`](../reference/resilience.md)'s resilient-call. It is
+`createJevAsk` returns a knob of
 plain functions: `init`, `attempt`, `succeed`, `fail`, `onTimer` and `timer` are
 that knob's verbs, and `run` is its one Cmd. You call them from your own
 `update`. Nothing mounts or wraps your machine.
+
+Supply a `seed` once when creating the knob. Use a stable identifier that
+differs across independent host instances, such as a durable instance ID. The
+seed combines with the knob name, call key and retry attempt to spread retries
+when hosts receive the same transient error. Recreate the knob with the
+original seed when restoring or replaying a run to reproduce its retry waits.
+If you generate a seed at startup, save it with the run so you can reuse it.
 
 `run` is built with `Cmd.define`. List it in `cmds`, and the engine turns your
 handler's result into one of two Msgs: `resilient_run_ok` or
@@ -59,9 +65,12 @@ call settled.
 
 Read the verdict off the slice after the knob's verb ran, never off the Msg.
 That way a call that is still backing off has no verdict yet, and an answer the
-fallback gave on a spent budget books like any other. A call that runs out of
-its deadline settles `failed` inside the slice with no settle Msg at all, so
-the `deadline_exceeded` cell reads the slice too.
+fallback gave on a spent budget books like any other. The `deadline_exceeded`
+cell reads the slice too: it is the retry timer, which the built-in `timer` Sub
+fires when a backoff wait is over, and its cell asks the waiting call again. A
+call has no deadline of its own, and nothing ends one that never answers. A
+handler that must give up on a slow request times it out itself and returns
+`ask.rejected(cause)`, which backs off like a dropped socket.
 
 The confidence branch is the part that is yours. `JevOk` hands back the
 confidence and decides nothing with it, on purpose: what counts as confident
@@ -72,11 +81,10 @@ import { defineMachine } from "@demlik/tea";
 import {
   createJevAsk,
   type JevCmd,
-  type JevOk,
   type JevRequest,
+  type JevSlice,
   type JevTimerMsg,
 } from "@demlik/tea/jev";
-import type { resilientCall } from "@demlik/tea/resilience";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -84,11 +92,8 @@ export type Verdict =
   | { readonly kind: "triage"; readonly why: string };
 
 export interface ExpenseState {
-  /** The knob's own slice — resilient-call's, so a rehydrate is free. */
-  readonly resilience: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
+  /** The knob's own slice, plain data, so a rehydrate is free. */
+  readonly resilience: JevSlice<Questions>;
   readonly verdicts: Readonly<Record<string, Verdict>>;
 }
 
@@ -166,7 +171,7 @@ export function expenseMachine(ask: Ask) {
         settle(s, m.cmd.key, ask.succeed(s.resilience, m)),
       resilient_run_err: (s, m) =>
         settle(s, m.cmd.key, ask.fail(s.resilience, m)),
-      // A retry fires, or a deadline settles a call `failed` in the slice.
+      // A retry timer fires: the call that waited is asked again.
       deadline_exceeded: (s, m) => {
         const [resilience, cmds] = ask.onTimer(s.resilience, m);
         const verdicts = { ...s.verdicts };
@@ -272,7 +277,7 @@ must be pure, because that path runs it inside the `fail` verb.
 
 ## 4. Drive it in a test
 
-`drive` from [`@demlik/tea/testing/promise`](../reference/testing-promise.md) runs the machine
+`drive` from [`@demlik/tea/testing`](../reference/testing.md) runs the machine
 the way the runtime does. It folds the Msg, hands every emitted Cmd to the real
 handler, turns each outcome into its settle Msg, feeds it back, and stops when
 the machine is quiet. There is no runtime, no clock and no socket anywhere on
@@ -280,7 +285,7 @@ the path. It returns the settled `state` **and** the `trace`: every Cmd
 dispatched and every Msg folded, in order.
 
 ```ts
-import { drive } from "@demlik/tea/testing/promise";
+import { drive } from "@demlik/tea/testing";
 
 /**
  * Feed one `classify` and let `drive` do what the runtime does: run the real
@@ -312,7 +317,7 @@ Then the assertions are plain data, and the `trace` answers questions the
 settled state cannot:
 
 ```ts
-const ask = createJevAsk({ questions });
+const ask = createJevAsk({ seed: "test-host", questions });
 const { state, trace } = await classifyOne(
   ask,
   fakeJev([["dining", 0.93]]),
@@ -369,21 +374,20 @@ export const reviewQuestions = jevQuestions({
 export type ReviewQuestions = typeof reviewQuestions;
 
 /** Two knobs, two names. Both type parameters infer from the config. */
-export const categoryAsk = createJevAsk({ questions, name: "category" });
+export const categoryAsk = createJevAsk({
+  seed: "test-host",
+  questions,
+  name: "category",
+});
 export const reviewAsk = createJevAsk({
+  seed: "test-host",
   questions: reviewQuestions,
   name: "review",
 });
 
 export interface LedgerState {
-  readonly category: resilientCall.State<
-    JevRequest<Questions>,
-    JevOk<Questions>
-  >;
-  readonly review: resilientCall.State<
-    JevRequest<ReviewQuestions>,
-    JevOk<ReviewQuestions>
-  >;
+  readonly category: JevSlice<Questions>;
+  readonly review: JevSlice<ReviewQuestions>;
 }
 
 /** A named knob's timer Msg is `<name>_deadline`. */
@@ -478,19 +482,33 @@ export function ledgerHandlers(
 ```
 
 Each knob keeps its own slice, its own handler and its own three cells. The
-timer ids carry the name too (`review:retry:<key>`), so two knobs can use the
-same key and a fired timer still reaches the right one. A knob with no `name`
-is unchanged, so a machine with a single knob needs none of this.
+timer IDs carry the knob name and the sequence of the wait
+(`review:retry-wait:<sequence>:<key>`). The name distinguishes knobs that use
+the same key, and the sequence distinguishes waits that share a due time. A
+machine with a single knob can use the default name.
 
 ## Classifying many items at once
 
 One `ask` per item is the wrong shape past a handful. `createClassifyBatch`,
-from the same subpath, wires
-[`@demlik/tea/flow`](../reference/flow.md)'s batch window and fan-out plus a TTL
-cache around `ask`: you call `add(item, at)` and it coalesces, bounds
-concurrency, and never re-asks about a key it has cached. It writes no chunker,
-limiter, cache or retry of its own — its knob is in
+from the same subpath, keeps a batch window, the batches in flight and the
+answers it has, all in your State: you call `add(item, at)` and it coalesces,
+bounds concurrency, and never re-asks about a key it has an answer for. It has
+no timer, clock or retry of its own — its knob is in
 [the reference page](../reference/jev.md).
+
+If your store keeps only the State (`memoryStore`, `fileStore`, `doStore`), a
+restart loads batches that were in flight with nothing left to answer them.
+Call `classify.boot(loaded.classify)` from `init` on a loaded State, and the
+batches are asked again up to the current concurrency cap. Excess in-flight
+batches go back to the front of the pending queue in their original order.
+A store with a log (`eventSourcedStore`) re-hands those calls itself and never
+calls `init` on a wake.
+
+A partial window keeps its deadline through a restart. The built-in timer
+from `classify.subEntries` waits only for the remaining time and fires
+immediately if the window is overdue. If you supply a namespace to
+`classify.subEntries(select, id)` or `classify.subs(state, id)`, pass that same
+namespace as the third argument to `classify.onWindow(state, msg, id)`.
 
 ## Related
 

@@ -95,7 +95,7 @@ machine and state.
 On a running machine the refusal rejects that one dispatch and nothing else. A
 missing cell is not a reducer throw: no machine code ran, the caller sent a
 Msg this state does not take. So `supervision` stays out of it under every
-strategy. The run does not halt, `restart` does not rehydrate, and `onError`
+strategy. The run does not halt, and `onError`
 hears nothing under `"reduce"`. The refused Msg never reaches the store or
 `observe`, so a replay of the run never meets it. The next Msg the state does
 accept is applied as usual. A host that forwards Msgs from outside (a UI, a

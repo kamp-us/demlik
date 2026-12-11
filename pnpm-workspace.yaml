@@ -2,7 +2,7 @@ packages:
   - packages/*
   # Private, never published: one React per folder, for tea's peer range test (#764).
   - packages/tea/react-peers/*
-  # Private, never published: one fast-check per folder, for tea's `src/pbt` tests and typecheck.
+  # Private, never published: one fast-check per folder, for tea's `src/testing/pbt` tests and typecheck.
   - packages/tea/fast-check-peers/*
 
 # Every dependency specifier in a workspace package.json is `catalog:`, `catalog:<name>` or
@@ -26,15 +26,13 @@ catalog:
   "@opentelemetry/sdk-trace-base": 2.11.0
   "@standard-schema/spec": 1.1.0
   "@typescript/native-preview": 7.0.0-dev.20260707.2
-  "@types/chrome": 0.1.43
-  "@types/jscodeshift": 17.3.0
   "@types/node": 22.20.1
   "@types/react": 19.3.0
   "@types/react-dom": 19.3.0
   "@types/ws": 8.5.14
   chalk: 5.6.2
   commander: 11.1.0
-  effect: 4.1.1
+  effect: 4.2.0
   fast-check: 3.23.2
   fossil-delta: 2.0.0
   happy-dom: 20.11.2
@@ -64,7 +62,7 @@ catalogs:
   # pin, so it never shares an entry with the default catalog.
   peers:
     "@opentelemetry/api": ^1.9.0
-    effect: ~4.1.1
+    effect: ^4.2.0
     fast-check: ^3 || ^4
     react: ^18 || ^19
     react-dom: ^18 || ^19
@@ -93,7 +91,7 @@ catalogs:
     react: 19.2.9
     react-dom: 19.2.9
 
-  # The fast-checks `packages/tea/fast-check-peers/*` runs `src/pbt` on: both ends of each major in
+  # The fast-checks `packages/tea/fast-check-peers/*` runs `src/testing/pbt` on: both ends of each major in
   # the peer range. Read by hand: `scripts/exact-catalog-pins.test.mjs` does not read these (#814).
   fast-check-3.0.0:
     fast-check: 3.0.0

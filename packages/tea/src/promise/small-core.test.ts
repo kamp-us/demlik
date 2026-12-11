@@ -265,27 +265,6 @@ describe("spike #264's eleven cases, against the new loop", () => {
     await rt.stop();
   });
 
-  it("8. supervision restart: the rehydrated State commits under the throwing Msg", async () => {
-    const rt = await run(machine, {
-      interpret: answering({ n: 1 }),
-      supervision: {
-        strategy: "restart",
-        rehydrate: (s) => ({ ...s, n: -1 }),
-      },
-      onError: () => {},
-    }).ready;
-    const seen: string[] = [];
-    rt.observe((msg) => {
-      seen.push(msg._tag);
-    });
-
-    await rt.dispatch({ _tag: "explode" });
-
-    expect(rt.getState().n).toBe(-1);
-    expect(seen).toEqual(["explode"]);
-    await rt.stop();
-  });
-
   it("9. fenced store: the second writer takes the fence; the first is refused before its Cmd runs", async () => {
     const shared = memoryStore<Model>(null, undefined, { fenced: true });
     const firstHandler = vi.fn(answering({ n: 1 }).fetch);

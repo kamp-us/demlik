@@ -25,32 +25,36 @@ const final = await agent.run(input, {
 });
 ```
 
-Six events arrive in the order the kernel produces them, each carrying the run's
+Eight events arrive in the order the kernel produces them, each carrying the run's
 `runId` and the `at` of the transition behind it:
 
 | Event | When | Carries |
 | --- | --- | --- |
-| `BrainStarted` | a brain call went out for a turn | `turn`, the request's `purpose`, `model` and `payload` |
-| `TurnSettled` | the model produced a turn | `turn` — the narration and the tool calls it asked for — and `usage` when the provider reported it |
+| `BrainStarted` | a model call attempt went out | `turn`, the request's `purpose` (`act`, or `$compact` for a summary) and `payload`, and `attempt` from 1 |
+| `BrainFailed` | that attempt failed | `turn`, `purpose`, `attempt`, the `error`, and `retrying` |
+| `TurnSettled` | the model produced a turn | `turn` — the narration, the tool calls it asked for, and `model` when the provider named it — and `usage` when the provider reported it |
+| `CompactionSettled` | a summary replaced the oldest turns | `folded`, the `summary`, and its `usage` and `model` when reported |
 | `ToolStarted` | a tool call went out | `callId`, `name`, `args` |
 | `ToolSettled` | a tool call came back OK | `callId`, and `result` typed against your tool set |
 | `ToolFailed` | a tool call ended on a failure | `callId`, `name`, and the `failure` the model reads |
 | `RunDone` | the run ended, however it ended | `status` — `done` with `output`, `failed` with `failure`, or `cancelled` |
 
-A retry is not a new start: `BrainStarted` fires once per turn and `ToolStarted`
-once per call, however many attempts the retry ladder spends.
+Each attempt is its own start. A turn whose model call fails twice and then
+answers reads `BrainStarted`, `BrainFailed`, `BrainStarted`, `BrainFailed`,
+`BrainStarted`, `TurnSettled`, with `attempt` 1, 2 and 3. To count turns, count
+`TurnSettled`, or read `turn` off a start.
 
-They are the same `AgentEvent`s a hand-wired `run(machine, { events: agentEvents() })`
-projects to `runtime.on(...)`; `onEvent` forwards that stream rather than minting
-a second vocabulary. The type is `DefinedAgentEvent<typeof yourTools>`, so a
+They are the same `AgentEvent`s `run(wired.machine, { ...wired, ctx })` projects
+to `runtime.on(...)`, because `agent.machine(input)` carries its own `events`
+projector; `onEvent` forwards that stream rather than minting a second
+vocabulary. The type is `DefinedAgentEvent<typeof yourTools>`, so a
 `switch` on `event._tag` narrows to exactly the fields above.
 
 ## 2. Know what it does not give you
 
 **Turn granularity, not tokens.** `onEvent` fires when a turn has settled, so it
-answers "what is it doing now", not "print the answer as it is typed". For the
-deltas, write the model in its streaming shape and pass `onChunk` — see
-[step 3](#3-go-below-a-turn-with-onchunk).
+answers "what is it doing now", not "print the answer as it is typed". tea has no
+hook for the tokens inside a turn.
 
 **Only this process's steps.** Events are projected off the transitions this
 process applies, so a run resumed from a `Store` reports the steps it actually
@@ -65,106 +69,10 @@ the terminal Model and still rejects with `DriveFailedError` — a listener that
 throws is caught and warned about, never allowed to take the run down. Your
 progress code cannot fail the agent.
 
-## 3. Go below a turn with `onChunk`
+## 3. Keep the turns
 
-To print the answer as it is typed, the model has to hand you the deltas, so this
-is the one thing on the page that changes the brain you wrote. Give it tea's
-second, optional port shape — the same call, plus a sink:
-
-```ts
-import type { AgentMessage, ModelStream } from "@demlik/tea/agent";
-
-const model = async (messages: readonly AgentMessage[], { onChunk }: ModelStream) => {
-  // …call your provider's streaming API, writing each delta as it arrives…
-  return turn; // the settled AgentTurn, exactly as the plain port returns it
-};
-
-const final = await agent.run(input, {
-  store,
-  onChunk: (chunk) => process.stdout.write(chunk.text),
-});
-```
-
-`defineAgent` takes one `model` field for both shapes and tells them apart by
-arity — there is no flag to set, and none to get wrong. A streaming adapter for
-any OpenAI-compatible endpoint is in
-[Supply the agent's model](./supply-the-agents-model.md#stream-the-turn).
-
-**A chunk is a side channel, never state.** It is not journaled, not written to
-the `Store`, and never folded into the Model — a delta that has not settled is
-not an outcome. Three things follow, and they are the reason the seam is shaped
-this way:
-
-- The turn a streamed run settles is identical to the one a plain model would
-  have settled, so nothing about the Model records that anyone watched.
-- A replay reproduces that Model and emits no chunk, because no chunk was ever a
-  message to record.
-- A run that dies mid-turn loses that turn's deltas: it resumes from the last
-  turn that SETTLED and re-produces the unfinished one from scratch. Buffer them
-  yourself if you want the half-sentence back.
-
-`onChunk` is contained exactly as `onEvent` is: a throw is warned about, never
-allowed to reject the model call it fired from. Passing it beside a plain model
-is silent — that model has no deltas to give.
-
-## 4. Keep the whole transcript with `transcript()`
-
-A finished run's Model clears `conversation` to `null` — deliberately, so
-storage kept for a run's state does not accumulate its history
+A finished run's Model clears `conversation` to `null` on purpose, so storage
+kept for a run's state does not accumulate its history
 ([What a finished agent run keeps](../explanation/durability-model.md#what-a-finished-agent-run-keeps)).
-The turns are still worth keeping, and `transcript()` keeps them: it is a
-collector over the `onEvent` stream you already have, so you fold nothing
-yourself.
-
-```ts
-import { defineAgent, transcript, type ToolResult } from "@demlik/tea/agent";
-
-const t = transcript<ToolResult<typeof search>>();
-
-const final = await agent.run(input, { store, onEvent: t.onEvent });
-
-const { turns, tools, outcome } = t.read();
-```
-
-`read()` returns a fresh immutable snapshot: `turns` is every model turn in
-order, `tools` is every call that settled OK as `{ callId, result }`, and
-`outcome` is `{ kind: "running" }` until `RunDone` and the ending it carried
-after it — `{ kind: "done", output }`, `{ kind: "failed", failure }` or
-`{ kind: "cancelled", at }`. `done` keeps `output` in its own arm because a run
-can legitimately finish with no terminating turn.
-
-It changes nothing about the run. The collector is not state: it is never
-journaled, never written to the `Store`, and never folded into the Model, so a
-run with one attached settles the Model a run without one would have settled —
-`conversation` still `null` at `phase: "done"`, `output` still the answer.
-
-### Seed it when the run is a resume
-
-Events are projected off the transitions **this process** applies (step 2), so a
-resumed run re-emits nothing the killed process settled. A collector that only
-listened would hold the last leg and read like the whole run. The Model your
-`Store` hands back still carries that history in its live conversation, so seed
-from it:
-
-```ts
-import { Refusal } from "@demlik/tea";
-
-// The Model the kill left behind, read back through the store's own migrate.
-// A refused read seeds nothing: `agent.run` below refuses that store too.
-const read = store.migrate(await store.load());
-const parked = read instanceof Refusal ? null : read;
-
-const t = transcript(parked ?? { conversation: null });
-const final = await agent.run(input, { store, onEvent: t.onEvent });
-
-t.read().turns; // the killed process's turns, then this process's
-```
-
-One collector per process is the honest unit. A fresh run needs no seed, and a
-seed taken from an already-finished Model contributes nothing — that Model's
-`conversation` is `null`, and its answer is the `output` you already hold.
-
-**Failed tool calls are not in `tools`.** The collector keeps what settled OK.
-A failure arrives on the stream as `ToolFailed`; to branch on it by tag, pass
-`onToolError`, whose argument is typed per tag — see
-[Handle a tool failure](./handle-a-tool-failure.md).
+To keep the turns, read `state.conversation` while the run is live, or listen to
+`onEvent` and keep what you need.

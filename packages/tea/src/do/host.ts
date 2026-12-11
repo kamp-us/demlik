@@ -1,6 +1,6 @@
 /**
  * @demlik/tea/do — the minimum-viable Durable-Object HOST for a `@demlik/tea`
- * `createAgent` runtime.
+ * `defineAgent` runtime.
  *
  * `doStore` (in `./index`) is the durability half. This module is the rest of
  * the boilerplate a DO consumer hand-rolls every time it drives a tea agent
@@ -19,7 +19,7 @@
  *
  * ## The transport model: ONE Sub type, gateway-bridged I/O
  *
- * `createAgent().toMachine()` fixes the machine's Sub type to `deadline.Subs` —
+ * `defineAgent(...).machine(input)` fixes the machine's Sub type to `deadline.Subs` —
  * the agent owns the retry + watchdog timers and nothing else. That is the
  * WHOLE Sub model for a DO-hosted agent, and it is coherent because the
  * transport deliberately does NOT live in the Sub system:

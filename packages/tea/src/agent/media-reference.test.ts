@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { fakeDoStorage } from "../__fixtures__/do-storage";
-import { createAgentHost, doEventSourcedStore } from "../do";
+import { fakeDoSqlStorage } from "../__fixtures__/do-sql-storage";
+import { createAgentHost, doJournal } from "../do";
+import { logUpdates, type Schema } from "../index";
+import { eventSourcedStore } from "../persistence";
 import { run } from "../promise";
 import {
   type AgentMessage,
@@ -24,6 +26,11 @@ function expectNoPersistedPixels(serialized: Readonly<Record<string, string>>) {
         `${location} contains capture ${index + 1}`,
       ).toBe(false);
 }
+
+/** Accepts any value: the test reads what is stored, not its shape. */
+const anything = <T>(): Schema<T> => ({
+  safeParse: (raw: unknown) => ({ success: true, data: raw as T }),
+});
 
 async function recordedRun(reference: boolean, leakCapture?: number) {
   let capture = 0;
@@ -94,20 +101,25 @@ async function recordedRun(reference: boolean, leakCapture?: number) {
     tools: [photo],
     model,
   }).machine("inspect");
-  const { storage, backing } = fakeDoStorage();
-  const journal = doEventSourcedStore(storage, wired.machine, ctx, {
-    snapshotEvery: 10,
-  });
-  const serializedStates: string[] = [];
-  const save = journal.store.save;
-  journal.store.save = async (state, meta) => {
-    serializedStates.push(JSON.stringify(state));
-    await save(state, meta);
-  };
+  type StateOf = NonNullable<Parameters<typeof wired.machine.init>[0]>;
+  const sql = fakeDoSqlStorage();
+  const store = eventSourcedStore(
+    doJournal(sql.storage as unknown as DurableObjectStorage),
+    {
+      state: anything<StateOf>(),
+      message: anything<{ _tag: string }>(),
+      command: anything<{ _tag: string }>(),
+      snapshotEvery: 10,
+      fenced: true,
+    },
+  );
   const host = createAgentHost({
     buildMachine: () => wired,
     ctx,
-    store: journal.store,
+    store,
+    onError: (error) => {
+      throw error;
+    },
     now: () => 1,
     run: (machine, options) => run(machine, options),
     toSseFrame: () => null,
@@ -119,9 +131,17 @@ async function recordedRun(reference: boolean, leakCapture?: number) {
     expect(final.run.phase).toBe("done");
     expect(capture).toBe(25);
     expect(modelInputs).toHaveLength(26);
+    const rows = sql.db.prepare("SELECT record FROM tea_journal").all();
     const serialized = {
-      state: JSON.stringify(serializedStates),
-      journal: JSON.stringify([...backing]),
+      // Every State the log stands for: its messages run through update (ADR 0049).
+      state: JSON.stringify(
+        logUpdates(wired.machine, (await store.readLog()) as never).map(
+          ({ state }) => state,
+        ),
+      ),
+      journal: rows
+        .map((row) => Buffer.from(row.record as Uint8Array).toString())
+        .join("\n"),
     };
     await runtime.stop();
     return { modelInputs, resolve, serialized };

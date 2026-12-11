@@ -153,7 +153,11 @@ describe("reference generator", { timeout: 120_000 }, () => {
       const docs = renderReferenceDocs(await inputs());
       for (const [file, symbol, methods] of [
         ["persistence.md", "Journal", ["read(", "append(", "close("]],
-        ["pbt.md", "JournalKitFixture", ["interruptAt(", "writePoints("]],
+        [
+          "testing-pbt.md",
+          "JournalKitFixture",
+          ["interruptAt(", "writePoints("],
+        ],
       ] as const) {
         const declaration = declarationOf(docs.get(file) ?? "", symbol);
         for (const method of methods) {
@@ -199,12 +203,12 @@ describe("reference generator", { timeout: 120_000 }, () => {
       expect(docs.get("persistence.md")).toContain(
         "| [`Journal`](#Journal) | Type | experimental | Ordered storage of opaque text in atomic batches. |",
       );
-      expect(docs.get("pbt.md")).toContain(
+      expect(docs.get("testing-pbt.md")).toContain(
         "| [`JournalKitFixture`](#JournalKitFixture) | Type | experimental | A fixture's fresh driver handles and physical interruption controls. |",
       );
-      expect(declarationOf(docs.get("pbt.md") ?? "", "KitOptions")).toContain(
-        "/** Generated histories per case; defaults to 100. */",
-      );
+      expect(
+        declarationOf(docs.get("testing-pbt.md") ?? "", "KitOptions"),
+      ).toContain("/** Generated histories per case; defaults to 100. */");
       expect(declarationOf(docs.get("effect.md") ?? "", "Cmd")).toContain(
         "const Cmd: {",
       );

@@ -1,5 +1,284 @@
 # @demlik/tea
 
+## 0.40.1
+
+### Patch Changes
+
+- 0f24721: A retried `appendMessage` after a won conflict runs the message's cell again, as it did before 0.40.0.
+
+  When a fenced store's `appendMessage` lands on the journal but answers with a conflict, and the store's owner retries the call once, the retry answers `appended: false` with the same entry. 0.40.0 read every `appended: false` as a repeat and skipped the fold, so the message stayed the first pending source: its cell never ran, and the next dispatch failed with `StoreFailed ... Commit requires the first pending source`.
+
+  The engine now asks the store whether that message is still pending, and folds it when it is. A message the log already applied is still skipped, so a true repeat runs no cell. No published type changed.
+
+## 0.40.0
+
+### Minor Changes
+
+- 4a07c0d: An Effect cell in a logged run can now save an answer on the log before it returns, and read back what an earlier run kept. `Cmd.answers(ctx)` on `@demlik/tea/effect` gives the cell `save(msg, part)`, which puts `msg` on the log as this delivery's answer `part` and succeeds once the log keeps it, and `kept(part)`, which is the answer the log keeps under `part`, or `undefined`. So a cell that does outside work in steps saves each step's answer before it goes on, and after a stop its rerun skips every step it already kept. The part is the answer's own id: a whole number of 1 or more, picked by the cell, so a rerun that sends its answers in another order keeps the same ids. A part the log already holds writes nothing. A part that is not a whole number of 1 or more, and a refused or failed admission, fail the cell as a defect. Outside a logged run `Cmd.answers(ctx)` is `undefined`.
+
+  The Promise engine's handler gets the saving half through its third argument: `dispatch(msg, part)` puts the answer on the log under `part` and returns a Promise that settles once the log keeps it, so a handler can `await` it. A refused Msg returns nothing. The `Cmd.define` contract's check passes the part and the returned Promise through. A handler that never passes a part, or ignores what `dispatch` returns, runs as before.
+
+  **Additive (declaration only):** `InterpretCell`'s optional third argument (`@demlik/tea`), and so every handler table built on it, is now `dispatch?: (msg: M, part?: number) => Promise<void> | void`, up from `(msg: M) => void`. A handler that calls `dispatch(msg)` and ignores the result compiles as before, and a hand-written `(msg) => void` passed in its place, as a unit test does, still fits.
+
+- 4a07c0d: The `effect` peer range is now `^4.2.0`, up from `~4.1.1`. A project on any effect 4.x from 4.2.0 up installs tea with no peer clash; before, effect 4.2 clashed. This is the rule Effect's own packages use: `^` on the `.0` of the minor tea builds with. Tea imports nothing from `effect/unstable/*`, and Effect keeps strict semver for every other module, so `^` promises only what it can keep. effect 4.1.x is no longer supported: a project still on effect 4.1 now gets a peer clash from tea and needs to move to effect 4.2.0 or later.
+- 4e355f4: **Breaking:** `applyCell`, `applyCellChecked`, `tryApplyCell`, `tryFoldMsgs`, `foldUpdates`, `foldMsgs`, `replay`, `replayTrace`, `drive` and `step` drop a Msg the machine's `identity` would drop under `run`. A machine whose replies carry the request they answer used to fold a late reply offline and keep its stale answer, while `run` dropped it, so a test that passed offline could behave differently in production. Now a late reply returns `[state, []]` from `applyCell` (the State it arrived in, no Cmds), is `Ok([state, []])` from `tryApplyCell`, and leaves a fold's State and Cmds as `run` leaves them. Only a Msg whose `ofMsg` names a different identity than `ofState` is dropped, and a Msg with no cell is still refused only if it is addressed to this instance, as in `run`. A machine without `identity` is unchanged. A host that guarded `applyCell` with `matchesIdentity` keeps working, and `matchesIdentity` stays for a host that must know before it steps whether a Msg will count, for example to write only the Msgs that transitioned to a log. A test that folded a mismatched Msg on purpose to reach a cell must pass the machine without `identity`: `{ ...machine, identity: undefined }` works for every function above, and `applyCell`, `applyCellChecked`, `tryApplyCell`, `tryFoldMsgs` and `foldUpdates` also take the bare cell table `{ update: machine.update }`. Those five now type their first parameter `CellTable<S, M>`, a new type export that adds the optional `identity` to `{ update }`, so a plain `{ update }` record still fits. A recorded trace never holds a dropped Msg (the recorder hears only committed transitions), but a hand-written trace that does now makes `replayTrace` report a divergence at that Msg.
+- 3d9822a: **Breaking:** `foldEvents` and the guided fold behind `arbGuidedSequence` and `arbSchemaGuidedSequence` run each cell inside the dev checks `run` applies, as `replay`, `foldMsgs`, `drive` and `step` already do. In development the State is frozen before the cell and the result is checked after it, so a cell that mutates its State, or returns a Promise, a result that is not `[State, Cmd[]]`, or a Cmd that holds a function, now throws from `foldEvents` as it does under `run`. A machine that passed a property test only because those two folds skipped the checks now fails it, at the Msg that breaks the rule. The guided fold ends its Msg list at that Msg, so the runner's own fold meets the throw. Each `steps[].prev` and its entry in `Fold.states` is frozen, so a law that edits one throws; the final State is not frozen unless a step already saw it. `tryFoldMsgs` runs the same checks through the one step instead of its own copy, and a cell that breaks a rule still throws rather than coming back as a refusal. The checks compile out of production. A Msg `tryFoldMsgs` refuses (no cell) no longer freezes the State it was refused on, since the cell is looked up before the step.
+- 2c46404: **Breaking:** a non-JSON stored record now fails `load()` and `readLog()` with `Invalid durable log object` instead of a raw `SyntaxError`; callers matching `SyntaxError` must handle the durable-log error instead. Journal drivers also gain an optional capability to return a bounded page with `Journal.read(stream, after, limit?)` and advertise it with `ranged: true`; `head` remains the stream's head. `memoryJournal`, `fileJournal` and the Durable Object SQLite driver honor the limit; other drivers remain compatible and readers cut the returned tail. The conformance kit adds K9 and K10 for ranged reads and limit validation, comparing refusal tags, operations and uncertainty rather than diagnostic wording. A host that spreads `memoryJournal()`, `fileJournal()` or `doJournal()` and overrides `read` inherits `ranged: true`: forward `limit` or drop `ranged`, otherwise K9 fails the wrapper. The history reader still returns correct rows when the wrapper drops the limit, but reads more entries. This widens the declarations of `Journal`, `FencedJournal`, `memoryJournal`, `fileJournal`, `eventSourcedStore`, `journalConformance`, `KitCase`, `KitResult`, `KitOptions`, `JournalKitFactory` and `JournalKitFixture`, all marked `@experimental`. Internal history pages account for sparse stretches and admission dependencies in the contiguous position span needed to resolve each page; the 50-row cost checks bound returned entries by twice that span plus three times the row limit. A cold `fileJournal` handle still scans the file once to learn its head; later pages read only their sparse-mark spans.
+- 01ec9eb: `eventSourcedStore` wakes from its latest checkpoint and holds only the records after it. A machine that has run 10,000 transitions with a 16 KB State used to hold all 25,058 of its records while it ran, and a wake read all of them: 170.1 MB, past the 128 MB of a Durable Object. Now the store holds at most about 250 records, and a wake reads the newest record, the latest checkpoint and the records after it: 108 records and 0.75 MB at the same size, on a memory or a file journal, in three journal reads. `readLog()` reads the whole journal on every call, O(history).
+
+  A checkpoint is part of its transition's own append, never a write of its own: the frame of the applied commit that crosses `snapshotEvery` carries the work still owed and the admissions not yet applied beside the State it already held, and every frame says where the newest checkpoint is. The log is the only stream a store writes, and the only one that carries the fence, so there is no checkpoint write to fail on its own and nothing that can make a store re-learn the log's head under a live writer. A missing or unusable pointer or anchor falls back to a whole-log read; a valid stale pointer replays a longer tail. Torn log bytes are still refused. Stored bytes grow by 0.67% at that size (170,138,090 to 171,285,658) in the same number of appends. A log written by an earlier version reads unchanged, once whole, and its first automatic checkpoint bounds every wake after it; older readers can read and continue writing this version's logs only until an expired caller id is admitted again. Once that repeated admission is written, 223bd4a3-era code refuses the log loudly: `readLog()` and `load()` reject with "Duplicate log source", and engine boot rejects with `StoreRefusedError`.
+
+  The cadence counts applied commits, so a machine that only ignores or rejects messages never checkpoints and keeps those receipts in the tail, as before this change. A checkpoint frame carries the whole owed set, so its size grows with owed work; delta encoding is a later slice.
+
+  **Breaking:** `LoggedStore.checkpoint()` no longer writes to a sibling stream: it asks for a checkpoint with the next applied commit and resolves `true` if one is now wanted, so a manual checkpoint adds nothing to a wake that the automatic cadence does not already bound. A crash before that commit leaves no manual checkpoint. What 0.39 and earlier wrote to the sibling stream is still read by a whole-log recovery.
+
+  A repeated caller `id` is now told apart for a window, not for all of history: the messages consumed since the previous checkpoint, and at least the last `snapshotEvery` (default 100). A retry after a crash and a wake is inside it. A `commitStep` retry inside the same window returns the original commitment, reading its record from storage if a checkpoint dropped it; outside the window it is refused with an error naming the window. An older repeated admission is a new message and folds again, so a reducer must settle what an id stands for if duplicates can arrive later. The engine no longer keeps its own set of consumed ids: it folds a message exactly when the store reports it appended. A repeated answer to a delivery that is no longer owed is a no-op wherever its admission now lies; only an id never handed out is refused.
+
+  `fileJournal` no longer keeps every record of a stream in memory. It keeps the newest few in a head-index deque with amortized O(1) eviction and a mark every 256, and reads behind them from the file; a handle scans each stream file once when it first opens it. `LogAppend.entry` of a repeat whose record a checkpoint dropped echoes the message you sent. `snapshotEvery` now documents what it bounds. `eventSourcedStore` stays `@experimental`.
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for an authed call, `authedCall`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `authedCall(config)` builds the knob and its types ride on it as a type-only namespace.
+
+  - `createAuthedCall(config, rng?)` is `authedCall(config, rng?)`.
+  - `AuthedConfig` is `authedCall.Config`, `AuthedState<I, R>` is `authedCall.State<I, R>` and `AuthedCmd<I>` is `authedCall.Cmd<I>`.
+  - `AuthedCall` (the knob's type), `liftAuthed`, `Unauthorized` and `UnauthorizedError` are internal.
+
+  Before:
+
+  ```ts
+  import { createAuthedCall, type AuthedState } from "@demlik/tea/resilience";
+
+  const ac = createAuthedCall<string, User>({ skewMs: 30_000 });
+  type Slice = AuthedState<string, User>;
+  ```
+
+  After:
+
+  ```ts
+  import { authedCall } from "@demlik/tea/resilience";
+
+  const ac = authedCall<string, User>({ skewMs: 30_000 });
+  type Slice = authedCall.State<string, User>;
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for circuit breakers, `circuitBreaker`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A breaker's verbs and default policy are the members of `circuitBreaker`, and its types ride on it as a type-only namespace.
+
+  - `initCircuit()` is `circuitBreaker.init()`.
+  - `canPass`, `onFailure` and `onSuccess` are `circuitBreaker.canPass`, `circuitBreaker.onFailure` and `circuitBreaker.onSuccess`.
+  - `defaultCircuitPolicy` is `circuitBreaker.defaultPolicy`.
+  - `CircuitPolicy` is `circuitBreaker.Policy`, `CircuitState` is `circuitBreaker.State`, and `CircuitConfig` (the knob of a resilient call) is `circuitBreaker.Config`.
+
+  Before:
+
+  ```ts
+  import {
+    canPass,
+    defaultCircuitPolicy,
+    initCircuit,
+    onFailure,
+  } from "@demlik/tea/resilience";
+
+  let circuit = initCircuit();
+  const [next, allowed] = canPass(circuit, defaultCircuitPolicy, Date.now());
+  ```
+
+  After:
+
+  ```ts
+  import { circuitBreaker } from "@demlik/tea/resilience";
+
+  let circuit = circuitBreaker.init();
+  const [next, allowed] = circuitBreaker.canPass(
+    circuit,
+    circuitBreaker.defaultPolicy,
+    Date.now()
+  );
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for deadlines, `deadline`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A deadline's verbs are the members of `deadline`, and its types ride on it as a type-only namespace.
+
+  - `deadlineSub(id, atMs, opts?)` is `deadline.sub(id, atMs, opts?)`.
+  - `deadlinesSub(select)` is `deadline.subs(select)`.
+  - `subscribeDeadline` is `deadline.subscribe`.
+  - `subscribeWith(armTimer)` is `deadline.subscribeWith(armTimer)`.
+  - `setTimeoutArmTimer()` is `deadline.armTimer()`.
+  - `deadlineExceeded(id, atMs, name?)` is `deadline.exceeded(id, atMs, name?)`.
+  - `deadlineMsgType(name?)` is `deadline.msgType(name?)`.
+  - `nextTimer(list, nowMs)` is `deadline.nextTimer(list, nowMs)`.
+  - `DeadlineSub<N>` is `deadline.Sub<N>`, `DeadlinesSub<N>` is `deadline.Subs<N>`, `DeadlineOpts<N>` is `deadline.Opts<N>`, `DeadlineExceeded<N>` is `deadline.Exceeded<N>`, `DeadlineMsgType<N>` is `deadline.MsgType<N>` and `ArmTimer<M>` is `deadline.ArmTimer<M>`.
+  - `ResilientCallDeadlineConfig` is `deadline.Config`, and `DeadlineExceededError` is `deadline.ExceededError`.
+  - `deadlines(list)` is internal. The `deadlines(state)` verb of a resilient call, a poller or a monitored run is unchanged.
+  - `@demlik/tea/timing` no longer exports the type `ThrottledInputSettled`. It was `DeadlineExceeded` under a second name: write `deadline.Exceeded` from `@demlik/tea/resilience`.
+  - `@demlik/tea/agent` no longer re-exports `subscribeDeadline`, `deadlineSub`, `deadlinesSub`, `DeadlineSub` or `DeadlinesSub`: import `deadline` from `@demlik/tea/resilience`.
+
+  Before:
+
+  ```ts
+  import {
+    deadlinesSub,
+    subscribeDeadline,
+    type DeadlineExceeded,
+  } from "@demlik/tea/resilience";
+
+  // subs: [deadlinesSub((s: State) => poll.subs(s.poll))]
+  // run(machine, { subscribe: { deadline: subscribeDeadline } })
+  ```
+
+  After:
+
+  ```ts
+  import { deadline } from "@demlik/tea/resilience";
+
+  // subs: [deadline.subs((s: State) => poll.subs(s.poll))]
+  // run(machine, { subscribe: { deadline: deadline.subscribe } })
+  // a Msg of the deadline: deadline.Exceeded
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for rate limits, `rateLimit`, and the nine names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). The token bucket's and the sliding window's verbs are the members of `rateLimit`, and their types ride on it as a type-only namespace.
+
+  - `initBucket`, `refill`, `tryConsume`, `initWindow`, `record` and `remaining` are `rateLimit.initBucket`, `rateLimit.refill`, `rateLimit.tryConsume`, `rateLimit.initWindow`, `rateLimit.record` and `rateLimit.remaining`.
+  - `TokenBucket` is `rateLimit.TokenBucket`, `SlidingWindow` is `rateLimit.SlidingWindow`, and `RateLimitConfig` (the knob of a resilient call) is `rateLimit.Config`.
+
+  Before:
+
+  ```ts
+  import { initBucket, tryConsume } from "@demlik/tea/resilience";
+
+  let bucket = initBucket(10, 5, 0);
+  const [next, allowed] = tryConsume(bucket, Date.now());
+  ```
+
+  After:
+
+  ```ts
+  import { rateLimit } from "@demlik/tea/resilience";
+
+  let bucket = rateLimit.initBucket(10, 5, 0);
+  const [next, allowed] = rateLimit.tryConsume(bucket, Date.now());
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a resilient call, `resilientCall`, and the twenty-eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `resilientCall(config)` builds the knob, `cmd` and `DEFAULT_NAME` are its members, and its types ride on it as a type-only namespace. `@demlik/tea/jev` no longer re-exports `ResilientState`.
+
+  - `createResilientCall(config, rng?)` is `resilientCall(config, rng?)`.
+  - `runCmdDef(name?)` is `resilientCall.cmd(name?)`, and `DEFAULT_RESILIENT_NAME` is `resilientCall.DEFAULT_NAME`.
+  - `ResilientConfig` is `resilientCall.Config`, `ResilientState` is `resilientCall.State`, `CallPhase` is `resilientCall.Phase`, `CallBudget` is `resilientCall.Budget` and `ResilientTimerMsg` is `resilientCall.TimerMsg`.
+  - `RunCmd`, `RunCmdDef`, `RunErr`, `SucceedMsg`, `FailMsg`, `SettleMsg`, `SettleOutcome` and `SettleResult` are `resilientCall.RunCmd`, `resilientCall.RunCmdDef`, `resilientCall.RunErr`, `resilientCall.SucceedMsg`, `resilientCall.FailMsg`, `resilientCall.SettleMsg`, `resilientCall.SettleOutcome` and `resilientCall.SettleResult`.
+  - `DefaultResilientName`, `ResilientRunType`, `ResilientOkType`, `ResilientErrType`, `ResilientDeadlineType` and `DeadlineNameOf` are `resilientCall.DefaultName`, `resilientCall.RunType`, `resilientCall.OkType`, `resilientCall.ErrType`, `resilientCall.DeadlineType` and `resilientCall.DeadlineNameOf`.
+  - `liftResilience(state, result)` is internal. `liftSlice("resilience", state, result)` from `@demlik/tea` does the same.
+  - `ResilientState` on `@demlik/tea/jev` is `resilientCall.State` from `@demlik/tea/resilience`.
+
+  Before:
+
+  ```ts
+  import {
+    createResilientCall,
+    type ResilientState,
+  } from "@demlik/tea/resilience";
+
+  const rc = createResilientCall<string, User>({ retry: policy });
+  type Slice = ResilientState<string, User>;
+  ```
+
+  After:
+
+  ```ts
+  import { resilientCall } from "@demlik/tea/resilience";
+
+  const rc = resilientCall<string, User>({ retry: policy });
+  type Slice = resilientCall.State<string, User>;
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a credential's lifecycle, `tokenRefresh`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `tokenRefresh(config)` builds the knob, `init`, `cmd` and `refreshToken` are its members, and its types ride on it as a type-only namespace.
+
+  - `createTokenRefresh(config)` is `tokenRefresh(config)`.
+  - `initTokenRefresh()` is `tokenRefresh.init()`, `refreshTokenCmd()` is `tokenRefresh.cmd()`, and the `refreshToken` Cmd def is `tokenRefresh.refreshToken`.
+  - `TokenState` is `tokenRefresh.State`, `TokenRefreshConfig` is `tokenRefresh.Config`, `Token` is `tokenRefresh.Token`, `RefreshTokenCmd` is `tokenRefresh.Cmd` and `TokenRefreshMsg` is `tokenRefresh.Msg`.
+  - `TokenRefresh` (the knob's type), `TokenRefreshedMsg` and `TokenRefreshFailedMsg` (the two halves of `tokenRefresh.Msg`) are internal.
+  - `npx @demlik/tea-codemod one-export` rewrites `createTokenRefresh` and `TokenState`.
+
+  Before:
+
+  ```ts
+  import { createTokenRefresh, type TokenState } from "@demlik/tea/resilience";
+
+  const tr = createTokenRefresh({ skewMs: 30_000 });
+  const auth: TokenState = tr.init();
+  ```
+
+  After:
+
+  ```ts
+  import { tokenRefresh } from "@demlik/tea/resilience";
+
+  const tr = tokenRefresh({ skewMs: 30_000 });
+  const auth: tokenRefresh.State = tr.init();
+  ```
+
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for TTL caches, `ttlCache`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A cache's verbs are the members of `ttlCache`, and its types ride on it as a type-only namespace.
+
+  - `initCache()` is `ttlCache.init()`.
+  - `get`, `has`, `set`, `remove` and `evictExpired` are `ttlCache.get`, `ttlCache.has`, `ttlCache.set`, `ttlCache.remove` and `ttlCache.evictExpired`.
+  - `cacheEvictionSub(name, everyMs)` is `ttlCache.evictionSub(name, everyMs)`.
+  - `TtlCache<V>` is `ttlCache.State<V>`, `CacheEntry<V>` is `ttlCache.Entry<V>`, `CacheConfig` (the knob of a resilient call) is `ttlCache.Config`, `CacheEvictionSub` is `ttlCache.EvictionSub` and `CacheEvictionDeps` is `ttlCache.EvictionDeps`.
+  - `cacheEvictionSubscribe` is `ttlCache.subscribe` (the runner you hand `run` for the eviction Sub) and `CacheEvictMsg` is `ttlCache.EvictMsg`. `cacheEvictMsg` is internal: the tick builds the Msg, a machine only matches on `cache_evict`.
+
+  Before:
+
+  ```ts
+  import { get, initCache, set, type TtlCache } from "@demlik/tea/resilience";
+
+  let cache: TtlCache<string> = initCache();
+  cache = set(cache, "k", "v", Date.now(), 60_000);
+  ```
+
+  After:
+
+  ```ts
+  import { ttlCache } from "@demlik/tea/resilience";
+
+  let cache: ttlCache.State<string> = ttlCache.init();
+  cache = ttlCache.set(cache, "k", "v", Date.now(), 60_000);
+  ```
+
+- 0f4f6ef: **Breaking:** `@demlik/tea/work-queue` exports one thing, `workQueue`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `workQueue(store)` builds the queue, its verbs are the members of what it returns, and its types ride on it as a type-only namespace. A queue's verbs are the same ten as before: `enqueue`, `claimNext`, `markDone`, `markFailed`, `markCancelled`, `retryItem`, `resetRunningToPending`, `removeItem`, `list` and `bindOutput`.
+
+  - `createQueue(store)` is `workQueue(store)`.
+  - `QueueItem<I>` is `workQueue.Item<I>`.
+  - `QueueItemStatus` is `workQueue.ItemStatus`.
+  - The type of the object `createQueue` returned is now named: `workQueue.Queue<J>`.
+  - `EnqueueInput<I>` is gone: it was `I`, and `enqueue` takes the payload itself.
+  - `enqueueOp`, `claimNextOp`, `markDoneOp`, `patchItemOp`, `removeOp` and `resetRunningOp` are internal. Call the queue's verbs instead: `q.enqueue`, `q.claimNext`, `q.markDone`, `q.markFailed`, `q.markCancelled`, `q.retryItem`, `q.bindOutput`, `q.removeItem` and `q.resetRunningToPending`.
+  - The states that hold queue items (`SagaState`, `FanOutState`, `MonitoredRunState` and `IntakeState`) hold `workQueue.Item<I>`, where they held `QueueItem<I>`. The fields are the same; their declarations, and the declarations of the types that reach them (`AgentState`, `EndedRun`, `AgentHost`, `ClassifyBatchState`, `createIntake`), show the new name.
+  - `queueAdapter` and `QueueAdapter<I>` are internal. They were the verb seam tea's own compositions fold a queue slice through, and no consumer or guide used them.
+
+  Before:
+
+  ```ts
+  import { createQueue, type QueueItem } from "@demlik/tea/work-queue";
+
+  const queue = createQueue<Job>(store); // store: Store<QueueItem<Job>[]>
+  ```
+
+  After:
+
+  ```ts
+  import { workQueue } from "@demlik/tea/work-queue";
+
+  const queue = workQueue<Job>(store); // store: Store<workQueue.Item<Job>[]>
+  ```
+
+### Patch Changes
+
+- 9fad181: `createAgentHost` (`@demlik/tea/do`): `host.result()` returns the Model of a run a guard stopped. A run that `maxTurns`, `maxElapsedMs` or an exhausted brain retry ended is `failed` but keeps `run.phase` at `running`, and the default `terminal` read only the phase, so `result()` answered `undefined` on every wake while `status()` and the `RunDone` event said `failed`. The default now reads the agent's own status: `done`, `failed` by either failure channel, or `cancelled`. A host that passes its own `terminal` is unchanged. A caller that polled `result()` for such a run and read `undefined` as "still running" now gets the failed Model: read `status()` to tell `failed` from `done`. `defineAgent`, `createAgent` and `agent.isSettled` already ended these runs and behave as before.
+- 7aecef9: A host that answers its owed deliveries one by one on `eventSourcedStore`, `dispatch(msg, { answerTo: id })`, pays about the same per answer at 10,000 log records and 1,000 owed as at 100 of each. A boot reads the log at most once. It used to read it twice and copy the whole log again for every answer: at 10,000 records with 4 KB of State and 1,000 owed, an answer took about 48 ms and draining 1,000 took about a minute; it now takes about 0.07 ms.
+
+  The engine now asks the store for what it needs (the State to boot from, the admissions still to fold, the deliveries still owed, the decision for an answer) and the built-in store answers from the projection it already keeps. `readLog` stays the public full copy of history, and a custom `LoggedStore` that offers no such answers is read through `readLog` and folded by the same rules as the built-in store, so a `readLog` that returns an inconsistent log (a receipt for a delivery that was never owed, say) now makes `ready` reject with `StoreRefusedError` where it used to boot. A store that wraps `eventSourcedStore` with a spread and overrides `readLog` to change what the engine sees now has to drop the engine's capability too, or the engine never reads that override.
+
+  A run that `stop()` gave up on while its log was being read, or whose step landed after `stop()` gave up, now installs and tells the State the log holds, as a run on a snapshot store does: its `onBoot` handlers, listeners and observers hear it. It still starts no Sub, no handler and no store call. Before, a log run was silent there.
+
+  `foldLedger`, and so `logLedger(await store.readLog())`, no longer copies the whole ledger for every event: 22 ms to 2 ms at 1,000 owed.
+
+- e6b7d46: A work queue claims each job once and loses no update when callers overlap. `workQueue(store)` used to read the list, change it and save it with nothing between the read and the save, so two calls in flight at once both read the same list and the second save overwrote the first: `Promise.all([q.claimNext(), q.claimNext()])` claimed one job twice, and two `q.enqueue(...)` calls lost one job. Now every operation on one queue, `list()` included, runs after the one before it, so many workers can share a queue in one process. Over a fenced store (`{ fenced: true }` on `memoryStore` and `fileStore`) the same holds across processes: a save that loses the compare-and-swap reloads the list and runs the operation again, up to 8 times, then throws the last `StoreConflictError`. A queue the store holds but cannot read still throws `StoreRefusedError` and is never saved over. An unfenced store shared by several processes stays single-writer; pass `{ fenced: true }` to share a queue across processes. No export changes.
+
 ## 0.39.0
 
 ### Minor Changes

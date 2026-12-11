@@ -139,9 +139,8 @@ What each piece does:
   per Msg type. No store call starts after `stop()`
   has returned, but a save or load already under way is not cancelled and can
   finish later. A [fenced store](./make-durable.md#4-refuse-a-second-writer-if-two-processes-can-reach-the-storage)
-  refuses that late save, and so does `doEventSourcedStore` once a newer run has
-  loaded its log. A custom plain store that waits before it writes takes it over
-  what a newer run saved. Use one of the first two if you start a new run on the
+  refuses that late save. A custom plain store that waits before it writes takes it over
+  what a newer run saved. Use a fenced store if you start a new run on the
   same store after a `stop()` that gave up.
 - **`onError` hears what has no caller to reject at.** That is a failing Sub
   (`"sub"`), a failed final save (`"stop-save"`), or a Msg sent with `tell`, by a
@@ -173,57 +172,3 @@ run(profile, {
 ```
 
 The machine does not change. Only the runner does.
-
-## 4. Keep only a failed drive's recording
-
-A `recorder` with `captureSteps: true` keeps every transition of a drive in
-memory, by reference. A drive that succeeds drops it and writes nothing. When
-the drive rejects, write what the recorder kept into a store that records, with
-`writeTrace` from `@demlik/tea/persistence`:
-
-```ts
-const handle = run(machine, { interpret, onError });
-const capture = recorder(handle, { captureSteps: true });
-try {
-  return await driveToDone(handle, start, isDone);
-} catch (error) {
-  try {
-    const { store } = doEventSourcedStore(storage, machine, ctx, { recording });
-    await writeTrace(store, capture.dump());
-  } catch (diagnostic) {
-    console.warn(diagnostic);
-  }
-  throw error;
-} finally {
-  capture.stop();
-}
-```
-
-The trace write has its own `try`, and the drive's own `error` is always the one
-rethrown: `capture.dump()` throws when the drive failed before any transition,
-and a store can refuse a write, and a diagnostic must never change how the
-failure surfaces.
-
-The store ends up with the frames a live run on it would have saved, so what
-reads a recording reads this one. `writeTrace` writes an `init` frame for the
-State the run started in, with no Cmds because the recorder's boot observation
-carries none, then a `step` frame per recorded transition. A store that does not
-record keeps the Msgs only. It throws before it saves anything when the trace has
-no starting State, has Msgs but no steps, or has a different number of steps
-than Msgs, or a `skipped` count that is not an integer of at least 0.
-
-A long drive can keep only its last transitions with
-`recorder(handle, { captureSteps: true, window })`. Its trace starts at a moved
-anchor and counts the transitions before it in `trace.skipped`. `writeTrace`
-passes that count on, so the store opens an empty log at `skipped + 1` and every
-step keeps the sequence number the live run gave it. The store refuses it, and
-writes nothing, when the log already has frames: write each windowed trace into
-its own empty log.
-
-A failed drive's State can be large. A frame over 1,000,000 bytes is written in
-parts, so its size alone does not fail the write. To cap what one frame keeps, give the
-recording a row budget, `{ recording: { provenance, maxRowBytes } }`: a frame over
-the budget becomes a small marker at its seq, and the frames after it are still
-kept. A recording with a marker reads back as unavailable
-for replay, and is kept to be read: loading a State from it is refused. See
-[Make a machine durable](./make-durable.md).

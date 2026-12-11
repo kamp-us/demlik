@@ -108,9 +108,8 @@ export function assertPureResult(result: unknown, msgType: string): void {
  * omitted, leaving the input untouched. The immutable-record-key-drop the L2
  * resilience bricks reach for whenever a settled/restarted call must forget its
  * per-key bookkeeping (a retry counter, a parked input). A plain
- * object-rest spread, lifted here so `resilient-call` and `authed-call` share
- * one definition instead of open-coding `const { [key]: _drop, ...rest } = rec`
- * at each site.
+ * object-rest spread, lifted here so its callers share one definition instead
+ * of open-coding `const { [key]: _drop, ...rest } = rec` at each site.
  */
 export function without<V>(
   rec: Readonly<Record<string, V>>,
@@ -735,9 +734,9 @@ export function followUps<M>(returned: unknown): readonly M[] {
 // loop can reach the next Cmd — ADR 0018's fan-out-inside-the-Cmd shape) leaves
 // the runtime with no promise to count. Handing that promise to `detachWorkOf`
 // puts it back on the two accountings a returned promise would have been on:
-// `inFlightCmds`, which `stop()` reports as discarded work, and the serial
-// dispatch tail, which `idle()` drains to quiescence. Without it a fanned run
-// reads as quiescent while its tools are still running.
+// `inFlightCmds`, which `stop()` reports as discarded work, and the work
+// `idle()` drains to quiescence. Detached work can run while the message queue
+// advances.
 
 /** Positive safe-integer delivery identity, increasing monotonically with optional gaps. */
 export type DeliveryId = number;
@@ -1094,6 +1093,7 @@ export type CellLookup<S, M, C extends Cmd> =
   | {
       readonly cell: (state: S, msg: M) => readonly [S, readonly C[]];
       readonly stateName: string;
+      readonly drop?: true | typeof missingAnswerIdentity;
     }
   | {
       readonly cell: undefined;
@@ -1120,15 +1120,10 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
       acceptedTypes: acceptedTypes(machine, state),
     };
   }
-  // A Msg addressed to a different instance than this State owns selects no
-  // cell of the machine: the engine drops it before `update` runs
-  // (`identityFilter`), so every caller of this selection drops it too, as the
-  // cell that changes nothing. It is checked before the table, as the engine
-  // does, so a dropped Msg is never a refusal. `matchesIdentity` is the one
-  // rule; this is the one place the pure folds ask it.
-  if (!matchesIdentity(machine.identity, state, msg)) {
-    return { cell: keepState, stateName: stateNameOf(state) };
-  }
+  // A Msg addressed to another instance selects the keep-State sentinel.
+  // Check before the table so a dropped Msg cannot raise NoCellError.
+  const drop = identityDrop(machine.identity, state, msg);
+  if (drop) return { cell: keepState, stateName: stateNameOf(state), drop };
   if (formOf(machine) === "reducer") {
     const record = machine.update as Record<string, CellFn | undefined>;
     const cell = record[msg._tag];
@@ -1169,9 +1164,8 @@ export function lookupCell<S, M extends { _tag: string }, C extends Cmd>(
 // through THIS function, so production and the verification tools agree on the
 // update form by construction (#275), and on the machine's `identity` the same
 // way: the selection it reads (`lookupCell`) drops a Msg addressed elsewhere.
-// `run` asks `matchesIdentity` one step earlier, in `identityFilter`, because it
-// must also report the drop and skip the commit; its answer and this one are
-// the same rule read twice. Pure and dev-check-free:
+// The runtime distinguishes identity drops from applied no-op cells so it can
+// report the drop and skip the commit. Pure and dev-check-free:
 // `deepFreeze`/`assertPureResult` stay at the call sites that want them. The
 // missing-cell throw is the named `NoCellError` (#276), never a bare TypeError.
 //
@@ -1188,11 +1182,27 @@ export function applyCell<S, M extends { _tag: string }, C extends Cmd>(
   state: S,
   msg: M,
 ): readonly [S, readonly C[]] {
+  const step = applyCellOrIgnore<S, M, C>(machine, state, msg);
+  return step === null || step === missingAnswerIdentity ? [state, []] : step;
+}
+
+export type CellResult<S, C> =
+  | readonly [S, readonly C[]]
+  | null
+  | typeof missingAnswerIdentity;
+
+/** Internal reducer for live dispatch and wake, where an identity drop matters. */
+export function applyCellOrIgnore<S, M extends { _tag: string }, C extends Cmd>(
+  machine: CellTable<S, M>,
+  state: S,
+  msg: M,
+): CellResult<S, C> {
   const found = lookupCell<S, M, C>(machine, state, msg);
   if (found.cell === undefined) {
     throw new NoCellError(msg._tag, found.stateName, found.acceptedTypes);
   }
-  return found.cell(state, msg);
+  if (found.drop === missingAnswerIdentity) return missingAnswerIdentity;
+  return found.drop ? null : found.cell(state, msg);
 }
 
 // === checkedStep: one fold step wrapped in the DEV pre/post invariant pair ===
@@ -1876,18 +1886,35 @@ export type SubEntry<S> = {
   readonly deps: (state: S) => unknown;
 };
 
-/** The entries of `machine.subs`, read structurally. */
-export function subEntriesOf<S>(machine: {
-  readonly subs?: ReadonlyArray<unknown>;
-}): readonly SubEntry<S>[] {
-  return (machine.subs ?? []) as readonly SubEntry<S>[];
-}
-
 /** The Sub `entry` wants at `state`, or `null` when it is off there. */
 export function desiredSub<S>(entry: SubEntry<S>, state: S): Sub | null {
   const deps = entry.deps(state);
   if (depsInactive(deps)) return null;
   return { id: subIdOf(entry._tag, deps), _tag: entry._tag, deps };
+}
+
+/**
+ * Every Sub `machine` wants at `state`, keyed by id. Two entries that derive
+ * one id are one Sub, with the last successful descriptor winning. The
+ * engine can handle individual read errors and keep reconciling other entries.
+ * Without an error handler, the first read error propagates.
+ */
+export function desiredSubs<S>(
+  machine: { readonly subs?: ReadonlyArray<SubEntry<S>> },
+  state: S,
+  onReadError?: (error: unknown, entry: SubEntry<S>) => void,
+): ReadonlyMap<string, Sub> {
+  const desired = new Map<string, Sub>();
+  for (const entry of machine.subs ?? []) {
+    try {
+      const sub = desiredSub(entry, state);
+      if (sub !== null) desired.set(sub.id, sub);
+    } catch (error) {
+      if (onReadError === undefined) throw error;
+      onReadError(error, entry);
+    }
+  }
+  return desired;
 }
 
 // === Identity<S, M>: declare the instance's identity once; the kernel drops
@@ -1948,6 +1975,22 @@ export interface Identity<S, M> {
   readonly ofMsg: (msg: M) => unknown;
 }
 
+/** An answer that requires an identity but carries none. */
+export const missingAnswerIdentity = Symbol("tea.missingAnswerIdentity");
+
+function identityDrop<S, M>(
+  identity: Identity<S, M> | undefined,
+  state: S,
+  msg: M,
+): boolean | typeof missingAnswerIdentity {
+  if (identity === undefined) return false;
+  const addressed = identity.ofMsg(msg);
+  if (addressed === missingAnswerIdentity) return addressed;
+  if (addressed === undefined) return false;
+  const own = identity.ofState(state);
+  return own !== undefined && structuralHash(addressed) !== structuralHash(own);
+}
+
 /**
  * Return `true` when the engine would let `msg` through the identity filter,
  * or `false` when it would drop it. `applyCell`, `tryApplyCell`, `foldMsgs` and
@@ -1960,12 +2003,7 @@ export function matchesIdentity<S, M>(
   state: S,
   msg: M,
 ): boolean {
-  if (identity === undefined) return true;
-  const addressed = identity.ofMsg(msg);
-  if (addressed === undefined) return true;
-  const own = identity.ofState(state);
-  if (own === undefined) return true;
-  return structuralHash(addressed) === structuralHash(own);
+  return identityDrop(identity, state, msg) === false;
 }
 
 // === Port<T>: typed escape hatch for "data leaving the runtime" ===
@@ -2082,7 +2120,7 @@ export type HandlerCtx<Ctx> = (0 extends 1 & Ctx
 // narrows THIS injected `dispatch` to the Cmd's declared result-Msg set, so a
 // wrong terminal Msg fails to compile (rung 2).
 //
-// Additive: the third arg is OPTIONAL (`dispatch?: (msg: M) => void`), so a
+// Additive: the third arg is OPTIONAL (`dispatch?: (msg: M, part?: number) => …`), so a
 // handler declaring only `(cmd, ctx)` stays assignable, and a unit test that
 // invokes a handler directly with two args still typechecks. The kernel ALWAYS
 // passes the dispatch (see `callHandler` in `../internal/engine/loop.ts`); the
@@ -2120,19 +2158,28 @@ export type Interpret<M extends { _tag: string }, C extends Cmd, Ctx> = {
  * `Cmd.define`d Cmd, the form returning a Msg, a list of Msgs or nothing for a
  * hand-written one. A Cmd is `Cmd.define`d exactly when its `E` phantom is
  * declared (not `unknown`). A returned list is dispatched in order.
+ *
+ * `dispatch` (#1060): in a logged run it puts `msg` on the log as this
+ * delivery's answer and returns a Promise that settles once the log keeps it,
+ * so a handler can `await dispatch(msg, part)`. `part`, a whole number of 1 or
+ * more, is the answer's own id: a rerun sends the same answer under the same
+ * id, and a part the log already holds writes nothing. A refused Msg returns
+ * nothing. Outside a logged run it dispatches and returns nothing, and `part`
+ * means nothing. A handler that ignores the return value runs as before; the
+ * `void` in its return type keeps a hand-written `(msg) => void` assignable.
  */
 export type InterpretCell<M extends { _tag: string }, C extends Cmd, Ctx> =
   unknown extends ErrorsOf<C>
     ? (
         cmd: C,
         ctx: HandlerCtx<Ctx>,
-        dispatch?: (msg: M) => void,
+        dispatch?: (msg: M, part?: number) => Promise<void> | void,
         // biome-ignore lint/suspicious/noConfusingVoidType: an interpret handler returns follow-up Msgs or nothing; `void` permits no-return bodies that `M | undefined` would reject
       ) => Promise<M | readonly M[] | void>
     : (
         cmd: C,
         ctx: HandlerCtx<Ctx> & OutcomeHelpers<OkOfCmd<C>, DeclaredErrorsOf<C>>,
-        dispatch?: (msg: M) => void,
+        dispatch?: (msg: M, part?: number) => Promise<void> | void,
         // biome-ignore lint/suspicious/noConfusingVoidType: as above — a no-return body is legal
       ) => Promise<Outcome<OkOfCmd<C>, DeclaredErrorsOf<C>> | Owed | void>;
 

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Cmd, defineMachine } from "../../../index";
 import { memoryStore } from "../../../mem";
-import { goldenReplay } from "../../../parity";
 import { run } from "../../../promise";
 import { parseJSONL, recorder, type Trace } from "../recorder";
 import { replayStoredTrace, replayTrace } from "./index";
@@ -108,7 +107,6 @@ describe("replayTrace", () => {
       const trace = rec.dump();
       expect(trace.loaded).toEqual({ count: 14 });
       expect(replayTrace(machine, trace, {}).actual).toEqual({ count: 18 });
-      expect(goldenReplay(machine, trace)).toEqual({ count: 18 });
       expect(init).toHaveBeenCalledTimes(1);
       expect(write).toHaveBeenCalledTimes(1);
     } finally {

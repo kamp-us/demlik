@@ -11,6 +11,7 @@ import {
   jevAskErrOf,
 } from "@demlik/tea/jev";
 import {
+  defaultRng,
   initRetry,
   nextDelayMs,
   type RetryPolicy,
@@ -158,7 +159,7 @@ export function httpJevClient<Q extends JevQuestionMap>(
       if (!isTransientJevAskErr(reason) || !shouldRetry(retry, policy)) {
         throw new JevAskError(reason, detail);
       }
-      await sleep(nextDelayMs(retry, policy));
+      await sleep(nextDelayMs(retry, policy, defaultRng));
     }
   };
 }

@@ -8,7 +8,7 @@ import {
   journalConformance,
   type KitOptions,
   type KitResult,
-} from "@demlik/tea/pbt";
+} from "@demlik/tea/testing/pbt";
 import {
   eventSourcedStore,
   type Journal,
@@ -111,6 +111,9 @@ async function closeAndReopen(
   assert.deepEqual(live.getState(), { n: 1 });
   await live.stop();
   await first.close();
+  // The log keeps the message, not the State after it (ADR 0049): the wake
+  // starts from the birth and runs the one message through `update` once.
+  reductions = 0;
   const reopened = open();
   const wake = await run(machine, {
     store: eventSourcedStore(reopened, schemas),
@@ -118,6 +121,7 @@ async function closeAndReopen(
   assert.deepEqual(wake.getState(), { n: 1 });
   assert.equal(births, 1);
   assert.equal(reductions, 1);
+  // The same caller id again is the same message: nothing runs.
   await wake.dispatch({ _tag: "increment" }, { id: "one" });
   assert.deepEqual(wake.getState(), { n: 1 });
   assert.equal(reductions, 1);

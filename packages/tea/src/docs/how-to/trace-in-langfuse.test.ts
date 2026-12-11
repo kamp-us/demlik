@@ -49,8 +49,9 @@ export function langfuseTracing(name: string) {
 import { type AgentEventSource, traceAgent } from "@demlik/tea/otel";
 
 /**
- * Trace every run a runtime drives. `runtime` is one built with
- * `events: agentEvents()`. Returns the cleanup that detaches the tracer.
+ * Trace every run a runtime drives. `runtime` is one built from
+ * `agent.machine(input)`, spread whole into `run`. Returns the cleanup that
+ * detaches the tracer.
  */
 export function traced<R>(
   runtime: AgentEventSource<R>,

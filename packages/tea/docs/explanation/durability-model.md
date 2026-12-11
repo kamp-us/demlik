@@ -68,68 +68,23 @@ process leaves its last saved phase in place. An agent cancellation records a
 terminal outcome, so reopening that store does not continue the cancelled run.
 A completed agent likewise stays completed.
 
-## Event-log replay
+## A logged run
 
-The optional [`doEventSourcedStore`](../reference/do.md#doEventSourcedStore)
-recovers differently. It loads the latest snapshot and folds persisted messages
-after that snapshot through the reducer. With no snapshot, it folds the full log.
-Snapshot recovery folds update directly, without re-running init on that
-snapshot. With no snapshot it starts from fresh init. Commands produced during
-the fold are data; their handlers are not executed.
-Pending work still needs the resume path after recovery.
+A store with a durable log (`logged: true`,
+[ADR 0038](https://github.com/kamp-us/demlik/blob/main/.decisions/0038-engine-owned-durable-log.md)),
+such as `eventSourcedStore`, works differently from a snapshot store. It logs
+each message before the reducer runs, then the deliveries it owes, and stores
+the State only at birth and at checkpoints
+([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+A wake reads the latest checkpoint and the records after it, and runs the
+messages applied since the checkpoint through the reducer again, with no
+effects. A delivery logged as owed
+and not yet confirmed is handed to its handler again. Hand `run` the store and
+nothing else: do not feed the log from `runtime.observe`, and do not append a
+message by hand before you dispatch it.
 
-The store writes the log itself. Each applied message reaches `Store.save` with
-its new State, and the store appends the message, advances its counter and takes
-a due snapshot in one transaction before `save` resolves. The engine saves before
-it starts that transition's commands, so the message is durable before any effect
-runs: a run lost in the middle of a model call finds that call's input in the
-log, and its wake sees the run `running`, not `idle`. Hand `run` the store and
-nothing else. Do not feed the log from `runtime.observe`, which fires after the
-commands, and do not append a message by hand before you dispatch it, or it is
-recorded twice. The boot save and the flush at `stop()` carry no message and
-write no row. A log written by the earlier observer-fed store reads unchanged.
-
-This is replay of an applied-message log. A store with a durable log
-(`logged: true`,
-[ADR 0038](https://github.com/kamp-us/demlik/blob/main/.decisions/0038-engine-owned-durable-log.md))
-works the other way: it admits a message before the reducer runs, keeps committed
-State and the deliveries still owed, and on a wake never runs a committed reducer
-again. Give a run one or the other, not both.
-
-[`replay` and `replayTrace`](../how-to/replay-in-a-test.md) also fold messages
-without effects. They support tests and debugging; normal snapshot restore does
-not call them.
-
-### What a recording promises
-
-With `recording`, the same log keeps a frame per boundary: the State after it and
-the Cmds it started. Restore reads only the Msgs and the snapshot, so a frame
-whose evidence is lost never costs the State. What the evidence promises is
-narrower:
-
-- **Numbering.** Every frame sits at the sequence the live run gave it. A
-  windowed trace written with `writeTrace` opens an empty log at its moved
-  anchor, `skipped + 1`, with a snapshot of the anchor's State there, so its
-  steps keep their live numbers and a restore folds only the steps after the
-  anchor. The store refuses an offset into a log that already has frames.
-- **Size.** A frame over 1,000,000 bytes is written in parts. With `maxRowBytes`,
-  a frame over the budget, or one whose put storage rejects with `SQLITE_TOOBIG`,
-  is not written. A small marker naming
-  its seq and measured bytes stands in its place, and every frame after it is
-  still kept. Any other storage failure still fails the save.
-- **Read, not resumed.** A marker keeps neither its frame's evidence nor its
-  Msg, and nothing is written beside it to stand in for them. So a log with a
-  marker is a record to read: loading a State from it is refused with a typed
-  `RecordingUnavailableError` naming the marker's seq, while the log still
-  takes appends, reads and deletion. Keeping the recording and resuming the
-  run are separate promises, and a row budget trades the second for the first.
-- **Numbers stay safe.** A seq past `Number.MAX_SAFE_INTEGER` is refused before
-  it is written, so two frames never share a key.
-- **Replay.** A recording reads back as a whole `Trace` or not at all.
-  `readTrace` checks every seq up to the committed head. It reports a missing
-  cell, a missing tail, a marker, or any frame it cannot rebuild as unavailable
-  at that seq, and never hands back the frames before it as if they were the
-  run.
+[`replay` and `replayTrace`](../how-to/replay-in-a-test.md) fold messages
+without effects. They support tests and debugging; a wake does not call them.
 
 ## Effects are at-least-once
 
@@ -145,9 +100,9 @@ An agent tool's `callId` survives the restart. A `tool()` handler receives
 `args`, `ctx`, and `{ ok, fail }`; the id is available as `cmd.callId` in an
 interpret wrapper. See [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md).
 TEA does not apply external-effect deduplication automatically.
-[`idempotency`](../reference/idempotency.md) and
-[`idempotentEffect`](../reference/do.md#idempotentEffect) provide helpers;
-the host supplies the stable key and wires them into its handlers.
+[`idempotentEffect`](../reference/tea.md#idempotentEffect) and `appliedEffects`,
+both from `@demlik/tea`, are the helpers; the host supplies the stable key,
+keeps the keys it has applied, and checks one before it applies a call.
 
 Saving state also does not make an arbitrary reducer idempotent. Custom
 machines must recognize already-settled work if duplicate results can arrive.
@@ -169,11 +124,7 @@ store is known to hold it, so it writes nothing at boot or at `stop()`.
 A stopped run can be that stale writer. When `stop()` gives up at
 `disposeTimeoutMs`, tea starts no store call after `stop()` has returned, but a
 save already under way is not cancelled and can land later. A fenced store
-refuses it. So does `doEventSourcedStore`: a `load()` takes the log, and a write
-called before a later run loaded it is refused with `StoreConflictError` at its
-write point, so a stopped run's save never overwrites what the later run saved.
-The check is one generation per log in the isolate. Nothing is written to
-storage, so a log written before the check reads unchanged. A custom plain store
+refuses it. A custom plain store
 that waits between being called and writing takes the late save over what a
 newer run saved, and nothing reports it, so it checks at its own write point or
 is fenced.
@@ -182,8 +133,9 @@ the limit and
 [ADR 0042](https://github.com/kamp-us/demlik/blob/main/.decisions/0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md)
 the check.
 
-`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`.
-`chromeStorageStore` has no atomic compare-and-swap and stays unfenced.
+`fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`. A custom
+`Store` over storage with no atomic compare-and-swap, such as `chrome.storage`,
+stays unfenced rather than pretending.
 A run on a fenced store must be given an `onError`, held by its type and, where
 the type was thrown away, by a refusal at start, because a lost fence can
 surface with no caller to reject at
@@ -226,12 +178,9 @@ prompt requires a new run. See [ADR 0004](https://github.com/kamp-us/demlik/blob
 At `phase: "done"`, the Model retains the run slice and final `output`.
 `conversation` becomes `null`, so the stored Model is not a full transcript archive.
 
-[`transcript()`](../how-to/show-a-run-in-progress.md#4-keep-the-whole-transcript-with-transcript)
-collects turns from the event stream. A collector attached after a restart
-needs the saved conversation as its seed to include earlier turns.
-
-That seed cannot recover turns removed by compaction or completion, and the
-collector excludes failed tools. For a retained review history, see
+To keep the turns, read `state.conversation` while the run is live, or listen to
+`onEvent` ([Show a run's progress](../how-to/show-a-run-in-progress.md#3-keep-the-turns)).
+Compaction and completion remove turns from the Model for good. For a retained review history, see
 [Why the case source outlives its active context](./retained-case-history.md)
 and its file-journal example.
 

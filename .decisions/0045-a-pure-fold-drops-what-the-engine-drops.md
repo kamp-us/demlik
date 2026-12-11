@@ -96,3 +96,7 @@ transitioned) asks it.
 ## Records
 
 no vocabulary impact
+
+## Amendments
+
+- **2026-12-10 — a wake runs committed reducers again ([0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md), [#1092](https://github.com/kamp-us/demlik/pull/1092)).** The Context's "recovery restores committed State and consumed sources from the store's projection without running committed reducers" is history: a log store keeps each applied Msg and the State only at birth and at checkpoints, and a wake runs the Msgs after the newest State point through the engine's own fold, which asks the same identity rule. The decision is unchanged.

@@ -1,7 +1,7 @@
 {
   "name": "@demlik/tea",
-  "version": "0.39.0",
-  "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Chrome extension, Node, in-memory, devtools, and property-testing modules as subpaths.",
+  "version": "0.40.1",
+  "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Node, in-memory and property-testing modules as subpaths.",
   "keywords": [
     "tea",
     "elm-architecture",
@@ -22,7 +22,7 @@
   "author": "Can Sirin",
   "type": "module",
   "sideEffects": [
-    "**/*.css"
+    "*.css"
   ],
   "files": [
     "dist",
@@ -59,25 +59,17 @@
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"
     },
-    "./extension": {
-      "types": "./dist/extension/index.d.ts",
-      "import": "./dist/extension/index.js"
-    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
-    },
-    "./testing/promise": {
-      "types": "./dist/testing/promise/index.d.ts",
-      "import": "./dist/testing/promise/index.js"
     },
     "./testing/effect": {
       "types": "./dist/testing/effect/index.d.ts",
       "import": "./dist/testing/effect/index.js"
     },
-    "./pbt": {
-      "types": "./dist/pbt/index.d.ts",
-      "import": "./dist/pbt/index.js"
+    "./testing/pbt": {
+      "types": "./dist/testing/pbt/index.d.ts",
+      "import": "./dist/testing/pbt/index.js"
     },
     "./agent": {
       "types": "./dist/agent/index.d.ts",
@@ -87,53 +79,29 @@
       "types": "./dist/retry-backoff/index.d.ts",
       "import": "./dist/retry-backoff/index.js"
     },
-    "./idempotency": {
-      "types": "./dist/idempotency/index.d.ts",
-      "import": "./dist/idempotency/index.js"
-    },
-    "./flow": {
-      "types": "./dist/flow/index.d.ts",
-      "import": "./dist/flow/index.js"
-    },
     "./resilience": {
       "types": "./dist/resilience/index.d.ts",
       "import": "./dist/resilience/index.js"
-    },
-    "./timing": {
-      "types": "./dist/timing/index.d.ts",
-      "import": "./dist/timing/index.js"
     },
     "./persistence": {
       "types": "./dist/persistence/index.d.ts",
       "import": "./dist/persistence/index.js"
     },
-    "./paginate": {
-      "types": "./dist/paginate/index.d.ts",
-      "import": "./dist/paginate/index.js"
-    },
-    "./work-queue": {
-      "types": "./dist/work-queue/index.d.ts",
-      "import": "./dist/work-queue/index.js"
-    },
     "./jev": {
       "types": "./dist/jev/index.d.ts",
       "import": "./dist/jev/index.js"
+    },
+    "./otel": {
+      "types": "./dist/otel/index.d.ts",
+      "import": "./dist/otel/index.js"
     },
     "./devtools": {
       "types": "./dist/devtools/index.d.ts",
       "import": "./dist/devtools/index.js"
     },
-    "./machine-viz": {
-      "types": "./dist/machine-viz/index.d.ts",
-      "import": "./dist/machine-viz/index.js"
-    },
-    "./parity": {
-      "types": "./dist/parity/index.d.ts",
-      "import": "./dist/parity/index.js"
-    },
-    "./otel": {
-      "types": "./dist/otel/index.d.ts",
-      "import": "./dist/otel/index.js"
+    "./devtools/react": {
+      "types": "./dist/devtools/react/index.d.ts",
+      "import": "./dist/devtools/react/index.js"
     },
     "./devtools/styles.css": "./dist/devtools/styles.css",
     "./package.json": "./package.json"
@@ -143,7 +111,6 @@
     "lint": "biome check src package.json",
     "lint:worktree": "biome check src package.json",
     "test": "vitest run",
-    "demo:saga": "vitest run src/internal/flow/workflow/demo.test.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "typecheck:consumers": "tsc -p tsconfig.consumers.json",
@@ -201,7 +168,6 @@
     "@langfuse/otel": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
-    "@types/chrome": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
