@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { cliArgs } from "../test-cli/args.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 type Worker = { configFile: string; config: string; reads: string[] };
 
@@ -73,7 +73,7 @@ function filesUnder(root: string): string[] {
 function run(root: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync(
     process.execPath,
-    ["--import", "tsx", CLI, root, "--env-keys", ...args],
+    cliArgs(root, "--env-keys", ...args),
     { cwd: PACKAGE_DIR, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   );
   return { status, stdout, stderr };

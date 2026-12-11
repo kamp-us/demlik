@@ -5,11 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type DataReport, DataReportSchema } from "../schema.js";
+import { cliArgs } from "../test-cli/args.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_DIR = path.resolve(here, "..", "..");
 const FIXTURE = path.join(PACKAGE_DIR, "test", "data", "alias-scope");
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 const FILE = "workers/app/src/handlers.ts";
 
 let root = "";
@@ -21,7 +21,7 @@ beforeAll(() => {
   const app = path.join(root, "workers", "app");
   fs.renameSync(path.join(app, "wrangler.fixture.jsonc"), path.join(app, "wrangler.jsonc"));
   fs.writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: []\n");
-  const out = execFileSync(process.execPath, ["--import", "tsx", CLI, root, "--data", "--json"], {
+  const out = execFileSync(process.execPath, cliArgs(root, "--data", "--json"), {
     cwd: PACKAGE_DIR,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

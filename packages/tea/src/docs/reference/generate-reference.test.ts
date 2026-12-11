@@ -23,7 +23,6 @@ import {
   assertEveryRowDescribed,
   collectReferenceDrift,
   collectReferenceStrays,
-  generateReferenceDocs,
   loadReferenceInputs,
   MODULE_ALLOWLIST,
   packageExportKeys,
@@ -70,16 +69,20 @@ describe("reference generator", { timeout: 120_000 }, () => {
 
   describe.skipIf(WRITE)("reference docs — drift gate", () => {
     it("the drift guard fires when a committed page is tampered", async () => {
-      const docs = await generateReferenceDocs();
+      const docs = renderReferenceDocs(await inputs());
       const tampered = "index.md";
       expect(docs.has(tampered)).toBe(true);
       // readOnDisk returns each page's true generated content EXCEPT the one
       // page we corrupt — so the ONLY reported drift must be that page.
-      const drift = await collectReferenceDrift(REFERENCE_DIR, async (path) => {
-        const rel = path.slice(REFERENCE_DIR.length + 1);
-        if (rel === tampered) return "<!-- tampered -->";
-        return docs.get(rel) ?? null;
-      });
+      const drift = await collectReferenceDrift(
+        REFERENCE_DIR,
+        async (path) => {
+          const rel = path.slice(REFERENCE_DIR.length + 1);
+          if (rel === tampered) return "<!-- tampered -->";
+          return docs.get(rel) ?? null;
+        },
+        docs,
+      );
       expect(drift).toEqual([tampered]);
     });
 
@@ -265,7 +268,7 @@ describe("reference generator", { timeout: 120_000 }, () => {
         expect(await collectReferenceStrays(root)).toEqual([
           "removed-module.md",
         ]);
-        await writeReferenceDocs(root);
+        await writeReferenceDocs(root, renderReferenceDocs(await inputs()));
         expect((await readdir(root)).sort()).toEqual(
           referenceFileNames().sort(),
         );

@@ -103,7 +103,9 @@ function anchors(text: string): Set<string> {
 const drift = (actual: string) =>
   actual === renderAgents() ? [] : ["AGENTS.md"];
 
-describe("coding agent guide", () => {
+// Its proofs compile the package's export map as one TypeScript program: a second alone, and past
+// the 5s default when the whole workspace shares the CPU (#575).
+describe("coding agent guide", { timeout: 60_000 }, () => {
   describe.runIf(WRITE)("regenerate (TEA_DOCS_WRITE=1)", () => {
     it("writes AGENTS.md", async () => {
       await writeFile(AGENTS, renderAgents(), "utf8");

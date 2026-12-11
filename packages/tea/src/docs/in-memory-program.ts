@@ -21,6 +21,42 @@ export const PKG_ROOT = join(
 export const cacheDir = (name: string): string =>
   join(PKG_ROOT, "node_modules/.cache", name);
 
+/**
+ * What a program reads from disk, kept for the next program of the same options: a test file builds
+ * many programs over the same `lib`, `@types/node`, `zod`, `effect` and tea sources, and parsing
+ * and binding those once instead of per program is most of what a program costs. A parsed file is
+ * the same object in every program (the language service shares them the same way), so only paths
+ * the caller does not serve from memory are kept, and only for programs with identical options.
+ */
+type DiskReads = {
+  readonly sourceFiles: Map<string, ts.SourceFile | undefined>;
+  readonly fileExists: Map<string, boolean>;
+  readonly directoryExists: Map<string, boolean>;
+  readonly texts: Map<string, string | undefined>;
+};
+const diskReads = new Map<string, DiskReads>();
+const readsFor = (options: ts.CompilerOptions): DiskReads => {
+  const key = JSON.stringify(options);
+  let reads = diskReads.get(key);
+  if (reads === undefined) {
+    reads = {
+      sourceFiles: new Map(),
+      fileExists: new Map(),
+      directoryExists: new Map(),
+      texts: new Map(),
+    };
+    diskReads.set(key, reads);
+  }
+  return reads;
+};
+
+const memo = <V>(cache: Map<string, V>, key: string, compute: () => V): V => {
+  if (cache.has(key)) return cache.get(key) as V;
+  const value = compute();
+  cache.set(key, value);
+  return value;
+};
+
 /** The program that compiles `files` (absolute path → text, every path under `dir`). */
 export function inMemoryProgram(
   dir: string,
@@ -34,17 +70,25 @@ export function inMemoryProgram(
   );
   if (config === undefined) throw new Error("tsconfig.test.json is unreadable");
   const host = ts.createCompilerHost(config.options);
+  const reads = readsFor(config.options);
   const { fileExists, readFile, getSourceFile } = host;
   const directoryExists = host.directoryExists?.bind(host);
-  host.fileExists = (path) => files.has(path) || fileExists(path);
+  host.fileExists = (path) =>
+    files.has(path) || memo(reads.fileExists, path, () => fileExists(path));
   host.directoryExists = (path) =>
-    path === dir || (directoryExists?.(path) ?? true);
-  host.readFile = (path) => files.get(path) ?? readFile(path);
+    path === dir ||
+    memo(reads.directoryExists, path, () => directoryExists?.(path) ?? true);
+  host.readFile = (path) =>
+    files.get(path) ?? memo(reads.texts, path, () => readFile(path));
   host.getSourceFile = (path, language, ...rest) => {
     const body = files.get(path);
-    return body === undefined
-      ? getSourceFile(path, language, ...rest)
-      : ts.createSourceFile(path, body, language);
+    if (body !== undefined) return ts.createSourceFile(path, body, language);
+    const options =
+      typeof language === "number" ? { languageVersion: language } : language;
+    const key = `${path}\0${options.languageVersion}\0${options.impliedNodeFormat}\0${options.jsDocParsingMode}`;
+    return memo(reads.sourceFiles, key, () =>
+      getSourceFile(path, language, ...rest),
+    );
   };
   return ts.createProgram([...files.keys()], config.options, host);
 }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { cliArgs } from "../../test-cli/args.js";
 import { PACKAGE_DIR } from "../../test-helpers/ratchet-repo.js";
 
 // The committed doc-report fixture (test/api/docs): the package `@demo/docs` in `base/`, with 48
@@ -15,7 +16,6 @@ export const DOCS_REPORT = fs.readFileSync(
   path.join(DOCS_FIXTURE, "expected", "report.txt"),
   "utf8",
 );
-const CLI = path.join(PACKAGE_DIR, "src", "index.ts");
 
 export function writeFiles(root: string, files: Readonly<Record<string, string>>): void {
   for (const [relative, text] of Object.entries(files)) {
@@ -57,7 +57,7 @@ export function runDocsCli(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ): DocsRun {
-  const run = spawnSync(process.execPath, ["--import", "tsx", CLI, ...args], {
+  const run = spawnSync(process.execPath, cliArgs(...args), {
     cwd: PACKAGE_DIR,
     encoding: "utf8",
     env: { ...process.env, ...env },

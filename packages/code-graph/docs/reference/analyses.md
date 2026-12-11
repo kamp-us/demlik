@@ -305,8 +305,7 @@ enclosing function IDs, 1-based lines/columns and UTF-16 start/end offsets
 text shows the top 20 groups per kind. Clone groups rank by files then nodes;
 clumps rank by sites then values/slots. Ties have deterministic lexical ordering.
 
-These views do not add candidates to collapse JSON; `structure-sweep pairs`
-continues to consume whole-function comparisons.
+These views do not add candidates to collapse JSON.
 
 ## Type builders, shape twins and branches
 
