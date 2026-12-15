@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea/do";
 ```
 
-## Exports (80)
+## Exports (81)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -37,7 +37,8 @@ import { … } from "@demlik/tea/do";
 | [`doJournal`](#doJournal) | Function | experimental | A fenced `Journal` over a SQLite-backed Durable Object's own storage, for `eventSourcedStore`: pass the object's `ctx.storage`. |
 | [`DoJournalOptions`](#DoJournalOptions) | Type | stable | Options for `doJournal`: how many bytes of one record go in one row. |
 | [`DoJournalStorage`](#DoJournalStorage) | Type | stable | The two members of `DurableObjectStorage` `doJournal` uses: pass `ctx.storage`. |
-| [`DoLogConversion`](#DoLogConversion) | Type | experimental | What `convertDoLog` did: there was no old log (`none`), every step of it is now in the new log and the old cells are gone (`converted`), or a step could not be read and the old log is left as it is (`refused`). |
+| [`DoLogConversion`](#DoLogConversion) | Type | experimental | What `convertDoLog` did: there was no old log (`none`), every step of it is now in the new log and the old cells are gone (`converted`), or a step could not be read, or its `rewrite` failed, and the old log is left as it is (`refused`). |
+| [`DoLogRewrite`](#DoLogRewrite) | Interface | experimental | How `convertDoLog` upgrades an old record: each function takes what the old store wrote, parsed JSON, and returns what the new log keeps. |
 | [`doStore`](#doStore) | Function | stable | `Store<S>` over `DurableObjectStorage`. |
 | [`DoStoreOptions`](#DoStoreOptions) | Interface | stable | Options for doStore. |
 | [`driveProjections`](#driveProjections) | Function | stable | Wire a ProjectionRegistry to a runtime's transition stream. |
@@ -367,6 +368,13 @@ interface ConvertDoLogOptions<S, M, C, Ctx> extends EventSourcedOptions<S, M, C>
     readonly parts?: string;
     readonly snapshot?: string;
   } & { readonly restoreAttempt?: string };
+  /**
+   * Upgrade each old record once, as it moves. The converted log keeps what a
+   * rewrite returns, so a host whose stored shape changed, or that keeps large
+   * values inside its States and Msgs, needs no old-shape reader after the
+   * move. See DoLogRewrite.
+   */
+  readonly rewrite?: DoLogRewrite;
 }
 ```
 
@@ -531,9 +539,22 @@ type DoLogConversion =
   | {
     readonly _tag: "refused";
     readonly reason: string;
-    /** The old cell that could not be read, when one is to blame. */
+    /** The old cell that could not be read or rewritten, when one is to blame. */
     readonly seq: number | null;
   }
+```
+
+<a id="DoLogRewrite"></a>
+
+### `DoLogRewrite`
+
+```ts
+interface DoLogRewrite {
+  /** Upgrade an old Msg of any shape, one with no `_tag` included. May be `async`. */
+  readonly message?: (raw: unknown) => unknown;
+  /** Upgrade an old State: the birth State, one recorded after a step, or a bare log's snapshot. May be `async`. */
+  readonly state?: (raw: unknown) => unknown;
+}
 ```
 
 <a id="doStore"></a>

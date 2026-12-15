@@ -8,8 +8,9 @@
  *
  * Every step is written through the new store's own calls, the ones a live run
  * makes, so the new log is built by the code that builds every log, and each
- * record passes the store's schemas on the way in: a schema that upgrades an
- * old shape upgrades the converted run too.
+ * record passes the store's schemas on the way in. A record whose shape changed
+ * is upgraded once, on the way: `rewrite` turns each old State and Msg into the
+ * value the new log keeps, before the schemas read it.
  *
  * It keeps what a resume needs and no more: every Msg, and the State the run
  * stopped at. It does not keep each step's State or Cmds (see `convertDoLog`).
@@ -52,12 +53,59 @@ export interface ConvertDoLogOptions<S, M, C, Ctx>
   readonly oldKeys?: EventLogReaderOptions<M>["keys"] & {
     readonly restoreAttempt?: string;
   };
+  /**
+   * Upgrade each old record once, as it moves. The converted log keeps what a
+   * rewrite returns, so a host whose stored shape changed, or that keeps large
+   * values inside its States and Msgs, needs no old-shape reader after the
+   * move. See {@link DoLogRewrite}.
+   */
+  readonly rewrite?: DoLogRewrite;
+}
+
+/**
+ * How `convertDoLog` upgrades an old record: each function takes what the old
+ * store wrote, parsed JSON, and returns what the new log keeps. The result
+ * must be JSON, and it is read by `state` or `message` of the options, which
+ * decide whether it is valid: the schemas see the rewritten value, never the
+ * old one. A function may be `async`, to move a large value out of the record
+ * and keep a reference to it.
+ *
+ * - `state` runs for the State a recording started from, for each State a
+ *   recording recorded after a step, and for the snapshot a log of bare Msgs
+ *   starts from. The converted log keeps the birth State, the checkpoints and
+ *   the last State, and drops the rest, so `state` also runs for States the
+ *   log does not keep. A State `machine.init` gives, for a log that recorded
+ *   none, is the new code's and is not rewritten.
+ * - `message` runs for every Msg. It also sees a Msg that has no `_tag`,
+ *   which a log is otherwise refused for, so it can give an old discriminant
+ *   its `_tag`.
+ *
+ * A call that throws or rejects, or gives a value that is not JSON, refuses the
+ * conversion at that record and leaves the old log as it is. Fix the cause and
+ * call `convertDoLog` again: it carries on from the last step written.
+ *
+ * A call cut off part way reads the old log again from its start, so a function
+ * can run twice for one record. It must give the same value for the same
+ * input, and do nothing a second run cannot repeat: a value moved out is stored
+ * under a key made from its own bytes, not a counter. A recording's steps that
+ * an earlier call moved are not rewritten again; its birth State, and every
+ * Msg and State of a log of bare Msgs, are, because that log is folded again
+ * from its start. Give every call for one object the same functions: a step
+ * keeps the value it was written with.
+ * @experimental
+ */
+export interface DoLogRewrite {
+  /** Upgrade an old State: the birth State, one recorded after a step, or a bare log's snapshot. May be `async`. */
+  readonly state?: (raw: unknown) => Promise<unknown> | unknown;
+  /** Upgrade an old Msg of any shape, one with no `_tag` included. May be `async`. */
+  readonly message?: (raw: unknown) => Promise<unknown> | unknown;
 }
 
 /**
  * What `convertDoLog` did: there was no old log (`none`), every step of it is
  * now in the new log and the old cells are gone (`converted`), or a step could
- * not be read and the old log is left as it is (`refused`).
+ * not be read, or its `rewrite` failed, and the old log is left as it is
+ * (`refused`).
  * @experimental
  */
 export type DoLogConversion =
@@ -69,7 +117,7 @@ export type DoLogConversion =
     }
   | {
       readonly _tag: "refused";
-      /** The old cell that could not be read, when one is to blame. */
+      /** The old cell that could not be read or rewritten, when one is to blame. */
       readonly seq: number | null;
       readonly reason: string;
     };
@@ -105,6 +153,9 @@ const META = "@@es/meta";
  * - **Cmds.** Every converted Cmd ran under the old store, so none is owed:
  *   a run that stopped in a tool call or a model call resumes from its State,
  *   as a run on the new log does, and no handler is handed an old Cmd.
+ * - **Rewriting.** With `rewrite`, every old State and Msg goes through it
+ *   before the schemas read it, and the log keeps what it returns. A function
+ *   that throws refuses the conversion (see {@link DoLogRewrite}).
  * - **A log of bare Msgs** kept no State per step: it is folded again with
  *   `machine`, and the fold is the State.
  * - A restored boot's frame writes nothing: the new log records one birth.
@@ -169,7 +220,15 @@ export async function convertDoLog<
   const { written } = destination;
   if (destination.complete) return finish(written);
 
-  const reader = doEventLogReader<M>(storage, { keys, streamCells: true });
+  const { rewrite } = options;
+  const reader = doEventLogReader<M>(storage, {
+    keys,
+    streamCells: true,
+    // A rewrite reads a Msg of any shape: it may be the one that adds the `_tag`.
+    ...(rewrite?.message === undefined
+      ? {}
+      : { parseEvent: (raw: unknown) => (raw === null ? null : (raw as M)) }),
+  });
   const frames = reader.readFrames(undefined, { evidence: true });
   let first: StoredFrame<M> | undefined;
   for await (const frame of reader.readFrames({ limit: 1 })) first = frame;
@@ -231,15 +290,21 @@ export async function convertDoLog<
     )
       return refused("the bare log's snapshot cannot anchor its retained tail");
     anchorSeq = snapshot.seq;
-    state = parse(options.state, snapshot.state);
-    if (state === undefined) return rejected(anchorSeq, "State");
-    birthState = snapshot.state;
+    const upgraded = await upgrade(
+      options.state,
+      rewrite?.state,
+      snapshot.state,
+      anchorSeq,
+      "State",
+    );
+    if (upgraded._tag === "refused") return upgraded;
+    ({ raw: birthState, value: state } = upgraded);
   }
 
   type Step = {
     readonly index: number;
     readonly seq: number;
-    readonly msg: M;
+    readonly msg: unknown;
     readonly rawState: unknown;
   };
   // Hold one step until the next so the final recorded State can be a checkpoint.
@@ -249,7 +314,12 @@ export async function convertDoLog<
     const target =
       (last && recording) || step.seq === anchorSeq ? open(1) : store;
     destination.stampNextWrite({ steps: step.index - 1, complete: false });
-    await target.appendMessage({ _tag: "message", id, at, msg: step.msg });
+    await target.appendMessage({
+      _tag: "message",
+      id,
+      at,
+      msg: step.msg as M,
+    });
     destination.stampNextWrite({ steps: step.index, complete: last });
     await target.commitStep({
       _tag: "applied",
@@ -271,35 +341,65 @@ export async function convertDoLog<
     lastRead = frame.seq;
     if (frame._tag === "init") {
       if (state !== undefined) continue;
-      birthState = frame.evidence?.state;
-      state = parse(options.state, birthState);
-      if (state === undefined) return rejected(frame.seq, "State");
+      const upgraded = await upgrade(
+        options.state,
+        rewrite?.state,
+        frame.evidence?.state,
+        frame.seq,
+        "State",
+      );
+      if (upgraded._tag === "refused") return upgraded;
+      ({ raw: birthState, value: state } = upgraded);
+      continue;
+    }
+    // A step of a recording that an earlier call moved is not read again.
+    if (recording && frame._tag === "step" && steps < written) {
+      steps += 1;
       continue;
     }
 
-    const msg = parse(options.message, frame.event);
-    if (msg === undefined) return rejected(frame.seq, "Msg");
+    const msg = await upgrade(
+      options.message,
+      rewrite?.message,
+      frame.event,
+      frame.seq,
+      "Msg",
+    );
+    if (msg._tag === "refused") return msg;
     if (state === undefined) {
       birthState = machine.init(null, options.ctx)[0];
-      state = parse(options.state, birthState);
-      if (state === undefined) return rejected(frame.seq, "State");
+      const fresh = await upgrade(
+        options.state,
+        undefined,
+        birthState,
+        frame.seq,
+        "State",
+      );
+      if (fresh._tag === "refused") return fresh;
+      state = fresh.value;
     }
     let rawState: unknown;
     if (frame._tag === "step") {
-      rawState = frame.evidence?.state;
-      if (parse(options.state, rawState) === undefined)
-        return rejected(frame.seq, "State");
+      const upgraded = await upgrade(
+        options.state,
+        rewrite?.state,
+        frame.evidence?.state,
+        frame.seq,
+        "State",
+      );
+      if (upgraded._tag === "refused") return upgraded;
+      rawState = upgraded.raw;
     } else {
       // A later snapshot can cover some retained messages. Keep those for
       // history and checkpoint at the old boundary so wake only folds its tail.
       if (frame.seq > anchorSeq)
-        state = applyCell<S, M, C>(machine, state, msg)[0];
+        state = applyCell<S, M, C>(machine, state, msg.value)[0];
       rawState = frame.seq === anchorSeq ? birthState : state;
     }
     steps += 1;
     if (steps === 1) await birth(birthState, false);
     if (held !== undefined) await write(held, false);
-    held = { index: steps, seq: frame.seq, msg: frame.event, rawState };
+    held = { index: steps, seq: frame.seq, msg: msg.raw, rawState };
   }
   if (lastRead !== lastSeq || (destination.born && steps <= written))
     return refused("the old log ended before conversion was complete");
@@ -397,21 +497,52 @@ function readObject(text: string): Record<string, unknown> | null {
   }
 }
 
-function refused(reason: string, seq: number | null = null): DoLogConversion {
+type Refused = Extract<DoLogConversion, { readonly _tag: "refused" }>;
+
+function refused(reason: string, seq: number | null = null): Refused {
   return { _tag: "refused", seq, reason };
 }
 
-function parse<T>(schema: Schema<T>, raw: unknown): T | undefined {
-  const parsed = schema.safeParse(structuredClone(raw));
-  return parsed.success ? parsed.data : undefined;
-}
+/**
+ * An old record as the new log keeps it, and as the schema reads it: `raw` is
+ * written, `value` is what the schema made of it.
+ */
+type Upgraded<T> =
+  | { readonly _tag: "upgraded"; readonly raw: unknown; readonly value: T }
+  | Refused;
 
-function rejected(seq: number, what: string): DoLogConversion {
-  return {
-    _tag: "refused",
-    seq,
-    reason: `the stored ${what} does not match the new store's schema`,
-  };
+/**
+ * Run `rewrite`, if the host gave one, on the old record `raw`, then read the
+ * result with `schema`. What the schema reads is what is written, so the
+ * rewritten value goes through JSON first, as the log will store it.
+ */
+async function upgrade<T>(
+  schema: Schema<T>,
+  rewrite: ((raw: unknown) => Promise<unknown> | unknown) | undefined,
+  raw: unknown,
+  seq: number,
+  what: "State" | "Msg",
+): Promise<Upgraded<T>> {
+  let upgraded = raw;
+  if (rewrite !== undefined) {
+    try {
+      const text = JSON.stringify(await rewrite(raw));
+      if (text === undefined) throw new Error("it gave no JSON value");
+      upgraded = JSON.parse(text);
+    } catch (cause) {
+      return refused(
+        `the rewrite of the stored ${what} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        seq,
+      );
+    }
+  }
+  const parsed = schema.safeParse(structuredClone(upgraded));
+  return parsed.success
+    ? { _tag: "upgraded", raw: upgraded, value: parsed.data }
+    : refused(
+        `the stored ${what} does not match the new store's schema${rewrite === undefined ? "" : " after its rewrite"}`,
+        seq,
+      );
 }
 
 /**

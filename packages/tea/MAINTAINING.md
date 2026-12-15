@@ -64,10 +64,10 @@ on `./persistence`, `memoryJournal` on `./mem`, and `journalConformance`, `Journ
 carry `@experimental` independently of the containing
 subpath's stamp, following `fileJournal`'s existing exception.
 
-`doJournal` on `./do`, and `convertDoLog` with `ConvertDoLogStorage`, `ConvertDoLogOptions` and
-`DoLogConversion`, carry it the same way. `convertDoLog` is also temporary: it moves a Durable
-Object's run from the log `doEventSourcedStore` kept into `doJournal`, once, and a later release
-removes it together with the reader of that old format. Convert every stored run before you
+`doJournal` on `./do`, and `convertDoLog` with `ConvertDoLogStorage`, `ConvertDoLogOptions`,
+`DoLogConversion` and `DoLogRewrite`, carry it the same way. `convertDoLog` is also temporary: it
+moves a Durable Object's run from the log `doEventSourcedStore` kept into `doJournal`, once, and a
+later release removes it together with the reader of that old format. Convert every stored run before you
 upgrade past it ([Convert every stored run once](./docs/how-to/convert-stored-runs-once.md)).
 
 **Property testing on Effect's `Arbitrary` is experimental on two stable subpaths**, the way
