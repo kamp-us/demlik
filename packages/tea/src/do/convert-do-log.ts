@@ -88,8 +88,10 @@ export interface ConvertDoLogOptions<S, M, C, Ctx>
  * can run twice for one record. It must give the same value for the same
  * input, and do nothing a second run cannot repeat: a value moved out is stored
  * under a key made from its own bytes, not a counter. A recording's steps that
- * an earlier call moved are not rewritten again; its birth State, and every
- * Msg and State of a log of bare Msgs, are, because that log is folded again
+ * an earlier call moved are not rewritten again. Its birth State, and the steps
+ * in flight when that call stopped, are: up to two, one read but not yet
+ * written, or with its Msg appended but not committed, and the one read after
+ * it. So is every Msg and State of a log of bare Msgs, which is folded again
  * from its start. Give every call for one object the same functions: a step
  * keeps the value it was written with.
  * @experimental

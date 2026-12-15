@@ -137,8 +137,15 @@ What a rewrite does and does not do:
   converter refuses without a rewrite. It can give a legacy discriminant its
   `_tag`.
 - **One record at a time.** The converter waits for a function before it reads
-  the next record, so a conversion holds one step in memory whatever the
-  functions do.
+  the next record, so it holds one State at a time, plus the step it holds back
+  until the next is read, whatever the functions do. The new log keeps every
+  converted Msg as a row of its own, so a large value inside a Msg stays in the
+  log unless `rewrite.message` takes it out.
+- **An async function that does I/O lets other requests into the object.** While
+  it waits for an upload or a fetch, the Durable Object can serve another
+  request. Run the conversion where no other request can overlap it, for example
+  inside `blockConcurrencyWhile`, or before the object serves anything, and wait
+  for `converted` or `none` before `run`.
 - **A function that throws, or rejects, refuses the conversion** at that
   record: `{ _tag: "refused", seq, reason }`, where `reason` carries the error
   message. The old cells are untouched and the new log holds the steps before
@@ -147,10 +154,13 @@ What a rewrite does and does not do:
 - **A cut-off call can run a function twice for one record.** A call that
   carries on reads the old log again from its start. It does not rewrite the
   steps of a recording that an earlier call moved, but it does rewrite the
-  birth State again, and every State and Msg of a log of bare Msgs, which is
-  folded again from its start. A function must therefore give the same value
-  for the same input, and must be safe to repeat. Pass the same functions on
-  every call for one object: a step keeps the value it was written with.
+  birth State again, the steps in flight when the earlier call stopped (up to
+  two: one read but not yet written, or with its Msg appended but not
+  committed, and the one read after it), and every State and Msg of a log of
+  bare Msgs, which is folded again from its start. A function must therefore
+  give the same value for the same input, and must be safe to repeat. Pass the
+  same functions on every call for one object: a step keeps the value it was
+  written with.
 - **It is for the move.** The converted log holds the new shape, so once every
   object answers `none` you delete `rewrite` along with the call.
 
