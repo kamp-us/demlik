@@ -1,5 +1,415 @@
 # @demlik/tea
 
+## 0.41.0
+
+### Minor Changes
+
+- 580e0b2: Agent checkpoints stop saving a duplicate prompt while a model or summary call is running or waiting to retry. Retries and resumed calls rebuild the prompt from the saved conversation, including when loading older checkpoints.
+
+  **Breaking:** A recording made before this version that captured an in-flight model or summary call diverges on replay at the first such call. The recording has a prompt in that saved State where this version stores `null`. Re-record the run to update the trace.
+
+  **Breaking:** If you call a hand-wired `agentEvents()` projector directly with only a Msg and State, `BrainStarted.payload` is now `null` for live calls unless you pass a pure `payloadOf(state, purpose)` builder to `agentEvents`. For events projected by the runtime, including the Durable Object host fallback, the prompt comes from the outgoing command.
+
+- f57d07f: **Breaking (declaration):** `DeferredGateway` (`@demlik/tea/do`) gains `held(): readonly string[]`, which lists the callIds whose reply is kept for a first `await`, as `inFlight()` lists the open ones. A host that only calls `deferredGateway()` or `durableDeferredGateway()` compiles unchanged. A value that implements `DeferredGateway` itself, such as a test double, must add `held()`.
+
+  **Behaviour (`@demlik/tea/do`):** `deferredGateway` keeps a reply that arrives before its call is awaited, and the first `await` of that call takes it. A Durable Object that restarts mid-call loses its waiters. The client still holds the reply of the call that was in flight and posts it first. `settle` found no waiter and dropped it, `stepHost` marked that `callId` settled, and the replay then awaited the call again and waited for a second reply that `stepHost` took for a duplicate. The run stood still until the call's deadline.
+
+  - `settle(callId, result)` for a call nobody has awaited keeps the result. The first `await(callId, …)` returns it at once and does not fire `send`, because the call needs no sending. A reply is taken once; a second `await` waits for a new one.
+  - A `settle` for a call that was already answered (settled, failed or past its deadline) is still a no-op, so a late or duplicate reply is not kept.
+  - `durableDeferredGateway` and `durableCommandCarrier` know the survivors of a restored recorder, so awaiting one after a wake does not owe it a second time, and a reply that arrives before the replay confirms the survivor. A call answered by a held reply is not owed.
+
+  A held reply lives in the isolate, as the waiters do. If the object restarts again before the replay takes it, the reply is gone together with the `stepHost` intake that recorded it, and the client runs that call again.
+
+- 7515712: **Breaking** `createJevAsk` on `@demlik/tea/jev` now requires a string `seed`.
+  Supply a stable seed that differs across independent host instances to spread
+  retry waits after shared transient failures. Reuse the original seed when
+  restoring or replaying a run to reproduce its retry schedule.
+- 7515712: An agent run no longer takes in answers that belong to another run, turn, attempt or an ended run. Five things were wrong, and each is fixed where it started.
+
+  - **A late model or summary answer was applied to the turn in flight.** A model call now carries an id (the run, the turn, the call and the attempt) on its Cmd, and the answer carries it back. The agent's machine drops an answer that is not the one it waits for, before any verb sees it. A run that was restarted, or a turn that already settled, can no longer be finished by an earlier answer. A late model answer that arrives while the run awaits its tools is now reported to `onError` as `identity-drop`, where it used to be dropped without a word.
+  - **A failed model call that was not the one in flight still changed the run.** A second copy of a failure ended a run that still had retries. A failure after `done` turned a finished run `failed`. A late failure of the summary call could wedge compaction. The failure verbs now ignore a failure the run is not waiting for.
+  - **A run that had ended still armed timers and still called the model.** Its safety deadline and retry timers stayed armed after a cancel, `maxTurns`, `maxElapsedMs` or a spent retry, so a Durable Object kept waking for it. A retry timer that fired anyway called the model again. An ended run now arms nothing and ignores a late timer.
+  - **A tool that finished after the run ended still reported `ToolSettled`.** Only a cancelled run was closed to it, not one that ended on a guard. `ToolSettled` and `TurnSettled` are now projected only when the run took the Msg in.
+  - **A model error was lost when a run was replayed.** An `Error` is `{}` once it has been through the JSON log, so a replayed run read its failure as "[object Object]" and diverged. The model call now writes the error's text beside the cause, and a replay reads it back. A log written before this has no text and reads as it did.
+
+  A run that was restarted after it spent its retries also gave the next run none of its own; a restart now clears the retry count.
+
+  **Breaking:** `AgentLifecycleNote` has two more kinds, `turn_settled` and `tool_settled`, so a `switch` on `kind` that lists every case needs them. `AgentLlmRunCmd`, `AgentCompactRunCmd`, `AgentCompactOkMsg` and `AgentCompactErrMsg` have an optional `id`. A run recorded by an earlier version replays with a divergence, because its Cmds have no `id` and its States have no settled notes. Record such a run again.
+
+- 7515712: **Breaking:** `createAgent`'s `compaction` is a plain optional setting, and the agent runs the summarize call itself with its own `model`.
+
+  - You no longer write a `compact_run` cell: `toMachine`'s `toolInterpret` names only your tool Cmds, and the wired table always carries the agent's own `compact_run` cell. It sends the model the messages from the policy's `loadMessages` (omit → none) and keeps the content of the turn it answers as the summary. A throw, or an answer that is not a turn, settles `compact_err`, and the agent's retry takes it from there, as before.
+  - `toMachine` takes an optional `clock` that stamps the summarize settle (omit → `Date.now`).
+  - `createAgent` has one signature instead of two. The compaction type parameter is gone: `AgentCmd<TC>`, `AgentKnob<R, TC, D>` and `AgentToMachine<R, TC, D>`. `CompactInterpret` and `AgentCompactionConfig` are removed; `AgentConfig` now holds an optional `compaction`.
+  - `defineAgent` is unchanged for callers. A `.with` overlay that names `compact_run` on an agent without the `compaction` knob no longer throws, because the cell is always there.
+
+- 7515712: **Breaking:** `defineAgent` is the one agent builder. `createAgent` and the types only it used are no longer exported from `@demlik/tea/agent`.
+
+  - Removed: `createAgent`, `AgentConfig`, `AgentConfigCore`, `AgentKnob`, `AgentToMachine`, `CompactionPolicy`, `mergeInterpret`, `liftAgent`, `ModelPort`, `ModelFactory`, `Llm`, `MessageLoader`, `plainModel` and `PLAIN_MODEL_MISROUTE_REASON`. A hand-wired agent (`toolOf`, `toolInterpret`, `payloadOf`, `loadMessages`) moves to `defineAgent({ model, tools, instructions })`: declare each tool with `tool()`, and its settles become `<name>_ok` / `<name>_err`.
+  - A host that drives the machine itself, such as `createAgentHost`, takes `agent.machine(input)` as its `buildMachine`.
+  - `defineAgent` runs a model that returns a promise without being declared `async`. Telling a plain model from a factory by its `async` tag was needed only because `createAgent` also took factories, so the run no longer fails with the misroute reason.
+
+- 7515712: **Breaking:** an agent's `state.run.phase` is never `"stale"`. Nothing in the agent ever set that phase. Only the internal run code's own tests did, so no saved agent State holds it. Code that switches on `state.run.phase` can drop its `"stale"` case.
+- 7515712: **Breaking:** `AgentState` loses its `refusedCalls` field. It guarded a tool's late success after its failure, which only a per-tool timeout could cause, and that timeout is gone. Code that read or built `refusedCalls` drops it.
+
+  - `defineAgent(...).machine(input)` now returns `events` beside `machine`, `interpret` and `subscribe`: the projector for that machine's run, built over the agent's own tool router. `run(wired.machine, { ...wired, ctx })` delivers `ToolSettled` to `runtime.on(...)` with no router to pass. `defineAgent`'s own `run` uses the same projector.
+  - Fixed: an agent hosted by `createAgentHost` now reports `ToolSettled` to `toSseFrame`. It had been built with an `agentEvents()` that had no tool router, so no settled tool ever reached the frame. The host runs the machine under the `events` its `buildMachine` returns, and falls back to `agentEvents()` for a machine that brings none.
+  - A State saved by an earlier version loads and runs: its `refusedCalls` is dropped on the next step.
+
+- 7515712: - **Additive (declaration only): the batch classifier gets `boot`, and a plain Store's State no longer leaks slots.** A batch in `running` has a Cmd out, and the Cmd does not survive the process. A store that logs re-issues what it owes on a wake, but a store that keeps only the State loads batches that nothing will settle, each holding a slot for good, so at `concurrency: 1` the classifier never answered again. `classify.boot(state)` returns Cmds for saved work under its original launch numbers, up to the current concurrency cap. Call it from `init` on a loaded State and run the Cmds it returns; a log store never calls `init` on a wake, so it needs nothing. A host on a plain Store that does not call it keeps the old behavior. The docstring that said the State "survives a Store rehydrate unchanged" now says what does not.
+  - The batch classifier limits cache writes to keys in the matched launch. An offline fallback that returns unrequested keys rejects the batch with `malformed_body` and names the extra keys. Other batches keep their own pending, failed, or cached results.
+  - **Breaking: classifier window timers match both namespace and window number.** When you supply an id to `classify.subs` or `classify.subEntries`, pass it as the third argument to `classify.onWindow`. The default namespace requires no change.
+  - The classifier keeps partial windows on schedule across restarts. Boot respects a lower concurrency cap and requeues the excess work in order. Prototype-named item keys can now be classified and cached.
+  - An admitted inline `stepHost` duplicate replays its first successful response within the same activation, even after the checkpoint advances. Cold and deferred requests read the durable checkpoint.
+- 7515712: `createClassifyBatch` (`@demlik/tea/jev`) now tells a launch from the relaunch of the same keys, and a window's timer from the next window's. This is the same unreleased release as the batch classifier's move to plain State (see the changeset of that rewrite, which already breaks its saved State), so a State saved before that release does not resume with this change either.
+
+  The State kept no identity for either, and two things went wrong. A batch's id is its keys, so asking again for the keys of a refused batch made a batch with the same id. A late copy of the first launch's settle was taken for the relaunch's own: it took the relaunch out of `running` (a refusal also freed its slot, so more calls were out than `concurrency`), and the relaunch's real settle was then dropped as a repeat. A good answer was lost and the host had to ask again. And `onWindow` ignored its second argument, so any timer that reached it flushed the buffer, including the timer of a window that had already flushed on size. The next window's items went out early, in an extra Jev call.
+
+  **Breaking:** the State and the Cmd now carry an identity, and `onWindow` takes the timer's Msg.
+
+  - Changed in `@demlik/tea/jev`: `ClassifyBatchState` has two more fields, `launches` (how many batches have been flushed) and `window.number` (the number of the open window, or of the last one while none is open). `Batch` has a `launch` number. A batch is numbered when it flushes, and a Cmd's `key` is now `<launch>:<keys>` where it was `<keys>`, so a relaunch of the same keys is a different Cmd. A settle is taken only for the running launch its Cmd names.
+  - Changed in `@demlik/tea/jev`: `onWindow(state, fired)` takes the Msg the window's timer sent (anything with an `id`), not an `at` number. A window's deadline `id` is now `<id>:window:<number>` where it was `<id>`, both from `subs` and from `subEntries`, and `onWindow` flushes only the window that `id` names. Change `onWindow(s.classify, m.atMs)` to `onWindow(s.classify, m)`. A host that still passes a number does not compile.
+  - A log written before this release does not replay: its settles name a batch by its keys alone and its timers name no window, so neither is taken. That release's plain-State rewrite already stops an old run from resuming.
+  - No export is removed. The verbs, the settle Msgs, the eviction tick and `answerFor` are the same.
+
+- 7515712: `createClassifyBatch` (`@demlik/tea/jev`) no longer takes in an answer for a batch that is not running. `onBatchOk` wrote the answers of any settle it was given, so three things went wrong. A second copy of an answer, from a Cmd whose handler ran twice, kept the answers for another `ttlMs`. An answer that arrived after the batch was refused turned the refusal into an answer. An answer for an old batch answered keys that a newer batch was still asking.
+
+  A batch is running from the flush that launched its Cmd until the first settle that answers it. `onBatchOk` and `onBatchErr` now return the same State and no Cmds for a settle whose batch is not running. No type changes. If you relied on a late answer overturning a refusal, add the keys again: a refused key stays re-addable.
+
+- 7515712: **Breaking:** removed the `@demlik/tea/flow` subpath, and with it `runToTerminal` and `TerminalTimeoutError`.
+
+  Write fan-out, batching and monitored steps as State and Msgs in your own machine's
+  `update`. To wait for a machine to finish in a script, `observe` it until its State is terminal.
+
+- 7515712: **Breaking:** removed the `@demlik/tea/idempotency` subpath (`createIntake`, `seen`, `remember` and
+  the idempotency store).
+
+  Keep the IDs you have applied in State or in your database, and check the ID before you do the work.
+
+- 7515712: **Breaking:** removed the `@demlik/tea/work-queue` subpath (`workQueue`).
+
+  Keep a queue as a list in your machine's State and change each item's status in `update`.
+
+- 7515712: `convertDoLog(storage, machine, options)` on `@demlik/tea/do` moves a run kept by `doEventSourcedStore` into the log `eventSourcedStore(doJournal(storage), options)` reads, inside the same Durable Object, then deletes the old cells. It is temporary: convert every stored run once, then upgrade past it, because a later release removes it. Export an old run's step-by-step history first if you want it: the new log does not keep it. See [Convert every stored run once](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
+
+  With no old log the call reads one cell and answers `none`. Each step is written through the new store's own calls and passes its schemas, so a schema that upgrades an old shape upgrades the converted run too. A converted run keeps every Msg, a recording's provenance, and the State the run stopped at, stored as the log's newest checkpoint; a wake and every read of the current State start from it, so no old Msg is run through `update` again, even where today's `update` refuses it or gives another State. It does not keep the State after each earlier step or any step's Cmds, so it stays about the size of its Msgs (a 428-step agent run that was 3 MB came to 125 MB with a State per step and converts to about 4 MB). Converted Cmds ran under the old store, so none is owed: a run that stopped in a tool call or a model call resumes from its State. A log of bare Msgs is folded again with the machine. A conversion that stops part way carries on from its last step at the next call, and a log holding an oversized marker is refused and left as it is.
+
+- 7515712: - `convertDoLog` refuses a run when it cannot decode a stored message and keeps every old cell, including when a bare message has a legacy `type` discriminant.
+  - `convertDoLog` retains a moved bare snapshot as the new birth, resumes only its own writes, and passes recorded State and messages to the destination schemas in their stored form. It reads one legacy frame at a time, including multipart recordings.
+  - **Additive (declaration only): `EventLogReaderOptions` gains an optional `streamCells`.** The old-log reader can yield multipart frames one at a time instead of assembling a whole page; `convertDoLog` turns it on. It shows in `ConvertDoLogOptions` through the `oldKeys` type it borrows, and nothing that already compiles changes.
+- 7515712: **Breaking:** the agent's Model keeps only the model-call and tool-batch fields it reads, and a retry's wait is the same on every replay.
+
+  - Changed in `@demlik/tea/agent`: `AgentState`. Its `resilience` and `compaction` slices no longer carry `circuit`, `bucket`, `cache` or `clockMs`, and a call in flight no longer carries `budget`. Its `tools` ledger no longer carries `items`, `waveDoneFrom`, `waveFailedFrom` or `joined`. What stays: `resilience.calls`, `resilience.retry`, and `tools.pending`, `running`, `done` and `failed`. Code that read a removed field no longer compiles; the agent never set any of them to anything but their starting value.
+  - Changed with it, because their types hold `AgentState`: `AgentHost`, `AgentHostConfig`, `AgentHostWiring`, `agentIsResumable`, `autoBoot` and `createAgentHost` in `@demlik/tea/do`. Their names and calls are the same.
+  - A saved Model that still has the removed fields loads, and drops them on its next step. A logged run's Msgs are unchanged, so an event-sourced run replays as before.
+  - Fixed: the brain-call and summarize-call retry jitter was drawn from `Math.random` inside the reducer, so replaying a run computed a different `retryAtMs` than the run had. The jitter now comes from the run id, the call and the attempt, so a replay waits as the run did. Different runs still wait different amounts. The wait stays inside the same bounds as before: `jitter: "none"` waits are untouched, and `"full"` and `"equal"` waits still fall inside the same range.
+  - Declaration only, same shape: `AgentTimerMsg`, `LlmFailMsg`, `LlmRunCmd` and `LlmSucceedMsg` in `@demlik/tea/agent` are now written out in the agent instead of through the internal resilient-call.
+
+- 7515712: **Breaking:** the agent no longer writes checkpoints of its own, and `@demlik/tea/persistence` no longer exports the snapshot helper.
+
+  - `createAgent` drops the `snapshotEvery` option, and with it the `snapshot_write` cell that `toMachine` required. The store already checkpoints a logged run: set `snapshotEvery` on `eventSourcedStore`, as before. `createAgent` now has two overloads, one with a compaction policy and one without. `AgentKnob`, `AgentToMachine` and `AgentCmd` each lose their snapshot type parameter (for example, `AgentCmd<P, TC, Compact>`), and `SnapshotInterpret`, `AgentSnapshotConfig` and `MonitoredRunCmd` are removed. `snapshot_write` is no longer a reserved tool name.
+  - `createSnapshot`, `snapshotWriteDef`, `snapshotLoadDef` and the types `SnapshotConfig`, `SnapshotState`, `SnapshotKnob`, `SnapshotWriteCmd`, `SnapshotLoadCmd`, `SnapshotSavedMsg`, `SnapshotFailedMsg`, `SnapshotLoadedMsg` and `SnapshotLoadFailedMsg` are removed from `@demlik/tea/persistence`. They wrote a second copy of the State to a separate store every N steps. A logged store keeps the run itself and checkpoints it.
+  - An agent's State no longer has `run.snapshot`. A saved State that still carries it loads and runs; the field is never read.
+
+- 7515712: **Breaking:** an agent runs one loop. Stages and per-purpose schemas are removed; a pipeline is agents run one after another.
+
+  - `createAgent` drops `stages`, `turnOf` and `schemas`. Every model call parses its answer with `agentTurnSchema`. `payloadOf` is now `(conversation, instructions, input)`, without the stage. The new `input` option is the user's request; it is stored on the State as `state.input` at `init` and at every `start`, beside `instructions`.
+  - The `Stage`, purpose and outputs type parameters are gone: `AgentState<R>`, `AgentStateOf<R, D>`, `AgentMachineMsg<R>`, `AgentCmd<TC, Compact>`, `AgentKnob<R, TC, Compact, D>`, `AgentToMachine<R, TC, Compact, D>`, `AgentConfig<R, TC, Msg, D>`, `AgentConfigCore<R, TC, Msg, D>`, `agentEvents<R, T>()`, `createAgent<R, TC, Msg, D>()`, `AgentHost<R, Frame, M, D>`, `AgentHostConfig` and `AgentHostWiring` (both now start at `R`), and `createAgentHost<R, …>()`. `AgentStatus`, `AgentEndedStatus`, `AgentTerminalFailure`, `RunFailure`, `EndedRun`, `AgentLlmRunCmd`, `AgentLlmOkMsg` and `AgentLlmErrMsg` take no type parameters.
+  - The handle loses `currentStage`. `LidPurpose` is removed. The brain call's purpose is always `"act"`, as it already was under `defineAgent`.
+  - A run fails only by its own guards or the watchdog: `RunFailure`'s `stage` reason is removed.
+  - The State's `run` no longer carries a stage queue (`stepStates`). A State saved before this version loads and runs: on its next step, the running stage it kept (the input, under `defineAgent`) moves to `state.input` and the queue is dropped.
+
+- 7515712: **Breaking:** an agent can no longer be run as a tool with `agentTool`. To hand a job to another agent, call its `run(input)` inside an ordinary `tool()` handler and return what it answers.
+
+  - Removed from `@demlik/tea/agent`: `agentTool`, `AgentToolSpec`, `AgentToolError`, `ChildFailureReason` and `ToolThrown`. `ToolThrown` was only `agentTool`'s return type; the `thrown` failure every tool can settle with is unchanged, and is part of `ToolError`.
+  - The `child_failed` and `child_cancelled` failures are gone with it. A handler that calls a sub-agent decides what its own failure looks like: declare a tag in `err` and `fail` with it, or let a rejected `run` settle as `thrown`.
+  - What `agentTool` added is not replaced: the sub-agent's run is no longer keyed by the parent call's `callId` under its own Store. A resumed parent re-runs the handler, which starts the sub-agent again unless the handler gives its `run` a Store it keys itself.
+  - No saved Model changes.
+
+- 7515712: **Breaking:** `compaction` on `defineAgent` takes one predicate, `compactWhen`, in place of five separate thresholds.
+
+  - Removed from `DefineAgentCompaction` (`@demlik/tea/agent`): `afterTurns`, `afterContextTokens`, `afterInputTokens`, `afterImageBytes` and `afterImageCount`. The type is now `{ compactWhen, keepTurns? }`. `keepTurns` is unchanged.
+  - `compactWhen(facts)` answers `true` to fold. `facts` is five plain numbers the agent measures before each brain call: `turns`, `contextTokens`, `inputTokens`, `imageBytes` and `imageCount`. The two token facts are `0` when the provider reported nothing, and after a fold, so a token threshold above zero never fires on a missing reading, as before. Several thresholds that used to be OR-ed are now one `||` in your predicate.
+  - How to rewrite each removed option:
+    - `afterTurns: n` becomes `compactWhen: (f) => f.turns >= n`.
+    - `afterContextTokens: n` becomes `compactWhen: (f) => f.contextTokens >= n`.
+    - `afterInputTokens: n` becomes `compactWhen: (f) => f.inputTokens > n`.
+    - `afterImageBytes: n` becomes `compactWhen: (f) => f.imageBytes > n`.
+    - `afterImageCount: n` becomes `compactWhen: (f) => f.imageCount >= n`.
+    - Two or more together, such as `{ afterTurns: 20, afterImageCount: 8 }`, become `compactWhen: (f) => f.turns >= 20 || f.imageCount >= 8`.
+  - Keep the predicate pure: it is asked again on replay, so it must not read a clock, a counter or anything outside `facts`.
+  - A fold of fewer than two turns is still skipped, and no saved Model changes: the facts are computed from the conversation each time, and nothing new is stored.
+
+- 7515712: Cut the parts of two internal bricks that nothing uses. The `./jev` saved State and its behaviour are unchanged: a run of `createClassifyBatch` over several batches saves byte-for-byte the same State as before. Fan-out lost its `join` Cmd, its `completion` Port and its `FanOutPorts` type; its one user, `createClassifyBatch`, never set a `join`. Resilient-call lost the `resilientCall` value with its `.cmd` and `.DEFAULT_NAME`, which only its own test read; `resilientCall` stays as the name of the knob's types. The `./jev` page now names the slice a Model keeps as `JevSlice`, not a name from `@demlik/tea/resilience` that was never exported there. `FanOutState` still carries `items`, `waveDoneFrom`, `waveFailedFrom` and `joined`, because a saved `./jev` State holds them.
+
+  **Additive (declaration only):** `resilientCall.DefaultName` is now written `typeof DEFAULT_RESILIENT_NAME`, because the `resilientCall` value it was read from is gone. It is the same string type, so `JevFailMsg` in `./jev` and the other declarations that default to it compile unchanged.
+
+- 7515712: **Breaking:** removed the `@demlik/tea/machine-viz` and `@demlik/tea/parity` subpaths.
+  Import `toMermaid` from `@demlik/tea/devtools`. To check a refactor against a recorded
+  run, record it with `recorder` and replay it with `replayTrace` from `@demlik/tea/persistence`.
+- 7515712: **Breaking:** removed `@demlik/tea/extension`: `chromeStorageStore`, the `bridgeRuntime` / `bridgeClient` / `bridgeTabClient` bridge, the chrome-event Subs, `useBackgroundRuntime` and `createBackgroundRuntimeContext`, and `fakeChrome`. It had no user (ADR 0048). An extension that runs a machine writes its own `Store` over `chrome.storage` against the `Store` interface, and relays State to its popup or side panel with `observe`.
+- 7515712: **Breaking:** an agent's tools are always the `tool()`s you declare. The hand-wired tool path is gone, and so are the names only it used.
+
+  - Removed from `@demlik/tea/agent`: `fanOutInterpret`, `WiredToolCmd` and `WiredToolMsg`. `toolConcurrency` still overlaps a turn's tools; the agent does it for you.
+  - `AgentMachineMsg` takes no type parameter now, and `agent_tool_ok` and `agent_tool_err` are no longer Msgs of an agent's machine. A tool settles through its own `<name>_ok` / `<name>_err`, which `tool()` declares. Write `AgentMachineMsg` where you wrote `AgentMachineMsg<R>`. A host that names the whole Msg union uses `DefinedAgentMsg<typeof yourTools>`, which is `AgentMachineMsg | ToolMsg<typeof yourTools>`; an agent with no tools now includes the router's `tool_rejected_ok` / `tool_rejected_err` in it.
+  - `agentEvents` no longer projects a `ToolSettled` from `agent_tool_ok`. It reads a tool's own `<name>_ok` once you pass the agent's router: `agentEvents({ tools })`.
+  - `agent_tool` is no longer a reserved tool name; it was reserved only for the settle Msg that is gone.
+  - A State saved by an earlier version loads and runs unchanged. A host that dispatches `agent_tool_ok` or `agent_tool_err` now gets a refusal, and so does a replay of a recorded log that holds one.
+
+- 7515712: **Breaking:** an agent can no longer keep a window of recent tool images with `media: { retain: { ceiling, floor } }`. Every image a tool result shows the model stays in the prompt until compaction folds it away. To bound image weight, fold with `compaction: { compactWhen, keepTurns }` and read the `imageBytes` and `imageCount` facts, such as `compactWhen: (f) => f.imageBytes > 4_000_000 || f.imageCount >= 8`.
+
+  - Removed from `@demlik/tea/agent`: the `media` option on `defineAgent`'s config (`DefineAgentConfig`), and the third `media` argument of `renderPrompt`. `renderPrompt(prompt, partsOf)` renders every projected image.
+  - `compactWhen`'s `imageBytes` and `imageCount` facts now count every image in the held tool results, the same images the prompt shows.
+  - `resolveMediaParts`, `MediaReference` and the other content types are unchanged: a host still resolves its blob references at its model boundary.
+  - No saved Model changes. The window was computed from the conversation each time it rendered; nothing was stored.
+
+- 7515712: **Breaking:** a model call no longer carries a model id. The `model` field is gone from the request, from the `BrainStarted` event and from the `brain_started` lifecycle note, and a trace no longer names the model. `defineAgent` never set the id, so it was always `null`.
+
+  - Removed fields on `@demlik/tea/agent` types: `LlmCall.model`, the `model` field of the `BrainStarted` arm of `AgentEvent`, and the `model` field of the `brain_started` arm of `AgentLifecycleNote`. Read the model's name from your own config instead.
+  - `@demlik/tea/otel`: `traceAgent` names each generation span `chat`, and no longer sets `gen_ai.request.model` or `langfuse.observation.model.name`, because there was never a name to set. If you filter on the old span name `chat <model>`, filter on `chat`.
+  - A Model saved by an earlier version loads and runs: the `model` field is dropped from each in-flight call and each `brain_started` note on the next step. A logged run's old records carry the field too; a schema that reads them can drop it (the retained-case example's record schema does).
+  - Nothing else about `defineAgent`'s `model` changes: it is still `async (messages) => turn`.
+
+- 7515712: **Breaking:** the client-prediction helpers are removed from `@demlik/tea`: `ack`, `initAck`, `NO_ACK`, `nextSeq`, `partitionByAck`, `reconcile`, `tagSeq`, and the types `Ack`, `AckPartition`, `Seq` and `SeqTagged`. They served optimistic client loops, not a durable run, and nothing in the repository used them. `foldMsgs`, the fold they were built on, stays: a client that predicts folds its unacknowledged Msgs over the server's last State with `foldMsgs(machine, state, pending)`, and keeps its own sequence numbers.
+- 7515712: **Breaking:** removed `circuitBreaker`, `rateLimit`, `ttlCache`, `tokenRefresh`, `resilientCall`,
+  `authedCall`, `retryToSuccess` and `RetryExhaustedError` from `@demlik/tea/resilience`. Only
+  `deadline` stays there.
+
+  The audit found that `resilientCall` draws `Math.random` inside `update` by default, can leave its
+  breaker in `half_open` for good and advances on a late answer, and that `authedCall` starts one
+  token refresh per concurrent 401. Keep the state your program needs in its own Model and fold it in
+  `update`, with `@demlik/tea/retry-backoff` for the backoff arithmetic.
+
+  `@demlik/tea/jev` adds `JevSlice<Q>`, the slice a jev ask owns in your Model, in place of
+  `resilientCall.State<JevRequest<Q>, JevOk<Q>>`.
+
+- 7515712: **Breaking:** the `restart` supervision strategy is removed. `supervision` takes `"stop"` (the default) or `"escalate"`, and `Supervision` and `SupervisionStrategy` lose `restart` and its `rehydrate` callback. `Supervision` no longer takes type parameters.
+
+  `restart` replaced the State with one the host supplied after `update` threw. No message produces that State, so a log cannot replay it ([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). In Elm, `update` does not throw and nothing outside it sets the State. In Akka, a restart rebuilds the actor from its journal, which a tea wake already does.
+
+  To upgrade: use `"escalate"`. The dispatch rejects with the throw, the run stays live, and the host decides what to do next. To move the run to a known State, dispatch a Msg that `update` handles.
+
+- 7515712: **Breaking:** removed `saga`, `poller`, `reconciler` and `workflow` from `@demlik/tea/flow`, and the
+  whole `@demlik/tea/paginate` subpath (`createPaginator`, the paginated walk, `iteratePages`).
+
+  None had a caller, and the audit found that `saga`, `reconciler` and the paginated walk advance on
+  a duplicate or late answer, and that `workflow`'s reducer is impure. Write the steps as State and
+  Msgs in your own machine's `update`.
+
+- 7515712: **Breaking:** `Store.save` takes the State and the Msg, and no third argument. `SaveBoundary` is removed from `@demlik/tea`, and `writeTrace` is removed from `@demlik/tea/persistence`. Only the recording Durable Object store read the boundary, and it was removed earlier in this release; `writeTrace` wrote a trace into that store. A store whose `save` declares a third parameter type-checks only when that parameter is optional, and then receives nothing there; one with a required third parameter, or one that imports `SaveBoundary`, no longer compiles. To keep a trace, use `recorder` and `replayTrace`, which are unchanged.
+- 7515712: **Breaking:** the agent's model no longer streams. A model is `async (messages) => turn`, and nothing else. `defineAgent` no longer reads a model's arity.
+
+  - Removed from `@demlik/tea/agent`: `StreamingModel`, `ModelStream`, `TurnChunk`, `isStreamingModel` and `DefinedAgentModel`. Write `PlainModel<AgentMessage, AgentTurn>` where you wrote `DefinedAgentModel`.
+  - Removed the `onChunk` run option of `defineAgent(...).run`. A run option that names it does not compile.
+  - A model that declares a second parameter, `async (messages, { onChunk }) => turn`, is no longer handed a sink. Take the one parameter and resolve the settled turn. Read what the run is doing from `onEvent`, which fires when a turn settles.
+  - Saved Models are untouched: a chunk was never state.
+
+- 7515712: **Breaking:** removed the `@demlik/tea/timing` subpath: `debounce`, `throttle` and the throttled input.
+
+  Nothing in tea or its own examples called them besides a demo. Debounce a bursty source at the
+  host before it becomes a Msg, or keep the last-seen time in State and compare it in `update`.
+
+- 7515712: **Breaking:** a tool no longer has a durable timeout or retry. Bound or retry a tool inside its own handler instead. The model call keeps its `retry` option on `defineAgent`.
+
+  - Removed from `@demlik/tea/agent`: `ToolResilience`, `ToolTimedOut`, `ToolRetryExhausted`, `ToolResilienceError`, `TOOL_TIMEOUT_TAG` and `TOOL_RETRY_EXHAUSTED_TAG`.
+  - `tool()` no longer takes `timeoutMs` or `retry`. A spec that names one does not compile. Move the limit into the handler, for example by passing the call it makes `AbortSignal.timeout(ms)`, and `fail` with a tag you declared when you give up.
+  - `timeout` and `retry_exhausted` are no longer in `ToolError`. An `onToolError` that handled them drops those two cases. `onToolError` now fires once per failed call, at the point the handler settles.
+  - `ToolDef` loses its `resilience` field and `ToolRouter` loses `resilienceOf`. `AgentState` loses `toolResilience`.
+  - A State saved by an earlier version loads and runs: its `toolResilience` is dropped on the next step. A call that was waiting for one of those retries is started again by the next `boot`, like any other call still in flight.
+
+- 7515712: **Breaking:** the transcript collector is gone. To read what a run did, look at `state.conversation` while the run is live, or listen to `onEvent` and keep what you need.
+
+  - Removed from `@demlik/tea/agent`: `transcript`, `Transcript`, `TranscriptOutcome`, `TranscriptSeed`, `TranscriptSnapshot` and `TranscriptToolResult`.
+  - A collector you wrote with `transcript()` becomes a few lines in `onEvent`: push each `TurnSettled` event's `turn`, and its `nudge` when it has one. Seed it from the saved Model's `conversation` when the run is a resume, because a resumed process emits only its own events.
+  - No saved Model changes.
+
+- 7515712: **Breaking:** `doEventSourcedStore` is removed from `@demlik/tea/do`, with what only it used: `doEventLogReader`, `readTrace`, `RecordingUnavailableError`, `RestoreInterruptedError`, and the types `EventSourcedOptions`, `EventSourcedStore`, `EventLogHead`, `EventLogRange`, `EventLogReader`, `EventLogReaderOptions`, `FrameReadOptions`, `PersistedEvent`, `RecordedTrace`, `RecordingBreak`, `RestoreAttempt`, `StoredEvent`, `StoredFrame`, `EvidenceEncoding`, `FrameEvidence`, `FrameRefusal` and `LogFormat`. A Durable Object keeps a logged run with `eventSourcedStore(doJournal(ctx.storage), options)`. One whose run the old store kept converts it once, from a script that visits every object, with `convertDoLog(ctx.storage, machine, options)` before it opens the run with the new store: it moves the old run into the new log, and answers `none` after. Do not call it on every activation: a request that wakes the object would pay for the conversion, and a run nobody wakes would stay on the old format. `ConvertDoLogOptions`, `ConvertDoLogStorage` and `DoLogConversion` are `@experimental`, like `convertDoLog`.
+- 7515712: **Breaking:** React inspector imports move from `@demlik/tea/devtools` to
+  `@demlik/tea/devtools/react`. The debugging tools ship as experimental subpaths:
+
+  - `@demlik/tea/devtools`: `toMermaid` draws a machine by running its pure update cells on sample States, and `diffState` and `formatDiff` list every cell two States differ at, in `replayTrace`'s path grammar.
+  - `@demlik/tea/devtools/react`: `useMsgHistory`, `MsgLog`, `StateInspector` and `StateDiff`, React views over a run. React stays an optional peer; `./devtools` never imports it.
+  - `@demlik/tea/devtools/styles.css`: the views' stylesheet, at the existing import path.
+
+  `package.json` now marks `*.css` as having side effects, so a bundler keeps the stylesheet import.
+
+- 7515712: **Breaking:** `createJevAsk` runs on the same call code as the agent's model call, so its retry wait is the same on every replay, and its slice is smaller.
+
+  - Changed in `@demlik/tea/jev`: `createJevAsk` no longer takes a second `rng` argument, and no export is removed. A retry's jitter was drawn from `Math.random` inside the reducer, so replaying a run computed a different `retryAtMs` than the run had. The jitter now comes from the knob's `name`, the call's key and the attempt number, so a replay waits as the run did. Different keys still wait different amounts, and the wait stays in the same range: `jitter: "none"` waits are untouched, and `"full"` and `"equal"` waits fall inside the same bounds as before. A test that pinned the wait with `() => 0` now sets `jitter: "none"` in `retry` and reads the exact ladder step (200 ms, then 400 ms).
+  - Changed with it: `JevSlice`. It keeps `calls`, `retry` and `clockMs`, and no longer carries `circuit`, `bucket` or `cache`; a call that is running or waiting no longer carries `budget`, and a call is never `idle` or `circuit_open`. Jev never set a breaker, a rate limit, a cache or a deadline, so none of them did anything. Code that read one of those fields no longer compiles.
+  - A saved Model that still has the removed fields loads. The fields drop on the ask's next step, and a waiting call is re-issued at its saved time. A run's logged Msgs are unchanged, so an event-sourced run replays as before.
+  - Declaration only, same shape: `JevAskCmd`, `JevSucceedMsg`, `JevFailMsg`, `JevTimerMsg`, `JevAskConfig` and `JevCmd` are now written out in `./jev` instead of through the internal resilient-call.
+
+- 7515712: **Breaking:** the saved State of `createClassifyBatch` in `@demlik/tea/jev` is smaller, and a saved classify-batch run from before this release does not resume.
+
+  - Changed in `@demlik/tea/jev`: `ClassifyBatchState`. It is now `window`, `pending`, `running`, `answers` and `failed`, and nothing else. `fanOut` and `cache` are gone: `fanOut.pending` and `fanOut.running` are `pending` and `running`, and `cache.entries` is `answers`, a record of `{ answer, expiresAtMs }` by key. The fan-out's `done` and `failed` lists (every settled batch, with its whole answer, kept forever), its `items` ledger, `waveDoneFrom`, `waveFailedFrom` and `joined` are not kept: nothing read them, and the answers they held are already in `answers`. Code that read one of the removed fields no longer compiles.
+  - A classify-batch State saved by the previous release does not resume. It has no `pending`, `running` or `answers`, so the first verb that reads one throws, and its `fanOut` and `cache` would not be read anyway. Start the run again and add its items again. A run replayed from its first Msg rebuilds the new shape; a run restored from a saved State or checkpoint does not.
+  - The verbs, the Cmd (`resilient_run`), the settle Msgs, the window timer (`deadline_exceeded`), the eviction tick (`cache_evict`) and `answerFor` are the same, and so is what they do: the same batches are asked in the same order, at most `concurrency` at once, an answered or in-flight key is never asked again, a failed key stays re-addable, and answers expire after `ttlMs`.
+  - No export is removed.
+
+- 7515712: - **Additive (declaration only): the fold and the laws are exported from `./testing/effect` and `./testing/pbt`.** Effect and fast-check users can import `foldEvents`, `Fold`, `Step`, `lawTrace`, `lawInvariant`, `lawTerminates` and `LawBreak` from their own testing entry with only their respective optional peer. The Effect law guide uses the Effect entry for the whole check.
+- 7515712: **Breaking:** a log store keeps messages, and the State only at birth and at checkpoints ([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). A wake starts from the newest checkpoint and runs the messages applied after it through `update`, with no Cmd and no Sub.
+
+  Before, every applied step stored the whole State. A State that grew made each step cost more than the last, and the store held a decoded State per step since its last checkpoint. An audit whose State grows to 6 MB over 300 steps stored 923 MB and peaked at 381 MB of memory, three times what a Durable Object gets. It now stores 18 MB and peaks at 19 MB, and an ordinary step writes about its message's size (20 KB there). A 2 MB State that changes a few bytes per step wrote 2 MB per step; it now writes 390 bytes.
+
+  What changes for a program:
+
+  - **`update` must be pure.** A wake runs it again on the messages since the newest checkpoint. In development each live step runs `update` twice and refuses a step whose two States differ.
+  - **A wake runs the code deployed now** over those messages. Keep a Msg's case in `update` while a running run still has that Msg after its newest checkpoint: a wake that meets a Msg `update` no longer handles, or one it now ignores, is refused with `StoreRefusedError`.
+  - **A State the store cannot encode is refused at the next checkpoint**, not at the step that made it.
+  - **`logUpdates` takes the machine:** `logUpdates(machine, log, range?)`. It runs the log's messages through `update` from birth and resumes from the decoded State at each checkpoint.
+  - **A log store does not hold the current State:** `load()` and `loadFenced()` on `eventSourcedStore` refuse. Read the runtime's State, or fold the log with `logUpdates`.
+  - **`LogCommit.state` is present only where the commit stored a State:** a birth, or an applied step whose frame carries the newest checkpoint. It is the decoded State a wake starts from. An applied step without a checkpoint, and a receipt, answer without one. An applied record in `readLog` carries no `state`.
+
+  Upgrading a running log: a log written before this reads unchanged. The State an old applied record carries is not read; every old checkpoint already stores the State, so the log wakes from its newest checkpoint like a new one. A log written by this version does not read on an earlier one, so do not roll back after a write. A host that copies an applied record's `state` into a new birth to compact a log must stop: applied records no longer carry one. Start a compacted log from a checkpoint's State instead.
+
+- 7515712: `logState(machine, store)` reads a stored run's current State in one call, without waking it. It makes the read a wake makes: the newest checkpoint, then the messages applied after it through `update`. So it costs the same on a log of ten steps and of ten thousand, and a message `update` no longer handles, from before the checkpoint, is never run (a history read with `logUpdates` can still encounter it). A log nothing has written to answers `null`; messages admitted and not yet applied are not folded. A store that is not `eventSourcedStore` reads its whole log. Until now a caller folded `readLog()` from birth or woke the run to read its State.
+
+  The "make a machine durable" how-to and the convert-once how-to name it, and `AGENTS.md` routes to it. The error a log store's `load()` throws now names it.
+
+- 7515712: `logUpdates(machine, log, range?)` gives each row the Cmds its step started: `{ seq, event, state, cmds }`. They are the Cmds the log recorded for that step, read as written and never run again, so a machine that has changed since still shows what the run asked for at the time; a step that asked for nothing has an empty `cmds`, and so has every step `convertDoLog` wrote. Before this, a caller who wanted them read `log.records` and matched each applied record to its Msg by id.
+
+  **Additive (declaration only):** the rows `logUpdates` returns gain `cmds: readonly C[]`. Code that reads a row, or holds one in a type that names only `seq`, `event` and `state`, compiles unchanged.
+
+- 7515712: - Wake starts from the newest valid checkpoint, including legacy side-stream checkpoints, and refuses when the deployed identity would discard a previously applied message it must replay. `logUpdates` uses decoded checkpoint States and replays the steps between them.
+  - **Additive (declaration only):** `LogRead` gains an optional `checkpoints` field. Full reads from `eventSourcedStore` include the decoded checkpoint States for history inspection.
+  - `logState` reads the current committed journal head on every call. A `logUpdates` range folds only through its requested `toSeq`.
+- 7515712: - **Breaking: `nextDelayMs` takes a seed or an `Rng`, and no longer falls back to `Math.random`.** A reducer that called it with no third argument drew its jitter from `Math.random`, so replaying the same Msgs scheduled a different retry. A reducer now passes a stable seed from State or a Msg; an effect handler that wants a fresh draw passes `defaultRng`.
+  - **Fixed: the resilient-fetch example ignores a reply or retry tick for an older request.** Each fetch carries its attempt, so a late answer for an earlier fetch of the same URL no longer settles or releases the newer one, and a resolved non-ok response such as a 503 is a failure, not a success with the error page as its body. The React snippet copies the fix.
+  - **Fixed: `drive` keeps the same descriptor the live engine keeps** when two subscriptions share an id, so a test and production produce the same Msgs.
+  - **Fixed: devtools.** A State diff names the array index `replayTrace` names when an array grows or shrinks, and two phases whose tags sanitize to the same Mermaid id get distinct nodes.
+- 7515712: - **Breaking: each retry wait gets its own timer ID.** Consecutive zero-delay waits can share a due time. The shared call slice records a sequence in State and includes it in the timer ID, so an earlier fire changes neither State nor commands. Hosts and tests that fire retry timers by hand should echo both `id` and `atMs` from the armed timer. Waits saved with the previous format can still resume.
+- 7515712: Faults found in review of this release's agent, Jev and Durable Object code, each fixed where it started.
+
+  - **Breaking: retry timer messages include the scheduled due time.** `deadline.Exceeded` carries the timer's absolute target in `atMs`. The shared call slice checks it against the current wait's `retryAtMs` before reissuing a call.
+  - **Breaking: an agent drops a tool's answer that names no turn.** A tool's `<name>_ok` / `<name>_err` Msg now has to carry the Cmd back with its `id`, as the engine does for every Cmd the agent issued. One without it used to answer the call of its `callId` that was in flight, so a late answer built without the id could settle the wrong turn's call; it is now reported to `onError` as `identity-drop` and changes nothing. The agent, its Durable Object host and the resume path already send the id. A Msg you build by hand needs the `id` the Cmd was issued with, and a tool's `Cmd.define` schemas have to keep `id` in their input, `ok` and `err` shapes, because a schema that strips it makes every answer a drop.
+
+  - **Breaking: model and summary answers must carry their call id.** The agent drops brain success and failure Msgs without `cmd.id` and compaction success and failure Msgs without `id`. Live engines report the drop to `onError` as `identity-drop`. When building a settle by hand, copy the id from the Cmd it answers.
+  - **A replacement agent run can finish while the previous run's tools are still in flight.** Concurrent tool answers fold in Cmd-emission order within their turn. Detached work still counts toward runtime quiescence and shutdown.
+  - **Breaking: a Jev ask settles only the call it issued.** `createJevAsk`'s Cmds, and so the `cmd` on its settle Msgs, carry an `id`, and `JevSlice` has a new `asks` count per key. `succeed` and `fail` take a settle only when its Cmd is the one that is out for its key now: a second copy of an answer, the answer of an earlier ask of a key that was asked again, the failure of an attempt the call has since retried, and a settle that names no call all change nothing. Before, each of them could end a call that was only backing off, spend an attempt it was owed, or overwrite the answer that had arrived. A hand-built `JevSlice` needs `asks: {}`, and a test that builds a settle Msg has to carry the Cmd it settles, with its `id`.
+  - **Breaking: a key the classifier's `fallback` skips is marked failed, not left unseen.** A `fallback` returns a map keyed by the caller's own item keys, and no type holds it to naming every one. A key it left out was neither answered nor in flight once its batch settled, so `answerFor` read it as never seen and a host polling it waited for work that was not coming. It is now in `failed` with `{ _tag: "missing_answer", id: <key> }`, as a Jev reply that leaves a question out is, and the keys the fallback did answer are kept. A host that treats an empty `failed` as "the batch answered everything" now sees the gap.
+  - **Breaking: `convertDoLog` deletes the old cells newest first, keeps the `provenance` option for a recording that kept none, and answers the whole step count.** A recording's own `provenance` still wins, but one that kept none gave `null`, and `null` replaced the `provenance` option, so the birth record said nothing. The old cells were deleted oldest first, and a recording's frames are deltas, so a call that stopped while deleting left the newest frames without the ones they need: the next call read them as `refused` and never finished. And `converted.steps` was the number of old cells the call read, so a call after a stop answered a smaller number, or 0, for a log whose every step was in the new one; it is now the number of steps in the new log.
+
+  `LoggedStore.checkpoint()` documents what it answers: `true` when the log has a birth, a step has been applied since its newest checkpoint and no earlier call is still waiting, and `false` otherwise. It never meant "newly requested" when nothing was applied. Nothing about it changed.
+
+  `./testing/effect` no longer reaches `vitest`: the loop both `drive`s share stepped through a module that imports its `expect`, so a test of an Effect machine under another runner could not load the entry. It needs `effect` and nothing else, as `./testing/pbt` needs only `fast-check`. `driveLoop`, which is not exported, no longer takes the `ctx` it only passed along.
+
+  Emit agent start events for model and tool deliveries reissued from the durable log, so resumed model calls create generation and attempt spans. Close each span once if output masking throws during settlement.
+
+- 7515712: `doJournal` is exported from `@demlik/tea/do`: pass it a Durable Object's `ctx.storage` and hand it to `eventSourcedStore` from `@demlik/tea/persistence` to keep a run's log in the object's own SQLite storage. `eventSourcedStore` takes an optional `provenance`, a plain JSON value saying what the run is (which run, which code revision, which inputs). It is written once, on the birth record, in the same write as the first State, and read back on that record from `readLog`. A store opened on a log that already has a birth writes nothing.
+
+  **Additive (declaration only):** `EventSourcedOptions` gains the optional `provenance`, and the `birth` member of `LogRecord` gains the optional `provenance` it is read back on. Code that builds or reads these types compiles unchanged.
+
+- 7515712: **Breaking:** the testing entries are three, split by the one optional peer each needs. `@demlik/tea/pbt` and `@demlik/tea/testing/promise` are removed; nothing in them is removed.
+
+  - `@demlik/tea/testing` needs `vitest`. It keeps its helpers and now also has `drive` for the Promise engine (with `DriveResult`, `DriveTraceEntry`, `DriveOptions`, `DriveCtxArg`, `DriveRoundsExceededError`, `DriveNoHandlerError`, `driveTraceOf` and `DEFAULT_MAX_ROUNDS`), `foldEvents` with `Fold` and `Step`, and the laws `lawTerminates`, `lawInvariant` and `lawTrace` with `LawBreak`.
+  - `@demlik/tea/testing/effect` needs `effect`. It keeps `drive` for the Effect engine and `arbSchemaGuidedSequence`. It also exports `foldEvents` with `Fold` and `Step`, and the three laws with `LawBreak`.
+  - `@demlik/tea/testing/pbt` needs `fast-check`. It keeps the fold and laws, along with `arbMsg`, `arbMsgSequence`, `arbConstantMsg`, `arbRecordMsg`, `arbGuidedSequence`, `stubCtxThrowingProxy`, `msgTypeKeys`, `propertyTerminates`, `propertyInvariant`, `propertyTrace`, `PropertyFailure`, and `journalConformance` with its kit types.
+
+  Upgrade: replace `@demlik/tea/testing/promise` with `@demlik/tea/testing`; replace `@demlik/tea/pbt` with `@demlik/tea/testing/pbt`.
+
+- 7515712: An agent run no longer applies a tool's answer to a call of another turn. A model may reuse a call id from one turn to the next, and some providers restart at `call_0` every turn. The agent matched an answer to its call by that id alone, so a copy of turn 1's answer that arrived during turn 2 settled turn 2's call of the same id. The result of the wrong turn went to the model, and `ToolSettled` was projected for it.
+
+  Every tool Cmd the agent issues now carries an `id` (the run and the turn the call was asked in), and the `<name>_ok` / `<name>_err` Msg carries the Cmd back. The agent's machine drops an answer addressed to another run or turn before any verb sees it, the same way it already drops a late model answer. A drop is reported to `onError` as `identity-drop` and projects nothing. Within one turn the ledger still matches an answer to its call by `callId`, so a second copy of an answer in its own turn is ignored as before.
+
+  **Breaking:** the Cmd of a tool, and so the `cmd` on `<name>_ok` and `<name>_err`, has an optional `id`. This shows in `ToolInput`, in the Cmd `ToolRejectedCmd` stands for, and in `ToolSettlement`, which `outcomeOf` returns. `ToolRouter.toolOf` takes an optional second argument, `id`, which it writes on the Cmd. An answer whose Cmd names no `id` is dropped the same way, not matched by its `callId`; build one by hand with the `id` the Cmd was issued with. A test that compares the Cmds an agent issued to `toolOf(call)` now compares to `toolOf(call, id)`, with the `id` the agent wrote. Model settles without an id are also dropped. A run written by an earlier version with a tool or model call still in flight refuses to wake when replay reaches an applied answer without a call identity. Wake and `logState` report the offending record sequence in a `StoreRefusedError`. Drain or finish in-flight runs on the earlier version before upgrading.
+
+- 7515712: An agent trace now shows every model call, including the summarize call a compaction makes. Each attempt of a call is its own span under it, and each call carries the model that answered.
+
+  **Before this change:**
+
+  - A model call that failed and was retried wrote one `chat` span. That span did not show the failures.
+  - A summarize call wrote no span, so its tokens were missing from the trace.
+  - No span carried a model name, which Langfuse needs to price a generation.
+
+  **The new shape follows two published conventions:**
+
+  - **The GenAI client inference conventions** ([`client-inference.md`](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md), in `open-telemetry/semantic-conventions-genai`).
+    - They say the inference span "SHOULD cover the logical operation as observed by the caller, including automatic retries", until the answer arrives or the call fails or is cancelled.
+    - They name the span `{gen_ai.operation.name} {gen_ai.request.model}`, or just the operation when no request model is known.
+    - They put the model that answered on `gen_ai.response.model`.
+  - **The [HTTP client spans](https://opentelemetry.io/docs/specs/semconv/http/http-spans/) rule:** one span for each attempt over the wire.
+
+  So each model call is one `chat` span, which Langfuse shows as a generation. It runs from the first attempt to the answer or to the last failure, with the backoff waits inside it. Each attempt is a `chat.attempt` child span under it.
+
+  **Breaking:**
+
+  - **`@demlik/tea/agent`: `BrainStarted` now fires once per attempt.** It used to fire once per turn.
+    - It fires on the first attempt, on each retry, and when a restarted process fires the call again.
+    - It now carries `attempt`, counting from 1.
+    - It also fires for the summarize call, with `purpose: "$compact"`.
+    - A listener that counted turns by counting `BrainStarted` should count `TurnSettled` instead, or read `turn`.
+  - **`@demlik/tea/agent`: two new events.**
+    - `BrainFailed` carries `turn`, `purpose`, `attempt`, the `LlmErr` and `retrying`.
+    - `CompactionSettled` carries `folded`, the `summary`, and the `usage` and `model` the summarize call reported.
+    - Both are added to `AgentEvent` and `AGENT_EVENT_TYPES`. A `switch` over `AgentEvent` that the compiler checks for every case fails to compile until it handles them.
+    - `sseFromAgentEvents` (`@demlik/tea/do`) passes them to the host's `toFrame` too. A `toFrame` that returns `null` for them streams nothing new.
+  - **`@demlik/tea/agent`: the lifecycle notes on the agent's State changed.**
+    - `brain_started` gains `attempt`.
+    - There are two new notes: `brain_failed` and `compaction_settled`.
+    - A recording made before this release no longer replays as an exact match of each step's State. Record it again.
+
+  **Fixed: the run's token total left out the summarize call.**
+
+  - `state.usage` used to add up the brain turns only. A compaction's summarize call is a model call the run pays for, and its usage was never added.
+  - That made too low:
+    - the total
+    - the `done` arm of `status(state)`
+    - the `done` status on `RunDone`
+    - a token budget written as a `stopWhen` over `state.usage`, which is the bound the docs recommend
+  - `state.usage` is now the sum of every model call that reported usage, including the summarize call.
+  - The latest context size is unchanged. `compactWhen` reads it as `contextTokens` and `inputTokens`. It is still the latest brain turn's own reading, and a fold still clears it.
+  - A run that compacts now reports a higher total than before, and a budget over it stops sooner.
+
+  **Fixed: a token budget let one more brain call out after a summary went over it.**
+
+  - The stop conditions were read only at turn boundaries, before the summary was made.
+  - A summary that took the run over a `stopWhen` budget, or over `maxElapsedMs`, was followed by one more brain call.
+  - The stop conditions are now read again once the summary is folded in, so the run stops there.
+
+  **Fixed: a summarize call that gave up left its retry counter behind.**
+
+  - After a summarize call ran out of retries, the next compaction started at the old attempt number and retried less, or not at all.
+  - The counter now resets when a summarize call gives up, as it does when one succeeds. Every compaction starts at attempt 1 with its full retry budget.
+
+  **Additive:**
+
+  - **`AgentTurn` takes an optional `model`:** the name the provider gave for the model that answered. `agentTurnSchema` accepts it when it is a string. The tutorial's Anthropic adapter returns `response.model`. The OpenAI-compatible adapter in "Supply the agent's model" returns `completion.model`, and it now maps `completion.usage` too.
+  - **`CompactionSummary` takes optional `usage` and `model`.** The summarize cell fills them from the turn the model returned.
+  - **`LlmErr` takes an optional `type`:** a low-cardinality class of the failure.
+    - It is written where the failure is caught, because the thrown error does not survive the log.
+    - Its value is the first that applies: `deadline_exceeded`; `malformed_result` when the answer is not a turn or a summary; the thrown error's numeric `status` (for example `429`); its string `code` (for example `ECONNRESET`); its class name, when it is a named subclass of `Error`; otherwise `_OTHER`.
+    - A failure logged before this release has no `type`, and reads as `_OTHER`.
+  - **`@demlik/tea/otel`: the `chat` span is one model call.**
+    - It carries the usage, the final status and `gen_ai.response.model`.
+    - Its name is `chat`. It is `chat <model>` when `traceAgent` and `agentSpans` are given the new `model` option, the model the agent asks for, which also goes on `gen_ai.request.model`.
+    - It is never renamed to the model that answered.
+    - `tea.agent.attempts` counts the attempts this process saw.
+  - **`@demlik/tea/otel`: each attempt is a `chat.attempt` client span under its call.**
+    - Langfuse shows it as a `span`. It carries `tea.agent.attempt` and no `gen_ai.*` attribute or usage, so nothing is counted twice.
+    - A failed attempt ends in error at Langfuse level `ERROR`, with the `error.type` above, the failure's reason as its status message, and `tea.agent.retrying`.
+    - A call out of attempts ends in error with its last failure's `error.type`.
+  - **`@demlik/tea/otel`: the summarize call has the same shape,** with `tea.agent.purpose: "$compact"` and its own usage and model.
+  - **Additive (declaration only): `recorder` (`@demlik/tea/persistence`) and `historyTracker` (`@demlik/tea`) accept a runtime that projects events.**
+    - Each gains a third type parameter, `E`, which defaults to `never`, and takes a `BootingRuntime<S, M, E>`.
+    - Both read only `observe`.
+    - Before this change, a runtime built with `events` (every `defineAgent` runtime spread from `wired`) was rejected as their argument by the type checker, and needed a cast.
+
+- 7515712: **Breaking:** `@demlik/tea/do` drops two groups of exports.
+
+  - **Duplicates of the root.** The effect ledger (`applyEffectEvent`, `emptyLedger`, `foldLedger`, `isOwed`, `pendingEffectsLedger`, `survivingEffects` and their types `DeliveryId`, `EffectConfirmed`, `EffectLedgerEvent`, `EffectOwed`, `OwedEffect`, `PendingEffectsLedger`, `PendingEffectsRecorder`) and idempotent effects (`appliedEffects`, `applyAppliedEvent`, `emptyApplied`, `foldApplied`, `idempotentEffect`, `isApplied` and their types `AppliedEffects`, `AppliedEffectsEvent`, `AppliedEffectsGuard`, `EffectApplied`, `EffectForgotten`, `EffectKey`, `IdempotentEffect`, `IdempotentOutcome`) were exported from both `@demlik/tea` and `@demlik/tea/do`. Import them from `@demlik/tea`.
+  - **Presence.** `acceptPresenceSocket`, `broadcastFrame`, `presenceCount`, `registerHibernatableSocket`, `WS_READY_STATE_OPEN` and the types `AttachableSocket`, `BroadcastOptions`, `BroadcastReport`, `PresenceCtx`, `PresenceSocket`, `PresenceUpgrade` and `RegisterOptions` are removed. They were a socket helper for game rooms and shared documents, not for a durable run, and nothing in the repository used them. `broadcast` and `broadcastHibernatable` are unchanged.
+
+### Patch Changes
+
+- 23b0dca: The default deadline runner, and a timer that carries an absolute deadline (such as the batch classifier's window, on both the Promise and Effect engines), now waits until the clock reaches the deadline instead of firing up to a millisecond early. This keeps an agent's retry events in order and prevents a call's trace span from ending before its attempts. Tests that fake the scheduler must advance both the scheduler and the clock read by `Date.now()`.
+- 7515712: Bound consecutive summarize failures in an agent run with `compaction.maxConsecutiveFailures` (default 3). The run keeps its transcript and emits `CompactionDisabled` once when the saved breaker trips. Check run guards before accepting a final answer or continuing after compaction, and preserve saved brain and summary retry deadlines on boot.
+- 7515712: `stepHost` in `@demlik/tea/do` settles a re-POSTed result with one small ledger, and the internal work queue and idempotency libraries it was built on are deleted. No export changes and nothing a host sees changes: a `callId` is resumed once per run, a duplicate gets the same next step, a `resume` that throws leaves its `callId` open to be posted again, and two runs may share a `callId`. The ledger lives in the heap, as before, and an evicted object still settles a re-POST once more and leans on the durable checkpoint.
+
+  The doc comments on `stepHost` and `DeferResumeHook.enqueue` now say what the code does: `enqueue` is called for every post whose resume has not landed yet, so it must be idempotent per `callId`. The old text said it was called at most once per `callId`, which the deferred path never did.
+
+- 7515712: The "change a saved state's shape" guide gains a section for a logged run: an `eventSourcedStore` parses every record it reads with the schemas you hand it, so a schema that upgrades an old record before it parses reads a whole run written in an older shape (at boot, in `readLog` and in `logUpdates`) without rewriting what is stored. `AGENTS.md` routes to it.
+
 ## 0.40.1
 
 ### Patch Changes
