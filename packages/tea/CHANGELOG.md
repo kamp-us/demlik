@@ -1,5 +1,17 @@
 # @demlik/tea
 
+## 0.42.0
+
+### Minor Changes
+
+- 46d8fc4: **Additive (declaration only): `ConvertDoLogOptions` gains an optional `rewrite`, and `@demlik/tea/do` exports its type `DoLogRewrite`.** `convertDoLog` validated an old run's States and Msgs with your schemas but wrote them as the old store had, so a host whose stored shape changed kept an old-shape reader for as long as the object lived, and could not take a large value out of a State or a Msg while it moved. Give `rewrite: { state, message }` and each old State and Msg goes through it, before the schemas read it and before it is written, so the converted log holds the values it returns. A function may be `async`. A function that throws, rejects or gives no JSON value makes the call answer `refused` at that record, with the old cells untouched. A call that carries on after a cut-off does not rewrite the steps of a recording an earlier call moved, but it can run a function twice for one record (the birth State, the steps in flight when the earlier call stopped, and every record of a log of bare Msgs, which is folded again from its start), so a function must give the same value for the same input. With `rewrite.message` set, a Msg with no `_tag` is no longer refused by the reader before the function sees it, so it can give a legacy discriminant its `_tag`. See [Convert every stored run once](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
+
+### Patch Changes
+
+- 46d8fc4: `convertDoLog` deletes the old log in pages of four cells instead of 128. A listing loads the values it lists, and an old part is up to about 1 MB, so the cleanup that follows a finished conversion could load about 128 MB at once. That is a Durable Object's whole memory, and the call reached it after every step was written and again on every retry. A page now holds under 4 MB whatever the size of the old log, and the cells are read without filling the object's cache. The order is unchanged: events, then parts, then the snapshot, and the meta cell last, so a call cut off while it deletes still leaves the meta cell to find and the next call finishes.
+
+  A call that carries on after a cut-off no longer validates again the steps of a recording that an earlier call already wrote. It reads past them, so a schema that changed between the calls is not asked about steps already in the new log. The converted log is the same.
+
 ## 0.41.0
 
 ### Minor Changes
