@@ -45,6 +45,7 @@ export {
   type ConvertDoLogStorage,
   convertDoLog,
   type DoLogConversion,
+  type DoLogRewrite,
 } from "./convert-do-log";
 // The Durable Object journal for `eventSourcedStore` from `@demlik/tea/persistence`:
 // a run's log in the object's own SQLite storage, one row per record.

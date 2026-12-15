@@ -97,6 +97,7 @@ const PAGES: readonly Page[] = [
       "## Render it for your provider",
     ],
   },
+  { path: "docs/how-to/convert-stored-runs-once.md" },
   { path: "docs/how-to/make-durable.md" },
   {
     path: "docs/how-to/run-many-machines.md",

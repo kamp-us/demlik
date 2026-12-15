@@ -391,7 +391,9 @@ call answers `none` where there is no old log, so it is safe to repeat. Each
 step goes through the new store's own calls and passes its schemas, so a schema
 that reads an old shape
 (see [Read a logged run whose shape changed](./migrate-a-saved-state.md#5-read-a-logged-run-whose-shape-changed))
-reads the converted run too.
+reads the converted run too. To upgrade each old State and Msg once, as it moves,
+and keep no old-shape reader, give `convertDoLog` a `rewrite`
+([Upgrade each record while it moves](./convert-stored-runs-once.md#3-upgrade-each-record-while-it-moves)).
 
 The converted run keeps every Msg, a recording's `provenance` and the State the
 run stopped at. It does not keep the State after each earlier step or any
