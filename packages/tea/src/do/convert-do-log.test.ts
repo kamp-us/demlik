@@ -108,12 +108,20 @@ function oldRecording(
 ): [string, string][] {
   const utf8 = new TextEncoder();
   const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  // A step that leaves the State and Cmds as they were gives the same evidence.
+  const encoded = new Map<string, { full: string; cmds: string }>();
   const evidence = (state: Model, cmds: readonly Cmd[]) => {
-    const stateBytes = utf8.encode(JSON.stringify(state));
-    return {
+    const stateText = JSON.stringify(state);
+    const cmdsText = JSON.stringify(cmds);
+    const known = encoded.get(`${stateText}${cmdsText}`);
+    if (known !== undefined) return known;
+    const stateBytes = utf8.encode(stateText);
+    const made = {
       full: base64(deflateRawSync(stateBytes)),
-      cmds: base64(createDelta(stateBytes, utf8.encode(JSON.stringify(cmds)))),
+      cmds: base64(createDelta(stateBytes, utf8.encode(cmdsText))),
     };
+    encoded.set(`${stateText}${cmdsText}`, made);
+    return made;
   };
   const key = (seq: number) => `@@es/evt/${String(seq).padStart(16, "0")}`;
   let [state, cmds] = machine.init(null, undefined);
@@ -147,6 +155,68 @@ function oldRecording(
     JSON.stringify({ seq: msgs.length + 1, state }),
   ]);
   return cells;
+}
+
+/**
+ * `cells` with each event cell over 1 MB stored as the old store stored it: a
+ * manifest at its key, and parts of `partBytes` under the parts prefix.
+ */
+function inParts(
+  cells: readonly (readonly [string, string])[],
+  partBytes: number,
+): [string, string][] {
+  return cells.flatMap(([key, value]): [string, string][] => {
+    if (!key.startsWith("@@es/evt/") || value.length < 1_000_000)
+      return [[key, value]];
+    const parts = Array.from(
+      { length: Math.ceil(value.length / partBytes) },
+      (_, at) => value.slice(at * partBytes, (at + 1) * partBytes),
+    );
+    return [
+      [
+        key,
+        `@@es/cell:1:${JSON.stringify({ parts: parts.length, bytes: value.length })}`,
+      ],
+      ...parts.map((part, at): [string, string] => [
+        `@@es/part/${key}/${String(at).padStart(6, "0")}`,
+        part,
+      ]),
+    ];
+  });
+}
+
+/** The size of what a storage read gave: the characters of every text it holds. */
+function sizeOf(read: unknown): number {
+  if (typeof read === "string") return read.length;
+  if (read instanceof Map)
+    return [...read.values()].reduce((n: number, v) => n + sizeOf(v), 0);
+  return 0;
+}
+
+/** Watch `storage`: the size of what each `get` and `list` gave, and the keys each `delete` was asked for, in order. */
+function watch(storage: DurableObjectStorage) {
+  const reads: number[] = [];
+  const deleted: string[] = [];
+  type Call = (...args: unknown[]) => Promise<unknown>;
+  const cells = storage as unknown as {
+    get: Call;
+    list: Call;
+    delete: Call;
+  };
+  for (const name of ["get", "list"] as const) {
+    const read = cells[name].bind(storage);
+    cells[name] = async (...args) => {
+      const result = await read(...args);
+      reads.push(sizeOf(result));
+      return result;
+    };
+  }
+  const remove = cells.delete.bind(storage);
+  cells.delete = async (keys, ...rest) => {
+    deleted.push(...(Array.isArray(keys) ? keys : [String(keys)]));
+    return remove(keys, ...rest);
+  };
+  return { reads, deleted };
 }
 
 const options = {
@@ -425,10 +495,10 @@ describe("convertDoLog — the recording's provenance and the caller's", () => {
 describe("convertDoLog — a conversion that stopped while it deleted the old cells", () => {
   const msgs = [...msgsFor(40, 0), ...msgsFor(9, 40)];
 
-  /** An object whose `delete` runs its first `allow` calls whole, then deletes only `keep` keys of the next and stops. */
+  /** An object whose `delete` runs whole until `stops` says a call is the one, then deletes only `keep` keys of it and stops. */
   const stoppingDelete = (
     storage: DurableObjectStorage,
-    allow: number,
+    stops: (keys: string | string[], call: number) => boolean,
     keep: number,
   ) => {
     const remove = storage.delete.bind(storage) as (
@@ -440,7 +510,7 @@ describe("convertDoLog — a conversion that stopped while it deleted the old ce
       keys: string | string[],
     ) => {
       calls += 1;
-      if (calls <= allow) return remove(keys);
+      if (!stops(keys, calls)) return remove(keys);
       if (Array.isArray(keys)) await remove(keys.slice(0, keep));
       throw new Error("the object was evicted");
     };
@@ -474,8 +544,12 @@ describe("convertDoLog — a conversion that stopped while it deleted the old ce
     const { storage, backing } = objectWith(
       golden.liveRecording as [string, string][],
     );
-    // The events go in the first call; the next one, for the snapshot, stops.
-    const restore = stoppingDelete(storage, 1, 0);
+    // Every event cell goes; the call after them, for the snapshot, stops.
+    const restore = stoppingDelete(
+      storage,
+      (keys) => !(Array.isArray(keys) && keys[0]?.startsWith("@@es/evt/")),
+      0,
+    );
     await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
       "evicted",
     );
@@ -492,8 +566,8 @@ describe("convertDoLog — a conversion that stopped while it deleted the old ce
     const { storage, backing } = objectWith(
       golden.liveRecording as [string, string][],
     );
-    // The first call deletes 20 of the event cells and stops.
-    const restore = stoppingDelete(storage, 0, 20);
+    // The first two pages of event cells go, and the third loses one cell and stops.
+    const restore = stoppingDelete(storage, (_, call) => call === 3, 1);
     await expect(convertDoLog(storage, counter, options)).rejects.toThrow(
       "evicted",
     );
@@ -503,6 +577,94 @@ describe("convertDoLog — a conversion that stopped while it deleted the old ce
     expect(left.length).toBeLessThan(51);
 
     await finish(storage, backing);
+  });
+});
+
+describe("convertDoLog — deleting an old log of large parts", () => {
+  // 44 recording frames of about 3 MB, each stored as three parts of 990 KB: 132
+  // parts and 130 MB, past the 128 MB a Durable Object has to run in.
+  const PART_BYTES = 990_000;
+  const STEPS = 43;
+  const large = {
+    ...counter,
+    init: (): ReturnType<typeof counter.init> => [
+      {
+        ...fresh,
+        items: [...fresh.items, randomBytes(2_200_000).toString("base64")],
+      },
+      [],
+    ],
+  };
+  const old = () =>
+    inParts(
+      oldRecording(
+        large,
+        Array.from({ length: STEPS }, (): Msg => ({ _tag: "reset" })),
+        null,
+      ),
+      PART_BYTES,
+    );
+
+  it("reads a few parts at a time and deletes the meta cell last", async () => {
+    const cells = old();
+    const parts = cells.filter(([key]) => key.startsWith("@@es/part/"));
+    expect(parts.length).toBeGreaterThanOrEqual(130);
+    expect(Math.min(...parts.map(([, part]) => part.length))).toBeGreaterThan(
+      900_000,
+    );
+    const { storage, backing } = objectWith(cells);
+    const { reads, deleted } = watch(storage);
+
+    expect(await convertDoLog(storage, large, options)).toEqual({
+      _tag: "converted",
+      steps: STEPS,
+    });
+
+    expect([...backing.keys()].filter((k) => k.startsWith("@@es/"))).toEqual(
+      [],
+    );
+    // The conversion read the whole log, and the cleanup listed all of it again:
+    // one read never held more than a frame's three parts or a page of four.
+    expect(reads.reduce((all, one) => all + one, 0)).toBeGreaterThan(
+      2 * 128_000_000,
+    );
+    expect(Math.max(...reads)).toBeLessThan(5_000_000);
+    expect(deleted.at(-1)).toBe("@@es/meta");
+    expect(deleted.filter((key) => key === "@@es/meta")).toHaveLength(1);
+    expect(deleted.filter((key) => key.startsWith("@@es/part/"))).toHaveLength(
+      parts.length,
+    );
+  });
+
+  it("finishes a cleanup that stopped part way in a few parts at a time too", async () => {
+    const { storage, backing } = objectWith(old());
+    const remove = storage.delete.bind(storage) as (
+      keys: string | string[],
+    ) => Promise<unknown>;
+    // Every step is moved by then. The first page of parts loses two and stops.
+    (storage as { delete: unknown }).delete = async (
+      keys: string | string[],
+    ) => {
+      if (!Array.isArray(keys) || !keys[0]?.startsWith("@@es/part/"))
+        return remove(keys);
+      await remove(keys.slice(0, 2));
+      throw new Error("the object was evicted");
+    };
+    await expect(convertDoLog(storage, large, options)).rejects.toThrow(
+      "evicted",
+    );
+    expect(backing.has("@@es/meta")).toBe(true);
+    (storage as { delete: unknown }).delete = remove;
+
+    const { reads } = watch(storage);
+    expect(await convertDoLog(storage, large, options)).toEqual({
+      _tag: "converted",
+      steps: STEPS,
+    });
+    expect([...backing.keys()].filter((k) => k.startsWith("@@es/"))).toEqual(
+      [],
+    );
+    expect(Math.max(...reads)).toBeLessThan(5_000_000);
   });
 });
 
@@ -787,18 +949,10 @@ describe("convertDoLog — source and destination boundaries", () => {
       [{ _tag: "reset" }, { _tag: "reset" }],
       null,
     );
-    const multipart = cells.flatMap(([key, value]): [string, string][] => {
-      if (!key.startsWith("@@es/evt/")) return [[key, value]];
-      expect(value.length).toBeGreaterThan(1_000_000);
-      return [
-        [
-          key,
-          `@@es/cell:1:${JSON.stringify({ parts: 2, bytes: value.length })}`,
-        ],
-        [`@@es/part/${key}/000000`, value.slice(0, 900_000)],
-        [`@@es/part/${key}/000001`, value.slice(900_000)],
-      ];
-    });
+    for (const [key, value] of cells)
+      if (key.startsWith("@@es/evt/"))
+        expect(value.length).toBeGreaterThan(1_000_000);
+    const multipart = inParts(cells, 900_000);
     const { storage } = objectWith(multipart);
     const get = vi.spyOn(storage, "get");
     const list = vi.spyOn(storage, "list");

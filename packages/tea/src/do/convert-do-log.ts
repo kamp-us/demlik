@@ -415,10 +415,19 @@ function rejected(seq: number, what: string): DoLogConversion {
 }
 
 /**
+ * Cells a delete page lists. A listing loads the values, and every cell of the
+ * old log, a part included, is under 1 MB (`STORED_VALUE_BYTES`), so a page
+ * holds under 4 MB however large the old log is. A page of 128 parts could load
+ * 128 MB, all of a Durable Object's memory.
+ */
+const DELETE_PAGE = 4;
+
+/**
  * Delete every cell of the old log, the newest first and the meta cell last, so a
  * stop part way leaves the meta cell to find and a start of the log that reads:
  * a recording's frames are deltas, and a frame whose earlier ones are gone
- * cannot be read.
+ * cannot be read. A page at a time, so the memory it needs does not grow with
+ * the log.
  */
 async function deleteOldLog(
   storage: DurableObjectStorage,
@@ -430,7 +439,13 @@ async function deleteOldLog(
     keys?.parts ?? "@@es/part/",
   ]) {
     for (;;) {
-      const page = await storage.list({ prefix, limit: 128, reverse: true });
+      const page = await storage.list({
+        prefix,
+        limit: DELETE_PAGE,
+        reverse: true,
+        // The values are not read again: keep them out of the object's cache.
+        noCache: true,
+      });
       if (page.size === 0) break;
       await storage.delete([...page.keys()]);
     }
