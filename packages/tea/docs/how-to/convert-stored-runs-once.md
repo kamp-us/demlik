@@ -11,7 +11,12 @@ when it goes.
 
 A converted run keeps every Msg and the State it stopped at. It does not keep
 the State after each earlier step, or any step's Cmds. One State per step grew a
-428-step agent run from 3 MB to 125 MB; the converted run is about 4 MB.
+428-step agent run from 3 MB to 125 MB; the converted run is about 4 MB. That
+size does not depend on the `snapshotEvery` you pass: the move writes the birth
+State and the last State and no State between, and `snapshotEvery` is the
+cadence your run keeps once it goes on. A host that runs at a short cadence to
+bound its wake, a State every four steps, does not pay that cadence on a
+conversion.
 
 If you want the step-by-step history, write it out before you upgrade, with the
 tea release you run today. It still exports `doEventLogReader` and `readTrace`,

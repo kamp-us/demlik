@@ -43,6 +43,8 @@ export type ConvertDoLogStorage = DurableObjectStorage & DoJournalStorage;
 
 /**
  * Options for `convertDoLog`: the new store's options, and where the old log lives.
+ * `snapshotEvery` is the cadence the run keeps once it goes on; the move itself
+ * writes the birth State and the last State, whatever it is.
  * @experimental
  */
 export interface ConvertDoLogOptions<S, M, C, Ctx>
@@ -72,10 +74,10 @@ export interface ConvertDoLogOptions<S, M, C, Ctx>
  *
  * - `state` runs for the State a recording started from, for each State a
  *   recording recorded after a step, and for the snapshot a log of bare Msgs
- *   starts from. The converted log keeps the birth State, the checkpoints and
- *   the last State, and drops the rest, so `state` also runs for States the
- *   log does not keep. A State `machine.init` gives, for a log that recorded
- *   none, is the new code's and is not rewritten.
+ *   starts from. The converted log keeps the birth State and the last State,
+ *   and drops the rest, so `state` also runs for States the log does not keep.
+ *   A State `machine.init` gives, for a log that recorded none, is the new
+ *   code's and is not rewritten.
  * - `message` runs for every Msg. It also sees a Msg that has no `_tag`,
  *   which a log is otherwise refused for, so it can give an old discriminant
  *   its `_tag`.
@@ -125,6 +127,7 @@ export type DoLogConversion =
     };
 
 const META = "@@es/meta";
+const NO_CHECKPOINT = Number.MAX_SAFE_INTEGER;
 
 /**
  * Move the run `doEventSourcedStore` kept in this Durable Object into the log
@@ -146,12 +149,14 @@ const META = "@@es/meta";
  *   is run through `update` again. That holds where today's `update` refuses
  *   an old Msg or gives another State for it.
  * - **What it drops.** The State after every earlier step, and every step's
- *   Cmds. A converted run is a log of Msgs, one State at its end, and the
- *   checkpoints any log keeps every `snapshotEvery` steps; it is a few times
- *   the size of its Msgs, where one State per step grew a 428-step run from
- *   3 MB to 125 MB. `logUpdates` folds the Msgs from birth with today's
- *   `update`, so it shows what today's code makes of the old steps, never the
- *   States the old store recorded, and gives each converted step no Cmds.
+ *   Cmds. A converted run is a log of Msgs and one State at its end, whatever
+ *   `snapshotEvery` the options carry: that is the cadence the run keeps once
+ *   it goes on, not the cadence of the move. The log is a few times the size of
+ *   its Msgs, where one State per step grew a 428-step run from 3 MB to 125 MB
+ *   and a State every few steps grows a run by a State for each few. `logUpdates`
+ *   folds the Msgs from birth with today's `update`, so it shows what today's
+ *   code makes of the old steps, never the States the old store recorded, and
+ *   gives each converted step no Cmds.
  * - **Cmds.** Every converted Cmd ran under the old store, so none is owed:
  *   a run that stopped in a tool call or a model call resumes from its State,
  *   as a run on the new log does, and no handler is handed an old Cmd.
@@ -236,10 +241,10 @@ export async function convertDoLog<
   for await (const frame of reader.readFrames({ limit: 1 })) first = frame;
   if (first?._tag === "refused") return refused(first.reason, first.seq);
   const recording = first?._tag === "init" || first?._tag === "step";
-  const open = (snapshotEvery?: number) =>
+  const open = (snapshotEvery: number) =>
     eventSourcedStore(destination.journal, {
       ...options,
-      ...(snapshotEvery === undefined ? {} : { snapshotEvery }),
+      snapshotEvery,
       fenced: true,
       // The reader gives `null` for a recording that kept none.
       ...(first?._tag === "init" &&
@@ -248,10 +253,10 @@ export async function convertDoLog<
         ? { provenance: first.provenance }
         : {}),
     });
-  // A bare log has no stored State after its messages. Let wake fold them
-  // from birth instead of persisting reducer output as schema input.
-  const cadence = recording ? undefined : Number.MAX_SAFE_INTEGER;
-  let store = open(cadence);
+  // The move stores the birth State and the last State, and no State between.
+  // The options' `snapshotEvery` is the cadence the host's run keeps once it
+  // goes on; a log of bare Msgs also has no stored State to checkpoint.
+  let store = open(NO_CHECKPOINT);
   const at = Date.now();
   const birth = async (rawState: unknown, complete: boolean) => {
     if (destination.born) return;
@@ -330,7 +335,7 @@ export async function convertDoLog<
       cmds: [],
       timers: [],
     });
-    if (target !== store && !last) store = open(cadence);
+    if (target !== store && !last) store = open(NO_CHECKPOINT);
   };
 
   let steps = 0;

@@ -720,9 +720,7 @@ describe("convertDoLog — a long recording whose every step differs under today
       [],
     );
 
-    // A checkpoint every 100 steps, as any log keeps, and one at the last step:
-    // not one per step.
-    expect(checkpointSeqs(sql)).toHaveLength(Math.floor(STEPS / 100) + 1);
+    expect(checkpointSeqs(sql)).toEqual([1 + STEPS * 2]);
     const bytes = (
       sql.db
         .prepare("SELECT sum(length(record)) AS bytes FROM tea_journal")
@@ -743,6 +741,29 @@ describe("convertDoLog — a long recording whose every step differs under today
     const { state, handled } = await bootNew(storage, now);
     expect(state).toEqual(recorded);
     expect(handled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    1, 4, 100,
+  ])("writes one checkpoint, at the last step, whatever snapshotEvery of %i the run will go on at", async (snapshotEvery) => {
+    const { storage, sql } = objectWith(oldRecording(written, msgs, null));
+
+    expect(
+      await convertDoLog(storage, now, { ...options, snapshotEvery }),
+    ).toEqual({ _tag: "converted", steps: STEPS });
+    expect(checkpointSeqs(sql)).toEqual([1 + STEPS * 2]);
+
+    const bytes = (
+      sql.db
+        .prepare("SELECT sum(length(record)) AS bytes FROM tea_journal")
+        .get() as { bytes: number }
+    ).bytes;
+    expect(stateBytes).toBeGreaterThan(10_000);
+    // One State per step would be STEPS * stateBytes; a State every 4 steps a quarter of it.
+    expect(bytes).toBeLessThan((STEPS * stateBytes) / 20);
+
+    const log = await openNew(storage).readLog();
+    expect(log.snapshot?.state).toEqual(recorded);
   });
 
   // A request for a checkpoint straight after one, or before any step, is
