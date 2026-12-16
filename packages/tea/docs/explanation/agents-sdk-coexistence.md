@@ -82,6 +82,19 @@ written to own — compute-next-deadline, idle when `nextDeadline()` returns
 `null`, and re-arm off post-fire state so a cold wake resumes the schedule a
 never-evicted instance would have held.
 
+`onAlarm()` re-arms when `onFire` throws, and then rethrows. The SDK retries a
+failed callback, and when the retries are spent it deletes that one-shot
+schedule row. A callback that threw before re-arming would leave no row, and so
+no alarm, and nothing to wake the grain again.
+
+The re-arm after a throw waits at least `retryAfterThrowMs` (default 30 s, the
+cap of `defaultRetryPolicy`). A deadline that is already overdue stays overdue
+while the fire keeps throwing, and re-arming it as it stands arms an alarm in the
+past, which the host runs again at once: a Durable Object whose `alarm()` throws
+after setting an alarm in the past is run again within milliseconds, without end.
+With the floor, the fire runs once per period, or as many times per period as the
+host retries a failed alarm (the SDK retries three times).
+
 ### Two rough edges, stated plainly
 
 **Absolute versus relative, and the second boundary.** `AlarmStorage.setAlarm`

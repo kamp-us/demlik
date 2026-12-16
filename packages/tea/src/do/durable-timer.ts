@@ -28,8 +28,11 @@
  *      `alarm()` hook calls: it runs the injected {@link DurableTimerConfig.onFire}
  *      (the consumer dispatches its timer Msg there — a `Tick`, a re-derived
  *      deadline Msg) and THEN re-arms off the now-advanced state. Re-arm always
- *      follows the fire, so a still-active grain keeps ticking and an idle one
- *      stops by construction.
+ *      follows the fire, whether the fire returned or threw, so a still-active
+ *      grain keeps ticking and an idle one stops by construction. After a throw
+ *      the re-arm waits at least {@link DurableTimerConfig.retryAfterThrowMs}, so
+ *      a fire that keeps throwing on an overdue deadline retries at that pace
+ *      and not as fast as the host can run it.
  *
  * **Eviction-safe across hibernation.** A DO alarm is the one timer that
  * survives eviction (an isolate `setInterval` dies the moment the isolate
@@ -51,6 +54,7 @@
  * contract the re-arm rides on.
  */
 
+import { defaultRetryPolicy } from "../retry-backoff/index";
 import type { AlarmStorage } from "./step-host";
 
 // Re-export the alarm port under this module too, so a `durableTimer` consumer
@@ -88,9 +92,32 @@ export interface DurableTimerConfig {
    * Run the timer's effect when the alarm fires — the consumer dispatches its
    * timer Msg here (a `Tick`, a re-derived deadline Msg) and persists/broadcasts
    * as its grain requires. {@link DurableTimer.onAlarm} awaits this BEFORE it
-   * re-arms, so the re-arm sees the post-fire state.
+   * re-arms, so the re-arm sees the post-fire state. When it throws, the timer
+   * still re-arms off the state as the throw left it, no earlier than
+   * {@link DurableTimerConfig.retryAfterThrowMs} from the throw, then rethrows
+   * the error.
    */
   onFire(): void | Promise<void>;
+  /**
+   * The least time, in ms, between a fire that threw and the alarm the timer arms
+   * next. After a throw the alarm is armed at the later of `nextDeadline()` and
+   * `now() + retryAfterThrowMs`. A deadline that is already overdue stays overdue
+   * for as long as the fire keeps throwing, and without this floor each failed
+   * fire arms an alarm in the past, so the host runs the failing fire again at
+   * once, as fast as it can run it. A deadline further out than the floor is
+   * armed as it is. A fire that returns arms its deadline unchanged.
+   *
+   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@demlik/tea/retry-backoff`):
+   * the longest wait tea's own retry ladder puts between two attempts at one
+   * failing operation, and a timer whose fire throws again is that case. The timer
+   * keeps no attempt count (it keeps no state at all), so it cannot walk the
+   * ladder, and it takes the ladder's ceiling as one fixed wait. A host that
+   * retries a failed alarm several times in a row (the Agents SDK does three)
+   * still runs the fire that many times per period, no more.
+   */
+  readonly retryAfterThrowMs?: number;
+  /** Clock, injected for determinism. Defaults to `Date.now`. */
+  readonly now?: () => number;
 }
 
 /**
@@ -114,6 +141,11 @@ export interface DurableTimer {
    * {@link DurableTimerConfig.onFire}, then {@link DurableTimer.rearm} off the
    * post-fire state. A still-active grain keeps ticking; an idle one (its
    * `nextDeadline` now `null`) stops here.
+   *
+   * The re-arm runs when `onFire` throws too, no earlier than
+   * {@link DurableTimerConfig.retryAfterThrowMs} after the throw, and then the
+   * error propagates, so a host that retries the alarm still holds the next
+   * deadline. If the re-arm also throws, that error is the one thrown.
    */
   onAlarm(): Promise<void>;
 }
@@ -127,19 +159,35 @@ export interface DurableTimer {
  */
 export function durableTimer(config: DurableTimerConfig): DurableTimer {
   const { alarm, nextDeadline, onFire } = config;
+  const now = config.now ?? (() => Date.now());
+  const retryAfterThrowMs =
+    config.retryAfterThrowMs ?? defaultRetryPolicy.capMs;
+  async function armNoEarlierThan(notBefore: number) {
+    // Re-arm is a POSITIVE act gated on work: a `null` deadline means idle, so
+    // we touch the alarm only when there is a concrete target to schedule.
+    const at = await nextDeadline();
+    if (at !== null) await alarm.setAlarm(Math.max(at, notBefore));
+  }
   const timer: DurableTimer = {
-    async rearm() {
-      // Re-arm is a POSITIVE act gated on work: a `null` deadline means idle, so
-      // we touch the alarm only when there is a concrete target to schedule.
-      const at = await nextDeadline();
-      if (at !== null) await alarm.setAlarm(at);
-    },
+    rearm: () => armNoEarlierThan(Number.NEGATIVE_INFINITY),
     async onAlarm() {
       // Fire first (the consumer dispatches its timer Msg), THEN re-arm off the
       // now-advanced state — so a still-active grain keeps ticking and an idle
-      // one stops because its `nextDeadline` has gone `null`.
-      await onFire();
-      await timer.rearm();
+      // one stops because its `nextDeadline` has gone `null`. A throwing fire
+      // still re-arms: the alarm that ran is spent, and without a new one the
+      // chain ends with nothing left to wake the grain. The re-arm after a throw
+      // waits `retryAfterThrowMs`, because an overdue deadline would otherwise
+      // arm an alarm in the past and the host would run the failing fire again at
+      // once.
+      let notBefore = Number.NEGATIVE_INFINITY;
+      try {
+        await onFire();
+      } catch (error) {
+        notBefore = now() + retryAfterThrowMs;
+        throw error;
+      } finally {
+        await armNoEarlierThan(notBefore);
+      }
     },
   };
   return timer;

@@ -283,7 +283,9 @@ A Durable Object alarm only schedules a wake: the platform calls your `alarm()`
 handler at that time, and setting one ends nothing. The handler has to persist
 the outcome you want, such as the run's expiry or a cancel. `durableTimer` is the
 existing helper for that loop: `rearm()` computes the next deadline and arms it,
-and `onAlarm()` runs your `onFire` and then re-arms.
+and `onAlarm()` runs your `onFire` and then re-arms, also when `onFire` throws.
+After a throw the re-arm waits at least `retryAfterThrowMs` (default 30 s), so an
+overdue deadline whose fire keeps throwing is retried at that pace.
 
 Store the absolute deadline when the run is created, and `await timer.rearm()`
 before you return the run's capability to the driver. A run whose driver never

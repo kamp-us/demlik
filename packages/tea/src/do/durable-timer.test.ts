@@ -5,6 +5,11 @@
  * (raft's deadline, vortex's tick). These tests pin its BEHAVIOR, not its shape:
  *   - it arms the alarm at exactly the deadline `nextDeadline` computes;
  *   - it re-arms after a fire, off the now-advanced state;
+ *   - it re-arms when the fire throws, then rethrows, so a host that retries a
+ *     failed alarm and drops its schedule still holds the next deadline;
+ *   - after a throw it arms no earlier than `retryAfterThrowMs` from the throw, so
+ *     an overdue deadline whose fire keeps throwing is retried at that pace and
+ *     not as fast as a host can run it;
  *   - it idles (arms nothing) when there is no work (`nextDeadline` → null);
  *   - it survives a simulated cold wake: a FRESH timer over a fresh alarm
  *     re-arms from the persisted state identically to a never-evicted one.
@@ -18,6 +23,7 @@
 
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { defaultRetryPolicy } from "../retry-backoff/index";
 import { type AlarmStorage, durableTimer } from "./durable-timer";
 
 // ── A fake alarm carrier: records every armed target, exposes the latest. ────
@@ -84,6 +90,166 @@ describe("durableTimer", () => {
     // The fire runs BEFORE the re-arm, and the re-arm uses the advanced clock.
     expect(order).toEqual(["compute@1000", "fire@1000", "compute@1056"]);
     expect(alarm.calls).toEqual([1_056, 1_112]);
+  });
+
+  it("re-arms when the fire throws, then rethrows the fire's error", async () => {
+    const alarm = fakeAlarm();
+    let now = 1_000;
+    const timer = durableTimer({
+      alarm,
+      now: () => now,
+      retryAfterThrowMs: 0,
+      nextDeadline: () => now + PERIOD_MS,
+      onFire: () => {
+        now += PERIOD_MS;
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+
+    // The next alarm is set off the state the failed fire left behind.
+    expect(alarm.calls).toEqual([1_112]);
+    expect(alarm.armedAt).toBe(1_112);
+  });
+
+  it("re-arms when an async fire rejects, after the rejection has settled", async () => {
+    const alarm = fakeAlarm();
+    let settled = false;
+    const timer = durableTimer({
+      alarm,
+      now: () => 0,
+      retryAfterThrowMs: 0,
+      nextDeadline: () => {
+        expect(settled).toBe(true);
+        return 3_000;
+      },
+      onFire: async () => {
+        await Promise.resolve();
+        settled = true;
+        throw new Error("async fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("async fire failed");
+    expect(alarm.calls).toEqual([3_000]);
+  });
+
+  it("a throwing fire whose state went idle arms nothing and still rethrows", async () => {
+    const alarm = fakeAlarm();
+    const timer = durableTimer({
+      alarm,
+      nextDeadline: () => null,
+      onFire: () => {
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+    expect(alarm.calls).toEqual([]);
+  });
+
+  it("after a throw arms no earlier than retryAfterThrowMs from the throw, even when the deadline is overdue", async () => {
+    const alarm = fakeAlarm();
+    const now = 100_000;
+    const timer = durableTimer({
+      alarm,
+      now: () => now,
+      retryAfterThrowMs: 7_000,
+      nextDeadline: () => 40_000,
+      onFire: () => {
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+
+    expect(alarm.calls).toEqual([now + 7_000]);
+  });
+
+  it("after a throw keeps a deadline that is further out than the floor", async () => {
+    const alarm = fakeAlarm();
+    const timer = durableTimer({
+      alarm,
+      now: () => 100_000,
+      retryAfterThrowMs: 7_000,
+      nextDeadline: () => 500_000,
+      onFire: () => {
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+
+    expect(alarm.calls).toEqual([500_000]);
+  });
+
+  it("a fire that returns arms its overdue deadline unchanged, with no floor", async () => {
+    const alarm = fakeAlarm();
+    const timer = durableTimer({
+      alarm,
+      now: () => 100_000,
+      retryAfterThrowMs: 7_000,
+      nextDeadline: () => 40_000,
+      onFire: () => {},
+    });
+
+    await timer.onAlarm();
+
+    expect(alarm.calls).toEqual([40_000]);
+  });
+
+  it("the floor defaults to the retry ladder's cap, 30 s", async () => {
+    const alarm = fakeAlarm();
+    const timer = durableTimer({
+      alarm,
+      now: () => 100_000,
+      nextDeadline: () => 0,
+      onFire: () => {
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+
+    expect(defaultRetryPolicy.capMs).toBe(30_000);
+    expect(alarm.calls).toEqual([130_000]);
+  });
+
+  it("a host that retries a throwing fire three times per alarm runs it at most three times per floor period", async () => {
+    const HOST_RETRIES = 3;
+    const HOUR_MS = 3_600_000;
+    const host = { clock: 0, armedAt: 0 as number | null, fires: 0 };
+    const timer = durableTimer({
+      alarm: {
+        setAlarm(at: number) {
+          host.armedAt = at;
+        },
+      },
+      now: () => host.clock,
+      nextDeadline: () => 0,
+      onFire: () => {
+        host.fires += 1;
+        throw new Error("fire failed");
+      },
+    });
+
+    // The Agents SDK shape: at the armed time run the callback up to three times,
+    // swallow the error, then wait for the next armed time. The cap on fires only
+    // stops a timer that never spaces its retries.
+    while (
+      host.armedAt !== null &&
+      host.armedAt <= HOUR_MS &&
+      host.fires < 10_000
+    ) {
+      host.clock = Math.max(host.clock, host.armedAt);
+      host.armedAt = null;
+      for (let attempt = 0; attempt < HOST_RETRIES; attempt += 1)
+        await timer.onAlarm().catch(() => {});
+    }
+
+    const periods = HOUR_MS / defaultRetryPolicy.capMs + 1;
+    expect(host.fires).toBeLessThanOrEqual(HOST_RETRIES * periods);
   });
 
   it("idles (arms nothing) when there is no work — nextDeadline returns null", async () => {
