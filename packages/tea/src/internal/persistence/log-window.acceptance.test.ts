@@ -74,61 +74,65 @@ const machine = defineMachine({
   update: { turn: (s) => [{ turns: s.turns + 1 }, []] },
 });
 
-describe("the log a Durable Object holds at the most the bytes row allows", () => {
-  it("holds two windows of it, a woken run's and a read's, in under 48 MB", async () => {
-    const journal = memoryJournal();
-    const onError = (error: unknown) => {
-      throw error;
-    };
-    const written = await run(machine, {
-      store: eventSourcedStore(journal, options),
-      onError,
-    }).ready;
-    const frames = async () => {
-      const read = await journal.read(JSON.stringify(["default", "log"]), 0);
-      if (read._tag !== "read") throw new Error("the log is unreadable");
-      return read.entries.map(({ record }) => record);
-    };
-    const checkpoints = async () =>
-      (await frames()).filter(
-        (record) => (JSON.parse(record) as { snapshot: unknown }).snapshot,
-      ).length;
-    const bytes = async () =>
-      (await frames()).reduce((sum, record) => sum + record.length, 0);
-    // The most a window holds: write until one more step would carry the checkpoint the
-    // default takes at LIMIT, so the log reaches the limit without having taken one.
-    let turns = 0;
-    let turn = 0;
-    while ((await bytes()) + turn < LIMIT) {
-      await written.dispatch({ _tag: "turn", rows: rows(turns++) });
-      turn = Math.max(turn, (await bytes()) / turns);
-    }
-    const tail = await bytes();
-    expect(await checkpoints()).toBe(0);
-    await written.stop();
+describe(
+  "the log a Durable Object holds at the most the bytes row allows",
+  { timeout: 120_000 },
+  () => {
+    it("holds two windows of it, a woken run's and a read's, in under 48 MB", async () => {
+      const journal = memoryJournal();
+      const onError = (error: unknown) => {
+        throw error;
+      };
+      const written = await run(machine, {
+        store: eventSourcedStore(journal, options),
+        onError,
+      }).ready;
+      const frames = async () => {
+        const read = await journal.read(JSON.stringify(["default", "log"]), 0);
+        if (read._tag !== "read") throw new Error("the log is unreadable");
+        return read.entries.map(({ record }) => record);
+      };
+      const checkpoints = async () =>
+        (await frames()).filter(
+          (record) => (JSON.parse(record) as { snapshot: unknown }).snapshot,
+        ).length;
+      const bytes = async () =>
+        (await frames()).reduce((sum, record) => sum + record.length, 0);
+      // The most a window holds: write until one more step would carry the checkpoint the
+      // default takes at LIMIT, so the log reaches the limit without having taken one.
+      let turns = 0;
+      let turn = 0;
+      while ((await bytes()) + turn < LIMIT) {
+        await written.dispatch({ _tag: "turn", rows: rows(turns++) });
+        turn = Math.max(turn, (await bytes()) / turns);
+      }
+      const tail = await bytes();
+      expect(await checkpoints()).toBe(0);
+      await written.stop();
 
-    const base = heapUsed();
-    const woken = await run(machine, {
-      store: eventSourcedStore(journal, options),
-      onError,
-    }).ready;
-    const live = heapUsed();
-    const reader = eventSourcedStore(journal, options);
-    const read = await reader.readLog();
-    const both = heapUsed();
-    if (process.env.TEA_LOG_COST)
-      process.stderr.write(
-        `${JSON.stringify({ turns, tail, wokenWindow: live - base, readWindow: both - live, records: read.records.length })}\n`,
-      );
+      const base = heapUsed();
+      const woken = await run(machine, {
+        store: eventSourcedStore(journal, options),
+        onError,
+      }).ready;
+      const live = heapUsed();
+      const reader = eventSourcedStore(journal, options);
+      const read = await reader.readLog();
+      const both = heapUsed();
+      if (process.env.TEA_LOG_COST)
+        process.stderr.write(
+          `${JSON.stringify({ turns, tail, wokenWindow: live - base, readWindow: both - live, records: read.records.length })}\n`,
+        );
 
-    // A woken run holds under 10 times the bytes it replayed, a read under 5 (ADR 0050).
-    expect(live - base).toBeLessThan(10 * tail);
-    expect(both - live).toBeLessThan(5 * tail);
-    expect(both - base).toBeLessThan(TWO_WINDOWS);
-    // The next step is the one that carries a checkpoint: this window is the most the
-    // default lets a log hold.
-    await woken.dispatch({ _tag: "turn", rows: rows(turns) });
-    expect(await checkpoints()).toBe(1);
-    await woken.stop();
-  }, 120_000);
-});
+      // A woken run holds under 10 times the bytes it replayed, a read under 5 (ADR 0050).
+      expect(live - base).toBeLessThan(10 * tail);
+      expect(both - live).toBeLessThan(5 * tail);
+      expect(both - base).toBeLessThan(TWO_WINDOWS);
+      // The next step is the one that carries a checkpoint: this window is the most the
+      // default lets a log hold.
+      await woken.dispatch({ _tag: "turn", rows: rows(turns) });
+      expect(await checkpoints()).toBe(1);
+      await woken.stop();
+    });
+  },
+);
