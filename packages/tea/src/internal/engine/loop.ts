@@ -181,6 +181,14 @@ export interface LoopServices<S> {
 /** One built-in, as the loop sees it. Every member is optional. */
 export interface Extension<S, M, C> {
   readonly answer?: (cmd: C, msg: M) => M;
+  /**
+   * What a logged run writes of an owed Cmd and what it hands the handler: the
+   * def's `loggedCmd`, or the Cmd as it is.
+   */
+  readonly logged?: {
+    readonly keep: (cmd: C) => C;
+    readonly restore: (cmd: C, state: S) => C | null;
+  };
   readonly update?: (next: Step<S, M, C>) => Step<S, M, C>;
   readonly interpret?: (next: InterpretStep<C, M>) => InterpretStep<C, M>;
   readonly store?: (store: Store<S>) => Store<S>;
@@ -686,6 +694,21 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   const commitCallbacks = extensions.flatMap((ext) =>
     ext.commit ? [ext.commit] : [],
   );
+  const logged = extensions.find((ext) => ext.logged)?.logged;
+  // A logged run writes each owed Cmd as its def keeps it and hands the handler the
+  // Cmd its def restores from the State, `null` when that State no longer asks (ADR 0050).
+  const kept = (cmds: readonly C[]): readonly C[] =>
+    logged === undefined ? cmds : cmds.map(logged.keep);
+  const restored = (
+    owed: readonly OwedEffect<C>[],
+    at: S,
+  ): readonly { readonly id: DeliveryId; readonly effect: C | null }[] =>
+    logged === undefined
+      ? owed
+      : owed.map(({ id, effect }) => ({
+          id,
+          effect: logged.restore(effect, at),
+        }));
 
   // Copied into a fresh object so handlers get the contributed keys without
   // mutating the caller's ctx (which may be shared across runtimes / tests).
@@ -1100,13 +1123,18 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   async function runDeliveries(
-    owed: readonly OwedEffect<C>[],
+    owed: readonly { readonly id: DeliveryId; readonly effect: C | null }[],
     recoveredState?: S,
   ): Promise<void> {
     for (const { id, effect } of owed) {
       if (gate === "abandoned" || session?.poisoned() || storeClosed) return;
       if (!session || !(await session.owes(id))) continue;
       if (!canCompleteDelivery()) return;
+      if (effect === null) {
+        // The def's restore found that the State no longer asks for this Cmd.
+        await session.write((store) => store.confirmEffect(id));
+        continue;
+      }
       const own: Invocation = {
         id,
         failed: false,
@@ -1187,7 +1215,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   async function publishLogged(
     next: S,
     msg: M | undefined,
-    cmds: readonly C[],
     owed: readonly OwedEffect<C>[],
     recovering = false,
   ): Promise<void> {
@@ -1196,8 +1223,15 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     reconcileSubs();
     installed = next;
     for (const callback of installedCallbacks) callback();
+    let cmds: readonly C[] = [];
     try {
-      await runDeliveries(owed, recovering ? next : undefined);
+      const handed = restored(owed, next);
+      // A wake's deliveries are not this transition's Cmds.
+      if (!recovering)
+        cmds = handed.flatMap(({ effect }) =>
+          effect === null ? [] : [effect],
+        );
+      await runDeliveries(handed, recovering ? next : undefined);
     } finally {
       for (const callback of commitCallbacks) callback(msg, next, cmds);
     }
@@ -1259,7 +1293,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           _tag: "applied",
           sourceId: source.id,
           state: next,
-          cmds,
+          cmds: kept(cmds),
           timers: [],
         }),
       );
@@ -1270,13 +1304,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     }
     // Where the store wrote a State, continue from the State a wake would decode.
     state = committed.state === undefined ? next : committed.state;
-    if (!recovering)
-      await publishLogged(
-        state,
-        source.msg,
-        committed.owed.map(({ effect }) => effect),
-        committed.owed,
-      );
+    if (!recovering) await publishLogged(state, source.msg, committed.owed);
     return committed.owed;
   }
 
@@ -1443,19 +1471,14 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
             _tag: "birth",
             at: Date.now(),
             state: initial,
-            cmds,
+            cmds: kept(cmds),
             timers: [],
           }),
         );
         // The birth's State as a wake decodes it.
         state = result.state === undefined ? initial : result.state;
         admitReady();
-        await publishLogged(
-          state,
-          undefined,
-          result.owed.map(({ effect }) => effect),
-          result.owed,
-        );
+        await publishLogged(state, undefined, result.owed);
         return;
       }
       state = replayApplied(recovered.state, recovered.replay, config.reduce);
@@ -1464,7 +1487,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const source of recovered.pending)
         surviving.push(...(await stepLogged(source, true)));
       admitReady();
-      await publishLogged(state, undefined, [], surviving, true);
+      await publishLogged(state, undefined, surviving, true);
       return;
     }
     // `storeless` is null exactly when a store was handed over.

@@ -1,9 +1,11 @@
 /** The neutral log identities and engine queries. */
 import {
+  type AnyCmdDef,
   applyCell,
   applyCellOrIgnore,
   type CellResult,
   type CellTable,
+  cmdContractOver,
   type DeliveryId,
   missingAnswerIdentity,
 } from "../../../pure/core";
@@ -179,14 +181,15 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
  * that step started. The log keeps messages, so the States come from running
  * them through the machine's `update` from birth and resuming at each stored
  * checkpoint State (ADR 0049). A checkpoint row uses its decoded State.
- * The Cmds are the ones the log recorded for the step, read as written and
- * never run again, so a machine that changed since still shows what the
- * run asked for; a step that asked for nothing has none, and so has every step
- * `convertDoLog` wrote. Positions are gap-free and start at 1, rather
+ * The Cmds are the ones the log recorded for the step, never run again, so a
+ * machine that changed since still shows what the run asked for. A Cmd the log
+ * kept in part is made whole again from the State after its step, by its def's
+ * `loggedCmd`, so a trace reads the prompt a model call was given; a step that
+ * asked for nothing has none, and so has every step `convertDoLog` wrote. Positions are gap-free and start at 1, rather
  * than keeping journal positions. A range only folds through its upper bound.
  */
 export function logUpdates<S, M extends { _tag: string }, C>(
-  machine: CellTable<S, M>,
+  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
   log: LogRead<S, M, C>,
   range?: { readonly fromSeq?: number; readonly toSeq?: number },
 ): readonly {
@@ -195,6 +198,10 @@ export function logUpdates<S, M extends { _tag: string }, C>(
   readonly state: S;
   readonly cmds: readonly C[];
 }[] {
+  const { restore } = cmdContractOver(machine.cmds ?? [], Date.now).logged;
+  const whole = (effect: C, at: S): C =>
+    (restore(effect as C & { readonly _tag: string }, at) as C | null) ??
+    effect;
   const admitted = new Map<string, { readonly seq: number; readonly msg: M }>();
   const checkpoints = new Map(
     (log.checkpoints ?? (log.snapshot === null ? [] : [log.snapshot])).map(
@@ -227,19 +234,18 @@ export function logUpdates<S, M extends { _tag: string }, C>(
       if (state === null)
         throw new Error("The log has no State to replay its steps from");
       const checkpoint = checkpoints.get(source.seq);
-      state = {
-        value:
-          checkpoint === undefined
-            ? applyCell(machine, state.value, source.msg)[0]
-            : checkpoint.state,
-      };
+      const after =
+        checkpoint === undefined
+          ? applyCell(machine, state.value, source.msg)[0]
+          : checkpoint.state;
+      state = { value: after };
       applied += 1;
       if (applied >= from)
         transitions.push({
           seq: applied,
           event: source.msg,
-          state: state.value,
-          cmds: record.owed.map(({ effect }) => effect),
+          state: after,
+          cmds: record.owed.map(({ effect }) => whole(effect, after)),
         });
     },
     receipt: (record) => {

@@ -48,6 +48,7 @@ export type {
   InterpretArg,
   InterpretCell,
   InterpretDetached,
+  LoggedCmd,
   Machine,
   MachineShape,
   MalformedResult,
