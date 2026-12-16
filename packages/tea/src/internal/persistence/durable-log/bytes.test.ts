@@ -108,12 +108,13 @@ describe("a checkpoint is due by bytes", () => {
     expect(await snapshotAfter(store)).toBe(4);
   });
 
-  it("is on by default, at 8,000,000 bytes", async () => {
+  it("is on by default, at 3,000,000 bytes", async () => {
     const { store } = await born(null);
-    await apply(store, 1, 3_000_000);
-    await apply(store, 2, 3_000_000);
+    await apply(store, 1, 1_200_000);
+    await apply(store, 2, 1_200_000);
+    // 2.4 MB of frames are under the limit; the third message carries it to 3.6 MB.
     expect(await snapshotAfter(store)).toBeNull();
-    await apply(store, 3, 3_000_000);
+    await apply(store, 3, 1_200_000);
     expect(await snapshotAfter(store)).toBe(6);
   });
 

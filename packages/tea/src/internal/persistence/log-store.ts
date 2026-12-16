@@ -110,7 +110,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const every = options.snapshotEvery ?? 100;
   if (!Number.isSafeInteger(every) || every < 1)
     throw new Error("snapshotEvery must be a positive safe integer");
-  const everyBytes = options.snapshotEveryBytes ?? 8_000_000;
+  const everyBytes = options.snapshotEveryBytes ?? 3_000_000;
   if (!Number.isSafeInteger(everyBytes) || everyBytes < 1)
     throw new Error("snapshotEveryBytes must be a positive safe integer");
   const checkpoints = recovery === "full" ? new Map<number, S>() : undefined;

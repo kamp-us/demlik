@@ -107,8 +107,9 @@ export type Policy = {
 export type CheckpointReason = "cadence" | "bytes" | "manual";
 /**
  * Why a step carries a checkpoint. `bytes` counts the frames already written since the
- * last checkpoint, not the one being decided, so a step that crosses the limit is
- * followed by the checkpoint: the tail a wake reads holds at most the limit and one step.
+ * last checkpoint: the step's own message is among them, its applied frame, the one being
+ * decided, is not. A step takes the checkpoint when they have reached the limit, so the
+ * tail a wake reads holds at most the limit and the one message that crossed it.
  */
 const checkpointDue = {
   cadence: (p, _manual, policy) =>
