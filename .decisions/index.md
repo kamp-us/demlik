@@ -47,10 +47,11 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0043](./0043-an-agent-keeps-its-domain-state-in-the-model-through-a-pure-fold-hook.md) | An agent keeps its domain state in the Model through a pure fold hook | Accepted | 2026-11-23 |
 | [0044](./0044-agent-ended-status-table.md) | A run has ended when its status says so: one table, read by every surface | Accepted | 2026-11-28 |
 | [0045](./0045-a-pure-fold-drops-what-the-engine-drops.md) | A pure fold drops the Msg the engine would drop, in the cell selection, as the State it arrived in | Accepted | 2026-11-28 |
-| [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | A log store wakes from its latest checkpoint and holds only the records after it; the log is the one fenced stream and a checkpoint rides in its transition's frame | Amended-in-part by [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | 2026-11-29 |
+| [0046](./0046-a-log-store-wakes-from-its-latest-checkpoint-and-holds-only-the-tail.md) | A log store wakes from its latest checkpoint and holds only the records after it; the log is the one fenced stream and a checkpoint rides in its transition's frame | Amended-in-part by [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md), [0050](./0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md) | 2026-11-29 |
 | [0047](./0047-one-concept-one-export.md) | One concept, one export: a concept's verbs are its members and its types ride on it | Superseded by [0048](./0048-tea-is-cut-not-reshaped.md) | 2026-11-29 |
 | [0048](./0048-tea-is-cut-not-reshaped.md) | tea is cut, not reshaped: published patterns are deleted and no codemod moves consumers | Accepted | 2026-12-06 |
-| [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only at birth and at checkpoints | Accepted | 2026-12-08 |
+| [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only at birth and at checkpoints | Amended-in-part by [0050](./0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md) | 2026-12-08 |
+| [0050](./0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md) | An owed Cmd is written once, and a checkpoint is also due by bytes | Accepted | 2026-12-15 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR

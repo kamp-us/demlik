@@ -1,7 +1,7 @@
 ---
 id: 0049
 title: A log store keeps messages, and the State only at birth and at checkpoints
-status: accepted
+status: amended-in-part by [0050](0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md)
 date: 2026-12-08
 tags: [tea, persistence, recovery]
 ---

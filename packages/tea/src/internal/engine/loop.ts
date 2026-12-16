@@ -181,6 +181,14 @@ export interface LoopServices<S> {
 /** One built-in, as the loop sees it. Every member is optional. */
 export interface Extension<S, M, C> {
   readonly answer?: (cmd: C, msg: M) => M;
+  /**
+   * What a logged run writes of an owed Cmd and what it hands the handler: the
+   * def's `loggedCmd`, or the Cmd as it is.
+   */
+  readonly logged?: {
+    readonly keep: (cmd: C) => C;
+    readonly restore: (cmd: C, state: S) => C | null;
+  };
   readonly update?: (next: Step<S, M, C>) => Step<S, M, C>;
   readonly interpret?: (next: InterpretStep<C, M>) => InterpretStep<C, M>;
   readonly store?: (store: Store<S>) => Store<S>;
@@ -686,6 +694,49 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   const commitCallbacks = extensions.flatMap((ext) =>
     ext.commit ? [ext.commit] : [],
   );
+  const logged = extensions.find((ext) => ext.logged)?.logged;
+  // A logged run writes each owed Cmd as its def keeps it and hands the handler the
+  // Cmd its def restores from the State, `null` when that State no longer asks (ADR 0050).
+  const kept = (cmds: readonly C[]): readonly C[] =>
+    logged === undefined ? cmds : cmds.map(logged.keep);
+  // What a step hands `commitStep` for its Cmds: them as their defs keep them, and `kept`
+  // when any is shorter than the Cmd the step issued, so the log marks itself for readers
+  // that cannot rebuild what was left out.
+  const logging = (
+    cmds: readonly C[],
+  ): { readonly cmds: readonly C[]; readonly kept?: true } => {
+    const written = kept(cmds);
+    return written.some((cmd, i) => cmd !== cmds[i])
+      ? { cmds: written, kept: true }
+      : { cmds: written };
+  };
+  const restored = (
+    owed: readonly OwedEffect<C>[],
+    at: S,
+  ): readonly { readonly id: DeliveryId; readonly effect: C | null }[] =>
+    logged === undefined
+      ? owed
+      : owed.map(({ id, effect }) => ({
+          id,
+          effect: logged.restore(effect, at),
+        }));
+  // In development, before a step is logged: a def's `restore` must give back the Cmd its
+  // `keep` was given, from the State the step made, and `keep` must not change what it kept.
+  // A wake builds the Cmd it hands out from `restore`, so a pair that is not inverse hands
+  // out another Cmd than the one the step asked for, or none.
+  function assertLoggedInverse(cmds: readonly C[], at: S, after: string): void {
+    if (logged === undefined) return;
+    for (const cmd of cmds) {
+      const keptCmd = logged.keep(cmd);
+      if (
+        !deepEqual(logged.keep(keptCmd), keptCmd) ||
+        !deepEqual(logged.restore(keptCmd, at), cmd)
+      )
+        throw new Error(
+          `loggedCmd is not the inverse of keep: restore(keep(cmd), State) for "${(cmd as { _tag?: string })._tag}" from ${after} is not the Cmd the step issued, or keep changes what it kept. A wake hands out what restore gives from the State, so the run would ask for something else, or for nothing`,
+        );
+    }
+  }
 
   // Copied into a fresh object so handlers get the contributed keys without
   // mutating the caller's ctx (which may be shared across runtimes / tests).
@@ -1100,13 +1151,29 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   }
 
   async function runDeliveries(
-    owed: readonly OwedEffect<C>[],
+    owed: readonly { readonly id: DeliveryId; readonly effect: C | null }[],
     recoveredState?: S,
   ): Promise<void> {
     for (const { id, effect } of owed) {
       if (gate === "abandoned" || session?.poisoned() || storeClosed) return;
       if (!session || !(await session.owes(id))) continue;
       if (!canCompleteDelivery()) return;
+      if (effect === null) {
+        if (recoveredState === undefined) {
+          // The step that issued this Cmd made the State it was restored from, so a State
+          // that does not ask for it is a def whose `restore` is not the inverse of `keep`.
+          // Confirming it would drop the work with nothing said, and the run would wait for
+          // an answer that no one was asked for. The delivery stays owed, as a handler's failure leaves it.
+          const error = new Error(
+            `loggedCmd.restore gave no Cmd for delivery ${id}, which the step that issued it asked for. restore must be the inverse of keep over the State the Cmd was issued from, so the Cmd was not run and is still owed`,
+          );
+          failedHandler(error);
+          throw error;
+        }
+        // On a wake, the def's restore found that the State no longer asks for this Cmd.
+        await session.write((store) => store.confirmEffect(id));
+        continue;
+      }
       const own: Invocation = {
         id,
         failed: false,
@@ -1187,7 +1254,6 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   async function publishLogged(
     next: S,
     msg: M | undefined,
-    cmds: readonly C[],
     owed: readonly OwedEffect<C>[],
     recovering = false,
   ): Promise<void> {
@@ -1196,8 +1262,15 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     reconcileSubs();
     installed = next;
     for (const callback of installedCallbacks) callback();
+    let cmds: readonly C[] = [];
     try {
-      await runDeliveries(owed, recovering ? next : undefined);
+      const handed = restored(owed, next);
+      // A wake's deliveries are not this transition's Cmds.
+      if (!recovering)
+        cmds = handed.flatMap(({ effect }) =>
+          effect === null ? [] : [effect],
+        );
+      await runDeliveries(handed, recovering ? next : undefined);
     } finally {
       for (const callback of commitCallbacks) callback(msg, next, cmds);
     }
@@ -1226,6 +1299,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           throw new Error(
             `update is not pure: "${source.msg._tag}" gave two different States from one State and Msg. A wake replays it and would get another State`,
           );
+        assertLoggedInverse(
+          transition[1],
+          transition[0],
+          `"${source.msg._tag}"`,
+        );
       }
     } catch (error) {
       await session.write((store) =>
@@ -1259,7 +1337,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           _tag: "applied",
           sourceId: source.id,
           state: next,
-          cmds,
+          ...logging(cmds),
           timers: [],
         }),
       );
@@ -1270,13 +1348,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     }
     // Where the store wrote a State, continue from the State a wake would decode.
     state = committed.state === undefined ? next : committed.state;
-    if (!recovering)
-      await publishLogged(
-        state,
-        source.msg,
-        committed.owed.map(({ effect }) => effect),
-        committed.owed,
-      );
+    if (!recovering) await publishLogged(state, source.msg, committed.owed);
     return committed.owed;
   }
 
@@ -1438,24 +1510,20 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       const recovered = await session.recover();
       if (!recovered.birth) {
         const [initial, cmds] = config.init(null, config.ctx);
+        if (__DEV__) assertLoggedInverse(cmds, initial, "init");
         const result = await session.write((store) =>
           store.commitStep({
             _tag: "birth",
             at: Date.now(),
             state: initial,
-            cmds,
+            ...logging(cmds),
             timers: [],
           }),
         );
         // The birth's State as a wake decodes it.
         state = result.state === undefined ? initial : result.state;
         admitReady();
-        await publishLogged(
-          state,
-          undefined,
-          result.owed.map(({ effect }) => effect),
-          result.owed,
-        );
+        await publishLogged(state, undefined, result.owed);
         return;
       }
       state = replayApplied(recovered.state, recovered.replay, config.reduce);
@@ -1464,7 +1532,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       for (const source of recovered.pending)
         surviving.push(...(await stepLogged(source, true)));
       admitReady();
-      await publishLogged(state, undefined, [], surviving, true);
+      await publishLogged(state, undefined, surviving, true);
       return;
     }
     // `storeless` is null exactly when a store was handed over.

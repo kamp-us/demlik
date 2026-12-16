@@ -1,0 +1,7 @@
+{
+  "writtenBy": "@demlik/tea 0.42.0, commit 52da601f, an agent run killed while its third model call was in flight",
+  "instructions": "Read two documents, then answer.",
+  "input": "Summarize the documents",
+  "callId": "run-1:2:act:0",
+  "deliveryId": 5
+}

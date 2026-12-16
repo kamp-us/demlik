@@ -67,6 +67,9 @@ import {
 
 type Recovery = "anchored" | "full";
 
+/** The size of a frame is its UTF-8 bytes, as a journal stores it. */
+const utf8 = new TextEncoder();
+
 /** A log store holds messages, not the current State (ADR 0049). */
 const notHeld =
   "A log store holds the messages, not the current State: read it with logState(machine, store), run the machine over it and read the runtime's State, or fold the whole log with logUpdates(machine, log)";
@@ -88,6 +91,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: Map<string, number>;
     places: Map<string, SourcePlace>;
     appliedCount: number;
+    /** A frame of protocol 4 was read or written: the log holds Cmds in their kept form. */
+    kept: boolean;
   };
   const emptyModel = (): ReadModel => ({
     rows: new Map(),
@@ -95,6 +100,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: new Map(),
     places: new Map(),
     appliedCount: 0,
+    kept: false,
   });
   // Checkpoints copy bytes from storage, never already transformed program values.
   type Stored = { pending: Map<number, unknown>; owed: Map<number, unknown> };
@@ -107,6 +113,9 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const every = options.snapshotEvery ?? 100;
   if (!Number.isSafeInteger(every) || every < 1)
     throw new Error("snapshotEvery must be a positive safe integer");
+  const everyBytes = options.snapshotEveryBytes ?? 3_000_000;
+  if (!Number.isSafeInteger(everyBytes) || everyBytes < 1)
+    throw new Error("snapshotEveryBytes must be a positive safe integer");
   const checkpoints = recovery === "full" ? new Map<number, S>() : undefined;
   let projection: Projection<S, M, C> = emptyProjection();
   let readModel = emptyModel();
@@ -236,9 +245,14 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     readModel.rows.set(row.seq, row);
     return previous;
   };
-  const add = (frame: DecodedFrame<S, M, C>): FoldInput<S, M, C> => {
+  const add = (
+    frame: DecodedFrame<S, M, C>,
+    bytes: number,
+  ): FoldInput<S, M, C> => {
+    if (frame.protocol === 4) readModel.kept = true;
     const input = {
       row: frame.row,
+      bytes,
       storedState: frame.storedState,
       stored: indexRecord(frame.row, frame.storedRecord),
     };
@@ -296,7 +310,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
           yield { _tag: "invalid_ordering" };
           return;
         }
-        yield add(frame.value);
+        yield add(frame.value, utf8.encode(entry.record).byteLength);
       }
     }
     apply(inputs());
@@ -505,7 +519,10 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       readonly _tag: K;
     };
     const [, writes] = requireVerb(
-      decide(projection, op, { snapshotEvery: every }),
+      decide(projection, op, {
+        snapshotEvery: every,
+        snapshotEveryBytes: everyBytes,
+      }),
     );
     const prepareResponse = (row: Row | null) => {
       const reply = structuredClone(
@@ -532,6 +549,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     try {
       let newest = checkpointAt;
       let stamped: StoredAnchor | undefined;
+      // A log that holds a kept Cmd stays protocol 4 (see `encodeFrame`).
+      const kept = readModel.kept || ("kept" in input && input.kept === true);
       const frames = writes.map((write, i) => {
         const seq = projection.version + 1 + i;
         if (write.checkpoint !== null) {
@@ -551,6 +570,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
                 },
             newest === 0 ? null : newest,
             options,
+            kept,
           ),
         );
       });

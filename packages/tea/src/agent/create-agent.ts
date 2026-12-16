@@ -97,7 +97,7 @@ import { MsgType } from "../protocol";
 import { missingAnswerIdentity, without } from "../pure/core";
 import type { RetryPolicy } from "../retry-backoff";
 import {
-  brainRun,
+  brainRunFrom,
   callIdOf,
   errOf,
   type LlmCall,
@@ -757,6 +757,18 @@ export function createAgent<T extends AnyToolDef, D = never>(
         : null,
     };
   }
+
+  /**
+   * The brain call's run Cmd. A durable log keeps it without its prompt, and a
+   * run builds the prompt again from the State when it hands the Cmd out, if the
+   * State is still waiting on that call (ADR 0050). `awaitedId` is the identity
+   * the machine drops stale answers by, so a call it no longer waits on has no
+   * answer to fold and is not issued again.
+   */
+  const brainRun = brainRunFrom((state, id) => {
+    const s = state as State;
+    return id !== undefined && awaitedId(s) === id ? brainCall(s) : null;
+  });
 
   /** Mark the brain attempt running and build its prompt for the Cmd. */
   function fireBrainCall(

@@ -38,6 +38,12 @@ export type Projection<S, M, C> = {
   readonly high: DeliveryId;
   readonly applied: number;
   readonly baseline: number;
+  /**
+   * The bytes of the frames appended after the latest checkpoint's frame, not counting
+   * that frame: what a wake reads on top of the checkpoint. A log read whole, with no
+   * frames in hand, counts none.
+   */
+  readonly bytes: number;
   readonly through: number;
   readonly snapshot: LogRead<S, M, C>["snapshot"];
   readonly timers: readonly LoggedTimer<M>[];
@@ -55,6 +61,7 @@ export function emptyProjection<S, M, C>(): Projection<S, M, C> {
     high: 0,
     applied: 0,
     baseline: 0,
+    bytes: 0,
     through: 0,
     snapshot: null,
     timers: [],
@@ -257,6 +264,8 @@ export function installCheckpoint<S, M, C>(
 
 export type FoldInput<S, M, C> = {
   readonly row: PersistedLogRecord<LogRecord<S, M, C>>;
+  /** The UTF-8 bytes of the frame the row came from. */
+  readonly bytes: number;
   readonly storedState: unknown;
   readonly stored: Admission<M> | null;
   readonly snapshot: CheckpointInput<S, M, C> | null;
@@ -402,6 +411,7 @@ export function fold<S, M, C>(
     const refusal = row.fold(input as never);
     if (refusal) return refusal;
     draft.version = seq;
+    draft.bytes += input.bytes;
     if (input.checkpointRefusal) return input.checkpointRefusal;
     if (input.snapshot !== null) {
       const checkpoint = checkpointFields(draft, input.snapshot, boundary);
@@ -415,6 +425,7 @@ export function fold<S, M, C>(
             draft.applied,
             draft.replay,
           ),
+          { bytes: 0 },
         );
         onCheckpoint?.(checkpoint.value.snapshot);
       }
@@ -439,6 +450,7 @@ export function projectLog<S, M, C>(
     emptyProjection<S, M, C>(),
     log.records.map((row) => ({
       row,
+      bytes: 0,
       storedState: null,
       stored: null,
       snapshot: null,

@@ -176,7 +176,12 @@ describe("answer log rules and protocol", () => {
       stored: null,
       settled: false,
     });
-    expect(decide(before, op, { snapshotEvery: 1 })).toEqual([
+    expect(
+      decide(before, op, {
+        snapshotEvery: 1,
+        snapshotEveryBytes: Number.MAX_SAFE_INTEGER,
+      }),
+    ).toEqual([
       before,
       [{ _tag: "append_record", record: answer, checkpoint: null }],
     ]);
@@ -184,7 +189,7 @@ describe("answer log rules and protocol", () => {
       decide(
         before,
         { ...op, message: { ...answer, answerTo: 2 } },
-        { snapshotEvery: 1 },
+        { snapshotEvery: 1, snapshotEveryBytes: Number.MAX_SAFE_INTEGER },
       ),
     ).toEqual({ _tag: "unknown_answer" });
     const size = storedLog(disk).frames.length;
@@ -226,6 +231,7 @@ describe("answer log rules and protocol", () => {
         [
           {
             row: { seq: 2, record: answer },
+            bytes: 0,
             storedState: undefined,
             stored: null,
             snapshot: null,
@@ -264,6 +270,7 @@ describe("answer log rules and protocol", () => {
           null,
           null,
           options,
+          false,
         ),
       ).toMatchObject({ _tag: "ok", value: { bytes } });
     }
@@ -358,7 +365,7 @@ describe("answer log rules and protocol", () => {
       [ordinary, 2],
       [answer, 3],
     ] as const) {
-      const encoded = encodeFrame(record, 4, null, null, options);
+      const encoded = encodeFrame(record, 4, null, null, options, false);
       if (encoded._tag !== "ok") throw new Error("frame rejected");
       expect(JSON.parse(encoded.value.bytes).protocol).toBe(protocol);
       expect(decodeFrame(encoded.value.bytes, options)).toMatchObject({
@@ -368,7 +375,7 @@ describe("answer log rules and protocol", () => {
     }
     expect(
       decodeFrame(
-        JSON.stringify({ protocol: 4, seq: 4, record: answer }),
+        JSON.stringify({ protocol: 5, seq: 4, record: answer }),
         options,
       ),
     ).toEqual({ _tag: "unsupported_log_protocol" });

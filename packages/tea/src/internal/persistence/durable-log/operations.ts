@@ -100,11 +100,21 @@ export type Write<S, M, C> = {
 export type Verb<S, M, C> =
   | readonly [Projection<S, M, C>, readonly Write<S, M, C>[]]
   | LogRefusal;
-export type Policy = { readonly snapshotEvery: number };
-export type CheckpointReason = "cadence" | "manual";
+export type Policy = {
+  readonly snapshotEvery: number;
+  readonly snapshotEveryBytes: number;
+};
+export type CheckpointReason = "cadence" | "bytes" | "manual";
+/**
+ * Why a step carries a checkpoint. `bytes` counts the frames already written since the
+ * last checkpoint: the step's own message is among them, its applied frame, the one being
+ * decided, is not. A step takes the checkpoint when they have reached the limit, so the
+ * tail a wake reads holds at most the limit and the one message that crossed it.
+ */
 const checkpointDue = {
   cadence: (p, _manual, policy) =>
     p.applied + 1 - p.baseline >= policy.snapshotEvery,
+  bytes: (p, _manual, policy) => p.bytes >= policy.snapshotEveryBytes,
   manual: (_p, manual) => manual,
 } satisfies Record<
   CheckpointReason,

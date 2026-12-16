@@ -97,12 +97,25 @@ function owedEvent<C>(raw: unknown, schema: Schema<C>): Result<EffectOwed<C>> {
   return ok({ _tag: "effect_owed", id: id.value, effect: effect.value });
 }
 
-type Protocol = 2 | 3;
+/**
+ * What a frame's `protocol` number says its writer needed a reader to know. An older reader
+ * refuses a number it does not list, so a number is how a log keeps a build that would
+ * misread it from running it.
+ *
+ * - 2: the frame holds nothing a build from before answers could misread.
+ * - 3: a message that answers an owed delivery (`answerTo`).
+ * - 4: a birth or applied frame of a log that holds Cmds in the form their defs keep (ADR 0050).
+ */
+export type Protocol = 2 | 3 | 4;
 const protocols = {
   2: () => ok(undefined),
   3: (record) =>
     record._tag === "message"
       ? integer(record.answerTo, 1)
+      : { _tag: "unsupported_log_protocol" },
+  4: (record) =>
+    record._tag === "birth" || record._tag === "applied"
+      ? ok(undefined)
       : { _tag: "unsupported_log_protocol" },
 } satisfies Record<
   Protocol,
@@ -233,6 +246,7 @@ function record<S, M, C>(
 }
 
 export type DecodedFrame<S, M, C> = {
+  readonly protocol: Protocol;
   readonly row: PersistedLogRecord<LogRecord<S, M, C>>;
   readonly storedRecord: Readonly<Record<string, unknown>>;
   readonly storedState: unknown;
@@ -273,6 +287,7 @@ export function decodeFrame<S, M, C>(
   if (stored._tag !== "ok") return stored;
   const snapshot = checkpointMetadata(raw.value.snapshot ?? null);
   return ok({
+    protocol: raw.value.protocol as Protocol,
     row: { seq: seq.value, record: decoded.value },
     storedRecord: stored.value,
     storedState: stored.value.state,
@@ -293,9 +308,17 @@ export function encodeFrame<S, M, C>(
   checkpoint: FrameCheckpoint | null,
   checkpointAt: number | null,
   options: EventSourcedOptions<S, M, C>,
+  kept: boolean,
 ): Result<DecodedFrame<S, M, C> & { readonly bytes: string }> {
-  const protocol =
-    entry._tag === "message" && entry.answerTo !== undefined ? 3 : 2;
+  // A checkpoint rides on an applied frame and holds the Cmds still owed, so once a log
+  // holds a kept Cmd every birth and applied frame after it is protocol 4, not only the
+  // frame that wrote the Cmd.
+  const protocol: Protocol =
+    entry._tag === "message" && entry.answerTo !== undefined
+      ? 3
+      : kept && (entry._tag === "birth" || entry._tag === "applied")
+        ? 4
+        : 2;
   let bytes = JSON.stringify({
     protocol,
     seq,
@@ -333,6 +356,7 @@ export function encodeFrame<S, M, C>(
   }
   return ok({
     bytes,
+    protocol,
     row: { seq, record: decoded.value },
     storedRecord: stored.value,
     storedState: stored.value.state,

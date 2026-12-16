@@ -477,9 +477,40 @@ export interface CmdDef<
   };
   /** The declared `_tag` list, verbatim. */
   readonly errTags: ReadonlyArray<E["_tag"]>;
+  /** The Cmd the settled Msgs carry in place of the one issued. See {@link Cmd.define}. */
   readonly settledCmd?: (
     cmd: CmdValue<Name, Input, Ok, E>,
   ) => CmdValue<Name, Input, Ok, E>;
+  /** What a durable log keeps of the Cmd while it is owed. See {@link LoggedCmd}. */
+  readonly loggedCmd?: LoggedCmd<CmdValue<Name, Input, Ok, E>>;
+}
+
+/**
+ * What a durable log keeps of a Cmd while it is owed, and how a run gets the
+ * whole Cmd back (ADR 0050). A Cmd whose bulk the run's State already holds
+ * keeps the rest, and a wake rebuilds it from that State.
+ *
+ * Both are pure. `restore` must be the inverse of `keep` over the State the Cmd
+ * was issued from: `restore(keep(cmd), state)` equals `cmd` there. A log written
+ * before the def had this hook holds whole Cmds, and `restore` hands them back
+ * as they are.
+ *
+ * @experimental A durable log (`eventSourcedStore`) is the only reader of it.
+ */
+export interface LoggedCmd<C> {
+  /**
+   * The Cmd the log writes in place of the issued one: the same Cmd with what
+   * `restore` can rebuild left out. Applying it twice changes nothing more.
+   */
+  readonly keep: (cmd: C) => C;
+  /**
+   * The Cmd to run, from the one the log kept and the State the run holds when
+   * it hands the Cmd out: right after the step that issued it, or on a wake.
+   * Returns `null` when that State no longer asks for the Cmd, and the engine
+   * then confirms the delivery without running it. A Cmd that was written whole
+   * comes back as it is.
+   */
+  readonly restore: (kept: C, state: unknown) => C | null;
 }
 
 /**
@@ -495,6 +526,10 @@ export type AnyCmdDef = {
   readonly schema: { readonly ok: StandardSchemaV1 };
   readonly errTags: ReadonlyArray<string>;
   settledCmd?(cmd: unknown): unknown;
+  readonly loggedCmd?: {
+    keep(cmd: unknown): unknown;
+    restore(kept: unknown, state: unknown): unknown;
+  };
 };
 
 // === The interpret edge — the boundary a `Cmd.define`d result crosses ===
@@ -561,6 +596,18 @@ export interface CmdContract {
   /** The edge a handler's return crosses — see {@link cmdEdgeOver}. */
   readonly settle: CmdEdge;
   /**
+   * What a durable log keeps of an owed Cmd, and the Cmd it gives back: each def's
+   * {@link LoggedCmd}, and the Cmd itself for a def without one and for a Cmd no def
+   * builds.
+   */
+  readonly logged: {
+    readonly keep: <C extends { readonly _tag: string }>(cmd: C) => C;
+    readonly restore: <C extends { readonly _tag: string }>(
+      kept: C,
+      state: unknown,
+    ) => C | null;
+  };
+  /**
    * The dispatch half of the ban. A `Cmd.define`d handler may dispatch other
    * Msgs (progress, say), and may dispatch a `<name>_ok` / `<name>_err` that
    * `settle` minted — a detached handler settling through `cmdEdgeOf(ctx)`
@@ -592,7 +639,13 @@ export function cmdContractOver(
       const msg = raw as Record<string, unknown>;
       const def = byType.get(cmd._tag);
       if (def === undefined) throw new Error("Answer Cmd must be defined");
-      if (structuralHash(msg.cmd) !== structuralHash(cmd))
+      // The log holds a def's Cmd in the form it was written: kept, or whole when an older
+      // log wrote it. The answer's Cmd is the one the caller was handed, whole or kept.
+      // Both are compared in the kept form, so any pair of them that is one Cmd matches.
+      if (
+        structuralHash(keepOf(def, msg.cmd)) !==
+        structuralHash(keepOf(def, cmd))
+      )
         throw new Error("Answer Cmd mismatch");
       if (typeof msg.at !== "number" || !Number.isFinite(msg.at))
         throw new Error("Answer timestamp rejected");
@@ -610,9 +663,21 @@ export function cmdContractOver(
         Outcome<unknown, unknown>["_tag"],
         () => Outcome<unknown, unknown>
       >;
-      const answer = mint(def, cmd, outcomes[tag](), msg.at);
+      const answer = mint(def, msg.cmd, outcomes[tag](), msg.at);
       if (answer._tag !== msg._tag) throw new Error("Answer value rejected");
       return answer;
+    },
+    logged: {
+      keep: (cmd) => {
+        const def = byType.get(cmd._tag);
+        return def === undefined ? cmd : (keepOf(def, cmd) as typeof cmd);
+      },
+      restore: (kept, state) => {
+        const hook = byType.get(kept._tag)?.loggedCmd;
+        return hook === undefined
+          ? kept
+          : (hook.restore(kept, state) as typeof kept | null);
+      },
     },
     settle: (cmd, returned) => {
       const def = byType.get(cmd._tag);
@@ -702,6 +767,10 @@ function mint(
 
 function settledCmdOf(def: AnyCmdDef, cmd: unknown): unknown {
   return def.settledCmd === undefined ? cmd : def.settledCmd(cmd);
+}
+
+function keepOf(def: AnyCmdDef, cmd: unknown): unknown {
+  return def.loggedCmd === undefined ? cmd : def.loggedCmd.keep(cmd);
 }
 
 /**
@@ -817,6 +886,9 @@ function defineCmd<
     readonly settledCmd?: (
       cmd: CmdValue<Name, Input, Ok, TaggedError<Tags[number]>>,
     ) => CmdValue<Name, Input, Ok, TaggedError<Tags[number]>>;
+    readonly loggedCmd?: LoggedCmd<
+      CmdValue<Name, Input, Ok, TaggedError<Tags[number]>>
+    >;
   },
 ): CmdDef<Name, Input, Ok, TaggedError<Tags[number]>> {
   type E = TaggedError<Tags[number]>;
@@ -835,6 +907,7 @@ function defineCmd<
     schema: { input: spec.input, ok: spec.ok },
     errTags: spec.err,
     ...(spec.settledCmd === undefined ? {} : { settledCmd: spec.settledCmd }),
+    ...(spec.loggedCmd === undefined ? {} : { loggedCmd: spec.loggedCmd }),
   });
 }
 

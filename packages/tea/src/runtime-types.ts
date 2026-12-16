@@ -839,6 +839,7 @@ export type LogStep<S, M, C> =
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
+      readonly kept?: true;
     }
   | {
       readonly _tag: "applied";
@@ -847,6 +848,13 @@ export type LogStep<S, M, C> =
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
+      /**
+       * The `cmds` are in the form their defs keep, shorter than the Cmds the handlers run
+       * (ADR 0050). The log then writes this and every later birth and applied frame with
+       * protocol 4, which a reader from before it refuses, so no older build runs a Cmd whose
+       * prompt it cannot rebuild. Absent when every Cmd is written whole.
+       */
+      readonly kept?: true;
     }
   | Extract<LogRecord<S, M, C>, { _tag: "receipt" }>;
 /** The decoded State and deliveries returned by a committed transition. */
@@ -912,6 +920,15 @@ export interface EventSourcedOptions<S, M, C> {
    * during a run and replayed on wake, and the minimum retained caller-id repeat window.
    */
   readonly snapshotEvery?: number;
+  /**
+   * Checkpoint when the frames written since the last checkpoint reach N bytes (default
+   * 3,000,000), if `snapshotEvery` has not already asked for one. A wake reads the
+   * checkpoint and every frame after it, so a run of a few very large messages is bounded
+   * by this and not by the count. The step whose message brings those frames to N carries
+   * the checkpoint, so the tail is at most N plus one message. `Number.MAX_SAFE_INTEGER`
+   * turns it off.
+   */
+  readonly snapshotEveryBytes?: number;
 }
 
 /**

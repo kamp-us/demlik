@@ -43,8 +43,9 @@ export type ConvertDoLogStorage = DurableObjectStorage & DoJournalStorage;
 
 /**
  * Options for `convertDoLog`: the new store's options, and where the old log lives.
- * `snapshotEvery` is the cadence the run keeps once it goes on; the move itself
- * writes the birth State and the last State, whatever it is.
+ * `snapshotEvery` and `snapshotEveryBytes` are the cadence the run keeps once it
+ * goes on; the move itself writes the birth State and the last State, whatever
+ * they are.
  * @experimental
  */
 export interface ConvertDoLogOptions<S, M, C, Ctx>
@@ -245,6 +246,9 @@ export async function convertDoLog<
     eventSourcedStore(destination.journal, {
       ...options,
       snapshotEvery,
+      // The move stores the birth State and the last State and no State between, so the
+      // bytes row is off as the cadence is, whichever the options ask for (ADR 0050).
+      snapshotEveryBytes: NO_CHECKPOINT,
       fenced: true,
       // The reader gives `null` for a recording that kept none.
       ...(first?._tag === "init" &&

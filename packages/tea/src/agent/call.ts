@@ -149,17 +149,37 @@ export function toolBatchIdOf(runId: string, turn: number): string {
 }
 
 /**
+ * The Cmd with its prompt left out: the Cmd a settled Msg carries and the Cmd a
+ * durable log keeps while the call is owed. Both hold the request once, as the
+ * run's State, and never again.
+ */
+function withoutPayload<C extends { readonly input: LlmCall<string> }>(
+  cmd: C,
+): C {
+  return { ...cmd, input: { ...cmd.input, payload: null } };
+}
+
+/**
  * The run Cmd's definition: "run the model call for `key` with `input`". It is
  * `Cmd.define`d, so the handler returns an outcome and the engine mints
  * `resilient_run_ok` / `resilient_run_err` from it (ADR 0021). Its `settledCmd`
  * drops the prompt from the Cmd the settle Msg carries: the request is already
- * on the slice, and a log holds it once (#354).
+ * built from the State, and a log holds it once (#354).
+ *
+ * `requestOf` makes the log hold the owed Cmd the same way (ADR 0050): the log
+ * keeps the Cmd without its prompt, and a run hands the handler the Cmd with the
+ * request `requestOf` builds from the State, or no Cmd at all when `requestOf`
+ * answers `null` because the State is no longer waiting on that call. A Cmd
+ * written with its prompt (an older log) is handed out as written. Without
+ * `requestOf` the log keeps the Cmd whole.
  *
  * `id` is the call's {@link callIdOf}. The agent always sets it and the settle
  * keeps it. The machine drops a settle whose Cmd lacks an id, which can occur
  * in hand-built Msgs or older logs.
  */
-function runCmdDef<P extends string, R>() {
+function runCmdDef<P extends string, R>(
+  requestOf?: (state: unknown, id: string | undefined) => LlmCall<P> | null,
+) {
   return Cmd.define(MsgType.ResilientRun, {
     input: unchecked<{
       readonly key: string;
@@ -168,10 +188,15 @@ function runCmdDef<P extends string, R>() {
     }>(),
     ok: unchecked<R>(),
     err: ["port_rejected", "deadline_exceeded"],
-    settledCmd: (cmd) => ({
-      ...cmd,
-      input: { ...cmd.input, payload: null },
-    }),
+    settledCmd: (cmd) => withoutPayload(cmd),
+    loggedCmd: {
+      keep: (cmd) => (requestOf === undefined ? cmd : withoutPayload(cmd)),
+      restore: (kept, state) => {
+        if (requestOf === undefined || kept.input.payload !== null) return kept;
+        const input = requestOf(state, kept.id);
+        return input === null ? null : { ...kept, input };
+      },
+    },
   });
 }
 
@@ -207,6 +232,17 @@ export type BrainOutputs = { readonly act: AgentTurn };
 
 /** The brain call's run Cmd definition — list it in the machine's `cmds`. */
 export const brainRun = runCmdDef<"act", LlmOk<"act", BrainOutputs>>();
+
+/**
+ * {@link brainRun} for an agent whose State holds what the prompt is built from:
+ * a durable log keeps its owed brain Cmds without the prompt, and `requestOf`
+ * builds the request again from the State when the run hands the Cmd out.
+ * `requestOf(state, id)` answers `null` unless the State is waiting on the call
+ * `id`.
+ */
+export const brainRunFrom = (
+  requestOf: (state: unknown, id: string | undefined) => LlmCall<"act"> | null,
+) => runCmdDef<"act", LlmOk<"act", BrainOutputs>>(requestOf);
 
 /**
  * Read a settled failure as the typed {@link LlmErr}: the call's key and purpose
