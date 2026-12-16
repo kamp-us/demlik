@@ -396,8 +396,9 @@ and keep no old-shape reader, give `convertDoLog` a `rewrite`
 ([Upgrade each record while it moves](./convert-stored-runs-once.md#3-upgrade-each-record-while-it-moves)).
 
 The converted run keeps every Msg, a recording's `provenance` and the State the
-run stopped at. It does not keep the State after each earlier step or any
-step's Cmds, so a run stays about the size of its Msgs. The Cmds ran under the
+run stopped at, and no State between, whatever `snapshotEvery` you pass. It
+does not keep the State after each earlier step or any step's Cmds, so a run
+stays about the size of its Msgs. The Cmds ran under the
 old store, so no handler is handed one again; a run that stopped mid-call
 resumes from its State. A log of bare Msgs is folded again with `machine`.
 

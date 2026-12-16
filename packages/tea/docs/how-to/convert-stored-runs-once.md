@@ -11,7 +11,12 @@ when it goes.
 
 A converted run keeps every Msg and the State it stopped at. It does not keep
 the State after each earlier step, or any step's Cmds. One State per step grew a
-428-step agent run from 3 MB to 125 MB; the converted run is about 4 MB.
+428-step agent run from 3 MB to 125 MB; the converted run is about 4 MB. That
+size does not depend on the `snapshotEvery` you pass: the move writes the birth
+State and the last State and no State between, and `snapshotEvery` is the
+cadence your run keeps once it goes on. A host that runs at a short cadence to
+bound its wake, a State every four steps, does not pay that cadence on a
+conversion.
 
 If you want the step-by-step history, write it out before you upgrade, with the
 tea release you run today. It still exports `doEventLogReader` and `readTrace`,
@@ -127,12 +132,12 @@ What a rewrite does and does not do:
   it is valid. A result that is not JSON, or that the schema refuses, makes the
   call answer `refused` at that record, with the old cells in place.
 - **`state` runs for each State a recording kept**, not only for the ones the
-  converted log keeps. The log keeps the birth State, a checkpoint every
-  `snapshotEvery` steps and the last State, and drops the rest, so a
-  `state` that stores something elsewhere also stores it for States that are
-  dropped. Key what you store by its own bytes, so the same value is stored
-  once. A bare log's snapshot is rewritten too. The State `machine.init` gives
-  for a log that recorded none is today's, and is not rewritten.
+  converted log keeps. The log keeps the birth State and the last State, and
+  drops the rest, so a `state` that stores something elsewhere also stores it
+  for States that are dropped. Key what you store by its own bytes, so the
+  same value is stored once. A bare log's snapshot is rewritten too. The
+  State `machine.init` gives for a log that recorded none is today's, and is
+  not rewritten.
 - **`message` runs for every Msg**, including one with no `_tag`, which the
   converter refuses without a rewrite. It can give a legacy discriminant its
   `_tag`.
