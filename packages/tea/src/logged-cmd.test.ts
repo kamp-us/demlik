@@ -236,6 +236,46 @@ describe("a def's `loggedCmd`", () => {
     await woken.live.stop();
   });
 
+  it("takes an answer to a Cmd an older log wrote whole, built from the Cmd the handler was given", async () => {
+    const journal = memoryJournal();
+    const store = storeOver(journal);
+    const empty: State = { prompts: {}, asking: [], answered: [] };
+    await store.commitStep({
+      _tag: "birth",
+      at: 0,
+      state: empty,
+      cmds: [],
+      timers: [],
+    });
+    const written = ask({ id: "a", prompt: PROMPT });
+    await store.appendMessage({
+      _tag: "message",
+      id: "m1",
+      at: 1,
+      msg: { _tag: "begin", id: "a", prompt: PROMPT },
+    });
+    await store.commitStep({
+      _tag: "applied",
+      sourceId: "m1",
+      state: empty,
+      cmds: [written],
+      timers: [],
+    });
+    const woken = await open(journal);
+    const [handedOut] = woken.handed;
+    if (handedOut === undefined) throw new Error("nothing was handed out");
+    expect(handedOut.cmd).toEqual(written);
+    // The log holds the whole Cmd and the answer is built from the whole Cmd.
+    await woken.live.dispatch(ask.ok(handedOut.cmd, "because", 1), {
+      answerTo: handedOut.id,
+    });
+    expect(woken.live.getState().answered).toEqual(["a"]);
+    await woken.live.stop();
+    expect(logLedger(await storeOver(journal).readLog()).surviving()).toEqual(
+      [],
+    );
+  });
+
   it("takes a later answer built from the whole Cmd the handler was given", async () => {
     const journal = memoryJournal();
     const first = await open(journal);
@@ -271,6 +311,17 @@ describe("a def's `loggedCmd`", () => {
     });
     expect(() =>
       contract.answer(kept, answer(ask({ id: "b", prompt: PROMPT }))),
+    ).toThrow("Answer Cmd mismatch");
+    // The log may hold the Cmd whole, as an older one wrote it. Whole or kept, an answer
+    // for that Cmd matches it, and an answer for another does not.
+    const whole = ask({ id: "a", prompt: PROMPT });
+    for (const answered of [whole, kept])
+      expect(contract.answer(whole, answer(answered))).toMatchObject({
+        _tag: "ask_ok",
+        value: "because",
+      });
+    expect(() =>
+      contract.answer(whole, answer(ask({ id: "b", prompt: null }))),
     ).toThrow("Answer Cmd mismatch");
   });
 

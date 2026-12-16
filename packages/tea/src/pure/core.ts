@@ -639,9 +639,13 @@ export function cmdContractOver(
       const msg = raw as Record<string, unknown>;
       const def = byType.get(cmd._tag);
       if (def === undefined) throw new Error("Answer Cmd must be defined");
-      // The log keeps a def's Cmd in its logged form, so the answer's Cmd, which is
-      // the whole one the caller was handed, is compared in that form.
-      if (structuralHash(keepOf(def, msg.cmd)) !== structuralHash(cmd))
+      // The log holds a def's Cmd in the form it was written: kept, or whole when an older
+      // log wrote it. The answer's Cmd is the one the caller was handed, whole or kept.
+      // Both are compared in the kept form, so any pair of them that is one Cmd matches.
+      if (
+        structuralHash(keepOf(def, msg.cmd)) !==
+        structuralHash(keepOf(def, cmd))
+      )
         throw new Error("Answer Cmd mismatch");
       if (typeof msg.at !== "number" || !Number.isFinite(msg.at))
         throw new Error("Answer timestamp rejected");
