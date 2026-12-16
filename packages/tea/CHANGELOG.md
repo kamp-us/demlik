@@ -1,5 +1,33 @@
 # @demlik/tea
 
+## 0.43.0
+
+### Minor Changes
+
+- a5e0775: **Additive (declaration only): `DurableTimerConfig` gains two optional fields, `retryAfterThrowMs` and `now`.** `durableTimer.onAlarm` now re-arms the alarm when `onFire` throws, then rethrows the error. Before, a throw skipped the re-arm, so a host that retries a failed alarm and then drops its schedule (the Agents SDK does after three attempts) was left with no alarm and nothing to wake it. If the re-arm itself also throws, that error is the one thrown.
+
+  After a throw the re-arm waits at least `retryAfterThrowMs` (default `defaultRetryPolicy.capMs`, 30 s) from the throw, so a deadline that is already overdue and a fire that keeps throwing are retried once per period and not as fast as the host can run them. A fire that returns arms its deadline as before. `now` is the clock the floor reads, defaulting to `Date.now`.
+
+- acad4bc: An agent's log writes each model call's prompt once, as the messages it is built from, and takes a checkpoint when the bytes written since the last one say so, not only when the step count does. A run of 100 turns reading 1 KB documents wrote 6,395,165 bytes of log and now writes 312,209; the log grew with the square of the turns and now grows with the turns, plus a checkpoint every `snapshotEvery` steps.
+
+  A `Cmd.define`d def takes `loggedCmd: { keep, restore }`, beside `settledCmd`. `keep(cmd)` is the Cmd a durable log writes while it is owed. `restore(kept, state)` is the Cmd the handler runs, built from the State the run holds when it hands the Cmd out, right after the step and on a wake. It returns `null` when that State no longer asks for the Cmd, and a wake then confirms the delivery without running it. Right after the step that issued the Cmd a `null` is a pair that is not inverse, and the run reports it as a failed delivery (the dispatch rejects, the delivery stays owed) instead of dropping the work; in development each issued Cmd is also checked, and a step whose `restore(keep(cmd), State)` is not `cmd` is refused before it is logged. `defineAgent` uses it for the model call: the log keeps the Cmd with `payload: null`, and the prompt is built again from the saved conversation. A log written by 0.42, with prompts in its Cmds, reads and runs as before. The summarize call, `compact_run`, is still written whole, once per fold.
+
+  `eventSourcedStore` takes `snapshotEveryBytes` (default 3,000,000, a positive safe integer; `Number.MAX_SAFE_INTEGER` turns it off). A step whose log since the last checkpoint, with its own message, holds that many bytes carries a checkpoint, so a run of a few very large messages no longer outgrows a Durable Object's memory before it reaches `snapshotEvery`. A woken run and a `logState` read hold about 13.6 times the tail between them on messages of many small rows, 41 MB at 3,000,000 of a 128 MB object. Every host gets the row: one that never set it now checkpoints each 3,000,000 bytes of log, which for small messages the count of 100 reaches first, and `Number.MAX_SAFE_INTEGER` restores the old behavior. `convertDoLog` opens its bare-log stores with the bytes row off, as with `snapshotEvery`.
+
+  **Breaking:** A log that holds a kept Cmd does not open on an older version. Its frames carry protocol 4, an older reader refuses a protocol it does not know, and the Run fails to start with `StoreRefusedError` before a handler runs and with nothing written; without the guard it would start and send `payload: null` to the model. A log whose defs keep nothing stays at protocol 2 and reads on an older version. Do not roll a deployment back past this version once an agent has written a log; rolling forward again reads it as before. A host that writes through `commitStep` and keeps Cmds in a shorter form passes `kept: true` on that step.
+
+  **Breaking:** Your store's `command` schema must accept an owed model call with `payload: null`. The settle Msg's `cmd` already has that shape, so a schema written from it is enough.
+
+  **Breaking:** `readLog()` and `logLedger()` return an owed Cmd as the log holds it. A host that read a brain call's prompt from the surviving ledger now gets `null`. `logUpdates(machine, log)` gives each step's Cmds whole again, built from the State after the step, and the handler and `observe` are handed the whole Cmd.
+
+  A call the State no longer waits on, because the run was cancelled, finished or started again before the wake, is confirmed on the wake and not sent to the model. It was sent before and its answer dropped.
+
+### Patch Changes
+
+- e2ac051: `convertDoLog` stores a converted recording's last State as its one checkpoint, whatever `snapshotEvery` the options carry. It used the options' `snapshotEvery` for the move, so a host that runs at a short cadence to bound its wake paid that cadence on every conversion. At `snapshotEvery: 4` and States of 1.6 to 2.8 MB, a run of 416 converted steps held 104 checkpoints, 129 MB of a 4.6 MB log of Msgs, and each step wrote more than the one before until the object's storage call timed out. The converted log is now the birth State, every Msg and the last State, as `convert-stored-runs-once.md` says. `snapshotEvery` is still the cadence a run keeps once it goes on.
+
+  A converted recording also used to keep a checkpoint every `snapshotEvery` steps (100 by default); it no longer does. A wake and `logState` are unchanged: they start at the last State. `logUpdates` of a converted recording now folds every old Msg with today's `update` from the birth State, as it already did for a log of bare Msgs, where before it restarted from the State the old store recorded at each of those checkpoints.
+
 ## 0.42.0
 
 ### Minor Changes
