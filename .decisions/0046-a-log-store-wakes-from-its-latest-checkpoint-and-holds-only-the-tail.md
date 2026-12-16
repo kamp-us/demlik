@@ -1,7 +1,7 @@
 ---
 id: 0046
 title: A log store wakes from its latest checkpoint and holds only the tail
-status: amended-in-part by [0049](0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)
+status: amended-in-part by [0049](0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md), [0050](0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md)
 date: 2026-11-29
 tags: [tea, persistence, recovery, fencing]
 ---

@@ -151,10 +151,14 @@ const host = createAgentHost({
 });
 ```
 
-The store logs each message before the reducer runs, then the State and the
-commands it started, and takes a checkpoint every 50 messages. A run lost inside
-a model call wakes with that call still owed, and `host.runtime()` issues it
-again. Nothing in your host appends: do not write the log from
+The store logs each message before the reducer runs, then the commands it started, and
+takes a checkpoint every 50 messages, or sooner when 8,000,000 bytes of log have been
+written since the last one (`snapshotEveryBytes`). The model call it logs leaves out its
+prompt, the conversation, which the log holds as its messages and each checkpoint holds
+in the State, and your `agentCmd` schema must accept that Cmd with `payload: null`. A run
+lost inside a model call wakes with that call still owed, and `host.runtime()` issues it
+again with the prompt built from the State; a call the State no longer waits on, because
+the run was cancelled or ended meanwhile, is not issued. Nothing in your host appends: do not write the log from
 `runtime.observe`, and do not append a message before you dispatch it.
 
 The store is fenced: a run that loads the log takes it. A `reset()` whose

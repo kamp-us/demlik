@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (208)
+## Exports (209)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ import { … } from "@demlik/tea";
 | [`LogConfirmation`](#LogConfirmation) | Interface | stable | The result of acknowledging an owed delivery. |
 | [`LogDisposition`](#LogDisposition) | Type | stable | The durable result of consuming a message. |
 | [`LogFailure`](#LogFailure) | Interface | stable | A reducer refusal retained with its source receipt. |
+| [`LoggedCmd`](#LoggedCmd) | Interface | experimental | What a durable log keeps of a Cmd while it is owed, and how a run gets the whole Cmd back (ADR 0050). |
 | [`LoggedStore`](#LoggedStore) | Interface | stable | An optional store capability for engine-owned durable execution. |
 | [`LoggedTimer`](#LoggedTimer) | Interface | stable | A committed timer decision. |
 | [`logLedger`](#logLedger) | Function | stable | Restore the single delivery ledger, including its consumed high-water mark. |
@@ -262,6 +263,10 @@ type AnyCmdDef = {
   readonly cmdType: string;
   readonly errTags: ReadonlyArray<string>;
   readonly errType: string;
+  readonly loggedCmd?: {
+    keep(cmd: unknown): unknown;
+    restore(kept: unknown, state: unknown): unknown;
+  };
   readonly okType: string;
   readonly schema: { readonly ok: StandardSchemaV1 };
   settledCmd?(cmd: unknown): unknown;
@@ -612,6 +617,7 @@ const Cmd: {
     spec: {
       readonly err: Tags;
       readonly input: StandardSchemaV1<unknown, Input>;
+      readonly loggedCmd?: LoggedCmd<CmdValue<Name, Input, Ok, TaggedError<Tags[number]>>>;
       readonly ok: StandardSchemaV1<unknown, Ok>;
       readonly settledCmd?: (
         cmd: CmdValue<Name, Input, Ok, TaggedError<Tags[number]>>,
@@ -681,6 +687,8 @@ interface CmdDef<Name extends string, Input extends CmdInput, Ok, E extends Tagg
   /** The declared `_tag` list, verbatim. */
   readonly errTags: readonly E["_tag"][];
   readonly errType: `${Name}_err`;
+  /** What a durable log keeps of the Cmd while it is owed. See LoggedCmd. */
+  readonly loggedCmd?: LoggedCmd<CmdValue<Name, Input, Ok, E>>;
   readonly ok: (
     cmd: CmdValue<Name, Input, Ok, E>,
     value: Ok,
@@ -691,6 +699,7 @@ interface CmdDef<Name extends string, Input extends CmdInput, Ok, E extends Tagg
     readonly input: StandardSchemaV1<unknown, Input>;
     readonly ok: StandardSchemaV1<unknown, Ok>;
   };
+  /** The Cmd the settled Msgs carry in place of the one issued. See Cmd.define. */
   readonly settledCmd?: (cmd: CmdValue<Name, Input, Ok, E>) => CmdValue<Name, Input, Ok, E>;
 }
 ```
@@ -1187,6 +1196,14 @@ interface EventSourcedOptions<S, M, C> {
    * during a run and replayed on wake, and the minimum retained caller-id repeat window.
    */
   readonly snapshotEvery?: number;
+  /**
+   * Checkpoint when the frames written since the last checkpoint reach N bytes (default
+   * 8,000,000), if `snapshotEvery` has not already asked for one. A wake reads the
+   * checkpoint and every frame after it, so a run of a few very large messages is bounded
+   * by this and not by the count. The step that crosses N is followed by the checkpoint,
+   * so the tail is at most N plus one step. `Number.MAX_SAFE_INTEGER` turns it off.
+   */
+  readonly snapshotEveryBytes?: number;
   readonly state: Schema<S>;
 }
 ```
@@ -1829,6 +1846,28 @@ interface LogFailure {
 }
 ```
 
+<a id="LoggedCmd"></a>
+
+### `LoggedCmd`
+
+```ts
+interface LoggedCmd<C> {
+  /**
+   * The Cmd the log writes in place of the issued one: the same Cmd with what
+   * `restore` can rebuild left out. Applying it twice changes nothing more.
+   */
+  readonly keep: (cmd: C) => C;
+  /**
+   * The Cmd to run, from the one the log kept and the State the run holds when
+   * it hands the Cmd out: right after the step that issued it, or on a wake.
+   * Returns `null` when that State no longer asks for the Cmd, and the engine
+   * then confirms the delivery without running it. A Cmd that was written whole
+   * comes back as it is.
+   */
+  readonly restore: (kept: C, state: unknown) => C | null;
+}
+```
+
 <a id="LoggedStore"></a>
 
 ### `LoggedStore`
@@ -1984,7 +2023,7 @@ type LogStep<S, M, C> =
 
 ```ts
 function logUpdates<S, M extends { _tag: string }, C>(
-  machine: CellTable<S, M>,
+  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
   log: LogRead<S, M, C>,
   range?: {
     readonly fromSeq?: number;

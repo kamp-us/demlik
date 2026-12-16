@@ -281,14 +281,33 @@ A log store keeps each message and the work it owes, not the State after it
 ([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)),
 so a step writes about its message's size however large the State grows. The State is
 stored at birth and at checkpoints. The transition that crosses `snapshotEvery` applied
-messages (default 100) carries a checkpoint in its own frame, in the same append: its
-State, the work still owed and the admissions not yet applied. Every frame says where
+messages (default 100), or that follows frames of `snapshotEveryBytes` bytes (default
+8,000,000) since the last checkpoint, whichever comes first, carries a checkpoint in its
+own frame, in the same append: its State, the work still owed and the admissions not yet
+applied. The bytes row is for a run of few messages that are large: a wake reads the
+checkpoint and every frame after it, so the bytes bound what a wake holds in memory, and
+the count does not. Set `snapshotEveryBytes` to `Number.MAX_SAFE_INTEGER` to turn it off.
+Every frame says where
 the newest checkpoint is, so a wake reads the newest record, then the checkpoint and the
 records after it, and runs the messages applied since the checkpoint through `update`,
 with no Cmd and no Sub. While a run goes on, the store holds only those records plus
 pending admissions. `readLog()` reads the whole journal on every call, O(history). A
 log whose frames name no usable checkpoint is read whole; its next checkpoint bounds
 every wake after it.
+
+A step also writes each Cmd it owes, so a Cmd that carries what the State already holds
+writes it again on every step
+([ADR 0050](https://github.com/kamp-us/demlik/blob/main/.decisions/0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md)).
+A `Cmd.define`d def says what the log leaves out with `loggedCmd: { keep, restore }`:
+`keep(cmd)` is the Cmd the log writes, and `restore(kept, state)` is the Cmd the handler
+runs, built from the State the run holds when it hands the Cmd out, right after the step and
+on a wake. `restore` answers `null` when the State no longer asks for the Cmd, and the run
+then confirms the delivery without running it. A Cmd an older log wrote whole is handed out
+as it was written. `defineAgent` uses it for the model call, whose prompt is the
+conversation: the log holds the conversation as its messages, and in each checkpoint, not in
+every call. Your `command` schema must accept the kept form, which for the model call has
+`payload: null`. `readLog()` and `logLedger()` return Cmds as the log holds them, kept;
+`logUpdates(machine, log)` restores each step's Cmds against the State after the step.
 
 Because a wake runs `update` again, `update` must be pure: the same State and Msg give
 the same State. In development each live step runs `update` twice and refuses a step
