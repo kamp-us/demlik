@@ -159,7 +159,7 @@ export interface DurableTimer {
  */
 export function durableTimer(config: DurableTimerConfig): DurableTimer {
   const { alarm, nextDeadline, onFire } = config;
-  const now = config.now ?? Date.now;
+  const now = config.now ?? (() => Date.now());
   const retryAfterThrowMs =
     config.retryAfterThrowMs ?? defaultRetryPolicy.capMs;
   async function armNoEarlierThan(notBefore: number) {
