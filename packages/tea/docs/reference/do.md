@@ -683,9 +683,10 @@ interface DurableTimer {
    * post-fire state. A still-active grain keeps ticking; an idle one (its
    * `nextDeadline` now `null`) stops here.
    *
-   * The re-arm runs when `onFire` throws too, and then the error propagates, so
-   * a host that retries the alarm still holds the next deadline. If the re-arm
-   * also throws, that error is the one thrown.
+   * The re-arm runs when `onFire` throws too, no earlier than
+   * DurableTimerConfig.retryAfterThrowMs after the throw, and then the
+   * error propagates, so a host that retries the alarm still holds the next
+   * deadline. If the re-arm also throws, that error is the one thrown.
    */
   onAlarm(): Promise<void>;
   /**
@@ -711,6 +712,26 @@ interface DurableTimerConfig {
    * whole `DurableObjectStorage`.
    */
   readonly alarm: AlarmStorage;
+  /** Clock, injected for determinism. Defaults to `Date.now`. */
+  readonly now?: () => number;
+  /**
+   * The least time, in ms, between a fire that threw and the alarm the timer arms
+   * next. After a throw the alarm is armed at the later of `nextDeadline()` and
+   * `now() + retryAfterThrowMs`. A deadline that is already overdue stays overdue
+   * for as long as the fire keeps throwing, and without this floor each failed
+   * fire arms an alarm in the past, so the host runs the failing fire again at
+   * once, as fast as it can run it. A deadline further out than the floor is
+   * armed as it is. A fire that returns arms its deadline unchanged.
+   *
+   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@demlik/tea/retry-backoff`):
+   * the longest wait tea's own retry ladder puts between two attempts at one
+   * failing operation, and a timer whose fire throws again is that case. The timer
+   * keeps no attempt count (it keeps no state at all), so it cannot walk the
+   * ladder, and it takes the ladder's ceiling as one fixed wait. A host that
+   * retries a failed alarm several times in a row (the Agents SDK does three)
+   * still runs the fire that many times per period, no more.
+   */
+  readonly retryAfterThrowMs?: number;
   /**
    * Compute the next absolute deadline (epoch ms) off the live state, or `null`
    * when there is no work to schedule. Returning `null` is the idle signal:
@@ -729,7 +750,9 @@ interface DurableTimerConfig {
    * timer Msg here (a `Tick`, a re-derived deadline Msg) and persists/broadcasts
    * as its grain requires. DurableTimer.onAlarm awaits this BEFORE it
    * re-arms, so the re-arm sees the post-fire state. When it throws, the timer
-   * still re-arms off the state as the throw left it, then rethrows the error.
+   * still re-arms off the state as the throw left it, no earlier than
+   * DurableTimerConfig.retryAfterThrowMs from the throw, then rethrows
+   * the error.
    */
   onFire(): void | Promise<void>;
 }
