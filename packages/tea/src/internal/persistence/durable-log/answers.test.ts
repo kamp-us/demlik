@@ -176,7 +176,12 @@ describe("answer log rules and protocol", () => {
       stored: null,
       settled: false,
     });
-    expect(decide(before, op, { snapshotEvery: 1 })).toEqual([
+    expect(
+      decide(before, op, {
+        snapshotEvery: 1,
+        snapshotEveryBytes: Number.MAX_SAFE_INTEGER,
+      }),
+    ).toEqual([
       before,
       [{ _tag: "append_record", record: answer, checkpoint: null }],
     ]);
@@ -184,7 +189,7 @@ describe("answer log rules and protocol", () => {
       decide(
         before,
         { ...op, message: { ...answer, answerTo: 2 } },
-        { snapshotEvery: 1 },
+        { snapshotEvery: 1, snapshotEveryBytes: Number.MAX_SAFE_INTEGER },
       ),
     ).toEqual({ _tag: "unknown_answer" });
     const size = storedLog(disk).frames.length;
@@ -226,6 +231,7 @@ describe("answer log rules and protocol", () => {
         [
           {
             row: { seq: 2, record: answer },
+            bytes: 0,
             storedState: undefined,
             stored: null,
             snapshot: null,

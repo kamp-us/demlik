@@ -912,6 +912,14 @@ export interface EventSourcedOptions<S, M, C> {
    * during a run and replayed on wake, and the minimum retained caller-id repeat window.
    */
   readonly snapshotEvery?: number;
+  /**
+   * Checkpoint when the frames written since the last checkpoint reach N bytes (default
+   * 8,000,000), if `snapshotEvery` has not already asked for one. A wake reads the
+   * checkpoint and every frame after it, so a run of a few very large messages is bounded
+   * by this and not by the count. The step that crosses N is followed by the checkpoint,
+   * so the tail is at most N plus one step. `Number.MAX_SAFE_INTEGER` turns it off.
+   */
+  readonly snapshotEveryBytes?: number;
 }
 
 /**

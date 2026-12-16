@@ -866,6 +866,40 @@ describe("convertDoLog — a log of bare Msgs", () => {
   });
 });
 
+describe("convertDoLog — the move takes no checkpoint of its own by bytes", () => {
+  // The move stores the birth State and the last State and no State between. A checkpoint
+  // between would persist what `update` made of the Msgs as schema input for a bare log, so
+  // the bytes limit the options carry is not the move's (ADR 0050), as `snapshotEvery` is not.
+  const checkpointsAfter = async (
+    cells: [string, string][],
+    limit: number | undefined,
+  ) => {
+    const { storage } = objectWith(cells);
+    await convertDoLog(
+      storage,
+      counter,
+      limit === undefined ? options : { ...options, snapshotEveryBytes: limit },
+    );
+    const log = await doJournal(storage).read(
+      JSON.stringify(["default", "log"]),
+      0,
+    );
+    if (log._tag !== "read") throw new Error("the converted log is unreadable");
+    return log.entries.filter(
+      (entry) => JSON.parse(entry.record).snapshot !== null,
+    ).length;
+  };
+
+  it.each([
+    ["a recording", golden.liveRecording, 1],
+    ["a log of bare Msgs", golden.liveMessages, 0],
+  ] as const)("%s: a limit of 1 byte adds no checkpoint to the move", async (_name, cells, count) => {
+    const all = cells as [string, string][];
+    expect(await checkpointsAfter(all, undefined)).toBe(count);
+    expect(await checkpointsAfter(all, 1)).toBe(count);
+  });
+});
+
 describe("convertDoLog — source and destination boundaries", () => {
   it.each([
     { count: 0, anchorSeq: 10 },

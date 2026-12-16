@@ -93,6 +93,7 @@ describe("durable-log recovery properties", { timeout: 120_000 }, () => {
               const recovered = ({
                 snapshot: _s,
                 baseline: _b,
+                bytes: _bytes,
                 storedState: _t,
                 state: _state,
                 replay: _replay,
@@ -641,6 +642,7 @@ test("pure fold ignores a schema-rejected checkpoint after applying its record",
   } as const;
   const input = {
     row: { seq: 3, record },
+    bytes: 0,
     storedState: { n: 1 },
     stored: null,
     snapshot: {
@@ -744,6 +746,7 @@ test("an older checkpoint never calls the State decoder", () => {
         timers: [],
       },
     },
+    bytes: 0,
     storedState: { n: 1 },
     stored: null,
     snapshot: checkpoint,
