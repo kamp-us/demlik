@@ -1198,10 +1198,11 @@ interface EventSourcedOptions<S, M, C> {
   readonly snapshotEvery?: number;
   /**
    * Checkpoint when the frames written since the last checkpoint reach N bytes (default
-   * 8,000,000), if `snapshotEvery` has not already asked for one. A wake reads the
+   * 3,000,000), if `snapshotEvery` has not already asked for one. A wake reads the
    * checkpoint and every frame after it, so a run of a few very large messages is bounded
-   * by this and not by the count. The step that crosses N is followed by the checkpoint,
-   * so the tail is at most N plus one step. `Number.MAX_SAFE_INTEGER` turns it off.
+   * by this and not by the count. The step whose message brings those frames to N carries
+   * the checkpoint, so the tail is at most N plus one message. `Number.MAX_SAFE_INTEGER`
+   * turns it off.
    */
   readonly snapshotEveryBytes?: number;
   readonly state: Schema<S>;
@@ -2003,12 +2004,20 @@ type LogStep<S, M, C> =
     readonly _tag: "birth";
     readonly at: number;
     readonly cmds: readonly C[];
+    readonly kept?: true;
     readonly state: S;
     readonly timers: readonly LoggedTimer<M>[];
   }
   | {
     readonly _tag: "applied";
     readonly cmds: readonly C[];
+    /**
+     * The `cmds` are in the form their defs keep, shorter than the Cmds the handlers run
+     * (ADR 0050). The log then writes this and every later birth and applied frame with
+     * protocol 4, which a reader from before it refuses, so no older build runs a Cmd whose
+     * prompt it cannot rebuild. Absent when every Cmd is written whole.
+     */
+    readonly kept?: true;
     readonly sourceId: string;
     /** The State after the step. The store writes it only when the step carries a checkpoint. */
     readonly state: S;
