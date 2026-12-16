@@ -709,6 +709,23 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           id,
           effect: logged.restore(effect, at),
         }));
+  // In development, before a step is logged: a def's `restore` must give back the Cmd its
+  // `keep` was given, from the State the step made, and `keep` must not change what it kept.
+  // A wake builds the Cmd it hands out from `restore`, so a pair that is not inverse hands
+  // out another Cmd than the one the step asked for, or none.
+  function assertLoggedInverse(cmds: readonly C[], at: S, after: string): void {
+    if (logged === undefined) return;
+    for (const cmd of cmds) {
+      const keptCmd = logged.keep(cmd);
+      if (
+        !deepEqual(logged.keep(keptCmd), keptCmd) ||
+        !deepEqual(logged.restore(keptCmd, at), cmd)
+      )
+        throw new Error(
+          `loggedCmd is not the inverse of keep: restore(keep(cmd), State) for "${(cmd as { _tag?: string })._tag}" from ${after} is not the Cmd the step issued, or keep changes what it kept. A wake hands out what restore gives from the State, so the run would ask for something else, or for nothing`,
+        );
+    }
+  }
 
   // Copied into a fresh object so handlers get the contributed keys without
   // mutating the caller's ctx (which may be shared across runtimes / tests).
@@ -1131,7 +1148,18 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       if (!session || !(await session.owes(id))) continue;
       if (!canCompleteDelivery()) return;
       if (effect === null) {
-        // The def's restore found that the State no longer asks for this Cmd.
+        if (recoveredState === undefined) {
+          // The step that issued this Cmd made the State it was restored from, so a State
+          // that does not ask for it is a def whose `restore` is not the inverse of `keep`.
+          // Confirming it would drop the work with nothing said, and the run would wait for
+          // an answer that no one was asked for. The delivery stays owed, as a handler's failure leaves it.
+          const error = new Error(
+            `loggedCmd.restore gave no Cmd for delivery ${id}, which the step that issued it asked for. restore must be the inverse of keep over the State the Cmd was issued from, so the Cmd was not run and is still owed`,
+          );
+          failedHandler(error);
+          throw error;
+        }
+        // On a wake, the def's restore found that the State no longer asks for this Cmd.
         await session.write((store) => store.confirmEffect(id));
         continue;
       }
@@ -1260,6 +1288,11 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           throw new Error(
             `update is not pure: "${source.msg._tag}" gave two different States from one State and Msg. A wake replays it and would get another State`,
           );
+        assertLoggedInverse(
+          transition[1],
+          transition[0],
+          `"${source.msg._tag}"`,
+        );
       }
     } catch (error) {
       await session.write((store) =>
@@ -1466,6 +1499,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       const recovered = await session.recover();
       if (!recovered.birth) {
         const [initial, cmds] = config.init(null, config.ctx);
+        if (__DEV__) assertLoggedInverse(cmds, initial, "init");
         const result = await session.write((store) =>
           store.commitStep({
             _tag: "birth",

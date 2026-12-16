@@ -289,3 +289,127 @@ describe("a def's `loggedCmd`", () => {
     expect(logged.restore(loose, {})).toBe(loose);
   });
 });
+
+describe("a def whose `restore` is not the inverse of its `keep`", () => {
+  // The step is refused in development, before anything is logged: a wake hands out what
+  // `restore` gives from the State, so the run would ask for something else, or for nothing.
+  type Shape = { readonly _tag: string; readonly prompt: string };
+  type Hooks = {
+    keep: (cmd: Shape) => Shape;
+    restore: (kept: Shape, state: unknown) => Shape | null;
+  };
+  let hooks: Hooks;
+  const broken = Cmd.define("broken", {
+    input: z.object({ prompt: z.string() }),
+    ok: z.string(),
+    err: [],
+    loggedCmd: {
+      keep: (cmd) => hooks.keep(cmd) as never,
+      restore: (kept, state) => hooks.restore(kept, state) as never,
+    },
+  });
+  const machine = defineMachine({
+    types: { model: {} as { n: number }, msg: {} as { _tag: "go" } },
+    cmds: [broken],
+    init: (loaded) => [loaded ?? { n: 0 }, []],
+    update: {
+      go: (s) => [{ n: s.n + 1 }, [broken({ prompt: "p" })]],
+      broken_ok: (s) => [s, []],
+      broken_err: (s) => [s, []],
+    },
+  });
+  const attempt = async (using: Hooks) => {
+    hooks = using;
+    const journal = memoryJournal();
+    const handled = { calls: 0 };
+    const rt = await run(machine, {
+      store: eventSourcedStore(journal, {
+        state: anything<{ n: number }>(),
+        message: anything<{ _tag: string }>(),
+        command: anything<Shape & Cmd>(),
+      }),
+      interpret: {
+        broken: async () => {
+          handled.calls += 1;
+          return owed();
+        },
+      },
+      onError: () => {},
+    }).ready;
+    const refused = rt.dispatch({ _tag: "go" });
+    return { refused, handled, journal, rt };
+  };
+  const inverse = (kept: Shape) => ({ ...kept, prompt: "p" });
+  const dropPrompt = (cmd: Shape) => ({ ...cmd, prompt: "" });
+
+  it("is refused when restore gives another Cmd", async () => {
+    const { refused, handled } = await attempt({
+      keep: dropPrompt,
+      restore: (kept) => ({ ...kept, prompt: "another prompt" }),
+    });
+    await expect(refused).rejects.toThrow("loggedCmd is not the inverse");
+    expect(handled.calls).toBe(0);
+  });
+
+  it("is refused when restore gives none", async () => {
+    const { refused, handled } = await attempt({
+      keep: dropPrompt,
+      restore: () => null,
+    });
+    await expect(refused).rejects.toThrow("loggedCmd is not the inverse");
+    expect(handled.calls).toBe(0);
+  });
+
+  it("is refused when keep changes what it kept", async () => {
+    // Each `keep` adds a mark, and `restore` takes one off: the pair round-trips one Cmd,
+    // and a Cmd the log read back and kept again would no longer be the Cmd it held.
+    const { refused, handled } = await attempt({
+      keep: (cmd) => ({ ...cmd, prompt: `${cmd.prompt}.` }),
+      restore: (kept) => ({ ...kept, prompt: kept.prompt.slice(0, -1) }),
+    });
+    await expect(refused).rejects.toThrow("loggedCmd is not the inverse");
+    expect(handled.calls).toBe(0);
+  });
+
+  it("is refused at boot when init issues such a Cmd", async () => {
+    hooks = { keep: dropPrompt, restore: () => null };
+    const asked = defineMachine({
+      types: { model: {} as { n: number }, msg: {} as { _tag: "go" } },
+      cmds: [broken],
+      init: (loaded) => [loaded ?? { n: 0 }, [broken({ prompt: "p" })]],
+      update: {
+        go: (s) => [s, []],
+        broken_ok: (s) => [s, []],
+        broken_err: (s) => [s, []],
+      },
+    });
+    const handled = { calls: 0 };
+    await expect(
+      run(asked, {
+        store: eventSourcedStore(memoryJournal(), {
+          state: anything<{ n: number }>(),
+          message: anything<{ _tag: string }>(),
+          command: anything<Shape & Cmd>(),
+        }),
+        interpret: {
+          broken: async () => {
+            handled.calls += 1;
+            return owed();
+          },
+        },
+        onError: () => {},
+      }).ready,
+    ).rejects.toThrow("loggedCmd is not the inverse");
+    expect(handled.calls).toBe(0);
+  });
+
+  it("is let through when restore is the inverse", async () => {
+    const { refused, handled, rt } = await attempt({
+      keep: dropPrompt,
+      restore: inverse,
+    });
+    await refused;
+    expect(handled.calls).toBe(1);
+    await rt.stop();
+  });
+});
