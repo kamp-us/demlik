@@ -5,6 +5,8 @@
  * (raft's deadline, vortex's tick). These tests pin its BEHAVIOR, not its shape:
  *   - it arms the alarm at exactly the deadline `nextDeadline` computes;
  *   - it re-arms after a fire, off the now-advanced state;
+ *   - it re-arms when the fire throws, then rethrows, so a host that retries a
+ *     failed alarm and drops its schedule still holds the next deadline;
  *   - it idles (arms nothing) when there is no work (`nextDeadline` → null);
  *   - it survives a simulated cold wake: a FRESH timer over a fresh alarm
  *     re-arms from the persisted state identically to a never-evicted one.
@@ -84,6 +86,59 @@ describe("durableTimer", () => {
     // The fire runs BEFORE the re-arm, and the re-arm uses the advanced clock.
     expect(order).toEqual(["compute@1000", "fire@1000", "compute@1056"]);
     expect(alarm.calls).toEqual([1_056, 1_112]);
+  });
+
+  it("re-arms when the fire throws, then rethrows the fire's error", async () => {
+    const alarm = fakeAlarm();
+    let now = 1_000;
+    const timer = durableTimer({
+      alarm,
+      nextDeadline: () => now + PERIOD_MS,
+      onFire: () => {
+        now += PERIOD_MS;
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+
+    // The next alarm is set off the state the failed fire left behind.
+    expect(alarm.calls).toEqual([1_112]);
+    expect(alarm.armedAt).toBe(1_112);
+  });
+
+  it("re-arms when an async fire rejects, after the rejection has settled", async () => {
+    const alarm = fakeAlarm();
+    let settled = false;
+    const timer = durableTimer({
+      alarm,
+      nextDeadline: () => {
+        expect(settled).toBe(true);
+        return 3_000;
+      },
+      onFire: async () => {
+        await Promise.resolve();
+        settled = true;
+        throw new Error("async fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("async fire failed");
+    expect(alarm.calls).toEqual([3_000]);
+  });
+
+  it("a throwing fire whose state went idle arms nothing and still rethrows", async () => {
+    const alarm = fakeAlarm();
+    const timer = durableTimer({
+      alarm,
+      nextDeadline: () => null,
+      onFire: () => {
+        throw new Error("fire failed");
+      },
+    });
+
+    await expect(timer.onAlarm()).rejects.toThrow("fire failed");
+    expect(alarm.calls).toEqual([]);
   });
 
   it("idles (arms nothing) when there is no work — nextDeadline returns null", async () => {

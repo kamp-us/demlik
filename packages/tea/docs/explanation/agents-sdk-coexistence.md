@@ -82,6 +82,11 @@ written to own — compute-next-deadline, idle when `nextDeadline()` returns
 `null`, and re-arm off post-fire state so a cold wake resumes the schedule a
 never-evicted instance would have held.
 
+`onAlarm()` re-arms when `onFire` throws, and then rethrows. The SDK retries a
+failed callback, and when the retries are spent it deletes that one-shot
+schedule row. A callback that threw before re-arming would leave no row, and so
+no alarm, and nothing to wake the grain again.
+
 ### Two rough edges, stated plainly
 
 **Absolute versus relative, and the second boundary.** `AlarmStorage.setAlarm`

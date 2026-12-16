@@ -28,8 +28,8 @@
  *      `alarm()` hook calls: it runs the injected {@link DurableTimerConfig.onFire}
  *      (the consumer dispatches its timer Msg there — a `Tick`, a re-derived
  *      deadline Msg) and THEN re-arms off the now-advanced state. Re-arm always
- *      follows the fire, so a still-active grain keeps ticking and an idle one
- *      stops by construction.
+ *      follows the fire, whether the fire returned or threw, so a still-active
+ *      grain keeps ticking and an idle one stops by construction.
  *
  * **Eviction-safe across hibernation.** A DO alarm is the one timer that
  * survives eviction (an isolate `setInterval` dies the moment the isolate
@@ -88,7 +88,8 @@ export interface DurableTimerConfig {
    * Run the timer's effect when the alarm fires — the consumer dispatches its
    * timer Msg here (a `Tick`, a re-derived deadline Msg) and persists/broadcasts
    * as its grain requires. {@link DurableTimer.onAlarm} awaits this BEFORE it
-   * re-arms, so the re-arm sees the post-fire state.
+   * re-arms, so the re-arm sees the post-fire state. When it throws, the timer
+   * still re-arms off the state as the throw left it, then rethrows the error.
    */
   onFire(): void | Promise<void>;
 }
@@ -114,6 +115,10 @@ export interface DurableTimer {
    * {@link DurableTimerConfig.onFire}, then {@link DurableTimer.rearm} off the
    * post-fire state. A still-active grain keeps ticking; an idle one (its
    * `nextDeadline` now `null`) stops here.
+   *
+   * The re-arm runs when `onFire` throws too, and then the error propagates, so
+   * a host that retries the alarm still holds the next deadline. If the re-arm
+   * also throws, that error is the one thrown.
    */
   onAlarm(): Promise<void>;
 }
@@ -137,9 +142,14 @@ export function durableTimer(config: DurableTimerConfig): DurableTimer {
     async onAlarm() {
       // Fire first (the consumer dispatches its timer Msg), THEN re-arm off the
       // now-advanced state — so a still-active grain keeps ticking and an idle
-      // one stops because its `nextDeadline` has gone `null`.
-      await onFire();
-      await timer.rearm();
+      // one stops because its `nextDeadline` has gone `null`. A throwing fire
+      // still re-arms: the alarm that ran is spent, and without a new one the
+      // chain ends with nothing left to wake the grain.
+      try {
+        await onFire();
+      } finally {
+        await timer.rearm();
+      }
     },
   };
   return timer;

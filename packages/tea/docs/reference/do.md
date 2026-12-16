@@ -682,6 +682,10 @@ interface DurableTimer {
    * DurableTimerConfig.onFire, then DurableTimer.rearm off the
    * post-fire state. A still-active grain keeps ticking; an idle one (its
    * `nextDeadline` now `null`) stops here.
+   *
+   * The re-arm runs when `onFire` throws too, and then the error propagates, so
+   * a host that retries the alarm still holds the next deadline. If the re-arm
+   * also throws, that error is the one thrown.
    */
   onAlarm(): Promise<void>;
   /**
@@ -724,7 +728,8 @@ interface DurableTimerConfig {
    * Run the timer's effect when the alarm fires — the consumer dispatches its
    * timer Msg here (a `Tick`, a re-derived deadline Msg) and persists/broadcasts
    * as its grain requires. DurableTimer.onAlarm awaits this BEFORE it
-   * re-arms, so the re-arm sees the post-fire state.
+   * re-arms, so the re-arm sees the post-fire state. When it throws, the timer
+   * still re-arms off the state as the throw left it, then rethrows the error.
    */
   onFire(): void | Promise<void>;
 }
