@@ -136,6 +136,19 @@ const text = async (journal: ReturnType<typeof memoryJournal>) => {
   return read.entries.map((entry) => entry.record).join("\n");
 };
 
+/** Each frame's record tag and protocol number, in order. */
+const frames = async (journal: ReturnType<typeof memoryJournal>) => {
+  const read = await journal.read(JSON.stringify(["default", "log"]), 0);
+  if (read._tag !== "read") throw new Error("the log is unreadable");
+  return read.entries.map((entry) => {
+    const frame = JSON.parse(entry.record) as {
+      protocol: number;
+      record: { _tag: string };
+    };
+    return `${frame.record._tag}:${frame.protocol}`;
+  });
+};
+
 describe("a def's `loggedCmd`", () => {
   it("keeps the owed Cmd without its prompt, so the prompt is on the log once", async () => {
     const journal = memoryJournal();
@@ -153,6 +166,59 @@ describe("a def's `loggedCmd`", () => {
     );
     expect(effects).toEqual([{ _tag: "ask", id: "a", prompt: null }]);
     await live.stop();
+  });
+
+  it("marks the log it keeps a Cmd in with protocol 4, so an older build refuses it", async () => {
+    const journal = memoryJournal();
+    const { live } = await open(journal);
+    await live.dispatch({ _tag: "begin", id: "a", prompt: PROMPT });
+    await live.dispatch({ _tag: "drop", id: "a" });
+    await live.stop();
+    // The frames that can hold a Cmd, the step that wrote it and the ones after, say 4.
+    expect(await frames(journal)).toEqual([
+      "birth:2",
+      "message:2",
+      "applied:4",
+      "message:2",
+      "applied:4",
+    ]);
+  });
+
+  it("leaves a log whose Cmds are written whole at protocol 2, which an older build reads", async () => {
+    const plain = Cmd.define("plain", {
+      input: z.object({ n: z.number() }),
+      ok: z.string(),
+      err: [],
+    });
+    const journal = memoryJournal();
+    const live = await run(
+      defineMachine({
+        types: { model: {} as { n: number }, msg: {} as { _tag: "go" } },
+        cmds: [plain],
+        init: (loaded) => [loaded ?? { n: 0 }, []],
+        update: {
+          go: (s) => [{ n: s.n + 1 }, [plain({ n: s.n })]],
+          plain_ok: (s) => [s, []],
+          plain_err: (s) => [s, []],
+        },
+      }),
+      {
+        store: eventSourcedStore(journal, {
+          state: anything<{ n: number }>(),
+          message: anything<{ _tag: string }>(),
+          command: anything<ReturnType<typeof plain>>(),
+        }),
+        interpret: { plain: async () => owed() },
+        onError: () => {},
+      },
+    ).ready;
+    await live.dispatch({ _tag: "go" });
+    await live.stop();
+    expect(await frames(journal)).toEqual([
+      "birth:2",
+      "message:2",
+      "applied:2",
+    ]);
   });
 
   it("hands a woken run the whole Cmd, built from the State it wakes with", async () => {

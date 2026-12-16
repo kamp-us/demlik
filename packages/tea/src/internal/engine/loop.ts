@@ -699,6 +699,17 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // Cmd its def restores from the State, `null` when that State no longer asks (ADR 0050).
   const kept = (cmds: readonly C[]): readonly C[] =>
     logged === undefined ? cmds : cmds.map(logged.keep);
+  // What a step hands `commitStep` for its Cmds: them as their defs keep them, and `kept`
+  // when any is shorter than the Cmd the step issued, so the log marks itself for readers
+  // that cannot rebuild what was left out.
+  const logging = (
+    cmds: readonly C[],
+  ): { readonly cmds: readonly C[]; readonly kept?: true } => {
+    const written = kept(cmds);
+    return written.some((cmd, i) => cmd !== cmds[i])
+      ? { cmds: written, kept: true }
+      : { cmds: written };
+  };
   const restored = (
     owed: readonly OwedEffect<C>[],
     at: S,
@@ -1326,7 +1337,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
           _tag: "applied",
           sourceId: source.id,
           state: next,
-          cmds: kept(cmds),
+          ...logging(cmds),
           timers: [],
         }),
       );
@@ -1505,7 +1516,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
             _tag: "birth",
             at: Date.now(),
             state: initial,
-            cmds: kept(cmds),
+            ...logging(cmds),
             timers: [],
           }),
         );

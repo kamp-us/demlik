@@ -91,6 +91,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: Map<string, number>;
     places: Map<string, SourcePlace>;
     appliedCount: number;
+    /** A frame of protocol 4 was read or written: the log holds Cmds in their kept form. */
+    kept: boolean;
   };
   const emptyModel = (): ReadModel => ({
     rows: new Map(),
@@ -98,6 +100,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: new Map(),
     places: new Map(),
     appliedCount: 0,
+    kept: false,
   });
   // Checkpoints copy bytes from storage, never already transformed program values.
   type Stored = { pending: Map<number, unknown>; owed: Map<number, unknown> };
@@ -246,6 +249,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     frame: DecodedFrame<S, M, C>,
     bytes: number,
   ): FoldInput<S, M, C> => {
+    if (frame.protocol === 4) readModel.kept = true;
     const input = {
       row: frame.row,
       bytes,
@@ -545,6 +549,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     try {
       let newest = checkpointAt;
       let stamped: StoredAnchor | undefined;
+      // A log that holds a kept Cmd stays protocol 4 (see `encodeFrame`).
+      const kept = readModel.kept || ("kept" in input && input.kept === true);
       const frames = writes.map((write, i) => {
         const seq = projection.version + 1 + i;
         if (write.checkpoint !== null) {
@@ -564,6 +570,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
                 },
             newest === 0 ? null : newest,
             options,
+            kept,
           ),
         );
       });

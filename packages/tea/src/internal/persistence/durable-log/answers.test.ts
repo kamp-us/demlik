@@ -270,6 +270,7 @@ describe("answer log rules and protocol", () => {
           null,
           null,
           options,
+          false,
         ),
       ).toMatchObject({ _tag: "ok", value: { bytes } });
     }
@@ -364,7 +365,7 @@ describe("answer log rules and protocol", () => {
       [ordinary, 2],
       [answer, 3],
     ] as const) {
-      const encoded = encodeFrame(record, 4, null, null, options);
+      const encoded = encodeFrame(record, 4, null, null, options, false);
       if (encoded._tag !== "ok") throw new Error("frame rejected");
       expect(JSON.parse(encoded.value.bytes).protocol).toBe(protocol);
       expect(decodeFrame(encoded.value.bytes, options)).toMatchObject({
@@ -374,7 +375,7 @@ describe("answer log rules and protocol", () => {
     }
     expect(
       decodeFrame(
-        JSON.stringify({ protocol: 4, seq: 4, record: answer }),
+        JSON.stringify({ protocol: 5, seq: 4, record: answer }),
         options,
       ),
     ).toEqual({ _tag: "unsupported_log_protocol" });

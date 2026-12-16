@@ -839,6 +839,7 @@ export type LogStep<S, M, C> =
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
+      readonly kept?: true;
     }
   | {
       readonly _tag: "applied";
@@ -847,6 +848,13 @@ export type LogStep<S, M, C> =
       readonly state: S;
       readonly cmds: readonly C[];
       readonly timers: readonly LoggedTimer<M>[];
+      /**
+       * The `cmds` are in the form their defs keep, shorter than the Cmds the handlers run
+       * (ADR 0050). The log then writes this and every later birth and applied frame with
+       * protocol 4, which a reader from before it refuses, so no older build runs a Cmd whose
+       * prompt it cannot rebuild. Absent when every Cmd is written whole.
+       */
+      readonly kept?: true;
     }
   | Extract<LogRecord<S, M, C>, { _tag: "receipt" }>;
 /** The decoded State and deliveries returned by a committed transition. */
