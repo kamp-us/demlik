@@ -363,7 +363,10 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
   const store: LoggedStore<S, M, C> &
     ViewCapable<S, M, C> &
     WindowCapable<S, M, C> = {
-    [durableWindow]: (fromStep) => current().store[durableWindow](fromStep),
+    [durableWindow]: {
+      steps: (fromStep) => current().store[durableWindow].steps(fromStep),
+      birth: () => current().store[durableWindow].birth(),
+    },
     [durableView]: {
       recover: () => current().store[durableView].recover(),
       owes: (id) => current().store[durableView].owes(id),

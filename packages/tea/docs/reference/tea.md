@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (212)
+## Exports (213)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ import { … } from "@demlik/tea";
 | [`liftSlice`](#liftSlice) | Function | stable | Lift a battery verb's result into the host state that carries its slice. |
 | [`ListenerTarget`](#ListenerTarget) | Interface | stable | The imperative listener target, expressed as the `add`/`remove` pair the substrate pairs into a reconciled resource. |
 | [`LogAppend`](#LogAppend) | Interface | stable | The canonical admission and whether it was newly appended. |
+| [`logBirth`](#logBirth) | Function | experimental | The State a log was born with, the provenance its birth recorded and the bytes its frame holds, read from the first frame alone; `null` for a log nothing has written to. |
 | [`LogCommit`](#LogCommit) | Interface | stable | The decoded State and deliveries returned by a committed transition. |
 | [`LogConfirmation`](#LogConfirmation) | Interface | stable | The result of acknowledging an owed delivery. |
 | [`LogDisposition`](#LogDisposition) | Type | stable | The durable result of consuming a message. |
@@ -1800,6 +1801,20 @@ interface LogAppend<M> {
   readonly entry: PersistedLogRecord<LogMessage<M>>;
   readonly version: number;
 }
+```
+
+<a id="logBirth"></a>
+
+### `logBirth`
+
+```ts
+function logBirth<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<{
+  readonly bytes: number;
+  readonly provenance: unknown;
+  readonly state: S;
+} | null>
 ```
 
 <a id="LogCommit"></a>

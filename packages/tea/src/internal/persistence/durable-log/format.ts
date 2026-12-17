@@ -25,7 +25,7 @@ import { pendingEffectsLedger } from "./durable-effects";
 import { type AnswerDecision, decideAnswer } from "./operations";
 import { type Projection, projectLog, type ReplayMessage } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
-import type { StepWindow } from "./window";
+import type { LogWindow } from "./window";
 
 export const logStream = (key?: string): string =>
   JSON.stringify([key ?? "default", "log"]);
@@ -73,9 +73,7 @@ export type ViewCapable<S, M, C> = {
 /** Internal capability of a store that reads its journal a window at a time. */
 export const durableWindow: unique symbol = Symbol("tea.durableWindow");
 export type WindowCapable<S, M, C> = {
-  readonly [durableWindow]: (
-    fromStep: number,
-  ) => Promise<StepWindow<S, M, C> | null>;
+  readonly [durableWindow]: LogWindow<S, M, C>;
 };
 
 export type ViewAt<S, M, C> = {
@@ -365,7 +363,7 @@ export async function* logSteps<S, M extends { _tag: string }, C>(
   const from = range?.fromSeq ?? 1;
   const to = range?.toSeq ?? Number.POSITIVE_INFINITY;
   if (from > to) return;
-  const window = await open(from);
+  const window = await open.steps(from);
   if (window === null) return;
   let held: { readonly through: number; readonly state: S } | null = null;
   const fold = foldSteps<S, M, C>(
@@ -384,6 +382,27 @@ export async function* logSteps<S, M extends { _tag: string }, C>(
     };
     if (step.seq >= to) return;
   }
+}
+
+/**
+ * The State a log was born with, the provenance its birth recorded and the bytes its frame holds,
+ * read from the first frame alone; `null` for a log nothing has written to.
+ *
+ * @experimental
+ */
+export async function logBirth<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<{
+  readonly state: S;
+  readonly provenance: unknown;
+  readonly bytes: number;
+} | null> {
+  const open = (store as Partial<WindowCapable<S, M, C>>)[durableWindow];
+  if (open === undefined)
+    throw new StoreRefusedError(
+      "logBirth reads a store made by eventSourcedStore",
+    );
+  return open.birth();
 }
 
 /**

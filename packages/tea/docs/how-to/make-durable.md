@@ -334,7 +334,9 @@ reads a few frames at a time and stops after `toSeq`, so it holds the State it i
 a page of frames whatever the log's length. Each row also carries `messageBytes` and `bytes`,
 the UTF-8 bytes the journal holds for the step's message and for the step (its message and the
 commit that applied it). `logStepCount(store)` says how many steps the log has applied, from
-the newest checkpoint on. A store that is not `eventSourcedStore` refuses `logSteps`.
+the newest checkpoint on, and `logBirth(store)` gives the State the log was born with, the
+provenance its birth recorded and the bytes its frame holds, from the first frame alone. A store
+that is not `eventSourcedStore` refuses `logSteps` and `logBirth`.
 
 ## 6. Hand long work to an external owner
 

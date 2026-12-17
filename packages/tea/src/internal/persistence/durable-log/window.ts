@@ -51,11 +51,23 @@ function appliedBefore(anchor: unknown): number | undefined {
   return applied._tag === "ok" ? applied.value : undefined;
 }
 
-export function stepWindowOf<S, M, C>(
+/** What a store reads of its journal without reading the log. */
+export type LogWindow<S, M, C> = {
+  /** Rows from the newest checkpoint that begins at or before a step; `null` for an empty log. */
+  readonly steps: (fromStep: number) => Promise<StepWindow<S, M, C> | null>;
+  /** The log's first frame, read alone; `null` when the log has no birth. */
+  readonly birth: () => Promise<{
+    readonly state: S;
+    readonly provenance: unknown;
+    readonly bytes: number;
+  } | null>;
+};
+
+export function logWindowOf<S, M, C>(
   journal: Journal,
   key: string,
   options: EventSourcedOptions<S, M, C>,
-): (fromStep: number) => Promise<StepWindow<S, M, C> | null> {
+): LogWindow<S, M, C> {
   const readOf = async (after: number, limit: number): Promise<JournalRead> => {
     const result = await journal.read(key, after, limit);
     if (result._tag !== "read")
@@ -133,7 +145,7 @@ export function stepWindowOf<S, M, C>(
       if (page.entries.length === 0 || after >= page.head) return;
     }
   }
-  return async (fromStep) => {
+  const steps = async (fromStep: number) => {
     const head = (await readOf(Number.MAX_SAFE_INTEGER, 1)).head;
     if (head === 0) return null;
     const start = await checkpointBefore(head, fromStep);
@@ -153,4 +165,22 @@ export function stepWindowOf<S, M, C>(
       rows: rowsFrom(start.seq - 1, admitted),
     };
   };
+  const birth = async () => {
+    const entry = (await readOf(0, 1)).entries[0];
+    if (entry === undefined) return null;
+    const frame = decodeFrame(entry.record, options);
+    if (frame._tag !== "ok")
+      throw new Error(
+        `The log's frame ${entry.seq} cannot be read: ${refusalMessage(frame)}`,
+      );
+    const record = frame.value.row.record;
+    return record._tag === "birth"
+      ? {
+          state: record.state,
+          provenance: record.provenance,
+          bytes: utf8.encode(entry.record).byteLength,
+        }
+      : null;
+  };
+  return { steps, birth };
 }

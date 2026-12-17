@@ -9,6 +9,7 @@ import { z } from "zod";
 import {
   Cmd,
   defineMachine,
+  logBirth,
   logStepCount,
   logSteps,
   logUpdates,
@@ -298,6 +299,24 @@ describe("logSteps: the same steps, read from a window of the journal", () => {
     const empty = eventSourcedStore(memoryJournal(), options);
     expect(await logStepCount(empty)).toBe(0);
     expect(await collected(logSteps(machine(true), empty))).toEqual([]);
+  });
+
+  it("reads the birth alone: its State, its provenance and the bytes its frame holds", async () => {
+    const { inner, snapshotEvery } = await written(40, 7);
+    const { journal, seen } = metered(inner);
+    const store = eventSourcedStore(journal, { ...options, snapshotEvery });
+    const born = await logBirth(store);
+    expect(born?.state).toEqual({ count: 0, answered: 0 });
+    expect(born?.provenance).toBeUndefined();
+    const first = await inner.read(logKey, 0, 1);
+    if (first._tag !== "read") throw new Error("unreadable");
+    expect(born?.bytes).toBe(
+      new TextEncoder().encode(first.entries[0]?.record ?? "").byteLength,
+    );
+    expect(seen.entries).toBe(1);
+    expect(
+      await logBirth(eventSourcedStore(memoryJournal(), options)),
+    ).toBeNull();
   });
 
   it("refuses a store that does not read a window", async () => {

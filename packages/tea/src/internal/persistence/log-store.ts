@@ -66,7 +66,7 @@ import {
   type Result,
   refusalMessage,
 } from "./durable-log/refusals";
-import { stepWindowOf } from "./durable-log/window";
+import { logWindowOf } from "./durable-log/window";
 
 type Recovery = "anchored" | "full";
 
@@ -650,7 +650,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     ViewCapable<S, M, C> &
     WindowCapable<S, M, C> = {
     [durableView]: view,
-    [durableWindow]: stepWindowOf(journal, key, options),
+    [durableWindow]: logWindowOf(journal, key, options),
     logged: true,
     async load() {
       throw new Error(notHeld);
