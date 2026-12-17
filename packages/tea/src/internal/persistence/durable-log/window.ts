@@ -148,7 +148,7 @@ export function logWindowOf<S, M, C>(
   const steps = async (fromStep: number) => {
     const head = (await readOf(Number.MAX_SAFE_INTEGER, 1)).head;
     if (head === 0) return null;
-    const start = await checkpointBefore(head, fromStep);
+    const start = fromStep <= 1 ? null : await checkpointBefore(head, fromStep);
     const admitted = new Map<string, number>();
     if (start === null)
       return { applied: 0, pending: [], rows: rowsFrom(0, admitted) };
