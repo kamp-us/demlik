@@ -1328,8 +1328,8 @@ interface StepCtx {
 interface StepEngine<R, I, O> {
   /**
    * Optional admission check, run for EVERY authenticated pull — the first pull,
-   * a result post, a duplicate — after the token is accepted, the run's earlier
-   * requests have settled and the give-up alarm is re-armed, and BEFORE the
+   * a result post, a duplicate — after the token is accepted, the give-up alarm
+   * is re-armed and the run's earlier requests have settled, and BEFORE the
    * settle, the deferred readiness probe and enqueue, nextStep and
    * terminalOutput. Return `null` to
    * continue exactly as a host without the hook does. Return the terminal
