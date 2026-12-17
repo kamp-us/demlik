@@ -49,6 +49,10 @@
  *   6. **returns** the next step (the next tool call) — or the terminal output
  *      read off `runtime.result()` — and lets the DO HIBERNATE.
  *
+ * Steps 1 and 2 never wait. Steps 3 to 6 are the request's turn, and the
+ * requests of one run take turns, so a request that arrives while an earlier
+ * one is still in its turn has already moved the alarm when it starts waiting.
+ *
  * No warm loop is held between responses. The durable checkpoint IS the loop's
  * continuation; the heap is disposable.
  *
@@ -243,10 +247,11 @@ export function constantTimeEqual(a: string, b: string): boolean {
 // The host-layer assembly. The consumer supplies a `StepEngine<R, I, O>` — the
 // run-specific operations the handler orchestrates (token lookup, settle into
 // the runtime, resume to quiescence, read next step / terminal). `stepHost`
-// owns the ORDER (validate → wait for the run's turn → setAlarm → admit →
+// owns the ORDER (validate → setAlarm → wait for the run's turn → admit →
 // idempotent-settle → resume → return → hibernate), the idempotency, and the
-// HTTP status mapping; the engine owns the run-specific I/O. This is the same dependency-injection shape as
-// `durableCommandCarrier` (hooks) and `createAgentHost` (mappings).
+// HTTP status mapping; the engine owns the run-specific I/O. This is the same
+// dependency-injection shape as `durableCommandCarrier` (hooks) and
+// `createAgentHost` (mappings).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -305,8 +310,8 @@ export interface StepEngine<R, I, O> {
   terminalOutput(runId: string): Promise<O> | O;
   /**
    * Optional admission check, run for EVERY authenticated pull — the first pull,
-   * a result post, a duplicate — after the token is accepted, the run's earlier
-   * requests have settled and the give-up alarm is re-armed, and BEFORE the
+   * a result post, a duplicate — after the token is accepted, the give-up alarm
+   * is re-armed and the run's earlier requests have settled, and BEFORE the
    * settle, the deferred readiness probe and enqueue, {@link nextStep} and
    * {@link terminalOutput}. Return `null` to
    * continue exactly as a host without the hook does. Return the terminal
@@ -427,11 +432,14 @@ function workingBody(retryAfterMs?: number): StepWorking {
  * route, map the `StepOutcome` to a `Response`, and let the DO hibernate.
  *
  * Requests of ONE run take turns. After the token is accepted, each request
- * waits for the run's earlier requests to settle, then runs the whole turn: the
- * alarm re-arm, the admission hook, the settle (or the deferred probe and
- * enqueue), and the read of the next step or the output. So a duplicate POST that
- * arrives during resume waits for that turn to finish. A turn that throws
- * releases the queue and rejects its caller. Runs proceed independently.
+ * re-arms the give-up alarm at once, then waits for the run's earlier requests
+ * to settle, then runs its turn: the admission hook, the settle (or the
+ * deferred probe and enqueue), and the read of the next step or the output. So a
+ * duplicate POST that arrives during resume waits for that turn to finish, and
+ * a poll that arrives while an earlier turn waits for a step still tells the
+ * host the hands are alive. A turn that throws releases the queue and rejects
+ * its caller. A re-arm that throws rejects its caller before it takes a turn.
+ * Runs proceed independently.
  * This holds for one `stepHost` instance, which is one activation. Two hosts or
  * two processes over the same run are not ordered by it, and it cannot interrupt
  * a model call that is already running.
@@ -525,20 +533,40 @@ export function stepHost<R, I, O>(
     if (!constantTimeEqual(request.token, stored)) {
       return { status: 401, body: { error: "invalid token" } };
     }
-    return serialized(request.runId, () => runTurn(request, now));
+
+    // 2 — RE-ARM the eviction-safe give-up alarm via the DO-native alarm API.
+    //     Every authenticated pull pushes the deadline out; a run that stops
+    //     POSTing is eventually evicted when the alarm fires. (The `do_alarm`
+    //     Sub was dropped — see the `host.ts` header — so this is a direct
+    //     storage call, not a machine Sub.)
+    //
+    //     It runs BEFORE the request waits for the run's turn. The alarm
+    //     answers "are the hands still polling?", and a pull that passed the
+    //     token check is that proof. An earlier turn can wait for minutes (no
+    //     step to hand out while the model thinks, or a slow resume), and every
+    //     poll the live hands send meanwhile queues behind it; re-arming inside
+    //     the turn left the deadline where the first request put it, so a run
+    //     whose hands never stopped polling hit `giveUpAfterMs` anyway.
+    //
+    //     The turn queue protects each request reading the State its
+    //     predecessor left: the settle, the admission hook and the step read.
+    //     The re-arm writes the deadline and reads none of that State, so it
+    //     does not need the turn. What stays: a request that fails the token
+    //     check arms nothing, and a request arms its alarm before its own
+    //     admission hook, so a pull the hook refuses or throws on has still
+    //     moved the deadline. Each request arms once, here and not again in its
+    //     turn; a throw rejects this request before it holds a place in the
+    //     queue.
+    await ctx.storage.setAlarm(now + giveUpAfterMs);
+
+    // Wait for the run's earlier requests, then run steps 3 to 6 as this
+    // request's turn.
+    return serialized(request.runId, () => runTurn(request));
   }
 
   async function runTurn(
     request: StepRequest<R>,
-    now: number,
   ): Promise<DeferredStepOutcome<I, O>> {
-    // 2 — RE-ARM the eviction-safe give-up alarm via the DO-native alarm API.
-    //     Every step pushes the deadline out; a run that stops POSTing is
-    //     eventually evicted when the alarm fires. (The `do_alarm` Sub was
-    //     dropped — see the `host.ts` header — so this is a direct storage call,
-    //     not a machine Sub.)
-    await ctx.storage.setAlarm(now + giveUpAfterMs);
-
     // 3 — ADMIT the pull. The optional engine hook runs for every authenticated
     //     pull, before any resume work; a terminal answer from it ends the
     //     request here, with no ledger, resume, readiness probe, enqueue or

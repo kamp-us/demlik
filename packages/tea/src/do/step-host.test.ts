@@ -1186,7 +1186,12 @@ function runsRig(deferred: boolean) {
     nextStep(runId) {
       reading(runId, "nextStep");
       throwOnce("nextStep");
-      return stepOf(runId);
+      // A run with nothing to hand out yet (the tester is thinking) waits here.
+      const key = `nextStep:${runId}`;
+      const held = holds.get(key);
+      if (held === undefined) return stepOf(runId);
+      enteredAt(key).open();
+      return held.opened.then(() => stepOf(runId));
     },
     terminalOutput(runId) {
       reading(runId, "terminalOutput");
@@ -1505,7 +1510,11 @@ describe(
       await quiesce();
 
       expect(answered).toEqual([]);
-      expect(rig.log.filter((l) => !l.startsWith("tokenFor"))).toEqual([]);
+      // Each queued request has moved the alarm and done nothing else.
+      expect(rig.log.filter((l) => !l.startsWith("tokenFor"))).toEqual([
+        "setAlarm",
+        "setAlarm",
+      ]);
 
       enqueueing.open();
       const answers = (await Promise.all([next, duplicate, poll])).map(
@@ -1581,6 +1590,124 @@ describe(
       expect(answerOf(await rig.host.handle(rig.request("r", null), 2))).toBe(
         "c0",
       );
+    });
+  },
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A live pull moves the give-up alarm even while an earlier turn of its run waits
+//
+// A tester that thinks for minutes between tools leaves one turn waiting in
+// `nextStep` (inline) or holding a probe (deferred), and the hands keep polling
+// behind it. The give-up alarm is what tells the host the hands are alive, so a
+// poll that passed the token check moves it at once, not when its own turn comes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe(
+  "stepHost — a live pull re-arms the give-up alarm while an earlier turn waits",
+  { timeout: TURN_TIMEOUT_MS },
+  () => {
+    const GIVE_UP_MS = 5 * 60_000;
+
+    it.each([
+      false,
+      true,
+    ])("re-arms at once for each poll behind a turn held in nextStep, and once per request (deferred: %s)", async (deferred) => {
+      const rig = runsRig(deferred);
+      const thinking = rig.hold("nextStep:r");
+      const opening = rig.host.handle(rig.request("r", null), 1_000);
+      await rig.entered("nextStep:r");
+      expect(rig.alarms).toEqual([1_000 + GIVE_UP_MS]);
+
+      const pollTimes = [60_000, 120_000, 180_000, 240_000];
+      const polls = pollTimes.map((now) =>
+        rig.host.handle(rig.request("r", null), now),
+      );
+      await quiesce();
+
+      // The turn is still held, so no poll has read a step or reached the hook,
+      // and every poll has already moved the deadline.
+      expect(rig.log.filter((l) => l.startsWith("nextStep"))).toEqual([
+        "nextStep:r",
+      ]);
+      expect(rig.alarms).toEqual(
+        [1_000, ...pollTimes].map((now) => now + GIVE_UP_MS),
+      );
+
+      thinking.open();
+      const answers = await Promise.all([opening, ...polls]);
+
+      expect(answers.map(answerOf)).toEqual(["c0", "c0", "c0", "c0", "c0"]);
+      expect(rig.alarms).toHaveLength(5);
+    });
+
+    it("refuses a bad token without re-arming, while an earlier turn waits", async () => {
+      const rig = runsRig(false);
+      const thinking = rig.hold("nextStep:r");
+      const opening = rig.host.handle(rig.request("r", null), 1_000);
+      await rig.entered("nextStep:r");
+
+      const wrong = await rig.host.handle(
+        { ...rig.request("r", null), token: "wrong" },
+        60_000,
+      );
+
+      expect(wrong.status).toBe(401);
+      expect(rig.alarms).toEqual([1_000 + GIVE_UP_MS]);
+      thinking.open();
+      expect(answerOf(await opening)).toBe("c0");
+    });
+
+    it("rejects a poll whose re-arm throws at once, without taking a turn or blocking the ones behind it", async () => {
+      const rig = runsRig(false);
+      const thinking = rig.hold("nextStep:r");
+      const opening = rig.host.handle(rig.request("r", null), 1_000);
+      await rig.entered("nextStep:r");
+      const failure = new Error("setAlarm failed");
+      rig.failOnce("setAlarm", failure);
+
+      await expect(
+        rig.host.handle(rig.request("r", null), 60_000),
+      ).rejects.toBe(failure);
+      const behind = rig.host.handle(rig.request("r", null), 120_000);
+      await quiesce();
+      expect(rig.alarms).toEqual([
+        1_000 + GIVE_UP_MS,
+        60_000 + GIVE_UP_MS,
+        120_000 + GIVE_UP_MS,
+      ]);
+
+      thinking.open();
+      expect((await Promise.all([opening, behind])).map(answerOf)).toEqual([
+        "c0",
+        "c0",
+      ]);
+    });
+
+    it("arms a request's alarm before its own admission hook, and its hook still waits for the earlier turn", async () => {
+      const rig = runsRig(false);
+      const armedOrAdmitted = () =>
+        rig.log.filter((l) => /^(setAlarm|beforeResume)/.test(l));
+      const thinking = rig.hold("nextStep:r");
+      const opening = rig.host.handle(rig.request("r", null), 1_000);
+      await rig.entered("nextStep:r");
+      const poll = rig.host.handle(rig.request("r", null), 60_000);
+      await quiesce();
+
+      expect(armedOrAdmitted()).toEqual([
+        "setAlarm",
+        "beforeResume:r",
+        "setAlarm",
+      ]);
+      thinking.open();
+      await Promise.all([opening, poll]);
+
+      expect(armedOrAdmitted()).toEqual([
+        "setAlarm",
+        "beforeResume:r",
+        "setAlarm",
+        "beforeResume:r",
+      ]);
     });
   },
 );
