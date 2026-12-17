@@ -17,7 +17,10 @@ export * from "./internal/persistence/durable-log/durable-effects";
 export {
   logLedger,
   logState,
+  logStepCount,
+  logSteps,
   logUpdates,
+  type StoredLogUpdate,
 } from "./internal/persistence/durable-log/format";
 export * from "./internal/persistence/durable-log/idempotent-effect";
 export * from "./observability";
