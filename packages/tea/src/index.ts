@@ -17,6 +17,7 @@ export * from "./internal/persistence/durable-log/durable-effects";
 export {
   logBirth,
   logLedger,
+  logOwed,
   logState,
   logStepCount,
   logSteps,

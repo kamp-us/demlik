@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (213)
+## Exports (214)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -126,6 +126,7 @@ import { … } from "@demlik/tea";
 | [`LoggedTimer`](#LoggedTimer) | Interface | stable | A committed timer decision. |
 | [`logLedger`](#logLedger) | Function | stable | Restore the single delivery ledger, including its consumed high-water mark. |
 | [`LogMessage`](#LogMessage) | Interface | stable | A canonical admitted message, saved before reduction. |
+| [`logOwed`](#logOwed) | Function | experimental | The deliveries the store's log still owes: what a wake hands back to their handlers, and what `logLedger(await store.readLog()).surviving()` gives, read from the newest checkpoint and the frames after it instead of from the whole log. |
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
 | [`logState`](#logState) | Function | stable | The State a stored run stands for now, read in one call without waking it. |
@@ -1950,6 +1951,16 @@ interface LogMessage<M> {
   readonly id: string;
   readonly msg: M;
 }
+```
+
+<a id="logOwed"></a>
+
+### `logOwed`
+
+```ts
+function logOwed<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<readonly OwedEffect<C>[]>
 ```
 
 <a id="LogRead"></a>
