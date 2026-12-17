@@ -342,12 +342,12 @@ wake hands back, from the newest checkpoint and the frames after it, so asking w
 anything costs what a wake costs and not the log's length.
 
 A host whose journal can delete keeps a long-lived log small with `logRetainFrom(store)`. It says
-the first frame a restart reads: the frame of the newest checkpoint, or the frame of the oldest
-commit that checkpoint still answers a repeated step from, whichever comes first, and 1 while the
+the first frame a restart reads: the lowest frame the two newest checkpoints read from (a checkpoint's
+own frame, or the frame of the oldest commit it still answers a repeated step from), and 1 while the
 log has no checkpoint. A wake, `logState`, `logOwed` and the repeat check of a message id start
-there, so the host may delete every frame below it. After that `readLog()`, `logSteps` and
-`logBirth` have less than the whole log to read, and a journal that read below the floor would
-have to refuse.
+there, and a wake whose newest checkpoint does not decode starts from the one before it, so the host
+may delete every frame below it. After that `readLog()`, `logSteps` and `logBirth` have less than the
+whole log to read, and a journal that read below the floor would have to refuse.
 
 ## 6. Hand long work to an external owner
 

@@ -127,6 +127,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   let checkpointAt = 0;
   /** The lowest frame a restart from the newest checkpoint reads, or answers a repeated message id from. */
   let retainAt = 0;
+  /** The same for the checkpoint before it; 0 when there is none, `undefined` until it has been read. */
+  let previousRetainAt: number | undefined = 0;
   const retainOf = (at: number, settled: StoredAnchor["settled"]): number =>
     Math.min(at, ...settled.map(({ seq }) => seq));
   let expected: number | undefined;
@@ -327,6 +329,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     readModel = emptyModel();
     stored = emptyStored();
     retainAt = 0;
+    previousRetainAt = 0;
     checkpoints?.clear();
   };
   const trim = (
@@ -335,6 +338,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: StoredAnchor["settled"],
   ): void => {
     readModel.settled = new Map(settled.map(({ id, seq }) => [id, seq]));
+    previousRetainAt = retainAt;
     retainAt = retainOf(through, settled);
     const gone = (seq: number) => seq < through && !keep.has(seq);
     for (const seq of readModel.rows.keys())
@@ -381,6 +385,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
       ) {
         checkpointAt = entry.seq;
         retainAt = retainOf(entry.seq, anchor.settled);
+        previousRetainAt = undefined;
         return true;
       }
     } catch {}
@@ -390,10 +395,30 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   const readOf = async (
     stream: string,
     after: number,
+    limit?: number,
   ): Promise<JournalRead> => {
-    const result = await journal.read(stream, after);
+    const result = await journal.read(stream, after, limit);
     if (result._tag !== "read") edge(result);
     return result as JournalRead;
+  };
+  /** The checkpoint before the one at `at`, which the frame just below it points to. */
+  const checkpointBefore = async (at: number): Promise<number | undefined> => {
+    if (at <= 1) return undefined;
+    const before = framePointer(
+      (await readOf(key, at - 2, 1)).entries[0]?.record,
+    );
+    return before !== undefined && before < at ? before : undefined;
+  };
+  const previousRetainOf = async (at: number): Promise<number> => {
+    const before = await checkpointBefore(at);
+    const entry =
+      before === undefined
+        ? undefined
+        : (await readOf(key, before - 1, 1)).entries[0];
+    const raw = entry === undefined ? undefined : frameAnchor(entry.record);
+    if (entry === undefined || raw === undefined) return 0;
+    const anchor = decodeAnchor(raw, options);
+    return anchor._tag === "ok" ? retainOf(entry.seq, anchor.value.settled) : 0;
   };
   const read = async (): Promise<void> => {
     if (loaded) return;
@@ -406,11 +431,14 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
         if (head.head === 0) window = head;
         else {
           const newest = await readOf(key, head.head - 1);
-          const at = framePointer(newest.entries.at(-1)?.record);
-          if (at !== undefined && at <= newest.head) {
+          let at = framePointer(newest.entries.at(-1)?.record);
+          // A newest checkpoint that does not decode leaves the one before it, if the journal kept it.
+          for (let tried = 0; tried < 2 && window === undefined; tried++) {
+            if (at === undefined || at > newest.head) break;
             const from =
               at === newest.head ? newest : await readOf(key, at - 1);
             if (adopt(from.entries)) window = from;
+            else at = await checkpointBefore(at);
           }
         }
       }
@@ -640,7 +668,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     retainFrom: () =>
       serial(async () => {
         await read();
-        return recovery === "anchored" && checkpointAt > 0 ? retainAt : 1;
+        if (recovery !== "anchored" || checkpointAt === 0) return 1;
+        previousRetainAt ??= await previousRetainOf(checkpointAt);
+        return previousRetainAt === 0
+          ? retainAt
+          : Math.min(previousRetainAt, retainAt);
       }),
   };
   const readFull = async (): Promise<LogRead<S, M, C>> => {

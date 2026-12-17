@@ -129,7 +129,7 @@ import { … } from "@demlik/tea";
 | [`logOwed`](#logOwed) | Function | experimental | The deliveries the store's log still owes: what a wake hands back to their handlers, and what `logLedger(await store.readLog()).surviving()` gives, read from the newest checkpoint and the frames after it instead of from the whole log. |
 | [`LogRead`](#LogRead) | Interface | stable | A coherent validated log and its derived checkpoint. |
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
-| [`logRetainFrom`](#logRetainFrom) | Function | experimental | The first frame a restart of the store's log reads: the frame of its newest checkpoint, or the frame of the oldest message that checkpoint still answers a repeated message id from, whichever comes first; 1 for a log with no checkpoint. |
+| [`logRetainFrom`](#logRetainFrom) | Function | experimental | The first frame a restart of the store's log reads, or falls back to reading: the lowest frame the two newest checkpoints read from (a checkpoint's own frame, or the frame of the oldest commit it still answers a repeated step from); 1 for a log with no checkpoint. |
 | [`logState`](#logState) | Function | stable | The State a stored run stands for now, read in one call without waking it. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
 | [`logStepCount`](#logStepCount) | Function | experimental | How many steps the store's log has applied, read from its newest checkpoint on. |

@@ -81,19 +81,20 @@ const boot = (journal: Journal, every: number) =>
 
 const STREAM = JSON.stringify(["default", "log"]);
 
-/** A journal that can delete what a host has dropped, as a host's journal does, and answers a read from the first frame it still holds. */
+/** A journal that can delete what a host has dropped, as a host's journal does, and refuses a read that begins below the first frame it still holds. */
 function droppingJournal(inner: Journal) {
   let floor = 1;
   const journal: Journal = {
     ...(inner.ranged === undefined ? {} : { ranged: inner.ranged }),
-    read: async (stream, after, limit) => {
-      const result = await inner.read(
-        stream,
-        Math.max(after, floor - 1),
-        limit,
-      );
-      return result as JournalRead;
-    },
+    read: async (stream, after, limit) =>
+      after + 1 < floor
+        ? {
+            _tag: "journal_io",
+            operation: "read",
+            uncertain: false,
+            message: `frames below ${floor} were dropped`,
+          }
+        : ((await inner.read(stream, after, limit)) as JournalRead),
     append: inner.append.bind(inner),
     close: inner.close.bind(inner),
   };
@@ -116,7 +117,7 @@ describe("logRetainFrom: where a restart starts reading", () => {
     await rt.stop();
   });
 
-  it("is the frame of the newest checkpoint, for the store that writes and for a fresh one", async () => {
+  it("is below the newest checkpoint, the same for the store that writes and for a fresh one", async () => {
     const journal = memoryJournal();
     const writing = eventSourcedStore(journal, options);
     const rt = await run(machine, {
@@ -135,8 +136,15 @@ describe("logRetainFrom: where a restart starts reading", () => {
     }
     expect(last).toBeGreaterThan(20);
     expect(await logRetainFrom(eventSourcedStore(journal, options))).toBe(last);
-    const log = await journal.read(STREAM, last - 1, 1);
-    expect(log._tag === "read" && log.entries[0]?.seq).toBe(last);
+    const head = await journal.read(STREAM, Number.MAX_SAFE_INTEGER);
+    const newest = await journal.read(
+      STREAM,
+      (head._tag === "read" ? head.head : 1) - 1,
+    );
+    const checkpoint = JSON.parse(
+      newest._tag === "read" ? (newest.entries.at(-1)?.record ?? "{}") : "{}",
+    ).checkpointAt;
+    expect(last).toBeLessThan(checkpoint);
     await rt.stop();
   });
 
@@ -234,6 +242,73 @@ describe("logRetainFrom: where a restart starts reading", () => {
     for (const [i, n] of window.entries())
       expect(await repeat(kept.journal, n)).toEqual(reference[i]);
     expect(await logState(machine, store(kept.journal))).toEqual(stateOf(30));
+  });
+
+  it("wakes from the checkpoint before the newest when the newest one's anchor does not decode, though the frames below both are dropped", async () => {
+    const whole = memoryJournal();
+    const kept = droppingJournal(whole);
+    const rt = await boot(kept.journal, 3);
+    for (let at = 0; at < 60; at++) await rt.dispatch({ _tag: "tick" });
+    await rt.stop();
+    const store = (journal: Journal) => eventSourcedStore(journal, options);
+    const reference = {
+      state: await logState(machine, store(whole)),
+      owed: await logOwed(store(whole)),
+    };
+    const floor = await logRetainFrom(store(kept.journal));
+    kept.drop(floor);
+
+    const head = await whole.read(STREAM, Number.MAX_SAFE_INTEGER);
+    const last = head._tag === "read" ? head.head : 0;
+    const frames = await whole.read(STREAM, floor - 1);
+    const newest = Math.max(
+      ...(frames._tag === "read" ? frames.entries : []).flatMap(
+        ({ seq, record }) =>
+          JSON.parse(record).anchor === undefined ||
+          JSON.parse(record).anchor === null
+            ? []
+            : [seq],
+      ),
+    );
+    const checkpoints = (frames._tag === "read" ? frames.entries : []).flatMap(
+      ({ seq, record }) => (JSON.parse(record).anchor ? [seq] : []),
+    );
+    expect(checkpoints.length).toBeGreaterThan(1);
+    expect(floor).toBeLessThanOrEqual(checkpoints.at(-2) ?? 0);
+    expect(newest).toBeGreaterThan(floor);
+    expect(newest).toBeLessThanOrEqual(last);
+    const spoiled: Journal = {
+      ...(kept.journal.ranged === undefined
+        ? {}
+        : { ranged: kept.journal.ranged }),
+      read: async (stream, after, limit) => {
+        const result = await kept.journal.read(stream, after, limit);
+        return result._tag !== "read"
+          ? result
+          : {
+              ...result,
+              entries: result.entries.map((entry) =>
+                entry.seq === newest
+                  ? {
+                      ...entry,
+                      record: JSON.stringify({
+                        ...JSON.parse(entry.record),
+                        anchor: {},
+                      }),
+                    }
+                  : entry,
+              ),
+            };
+      },
+      append: kept.journal.append.bind(kept.journal),
+      close: kept.journal.close.bind(kept.journal),
+    };
+
+    expect(await logState(machine, store(spoiled))).toEqual(reference.state);
+    expect(await logOwed(store(spoiled))).toEqual(reference.owed);
+    const second = await boot(spoiled, 5);
+    await second.dispatch({ _tag: "tick" });
+    await second.stop();
   });
 
   it("is 1 for a store that is not made by eventSourcedStore", async () => {

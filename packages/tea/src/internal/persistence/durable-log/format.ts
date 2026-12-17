@@ -437,14 +437,14 @@ export async function logOwed<S, M extends { _tag: string }, C>(
 }
 
 /**
- * The first frame a restart of the store's log reads: the frame of its newest checkpoint, or the
- * frame of the oldest message that checkpoint still answers a repeated message id from, whichever
- * comes first; 1 for a log with no checkpoint. A wake, `logState`, `logOwed` and the repeat check
- * of a message id read from there, because the checkpoint holds what the frames below it had left
- * to say, so a journal that can delete may drop those frames. `readLog()`, `logSteps` and
- * `logBirth` need the frames below it and read less than the whole log, or nothing, once they are
- * gone. A store that is not made by `eventSourcedStore` recovers from its first frame, so it
- * answers 1.
+ * The first frame a restart of the store's log reads, or falls back to reading: the lowest frame the
+ * two newest checkpoints read from (a checkpoint's own frame, or the frame of the oldest commit it
+ * still answers a repeated step from); 1 for a log with no checkpoint. A wake, `logState`, `logOwed`
+ * and the repeat check of a message id start there, and a wake whose newest checkpoint does not
+ * decode starts from the one before it, so a journal that can delete may drop the frames below it
+ * and still wake. `readLog()`, `logSteps` and `logBirth` need the frames below it and read less than
+ * the whole log, or nothing, once they are gone. A store that is not made by `eventSourcedStore`
+ * recovers from its first frame, so it answers 1.
  *
  * @experimental
  */
