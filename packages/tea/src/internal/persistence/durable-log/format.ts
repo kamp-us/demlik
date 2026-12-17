@@ -25,6 +25,7 @@ import { pendingEffectsLedger } from "./durable-effects";
 import { type AnswerDecision, decideAnswer } from "./operations";
 import { type Projection, projectLog, type ReplayMessage } from "./projection";
 import { isRefusal, refusalMessage } from "./refusals";
+import type { LogWindow } from "./window";
 
 export const logStream = (key?: string): string =>
   JSON.stringify([key ?? "default", "log"]);
@@ -67,6 +68,12 @@ export type DurableView<S, M, C> = {
 export const durableView: unique symbol = Symbol("tea.durableView");
 export type ViewCapable<S, M, C> = {
   readonly [durableView]: DurableView<S, M, C>;
+};
+
+/** Internal capability of a store that reads its journal a window at a time. */
+export const durableWindow: unique symbol = Symbol("tea.durableWindow");
+export type WindowCapable<S, M, C> = {
+  readonly [durableWindow]: LogWindow<S, M, C>;
 };
 
 export type ViewAt<S, M, C> = {
@@ -176,49 +183,49 @@ export function logLedger<S, M, C>(log: LogRead<S, M, C>) {
   return pendingEffectsLedger({ events });
 }
 
-/**
- * Every applied message in commit order, with the State after it and the Cmds
- * that step started. The log keeps messages, so the States come from running
- * them through the machine's `update` from birth and resuming at each stored
- * checkpoint State (ADR 0049). A checkpoint row uses its decoded State.
- * The Cmds are the ones the log recorded for the step, never run again, so a
- * machine that changed since still shows what the run asked for. A Cmd the log
- * kept in part is made whole again from the State after its step, by its def's
- * `loggedCmd`, so a trace reads the prompt a model call was given; a step that
- * asked for nothing has none, and so has every step `convertDoLog` wrote. Positions are gap-free and start at 1, rather
- * than keeping journal positions. A range only folds through its upper bound.
- */
-export function logUpdates<S, M extends { _tag: string }, C>(
-  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
-  log: LogRead<S, M, C>,
-  range?: { readonly fromSeq?: number; readonly toSeq?: number },
-): readonly {
+type Stepping<S, M extends { _tag: string }> = CellTable<S, M> & {
+  readonly cmds?: readonly AnyCmdDef[];
+};
+
+/** One applied message: the State after it and the Cmds the log recorded for its step. */
+type LogUpdate<S, M, C> = {
   readonly seq: number;
   readonly event: M;
   readonly state: S;
   readonly cmds: readonly C[];
-}[] {
+};
+
+/**
+ * Folds a log's records, in journal order, into its applied steps. A State point (ADR 0049)
+ * gives the State after its step; every other step runs the machine's `update` on the State
+ * before it. A fold may begin at a checkpoint, with the steps applied before it and the
+ * messages admitted but not yet applied.
+ */
+function foldSteps<S, M extends { _tag: string }, C>(
+  machine: Stepping<S, M>,
+  checkpointAt: (admission: number) => S | undefined,
+  resume: {
+    readonly applied: number;
+    readonly pending: readonly {
+      readonly seq: number;
+      readonly record: LogMessage<M>;
+    }[];
+  } = { applied: 0, pending: [] },
+) {
   const { restore } = cmdContractOver(machine.cmds ?? [], Date.now).logged;
   const whole = (effect: C, at: S): C =>
     (restore(effect as C & { readonly _tag: string }, at) as C | null) ??
     effect;
-  const admitted = new Map<string, { readonly seq: number; readonly msg: M }>();
-  const checkpoints = new Map(
-    (log.checkpoints ?? (log.snapshot === null ? [] : [log.snapshot])).map(
-      (checkpoint) => [checkpoint.through, checkpoint],
-    ),
+  const admitted = new Map<string, { readonly seq: number; readonly msg: M }>(
+    resume.pending.map(({ seq, record }) => [
+      record.id,
+      { seq, msg: record.msg },
+    ]),
   );
-  const transitions: {
-    readonly seq: number;
-    readonly event: M;
-    readonly state: S;
-    readonly cmds: readonly C[];
-  }[] = [];
   let state: { readonly value: S } | null = null;
   let admissionSeq = 0;
-  let applied = 0;
-  const from = range?.fromSeq ?? 1;
-  const to = range?.toSeq ?? Number.POSITIVE_INFINITY;
+  let applied = resume.applied;
+  let step: LogUpdate<S, M, C> | null = null;
   const readers: Cases<LogRecord<S, M, C>, void> = {
     birth: (record) => {
       state = { value: record.state };
@@ -231,38 +238,184 @@ export function logUpdates<S, M extends { _tag: string }, C>(
       if (source === undefined)
         throw new Error(`A step's message is missing: ${record.sourceId}`);
       admitted.delete(record.sourceId);
-      if (state === null)
+      const checkpoint = checkpointAt(source.seq);
+      if (state === null && checkpoint === undefined)
         throw new Error("The log has no State to replay its steps from");
-      const checkpoint = checkpoints.get(source.seq);
       const after =
         checkpoint === undefined
-          ? applyCell(machine, state.value, source.msg)[0]
-          : checkpoint.state;
+          ? applyCell(
+              machine,
+              (state as { readonly value: S }).value,
+              source.msg,
+            )[0]
+          : checkpoint;
       state = { value: after };
       applied += 1;
-      if (applied >= from)
-        transitions.push({
-          seq: applied,
-          event: source.msg,
-          state: after,
-          cmds: record.owed.map(({ effect }) => whole(effect, after)),
-        });
+      step = {
+        seq: applied,
+        event: source.msg,
+        state: after,
+        cmds: record.owed.map(({ effect }) => whole(effect, after)),
+      };
     },
     receipt: (record) => {
       const source = admitted.get(record.sourceId);
       const checkpoint =
-        source === undefined ? undefined : checkpoints.get(source.seq);
-      if (checkpoint !== undefined) state = { value: checkpoint.state };
+        source === undefined ? undefined : checkpointAt(source.seq);
+      if (checkpoint !== undefined) state = { value: checkpoint };
       admitted.delete(record.sourceId);
     },
     confirmed: () => {},
   };
+  return {
+    /** How many steps the fold has applied, those before its start included. */
+    applied: () => applied,
+    /** The step this record applies, or `null` when it applies none. */
+    read: (
+      seq: number,
+      record: LogRecord<S, M, C>,
+    ): LogUpdate<S, M, C> | null => {
+      admissionSeq = seq;
+      step = null;
+      visit(record, readers);
+      return step;
+    },
+  };
+}
+
+/**
+ * Every applied message in commit order, with the State after it and the Cmds
+ * that step started. The log keeps messages, so the States come from running
+ * them through the machine's `update` from birth and resuming at each stored
+ * checkpoint State (ADR 0049). A checkpoint row uses its decoded State.
+ * The Cmds are the ones the log recorded for the step, never run again, so a
+ * machine that changed since still shows what the run asked for. A Cmd the log
+ * kept in part is made whole again from the State after its step, by its def's
+ * `loggedCmd`, so a trace reads the prompt a model call was given; a step that
+ * asked for nothing has none, and so has every step `convertDoLog` wrote. Positions are gap-free and start at 1, rather
+ * than keeping journal positions. A range only folds through its upper bound.
+ * It needs the whole `LogRead`; `logSteps` reads a window of a store instead.
+ */
+export function logUpdates<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
+  log: LogRead<S, M, C>,
+  range?: { readonly fromSeq?: number; readonly toSeq?: number },
+): readonly {
+  readonly seq: number;
+  readonly event: M;
+  readonly state: S;
+  readonly cmds: readonly C[];
+}[] {
+  const checkpoints = new Map(
+    (log.checkpoints ?? (log.snapshot === null ? [] : [log.snapshot])).map(
+      (checkpoint) => [checkpoint.through, checkpoint.state],
+    ),
+  );
+  const fold = foldSteps<S, M, C>(machine, (admission) =>
+    checkpoints.get(admission),
+  );
+  const from = range?.fromSeq ?? 1;
+  const to = range?.toSeq ?? Number.POSITIVE_INFINITY;
+  const transitions: LogUpdate<S, M, C>[] = [];
   for (const { seq, record } of log.records) {
-    if (!(applied + 1 <= to)) break;
-    admissionSeq = seq;
-    visit(record, readers);
+    if (!(fold.applied() + 1 <= to)) break;
+    const step = fold.read(seq, record);
+    if (step !== null && step.seq >= from) transitions.push(step);
   }
   return transitions;
+}
+
+/**
+ * A step with what the journal holds for it.
+ *
+ * @experimental
+ */
+export type StoredLogUpdate<S, M, C> = {
+  readonly seq: number;
+  readonly event: M;
+  readonly state: S;
+  readonly cmds: readonly C[];
+  /** UTF-8 bytes the journal holds for the step's message. */
+  readonly messageBytes: number;
+  /** UTF-8 bytes the journal holds for the step: its message and the commit that applied it. */
+  readonly bytes: number;
+};
+
+/**
+ * The steps `logUpdates` would give from `fromSeq` to `toSeq`, one at a time, read from the
+ * store's journal without reading the log. It starts at the newest checkpoint that begins at or
+ * before `fromSeq`, reads a few frames at a time and stops after `toSeq`, so a read holds the
+ * State it is folding and a page of frames, whatever the log's length. A store that is not
+ * `eventSourcedStore` refuses.
+ *
+ * @experimental
+ */
+export async function* logSteps<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
+  store: LoggedStore<S, M, C>,
+  range?: { readonly fromSeq?: number; readonly toSeq?: number },
+): AsyncGenerator<StoredLogUpdate<S, M, C>> {
+  const open = (store as Partial<WindowCapable<S, M, C>>)[durableWindow];
+  if (open === undefined)
+    throw new StoreRefusedError(
+      "logSteps reads a store made by eventSourcedStore",
+    );
+  const from = range?.fromSeq ?? 1;
+  const to = range?.toSeq ?? Number.POSITIVE_INFINITY;
+  if (from > to) return;
+  const window = await open.steps(from);
+  if (window === null) return;
+  let held: { readonly through: number; readonly state: S } | null = null;
+  const fold = foldSteps<S, M, C>(
+    machine,
+    (admission) => (held?.through === admission ? held.state : undefined),
+    window,
+  );
+  for await (const row of window.rows) {
+    held = row.checkpoint;
+    const step = fold.read(row.seq, row.record);
+    if (step === null || step.seq < from) continue;
+    yield {
+      ...step,
+      messageBytes: row.messageBytes,
+      bytes: row.messageBytes + row.bytes,
+    };
+    if (step.seq >= to) return;
+  }
+}
+
+/**
+ * The State a log was born with, the provenance its birth recorded and the bytes its frame holds,
+ * read from the first frame alone; `null` for a log nothing has written to.
+ *
+ * @experimental
+ */
+export async function logBirth<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<{
+  readonly state: S;
+  readonly provenance: unknown;
+  readonly bytes: number;
+} | null> {
+  const open = (store as Partial<WindowCapable<S, M, C>>)[durableWindow];
+  if (open === undefined)
+    throw new StoreRefusedError(
+      "logBirth reads a store made by eventSourcedStore",
+    );
+  return open.birth();
+}
+
+/**
+ * How many steps the store's log has applied, read from its newest checkpoint on.
+ *
+ * @experimental
+ */
+export async function logStepCount<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<number> {
+  const view = viewOf(store);
+  const recovered = await (view.recoverCurrent?.() ?? view.recover());
+  return recovered.birth ? recovered.applied : 0;
 }
 
 /** Replay the committed tail without starting Cmds or Subs. */

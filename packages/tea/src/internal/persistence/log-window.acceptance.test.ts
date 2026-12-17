@@ -15,7 +15,7 @@ import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineMachine } from "../../index";
+import { defineMachine, logSteps } from "../../index";
 import { run } from "../../promise";
 import { memoryJournal } from "../journal";
 import { eventSourcedStore } from "./log-store";
@@ -133,6 +133,54 @@ describe(
       await woken.dispatch({ _tag: "turn", rows: rows(turns) });
       expect(await checkpoints()).toBe(1);
       await woken.stop();
+    });
+  },
+);
+
+/**
+ * The user's job: an operator reads a long run's trace, every step of a log many times the
+ * size of a window, in the Durable Object that holds the run. `logSteps` reads the steps a few
+ * frames at a time, so what it holds is the same for a log of 10 windows or 100.
+ */
+describe(
+  "reading every step of a log many windows long",
+  { timeout: 120_000 },
+  () => {
+    it("holds one window of it, not the log", async () => {
+      const journal = memoryJournal();
+      const written = await run(machine, {
+        store: eventSourcedStore(journal, options),
+        onError: (error) => {
+          throw error;
+        },
+      }).ready;
+      const turns = 400;
+      for (let turn = 0; turn < turns; turn++)
+        await written.dispatch({ _tag: "turn", rows: rows(turn) });
+      await written.stop();
+      const frames = await journal.read(JSON.stringify(["default", "log"]), 0);
+      if (frames._tag !== "read") throw new Error("the log is unreadable");
+      const total = frames.entries.reduce(
+        (sum, { record }) => sum + record.length,
+        0,
+      );
+      expect(total).toBeGreaterThan(8 * LIMIT);
+
+      const store = eventSourcedStore(journal, options);
+      const base = heapUsed();
+      let peak = 0;
+      let steps = 0;
+      for await (const step of logSteps(machine, store)) {
+        steps += 1;
+        if (steps % 25 === 0) peak = Math.max(peak, heapUsed() - base);
+        expect(step.seq).toBe(steps);
+      }
+      expect(steps).toBe(turns);
+      if (process.env.TEA_LOG_COST)
+        process.stderr.write(`${JSON.stringify({ total, peak })}\n`);
+      // A window of the log and a step's message and State, never the log.
+      expect(peak).toBeLessThan(2 * LIMIT);
+      expect(peak).toBeLessThan(total / 4);
     });
   },
 );

@@ -11,7 +11,12 @@ import {
   type JournalAppend,
   memoryJournal,
 } from "../journal";
-import { durableView, type ViewCapable } from "./durable-log/format";
+import {
+  durableView,
+  durableWindow,
+  type ViewCapable,
+  type WindowCapable,
+} from "./durable-log/format";
 import { createLogStore } from "./log-store";
 
 declare const storageBrand: unique symbol;
@@ -355,7 +360,13 @@ export function durableLog<S, M extends { _tag: string }, C extends Cmd>(
     }
     return live;
   };
-  const store: LoggedStore<S, M, C> & ViewCapable<S, M, C> = {
+  const store: LoggedStore<S, M, C> &
+    ViewCapable<S, M, C> &
+    WindowCapable<S, M, C> = {
+    [durableWindow]: {
+      steps: (fromStep) => current().store[durableWindow].steps(fromStep),
+      birth: () => current().store[durableWindow].birth(),
+    },
     [durableView]: {
       recover: () => current().store[durableView].recover(),
       owes: (id) => current().store[durableView].owes(id),

@@ -8,7 +8,7 @@ Tier: `stable`
 import { … } from "@demlik/tea";
 ```
 
-## Exports (209)
+## Exports (213)
 
 | Symbol | Kind | Tier | Summary |
 | --- | --- | --- | --- |
@@ -116,6 +116,7 @@ import { … } from "@demlik/tea";
 | [`liftSlice`](#liftSlice) | Function | stable | Lift a battery verb's result into the host state that carries its slice. |
 | [`ListenerTarget`](#ListenerTarget) | Interface | stable | The imperative listener target, expressed as the `add`/`remove` pair the substrate pairs into a reconciled resource. |
 | [`LogAppend`](#LogAppend) | Interface | stable | The canonical admission and whether it was newly appended. |
+| [`logBirth`](#logBirth) | Function | experimental | The State a log was born with, the provenance its birth recorded and the bytes its frame holds, read from the first frame alone; `null` for a log nothing has written to. |
 | [`LogCommit`](#LogCommit) | Interface | stable | The decoded State and deliveries returned by a committed transition. |
 | [`LogConfirmation`](#LogConfirmation) | Interface | stable | The result of acknowledging an owed delivery. |
 | [`LogDisposition`](#LogDisposition) | Type | stable | The durable result of consuming a message. |
@@ -129,6 +130,8 @@ import { … } from "@demlik/tea";
 | [`LogRecord`](#LogRecord) | Type | stable | The atomic records retained by a durable log. |
 | [`logState`](#logState) | Function | stable | The State a stored run stands for now, read in one call without waking it. |
 | [`LogStep`](#LogStep) | Type | stable | An atomic birth or source transition request. |
+| [`logStepCount`](#logStepCount) | Function | experimental | How many steps the store's log has applied, read from its newest checkpoint on. |
+| [`logSteps`](#logSteps) | Function | experimental | The steps `logUpdates` would give from `fromSeq` to `toSeq`, one at a time, read from the store's journal without reading the log. |
 | [`logUpdates`](#logUpdates) | Function | stable | Every applied message in commit order, with the State after it and the Cmds that step started. |
 | [`Machine`](#Machine) | Type | stable | A machine as plain data: `init`, `update`, and optionally `subs`, `cmds` and `identity`. |
 | [`MachineShape`](#MachineShape) | Type | stable | What `describeMachine` returns: the Msg types a machine handles and, for a transitions machine, its states and the Msg types each one accepts. |
@@ -186,6 +189,7 @@ import { … } from "@demlik/tea";
 | [`Store`](#Store) | Interface | stable | Where an engine loads and saves a machine's state. |
 | [`StoreAndOnError`](#StoreAndOnError) | Type | stable | The `store` and `onError` options of a run: a fenced store needs an `onError`, and the mistake does not compile (ADR 0031). |
 | [`StoreConflictError`](#StoreConflictError) | Class | stable | Thrown when a fenced save finds a version other than the one it expected — another live writer has this run. |
+| [`StoredLogUpdate`](#StoredLogUpdate) | Type | experimental | A step with what the journal holds for it. |
 | [`StoreRefusedError`](#StoreRefusedError) | Class | stable | `ready` rejects with this when the saved state could not be restored: `migrate` returned refuse, or `load` / `migrate` threw (that throw is the `cause`). |
 | [`structuralHash`](#structuralHash) | Function | stable | Turn a plain-data value into a stable string that does not depend on object key order. |
 | [`Sub`](#Sub) | Type | stable | A running subscription as its runner sees it: its `_tag`, the `deps` value the machine's `subs` entry returned, and an `id` derived from both. |
@@ -1799,6 +1803,20 @@ interface LogAppend<M> {
 }
 ```
 
+<a id="logBirth"></a>
+
+### `logBirth`
+
+```ts
+function logBirth<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<{
+  readonly bytes: number;
+  readonly provenance: unknown;
+  readonly state: S;
+} | null>
+```
+
 <a id="LogCommit"></a>
 
 ### `LogCommit`
@@ -2024,6 +2042,31 @@ type LogStep<S, M, C> =
     readonly timers: readonly LoggedTimer<M>[];
   }
   | Extract<LogRecord<S, M, C>, { _tag: "receipt" }>
+```
+
+<a id="logStepCount"></a>
+
+### `logStepCount`
+
+```ts
+function logStepCount<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<number>
+```
+
+<a id="logSteps"></a>
+
+### `logSteps`
+
+```ts
+function logSteps<S, M extends { _tag: string }, C>(
+  machine: CellTable<S, M> & { readonly cmds?: readonly AnyCmdDef[] },
+  store: LoggedStore<S, M, C>,
+  range?: {
+    readonly fromSeq?: number;
+    readonly toSeq?: number;
+  },
+): AsyncGenerator<StoredLogUpdate<S, M, C>>
 ```
 
 <a id="logUpdates"></a>
@@ -2909,6 +2952,23 @@ class StoreConflictError extends Error {
   readonly actualVersion: number;
   readonly expectedVersion: number;
   readonly name: "StoreConflictError";
+}
+```
+
+<a id="StoredLogUpdate"></a>
+
+### `StoredLogUpdate`
+
+```ts
+type StoredLogUpdate<S, M, C> = {
+  /** UTF-8 bytes the journal holds for the step: its message and the commit that applied it. */
+  readonly bytes: number;
+  readonly cmds: readonly C[];
+  readonly event: M;
+  /** UTF-8 bytes the journal holds for the step's message. */
+  readonly messageBytes: number;
+  readonly seq: number;
+  readonly state: S;
 }
 ```
 
