@@ -336,7 +336,10 @@ the UTF-8 bytes the journal holds for the step's message and for the step (its m
 commit that applied it). `logStepCount(store)` says how many steps the log has applied, from
 the newest checkpoint on, and `logBirth(store)` gives the State the log was born with, the
 provenance its birth recorded and the bytes its frame holds, from the first frame alone. A store
-that is not `eventSourcedStore` refuses `logSteps` and `logBirth`.
+that is not `eventSourcedStore` refuses `logSteps` and `logBirth`. `logOwed(store)` gives what the
+log still owes, the same deliveries `logLedger(await store.readLog()).surviving()` gives and a
+wake hands back, from the newest checkpoint and the frames after it, so asking whether a run owes
+anything costs what a wake costs and not the log's length.
 
 ## 6. Hand long work to an external owner
 

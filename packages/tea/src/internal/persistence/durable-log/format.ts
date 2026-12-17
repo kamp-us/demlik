@@ -418,6 +418,22 @@ export async function logStepCount<S, M extends { _tag: string }, C>(
   return recovered.birth ? recovered.applied : 0;
 }
 
+/**
+ * The deliveries the store's log still owes: what a wake hands back to their handlers, and what
+ * `logLedger(await store.readLog()).surviving()` gives, read from the newest checkpoint and the
+ * frames after it instead of from the whole log. A store that is not `eventSourcedStore` reads
+ * its whole log. A log nothing has written to owes nothing.
+ *
+ * @experimental
+ */
+export async function logOwed<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<readonly OwedEffect<C>[]> {
+  const view = viewOf(store);
+  const recovered = await (view.recoverCurrent?.() ?? view.recover());
+  return recovered.birth ? recovered.owed : [];
+}
+
 /** Replay the committed tail without starting Cmds or Subs. */
 export function replayApplied<S, M extends { _tag: string }, C>(
   state: S,
