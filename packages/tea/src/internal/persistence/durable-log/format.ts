@@ -52,6 +52,8 @@ export type DurableView<S, M, C> = {
   recover(): Promise<Recovery<S, M, C>>;
   /** An inspection starts from the journal head rather than the activation's view. */
   recoverCurrent?(): Promise<Recovery<S, M, C>>;
+  /** The first position a restart of this log reads. */
+  retainFrom?(): Promise<number>;
   owes(id: DeliveryId): Promise<boolean>;
   answer(id: DeliveryId, inputId: string): Promise<AnswerDecision<C>>;
   /** The message the log keeps under this input id, inside the repeat window. */
@@ -432,6 +434,25 @@ export async function logOwed<S, M extends { _tag: string }, C>(
   const view = viewOf(store);
   const recovered = await (view.recoverCurrent?.() ?? view.recover());
   return recovered.birth ? recovered.owed : [];
+}
+
+/**
+ * The first frame a restart of the store's log reads, or falls back to reading: the lowest frame the
+ * two newest checkpoints read from (a checkpoint's own frame, or the frame of the oldest commit it
+ * still answers a repeated step from); 1 for a log with no checkpoint. A wake, `logState`, `logOwed`
+ * and the repeat check of a message id start there, and a wake whose newest checkpoint does not
+ * decode starts from the one before it, so a journal that can delete may drop the frames below it
+ * and still wake. `readLog()`, `logSteps` and `logBirth` need the frames below it and read less than
+ * the whole log, or nothing, once they are gone. A store that is not made by `eventSourcedStore`
+ * recovers from its first frame, so it answers 1.
+ *
+ * @experimental
+ */
+export async function logRetainFrom<S, M extends { _tag: string }, C>(
+  store: LoggedStore<S, M, C>,
+): Promise<number> {
+  const view = viewOf(store);
+  return (await view.retainFrom?.()) ?? 1;
 }
 
 /** Replay the committed tail without starting Cmds or Subs. */
