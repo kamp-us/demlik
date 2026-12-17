@@ -306,6 +306,23 @@ describe("logSteps: the same steps, read from a window of the journal", () => {
     expect(await cost(400)).toBe(await cost(100));
   });
 
+  it("walks the checkpoints to a step once, however many reads start there", async () => {
+    const { inner, snapshotEvery } = await written(400, 10);
+    const { journal, seen } = metered(inner);
+    const store = eventSourcedStore(journal, { ...options, snapshotEvery });
+    const readAt = async () => {
+      seen.entries = 0;
+      const read = await collected(
+        logSteps(machine(true), store, { fromSeq: 105, toSeq: 106 }),
+      );
+      expect(read.map(({ seq }) => seq)).toEqual([105, 106]);
+      return seen.entries;
+    };
+    const first = await readAt();
+    const second = await readAt();
+    expect(second).toBeLessThan(first / 2);
+  });
+
   it("counts steps without folding them, and reads nothing from an empty log", async () => {
     const { inner, snapshotEvery } = await written(100, 7);
     const store = eventSourcedStore(inner, { ...options, snapshotEvery });

@@ -78,18 +78,41 @@ export function logWindowOf<S, M, C>(
     const entry = (await readOf(seq - 1, 1)).entries[0];
     return entry?.seq === seq ? entry.record : undefined;
   };
+  // A frame never changes once written, so what the walk learns of one is kept for the next read.
+  const links = new Map<
+    number,
+    {
+      readonly pointer: number | undefined;
+      readonly applied: number | undefined;
+    }
+  >();
+  const linkAt = async (seq: number) => {
+    const known = links.get(seq);
+    if (known !== undefined) return known;
+    const record = await frameAt(seq);
+    const link = {
+      pointer: framePointer(record),
+      applied: appliedBefore(
+        record === undefined ? undefined : frameAnchor(record),
+      ),
+    };
+    if (record !== undefined) links.set(seq, link);
+    return link;
+  };
   const checkpointBefore = async (head: number, fromStep: number) => {
-    let at = framePointer(await frameAt(head));
+    let at = (await linkAt(head)).pointer;
     while (at !== undefined) {
-      const record = await frameAt(at);
-      const raw = record === undefined ? undefined : frameAnchor(record);
-      const applied = appliedBefore(raw);
+      const { applied } = await linkAt(at);
       if (applied !== undefined && applied < fromStep) {
-        const anchor = decodeAnchor(raw, options);
+        const record = await frameAt(at);
+        const anchor = decodeAnchor(
+          record === undefined ? undefined : frameAnchor(record),
+          options,
+        );
         if (anchor._tag === "ok") return { seq: at, anchor: anchor.value };
       }
       const earlier: number | undefined =
-        at > 1 ? framePointer(await frameAt(at - 1)) : undefined;
+        at > 1 ? (await linkAt(at - 1)).pointer : undefined;
       at = earlier !== undefined && earlier < at ? earlier : undefined;
     }
     return null;
