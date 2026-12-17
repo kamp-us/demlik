@@ -18,6 +18,7 @@ export {
   logBirth,
   logLedger,
   logOwed,
+  logRetainFrom,
   logState,
   logStepCount,
   logSteps,

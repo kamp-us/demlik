@@ -125,6 +125,10 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
   let stored = emptyStored();
   let checkpointWanted = false;
   let checkpointAt = 0;
+  /** The lowest frame a restart from the newest checkpoint reads, or answers a repeated message id from. */
+  let retainAt = 0;
+  const retainOf = (at: number, settled: StoredAnchor["settled"]): number =>
+    Math.min(at, ...settled.map(({ seq }) => seq));
   let expected: number | undefined;
   let tail: Promise<unknown> = Promise.resolve();
   const serial = <T>(use: () => Promise<T>): Promise<T> => {
@@ -322,6 +326,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     projection = emptyProjection();
     readModel = emptyModel();
     stored = emptyStored();
+    retainAt = 0;
     checkpoints?.clear();
   };
   const trim = (
@@ -330,6 +335,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     settled: StoredAnchor["settled"],
   ): void => {
     readModel.settled = new Map(settled.map(({ id, seq }) => [id, seq]));
+    retainAt = retainOf(through, settled);
     const gone = (seq: number) => seq < through && !keep.has(seq);
     for (const seq of readModel.rows.keys())
       if (gone(seq)) readModel.rows.delete(seq);
@@ -365,7 +371,8 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     const raw = entry === undefined ? undefined : frameAnchor(entry.record);
     if (entry === undefined || raw === undefined) return false;
     try {
-      install(requireValue(decodeAnchor(raw, options)), entry.seq - 1);
+      const anchor = requireValue(decodeAnchor(raw, options));
+      install(anchor, entry.seq - 1);
       accept(entries);
       // The anchor starts with no State; the checkpoint's own State must decode.
       if (
@@ -373,6 +380,7 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
         projection.snapshot !== null
       ) {
         checkpointAt = entry.seq;
+        retainAt = retainOf(entry.seq, anchor.settled);
         return true;
       }
     } catch {}
@@ -629,6 +637,11 @@ export function createLogStore<S, M extends { _tag: string }, C extends Cmd>(
     // Inspect in a fresh anchored view without invalidating the writer's fence.
     recoverCurrent: () =>
       createLogStore(journal, options).store[durableView].recover(),
+    retainFrom: () =>
+      serial(async () => {
+        await read();
+        return recovery === "anchored" && checkpointAt > 0 ? retainAt : 1;
+      }),
   };
   const readFull = async (): Promise<LogRead<S, M, C>> => {
     await read();
