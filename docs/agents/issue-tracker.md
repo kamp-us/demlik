@@ -1,8 +1,8 @@
-# Issue tracker: Local Markdown
+# Issue tracker
 
-Matt Pocock’s skills read and write local Markdown files under `.scratch/`. Keep these files out of commits and GitHub Issues.
+## Local Markdown
 
-## Conventions
+By default, keep specs and tickets under the ignored `.scratch/` directory in the checkout that owns the work. A request to publish to this tracker creates local files. Keep them out of Git and GitHub.
 
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
@@ -11,13 +11,15 @@ Matt Pocock’s skills read and write local Markdown files under `.scratch/`. Ke
 - Triage state is recorded as a `Status:` line near the top of each issue file (see [Triage labels](triage-labels.md))
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
-## When a skill says "publish to the issue tracker"
+Resolve a feature and number to its issue file and the feature’s spec. In a linked worktree, use the original checkout's tracker if the local files are absent. Check `git worktree list` and read the originals in place. If the reference is ambiguous, ask.
 
-Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).
+Before starting, check that every prerequisite is complete. To close a ticket, check off its verified acceptance criteria, record completion and link the evidence under `## Comments`. Leave unverified work open.
 
-## When a skill says "fetch the relevant ticket"
+## GitHub
 
-Read the file at the referenced path. The user will normally pass the path or the issue number directly.
+For a GitHub URL or `#N`, use `gh issue view N -R kamp-us/demlik --json number,title,body,comments,labels,state,parent,blockedBy` and read the linked spec and blockers. Keep updates on the referenced issue. A local ticket number is scoped to its feature. It never identifies a GitHub issue.
+
+**PRs as a request surface: no.**
 
 ## Wayfinding operations
 

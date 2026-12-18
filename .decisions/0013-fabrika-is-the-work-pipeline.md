@@ -1,7 +1,7 @@
 ---
 id: 0013
 title: fabrika is this repo's work pipeline
-status: accepted
+status: superseded by [0051](0051-ticket-workflow.md)
 date: 2026-08-16
 tags: []
 ---

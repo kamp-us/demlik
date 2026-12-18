@@ -1,17 +1,8 @@
 # Domain docs
 
-Demlik uses a single context for Tea and code-graph. Both packages share vocabulary and architecture decisions.
+Tea and code-graph share one vocabulary and one decision history.
 
-## Before exploring
-
-- Read [Architecture vocabulary](../../.glossary/LANGUAGE.md) and [Domain vocabulary](../../.glossary/TERMS.md). Together they serve as the repository glossary.
-- Use the [decision index](../../.decisions/index.md) to find and read the relevant architecture decision records (ADRs). Demlik keeps these in `.decisions/`.
-- For Tea, read the relevant [patterns](../../.patterns/index.md) before changing code.
-
-## Use the glossary’s vocabulary
-
-Use the same term in issues, specs, tests and code. If a term is missing, first check for an existing name for the concept. Raise genuine gaps when using `domain-modeling`. Keep each definition and decision in its existing home.
-
-## Flag conflicts
-
-If a proposal conflicts with an accepted ADR, identify the decision and explain the conflict before changing the rule. See [ADR 0027](../../.decisions/0027-one-impure-kind-and-one-word-per-concept.md) for the shared naming convention.
+- Use the [architecture glossary](../../.glossary/LANGUAGE.md) and [domain glossary](../../.glossary/TERMS.md) for project terms. For the public Tea API, consult the [package glossary](../../packages/tea/docs/glossary.md) and exported types.
+- Find relevant ADRs in the [decision index](../../.decisions/index.md). If a proposal changes an accepted decision, name the conflict and record what supersedes it. Update the index and the affected status together.
+- Resolve unfamiliar behavior from the implementation and a focused test. For a dependency, check its pinned version, source and upstream documentation. Cite the relevant revision when it affects a decision.
+- Keep a resolved term in its owning glossary. [ADR 0027](../../.decisions/0027-one-impure-kind-and-one-word-per-concept.md) records the naming convention.
