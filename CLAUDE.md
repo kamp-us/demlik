@@ -26,6 +26,23 @@ carries. Read that before adding, moving, or widening an export.
 - [`packages/tea/MAINTAINING.md`](./packages/tea/MAINTAINING.md) — tea's export tiers and the semver
   promise per subpath.
 
+## Agent skills
+
+For Tea DX, follow Matt Pocock’s workflow using the local tracker below.
+The Fabrika workflow still applies to other work.
+
+### Issue tracker
+
+Keep specs and numbered tickets in local Markdown under `.scratch/`. See [Issue tracker](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Use the five default triage labels in local ticket files. See [Triage labels](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Tea and code-graph share one vocabulary and one decision history. See [Domain docs](docs/agents/domain.md).
+
 ## Work flows through fabrika
 
 report → triage → plan → build → review → ship. The adoption itself is recorded in
