@@ -5,15 +5,17 @@ has drifted, what the term is **not**. When the code and this file disagree, the
 authoritative and this file is the doc to fix.
 
 ## The substrate
+
+Name a [Cmd](../packages/tea/docs/glossary.md#cmd) with an imperative verb phrase
+and a [Sub](../packages/tea/docs/glossary.md#sub) after its source.
+
 | Term | Definition | Not |
 |---|---|---|
-| Cmd | A one-shot side effect the reducer *asks for* and does not perform, named as an imperative verb-phrase, carrying `into` — the Msg constructor its result comes back as. | A Msg, and not the effect itself. A Cmd is a description the Runtime interprets. |
 | Machine | The pure [machine definition](../packages/tea/docs/glossary.md#machine) passed to an engine. | A Runtime is one running instance. |
 | Msg | A record that something **happened**, past tense, with the actor in the name — `UserClickedSignInButton`, not `WindowCreated`. Name the actor so readers can follow what caused the event. | A request for something to happen. That is a Cmd. |
 | Runtime | One running instance of a Machine — the thing that holds current state, accepts `dispatch`, reconciles Subs and performs Cmds. Created by `run`. | The Machine. One Machine can back many Runtimes. |
 | State | A named way of being, and one of the finite set a Machine declares. The name is a noun or gerund-noun, never a verb. | The data carried alongside it. State is the name; the payload is the data the state holds. |
 | Store | The persistence seam a Runtime folds through — `@demlik/tea/mem` in tests, `@demlik/tea/do` over a Durable Object. It has no Elm analogue; Elm does not expose one. | A cache or a database client. The Store is the substrate's own interface, not the storage behind it. |
-| Sub | A continuous source of Msgs — a socket, a timer, an alarm — declared by `subscribe` as a function of state and reconciled by the Runtime. Named for its source, lowercase, and that name is also its `SubId`. | A Cmd. A Cmd fires once and is done; a Sub is live until state stops declaring it. |
 
 ## The seam
 | Term | Definition | Not |
