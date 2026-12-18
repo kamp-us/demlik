@@ -923,8 +923,7 @@ function stamp<T extends object>(
 
 // === SyncReturn<S, C>: the compile-time reentrancy guard (ADR 0003 #5) ===
 //
-// The canon rule (`.patterns/tea-do/reentrancy.md`,
-// `.patterns/tea-do/reentrancy-deadlock.md`): a reducer must never
+// A reducer must never
 // inline-`await` a re-entrant result. "Non-reentrant by default" ≡ "the reducer
 // is pure AND synchronous": a reducer that returns a `Promise` (because it is
 // `async`, or inline-`await`s) is the suspended-but-still-blocking turn Orleans

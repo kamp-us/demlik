@@ -6,7 +6,7 @@
 // whole package. Every line without a directive is a positive case that must
 // compile.
 //
-// The canon rule (`.patterns/tea-do/reentrancy.md`): a reducer must never
+// A reducer must never
 // inline-`await` a re-entrant result. The encoding: every reducer/transition
 // cell returns the non-thenable `SyncReturn<S, C>`, so an `async` cell (which
 // returns `Promise<...>`) is unrepresentable. The minting paths are `asReducer`

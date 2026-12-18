@@ -31,6 +31,7 @@ Keep an existing GitHub issue on GitHub when it is the requested source.
 Tea and code-graph share [domain terms and decisions](docs/agents/domain.md).
 Consult the [roadmap](ROADMAP.md) for priorities. For Tea API changes, follow the
 [package guidance](packages/tea/AGENTS.md) and [published docs](packages/tea/docs/README.md).
+For a new machine, start from a [type-checked example](packages/tea/examples/order.ts).
 Regenerate reference pages with `pnpm --filter @demlik/tea docs:reference`.
 
 ## PRs

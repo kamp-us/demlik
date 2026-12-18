@@ -91,7 +91,7 @@ renaming or deleting an internal part is not a break and needs no changelog entr
 
 Prose that names an internal part points at its **in-tree path** (`src/internal/journal/`), never
 at a `@demlik/tea/…` specifier — `src/closed-subpath-specifiers.test.ts` fails any tracked file under
-`.patterns/` or `src/` that names a subpath `exports` does not carry.
+`src/` outside tests that names a subpath `exports` does not carry.
 
 Promoting an internal part to a subpath is the deliberate act this file governs: it earns a row in
 the table above, a line in `src/public-subpaths.test.ts`, an entry in `tsup.config.ts` and a
