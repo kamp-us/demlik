@@ -220,7 +220,7 @@ The ruling accepts these limits:
 
 **Cost:** removing the old port family breaks every caller of `definePort`, `fromPort`, `ctx.emit`,
 `subscribePort` and `emitPort`, and changes the ctx type of every handler.
-[`.patterns/tea/elm-canon.md`](../.patterns/tea/elm-canon.md) section 2.12 describes the old
+[`.patterns/tea/elm-canon.md`](https://github.com/kamp-us/demlik/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/elm-canon.md) section 2.12 describes the old
 `definePort`, so it goes out of date when the family is removed.
 
 ## Records

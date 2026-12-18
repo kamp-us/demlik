@@ -19,7 +19,7 @@ parts, but it may never stop you from reading, replacing, or bypassing them.
 ## Context
 
 The kernel is a pure reducer whose Model is plain JSON that survives eviction and replays exactly
-([`.patterns/tea/tea-invariants.md`](../.patterns/tea/tea-invariants.md), invariant 1, and
+([`.patterns/tea/tea-invariants.md`](https://github.com/kamp-us/demlik/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/tea-invariants.md), invariant 1, and
 [0011](./0011-errors-as-data.md)).
 That is the library's differentiator over the durable-agent frameworks it defines itself against:
 their state is a black box inside a runtime they own; ours is one `console.log` away.

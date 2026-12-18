@@ -9,9 +9,7 @@
  * read model — `captureLastTurn` — but that is now modelled first-class on the
  * write model itself as `state.output` / `runtime.result()`, #46.)
  *
- * This file names that shape. A `Projection<Model, View>` is the canon's
- * "one write model, many projections" contract made concrete on the tea
- * substrate (`.patterns/tea-do/projections.md`):
+ * A `Projection<Model, View>` derives a view from one write model.
  *
  *   1. ONE WRITE MODEL, MANY PROJECTIONS. The write model is the agent's `run()`
  *      State (`Model`) plus its `Msg` stream. Each projection is an INDEPENDENT
@@ -25,7 +23,7 @@
  *      delivery means the same update may be re-presented, so `apply` must be
  *      idempotent (an upsert of the derived view, never a blind increment).
  *      WHEN the offset is committed relative to the view write IS the delivery
- *      semantic (`.patterns/tea-do/delivery-semantics.md`):
+ *      semantic:
  *        - commit AFTER the view write  → at-least-once  (may reprocess)
  *        - commit in the SAME step      → exactly-once   (the default here)
  *      We persist offset-with-view as one unit (a single `OffsetView` cell), so

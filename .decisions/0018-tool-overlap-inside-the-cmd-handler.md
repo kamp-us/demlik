@@ -55,7 +55,7 @@ not interchangeable.
    a time, each handler awaited before the next Cmd is reached, and this is a guarantee rather
    than an implementation detail. Settle Msgs the loop enqueues fold in **Cmd-emission order**, so
    a replayed log reproduces the same fold. That is invariant 2's serializability in
-   [`.patterns/tea/patterns/01-invariants.md`](../.patterns/tea/patterns/01-invariants.md) —
+   [`.patterns/tea/patterns/01-invariants.md`](https://github.com/kamp-us/demlik/blob/49af872350eb810c9f2b5561c4445ee3983476c1/.patterns/tea/patterns/01-invariants.md) —
    time-travel and durable replay are built on it — and it stays.
 
 2. **Option (a) is rejected.** Trading the serial fold for a speedup nobody has asked for by name

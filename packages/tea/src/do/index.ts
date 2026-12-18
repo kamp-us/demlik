@@ -106,8 +106,7 @@ export {
 // projections: each is an independent `(events|Model) → view` fold into its own
 // id-scoped read model with an EXCLUSIVE offset (resume + idempotent apply are
 // one unit). `sseHub` (re-exported above) is now expressible as ONE projection
-// via `sseProjection`. See `.patterns/tea-do/projections.md`,
-// `offset-tracking.md`, `delivery-semantics.md`.
+// via `sseProjection`.
 export {
   driveProjections,
   type Projection,

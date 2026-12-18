@@ -122,6 +122,5 @@ The [glossary](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/glo
 
 The package ships these pages: an installed copy holds them in `node_modules/@demlik/tea/docs/`.
 
-Two more surfaces sit behind those, for people working on the library rather than using it:
-[`.patterns/`](https://github.com/kamp-us/demlik/blob/main/.patterns/index.md) is how the code is shaped, and
-[`.decisions/`](https://github.com/kamp-us/demlik/blob/main/.decisions/index.md) is why it was shaped that way.
+For a working machine, see the [order example](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/order.ts).
+The [decision records](https://github.com/kamp-us/demlik/blob/main/.decisions/index.md) explain the design.

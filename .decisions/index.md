@@ -14,7 +14,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0008](./0008-reference-drift-gate-fails-with-the-patch.md) | The reference drift gate fails with the patch, single-sourced | Amended-in-part by [0036](./0036-one-build-per-event.md) | 2026-07-17 |
 | [0010](./0010-export-map-tiers.md) | Export-map tiers: kernel/battery/experimental, showcases off the map | Amended-in-part by [0016](./0016-removal-lands-in-a-minor-at-0x.md), [0022](./0022-no-battery-layer-plain-functions.md) | 2026-07-17 |
 | [0011](./0011-errors-as-data.md) | Errors are data; a throw is reserved for a contract breach | Accepted | 2026-07-17 |
-| [0013](./0013-fabrika-is-the-work-pipeline.md) | fabrika is this repo's work pipeline | Accepted | 2026-08-16 |
+| [0013](./0013-fabrika-is-the-work-pipeline.md) | fabrika is this repo's work pipeline | Superseded by [0051](./0051-ticket-workflow.md) | 2026-08-16 |
 | [0014](./0014-typed-effect-channels-on-cmd-constructors.md) | Effect's E and R channels are types on Cmd constructors, never Effect values at the core | Amended-in-part by [0020](./0020-tea-owns-no-dependency-injection.md), [0021](./0021-handler-outcome-becomes-the-msg.md) | 2026-09-04 |
 | [0015](./0015-hide-the-wiring-never-the-state.md) | A convenience layer hides the wiring, never the state | Accepted | 2026-09-04 |
 | [0016](./0016-removal-lands-in-a-minor-at-0x.md) | While 0.x, a removal lands in one minor with a changeset callout, never a deprecation lag | Accepted | 2026-09-04 |
@@ -52,6 +52,7 @@ One row per ADR, repo-wide. Read the file for the why.
 | [0048](./0048-tea-is-cut-not-reshaped.md) | tea is cut, not reshaped: published patterns are deleted and no codemod moves consumers | Accepted | 2026-12-06 |
 | [0049](./0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md) | A log store keeps messages, and the State only at birth and at checkpoints | Amended-in-part by [0050](./0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md) | 2026-12-08 |
 | [0050](./0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md) | An owed Cmd is written once, and a checkpoint is also due by bytes | Accepted | 2026-12-15 |
+| [0051](./0051-ticket-workflow.md) | Drive implementation from a ticket and its spec | Accepted | 2026-12-18 |
 
 Numbers are inherited from the `csirin/monorepo` sequence this package was extracted
 from, and the gaps are real: 0009 (the brain/hand seam) and 0012 (the single-root ADR

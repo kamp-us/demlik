@@ -5,11 +5,10 @@
 // epic that moved the composed flows behind `internal/` closed eleven subpaths
 // that prose kept naming. Nothing gated it: a `@demlik/tea/work-queue` inside a
 // JSDoc comment is not an import, so typecheck, lint and the suite all stayed
-// green while `.patterns/` — the surface CLAUDE.md tells agents to trust over
-// their own recollection — described a subpath a reader cannot open (#81).
+// green while documentation described a subpath a reader cannot open (#81).
 //
 // So the specifier is checked wherever it appears, not only where it is
-// imported: every tracked file under `.patterns/` and `src/`, minus the tests
+// imported: every tracked file under `src/`, minus the tests
 // (this file names closed subpaths on purpose, in its own fixtures).
 //
 // A closed subpath is fixed by REWRITING the prose, never by widening `exports` —
@@ -56,11 +55,11 @@ function publishedSpecifiers(): Set<string> {
   );
 }
 
-/** Tracked, non-test files on the two surfaces this guard owns. */
+/** Tracked source files outside tests. */
 function scannedFiles(): string[] {
   const out = execFileSync(
     "git",
-    ["ls-files", "--", ".patterns", "src", ":!*.test.ts", ":!*.test.tsx"],
+    ["ls-files", "--", "src", ":!*.test.ts", ":!*.test.tsx"],
     { cwd: PKG_ROOT, encoding: "utf8" },
   ).trim();
   return out === "" ? [] : out.split("\n");
