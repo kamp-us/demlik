@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sccMembers, stronglyConnectedComponents } from "./scc.js";
 
-describe("@demlik/code-graph/scc", () => {
+describe("@kampus/code-graph/scc", () => {
   it("numbers components leaves-first and groups a cycle into one", () => {
     const nodes = ["root", "a", "b", "leaf"];
     const adj = new Map([

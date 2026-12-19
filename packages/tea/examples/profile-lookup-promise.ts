@@ -1,4 +1,4 @@
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 import { profile } from "./profile-lookup";
 
 /** Where names come from. Swap in your real client. */

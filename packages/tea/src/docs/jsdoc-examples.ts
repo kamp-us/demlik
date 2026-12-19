@@ -6,7 +6,7 @@
  * compiles it, so it rots unseen. This is the model of Effect's
  * `@effect/docgen`, Rust's doctests and `deno test --doc`: the block is lifted
  * out of the comment and handed to the TypeScript compiler as a module of its
- * own, importing tea only through `@demlik/tea` specifiers the export map
+ * own, importing tea only through `@kampus/tea` specifiers the export map
  * carries. Nothing runs it.
  */
 
@@ -126,7 +126,7 @@ export async function publishedPaths(): Promise<Record<string, string[]>> {
     const dist = typeof entry === "string" ? entry : entry.import;
     if (dist?.startsWith("./dist/") !== true || !dist.endsWith(".js")) continue;
     const stem = dist.slice("./dist/".length, -".js".length);
-    paths[`@demlik/tea${subpath.slice(1)}`] = [join(PKG_ROOT, "src", stem)];
+    paths[`@kampus/tea${subpath.slice(1)}`] = [join(PKG_ROOT, "src", stem)];
   }
   return paths;
 }

@@ -1,11 +1,11 @@
-# @demlik/tea/do
+# @kampus/tea/do
 
-> Durable Object adapter for `@demlik/tea`.
+> Durable Object adapter for `@kampus/tea`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/do";
+import { … } from "@kampus/tea/do";
 ```
 
 ## Exports (81)
@@ -238,7 +238,7 @@ interface AgentHostWiring<
   /** Clock injected for `autoBoot` (the host's only boot clock read). */
   readonly now?: () => number;
   /**
-   * The engine's `run` — `run` from `@demlik/tea/promise`, or any engine's. The
+   * The engine's `run` — `run` from `@kampus/tea/promise`, or any engine's. The
    * host imports no engine; it boots the machine through this. `NoInfer` keeps
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
@@ -723,7 +723,7 @@ interface DurableTimerConfig {
    * once, as fast as it can run it. A deadline further out than the floor is
    * armed as it is. A fire that returns arms its deadline unchanged.
    *
-   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@demlik/tea/retry-backoff`):
+   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@kampus/tea/retry-backoff`):
    * the longest wait tea's own retry ladder puts between two attempts at one
    * failing operation, and a timer whose fire throws again is that case. The timer
    * keeps no attempt count (it keeps no state at all), so it cannot walk the

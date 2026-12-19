@@ -15,14 +15,14 @@ import {
 } from "./page-mirrors";
 
 const promiseRun = [
-  'import { run } from "@demlik/tea/promise";',
+  'import { run } from "@kampus/tea/promise";',
   "",
   "const rt = await run(machine, store);",
   "await rt.stop();",
 ].join("\n");
 
 const effectRun = [
-  'import { run } from "@demlik/tea/promise";',
+  'import { run } from "@kampus/tea/promise";',
   'import { retry } from "./retry";',
   "",
   "const program = Effect.gen(function* () {",

@@ -45,7 +45,7 @@ const REFERENCE_DEF = /^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 /** A GitHub URL into this repo's `main` tree; the capture is the path from the repo root. */
 const REPO_TREE =
-  /^https:\/\/github\.com\/kamp-us\/demlik\/(?:blob|tree)\/main\/(.+)$/i;
+  /^https:\/\/github\.com\/kamp-us\/tea\/(?:blob|tree)\/main\/(.+)$/i;
 /** A fence opener or closer: three or more backticks or tildes. */
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 /** An inline code span, which may wrap lines but never crosses a blank one. */
@@ -307,7 +307,7 @@ export function formatUnshippedLinks(hits: readonly LinkHit[]): string {
   return hits
     .map(
       (h) =>
-        `  ${h.file}:${h.line} — ${h.target} is not in the tarball; link it as https://github.com/kamp-us/demlik/blob/main/<path from the repo root>`,
+        `  ${h.file}:${h.line} — ${h.target} is not in the tarball; link it as https://github.com/kamp-us/tea/blob/main/<path from the repo root>`,
     )
     .join("\n");
 }

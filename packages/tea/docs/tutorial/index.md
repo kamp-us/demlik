@@ -1,6 +1,6 @@
 # Tutorials
 
-Learning-oriented lessons that take you through `@demlik/tea` by building a real machine.
+Learning-oriented lessons that take you through `@kampus/tea` by building a real machine.
 The words the lessons use are each defined in the [glossary](../glossary.md).
 
 - [Build and replay your first machine](./build-your-first-machine.md) — define a

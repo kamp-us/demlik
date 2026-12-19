@@ -7,13 +7,13 @@
 > [A slow or flaky tool](./handle-a-tool-failure.md#a-slow-or-flaky-tool).
 
 To make a flaky call self-heal without your reducer authoring any timing logic,
-fold `@demlik/tea/retry-backoff`'s pure ops into `update` and let the failure Msg
+fold `@kampus/tea/retry-backoff`'s pure ops into `update` and let the failure Msg
 decide whether to retry.
 
 ## 1. Carry a retry slice in your Model
 
 ```ts
-import { type RetryState, initRetry } from "@demlik/tea/retry-backoff";
+import { type RetryState, initRetry } from "@kampus/tea/retry-backoff";
 
 interface State {
   readonly phase: "idle" | "fetching" | "waiting_retry" | "ok" | "failed";
@@ -45,7 +45,7 @@ import {
   defineMachine,
   type Interpret,
   tryInterpret,
-} from "@demlik/tea";
+} from "@kampus/tea";
 
 type DoFetch = Cmd<"do_fetch"> & { readonly url: string };
 
@@ -76,7 +76,7 @@ import {
   nextDelayMs,
   recordFailure,
   shouldRetry,
-} from "@demlik/tea/retry-backoff";
+} from "@kampus/tea/retry-backoff";
 
 const resilientFetch = defineMachine({
   types: {
@@ -122,7 +122,7 @@ thrown request becomes a `fetch_err` your reducer already handles. The handler
 sits beside the machine, not on it — hand it to `run`:
 
 ```ts
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 
 const ctx: Ctx = {
   http: async (url) => {
@@ -156,7 +156,7 @@ unreachable, however many attempts that takes:
 import {
   type DurationRetryPolicy,
   retryElapsedMs,
-} from "@demlik/tea/retry-backoff";
+} from "@kampus/tea/retry-backoff";
 
 /** How long the peer above this call waits before it gives up on it. */
 const PEER_GIVE_UP_MS = 10_000;
@@ -243,7 +243,7 @@ and writes no timing at all — the lid's `retry` drives that slice, which is wh
 the wait is durable and the attempt count survives a reload:
 
 ```ts
-import { defineAgent } from "@demlik/tea/agent";
+import { defineAgent } from "@kampus/tea/agent";
 
 const agent = defineAgent({
   model,
@@ -277,7 +277,7 @@ the agent has.
 ## 7. Stop retrying a failure that cannot succeed
 
 Some failures are not worth another attempt: a rejected credential, a request
-the server calls malformed. `runStepLoop` (from `@demlik/tea/do`), the loop a
+the server calls malformed. `runStepLoop` (from `@kampus/tea/do`), the loop a
 hand runs to drive a `/step` host, takes an optional
 `retryable: (error) => boolean`, which defaults to `() => true`. When it returns
 `false` for a failed POST, the loop ends at once with no backoff sleep and

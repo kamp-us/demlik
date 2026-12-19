@@ -120,7 +120,7 @@ jobs:
       # applies each package's `publishConfig` (code-graph's dist-pointed `exports`).
       #
       # REQUIRES an npmjs.com trusted-publisher registration per package, pointing at
-      # kamp-us/demlik + this workflow file (owner-only, manual) or npm rejects the token.
+      # kamp-us/tea + this workflow file (owner-only, manual) or npm rejects the token.
       # npm only offers that registration on a package that already exists, so a NEW
       # package's first version is published by hand, then registered.
       #

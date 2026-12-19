@@ -14,7 +14,7 @@ tags: [tea, types, effect, naming]
 
 tea named a variant two ways. A Msg, a Cmd, a Sub and a State used `type`, and the core fixed it (`M extends { type: string }`). An error and an `Outcome` used `_tag` ([ADR 0011](./0011-errors-as-data.md), [ADR 0021](./0021-handler-outcome-becomes-the-msg.md)). `.patterns/tea/elm-canon.md` section 2.20 asks for one name used everywhere, and [ADR 0027](./0027-one-impure-kind-and-one-word-per-concept.md) asks for one word per concept.
 
-Effect keys every tagged value by `_tag`: `Schema.TaggedStruct` and `Schema.TaggedUnion` write it, and `Match.tag` and `Data.TaggedEnum` read it. On the Effect engine a machine's Model and Msg are Effect schemas ([ADR 0035](./0035-effect-machines-infer-from-schemas.md)), so a host converted at every edge, and a `Machine.make` whose `msg` was a `Schema.TaggedUnion` did not compile ([issue 949](https://github.com/kamp-us/demlik/issues/949)).
+Effect keys every tagged value by `_tag`: `Schema.TaggedStruct` and `Schema.TaggedUnion` write it, and `Match.tag` and `Data.TaggedEnum` read it. On the Effect engine a machine's Model and Msg are Effect schemas ([ADR 0035](./0035-effect-machines-infer-from-schemas.md)), so a host converted at every edge, and a `Machine.make` whose `msg` was a `Schema.TaggedUnion` did not compile ([issue 949](https://github.com/kamp-us/tea/issues/949)).
 
 ## Decision
 
@@ -35,7 +35,7 @@ Effect keys every tagged value by `_tag`: `Schema.TaggedStruct` and `Schema.Tagg
 ## Consequences
 
 - Every machine written against an older release changes its Msg, Cmd, Sub and State literals and its reads. One minor changeset with a `**Breaking` callout records it.
-- tea converts no save an older release wrote. Section 17 of the migrate guide is the one place that says what each kind of save does. The owner's reason for shipping no upcaster, as he gave it on [#949](https://github.com/kamp-us/demlik/issues/949#issuecomment-6903808387): no deployment holds saved runs today.
+- tea converts no save an older release wrote. Section 17 of the migrate guide is the one place that says what each kind of save does. The owner's reason for shipping no upcaster, as he gave it on [#949](https://github.com/kamp-us/tea/issues/949#issuecomment-6903808387): no deployment holds saved runs today.
 - `Schema.TaggedStruct`, `Schema.TaggedUnion`, `Match.tag` and `Data.TaggedEnum` fit a tea Msg and a tea State with no wiring.
 - structure-sweep, backlog-sweep and code-graph do not change. Their `type` keys are `parseArgs` options, Jev shapes and a syntax tree, and none is a tea discriminant.
 - tea's unions keyed `kind` are not ruled on here.

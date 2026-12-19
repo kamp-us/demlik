@@ -78,7 +78,7 @@ describe("published markdown — link gate", () => {
       "```ts",
       "const [x](./in-fence.md) = y;",
       "```",
-      "`[code](./in-span.md)` [site](https://demlik.run/x) [top](#usage)",
+      "`[code](./in-span.md)` [site](https://github.com/kamp-us/tea/x) [top](#usage)",
       "[mail](mailto:a@b.c) [root](/docs/x.md)",
     ].join("\n");
 
@@ -90,10 +90,10 @@ describe("published markdown — link gate", () => {
   });
 
   it("fires on a URL into this repo's tree that names a missing file, and passes one that resolves", () => {
-    const gone = "https://github.com/kamp-us/demlik/blob/main/docs/how-to/x.md";
+    const gone = "https://github.com/kamp-us/tea/blob/main/docs/how-to/x.md";
     const kept =
-      "https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/x.md#run";
-    const folder = "https://github.com/kamp-us/demlik/tree/main/.patterns";
+      "https://github.com/kamp-us/tea/blob/main/packages/tea/docs/how-to/x.md#run";
+    const folder = "https://github.com/kamp-us/tea/tree/main/.patterns";
     const inRepo = new Set([
       "/repo/packages/tea/docs/how-to/x.md",
       "/repo/.patterns",
@@ -114,10 +114,10 @@ describe("published markdown — link gate", () => {
 
   it("checks no link to another host, another repo or another ref", () => {
     const page = [
-      "[host](https://gitlab.com/kamp-us/demlik/blob/main/docs/gone.md)",
+      "[host](https://gitlab.com/kamp-us/tea/blob/main/docs/gone.md)",
       "[repo](https://github.com/kamp-us/phoenix/blob/main/docs/gone.md)",
-      "[ref](https://github.com/kamp-us/demlik/blob/v1/docs/gone.md)",
-      "[issue](https://github.com/kamp-us/demlik/issues/537)",
+      "[ref](https://github.com/kamp-us/tea/blob/v1/docs/gone.md)",
+      "[issue](https://github.com/kamp-us/tea/issues/537)",
     ].join("\n");
 
     expect(
@@ -129,7 +129,7 @@ describe("published markdown — link gate", () => {
       ),
     ).toEqual([]);
     expect(
-      repoPathOf("https://github.com/kamp-us/demlik/blob/main/a/b.md#c"),
+      repoPathOf("https://github.com/kamp-us/tea/blob/main/a/b.md#c"),
     ).toBe("a/b.md");
   });
 
@@ -183,7 +183,7 @@ describe("published markdown — the tarball holds what a shipped page links to"
 
   it("takes a GitHub URL into the repo as the form that leaves the tarball", () => {
     const page =
-      "[example](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/order.ts)";
+      "[example](https://github.com/kamp-us/tea/blob/main/packages/tea/examples/order.ts)";
 
     expect(hitsIn("docs/how-to/x.md", page)).toEqual([]);
   });

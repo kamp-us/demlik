@@ -78,7 +78,7 @@ export type StateFactoryAPI<S extends { _tag: string }> = {
  * fail to assign to a `queueItemId?: string` field under
  * `exactOptionalPropertyTypes`).
  *
- * Inlined (not imported from `a shared stdlib`) so `@demlik/tea/testing` can stay
+ * Inlined (not imported from `a shared stdlib`) so `@kampus/tea/testing` can stay
  * dependency-free of stdlib. The 8-line cost of duplication is cheaper than
  * a package-graph edge.
  */
@@ -101,7 +101,7 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
  *
  * @example
  * ```ts
- * import { stateFactory } from "@demlik/tea/testing";
+ * import { stateFactory } from "@kampus/tea/testing";
  *
  * type S = { _tag: "a"; n: number } | { _tag: "b"; s: string };
  * const f = stateFactory<S>({ a: { n: 0 }, b: { s: "" } });

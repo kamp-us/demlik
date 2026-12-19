@@ -96,7 +96,7 @@ export class FileLockTimeoutError extends Error {
     readonly blockedBy: FileLockBlock,
   ) {
     super(
-      `@demlik/tea: gave up on lock "${lockPath}" after ${Math.round(waitedMs)} ms: ${BLOCK_EXPLAINED[blockedBy]}`,
+      `@kampus/tea: gave up on lock "${lockPath}" after ${Math.round(waitedMs)} ms: ${BLOCK_EXPLAINED[blockedBy]}`,
     );
   }
 }

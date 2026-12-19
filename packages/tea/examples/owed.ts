@@ -9,8 +9,8 @@ import {
   owed,
   type RuntimeRef,
   type Settled,
-} from "@demlik/tea";
-import type { EffectInterpretCell, EffectRuntime } from "@demlik/tea/effect";
+} from "@kampus/tea";
+import type { EffectInterpretCell, EffectRuntime } from "@kampus/tea/effect";
 import { Effect } from "effect";
 import { z } from "zod";
 

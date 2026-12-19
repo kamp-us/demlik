@@ -20,7 +20,7 @@ snapshot, rebuild by fold".
 
 ## Context
 
-[#963](https://github.com/kamp-us/demlik/issues/963) asked for write-ahead order: save a message
+[#963](https://github.com/kamp-us/tea/issues/963) asked for write-ahead order: save a message
 before it is folded, and the work it owes before a handler starts, so a crash between the two
 loses neither. 0038 did that, and added one more rule: "Never run a committed reducer again." To
 keep it, every applied record carries the whole State after its message. 0038 gives two reasons:

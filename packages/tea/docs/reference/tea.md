@@ -1,11 +1,11 @@
-# @demlik/tea
+# @kampus/tea
 
 > TEA-faithful state machine substrate.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea";
+import { … } from "@kampus/tea";
 ```
 
 ## Exports (209)
@@ -1156,7 +1156,7 @@ type EngineRun<
 > = ((
   machine: Machine<S, M, C, U, Ctx>,
   opts: RunOptions<S, M, C, U, Ctx, E, F>,
-) => RunHandle<S, M, E>) & { readonly "~demlik/tea/handlers"?: F }
+) => RunHandle<S, M, E>) & { readonly "~kampus/tea/handlers"?: F }
 ```
 
 <a id="ErrOf"></a>

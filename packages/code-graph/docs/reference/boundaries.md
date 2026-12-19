@@ -626,7 +626,7 @@ Scopes outside the analyzed directory remain untouched. Invalid declarations
 exit 2 before writing.
 
 File movers can preserve ledger identities with
-[`@demlik/code-graph/boundaries`](./library.md#boundaries).
+[`@kampus/code-graph/boundaries`](./library.md#boundaries).
 
 Source: [kind registry](../../src/boundaries/boundary-kinds.ts),
 [base rules](../../src/boundaries/rules.ts),

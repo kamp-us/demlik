@@ -1,9 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // ONE NEUTRAL CORE, TWO ENGINES, AND NO PATH BETWEEN THEM (#274 R2.1, #275).
 //
-// The package has three engine entry points: the core at `@demlik/tea`, the
-// Promise engine at `@demlik/tea/promise`, and the Effect engine at
-// `@demlik/tea/effect`. A Promise user must install and bundle no Effect code,
+// The package has three engine entry points: the core at `@kampus/tea`, the
+// Promise engine at `@kampus/tea/promise`, and the Effect engine at
+// `@kampus/tea/effect`. A Promise user must install and bundle no Effect code,
 // and the core must stay usable by either engine. Three rules hold that:
 //
 //   1. the core's import graph reaches neither engine;

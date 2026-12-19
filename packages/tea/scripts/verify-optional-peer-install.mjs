@@ -1,4 +1,4 @@
-// Post-build guard: `@demlik/tea/node` must import with NO optional peer
+// Post-build guard: `@kampus/tea/node` must import with NO optional peer
 // installed. 0.12.0 shipped a static `import WebSocket from "ws"` in
 // dist/node/index.js while declaring `ws` an optional peer, so a consumer who
 // followed the tutorial's three-package install line got ERR_MODULE_NOT_FOUND
@@ -11,8 +11,8 @@
 // the subpath. No mock of a clean install; the clean install itself.
 //
 // `@opentelemetry/api` is the second optional peer held to the same rule
-// (#331): `@demlik/tea/agent` must import without it, and only
-// `@demlik/tea/otel` may name it — and once a consumer installs it, that subpath
+// (#331): `@kampus/tea/agent` must import without it, and only
+// `@kampus/tea/otel` may name it — and once a consumer installs it, that subpath
 // must import and hand back `traceAgent`.
 //
 // `effect` is the third (#321): `.`, `./promise` and `./testing` must import
@@ -123,8 +123,8 @@ const probe = join(project, "probe.mjs");
 writeFileSync(
   probe,
   [
-    'import { fileStore, fileJournal } from "@demlik/tea/node";',
-    'import { agentEvents } from "@demlik/tea/agent";',
+    'import { fileStore, fileJournal } from "@kampus/tea/node";',
+    'import { agentEvents } from "@kampus/tea/agent";',
     'if (typeof fileStore !== "function") throw new Error("fileStore is not a function");',
     'if (typeof fileJournal !== "function") throw new Error("fileJournal is not a function");',
     'if (typeof agentEvents !== "function") throw new Error("agentEvents is not a function");',
@@ -149,9 +149,9 @@ const effectFreeProbe = join(project, "probe-effect-free.mjs");
 writeFileSync(
   effectFreeProbe,
   [
-    'import { defineMachine } from "@demlik/tea";',
-    'import { run } from "@demlik/tea/promise";',
-    'import { drive, expectFinalState, lawTrace } from "@demlik/tea/testing";',
+    'import { defineMachine } from "@kampus/tea";',
+    'import { run } from "@kampus/tea/promise";',
+    'import { drive, expectFinalState, lawTrace } from "@kampus/tea/testing";',
     "for (const [name, value] of Object.entries({ defineMachine, run, expectFinalState, drive, lawTrace })) {",
     '  if (typeof value !== "function") throw new Error(`${name} is not a function`);',
     "}",
@@ -186,7 +186,7 @@ const pbtProbe = join(pbtProject, "probe-pbt.mjs");
 writeFileSync(
   pbtProbe,
   [
-    'import { journalConformance } from "@demlik/tea/testing/pbt";',
+    'import { journalConformance } from "@kampus/tea/testing/pbt";',
     'if (typeof journalConformance !== "function") throw new Error("journalConformance is not a function");',
     "",
   ].join("\n"),
@@ -206,7 +206,7 @@ const otelProbe = join(project, "probe-otel.mjs");
 writeFileSync(
   otelProbe,
   [
-    'import { traceAgent } from "@demlik/tea/otel";',
+    'import { traceAgent } from "@kampus/tea/otel";',
     'if (typeof traceAgent !== "function") throw new Error("traceAgent is not a function");',
     "",
   ].join("\n"),
@@ -214,5 +214,5 @@ writeFileSync(
 run("node", [otelProbe], project);
 
 console.log(
-  "verify-optional-peer-install: @demlik/tea/node and /agent import with no `ws` or `@opentelemetry/api` installed; ., /promise, and /testing with no `effect`; /otel imports once `@opentelemetry/api` is",
+  "verify-optional-peer-install: @kampus/tea/node and /agent import with no `ws` or `@opentelemetry/api` installed; ., /promise, and /testing with no `effect`; /otel imports once `@opentelemetry/api` is",
 );

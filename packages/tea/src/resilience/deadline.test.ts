@@ -1,8 +1,8 @@
 /**
- * `@demlik/tea/resilience` exports ONE name for deadlines, `deadline` (ADR
+ * `@kampus/tea/resilience` exports ONE name for deadlines, `deadline` (ADR
  * 0047, slice S20), and the fifteen names it carried before are gone. The verbs
  * are its members; its types ride on it (`deadline.Sub`, `.Subs`, `.Exceeded`,
- * `.Opts`, `.Config`, ...). `@demlik/tea/agent` no longer re-exports the copies.
+ * `.Opts`, `.Config`, ...). `@kampus/tea/agent` no longer re-exports the copies.
  *
  * The user's job: a machine holds five reminders at absolute times, scheduled
  * out of order, and arms them with `deadline` alone. Each fires exactly once,
@@ -46,13 +46,13 @@ export const goneSub = barrel.deadlineSub;
 // @ts-expect-error `subscribeDeadline` is `deadline.subscribe`.
 export const goneSubscribe = barrel.subscribeDeadline;
 
-describe("@demlik/tea/resilience — deadline is one export", () => {
+describe("@kampus/tea/resilience — deadline is one export", () => {
   it("exports deadline and none of its old names", () => {
     expect(barrel).toHaveProperty("deadline");
     for (const name of OLD_NAMES) expect(barrel).not.toHaveProperty(name);
   });
 
-  it("is no longer re-exported from @demlik/tea/agent", () => {
+  it("is no longer re-exported from @kampus/tea/agent", () => {
     for (const name of [
       "subscribeDeadline",
       "deadlineSub",

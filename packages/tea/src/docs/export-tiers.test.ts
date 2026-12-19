@@ -42,7 +42,7 @@ describe("docs/explanation/export-tiers.md agrees with MAINTAINING.md", async ()
   const page = await read("docs/explanation/export-tiers.md");
 
   it("gives every battery subpath a subpath row, and no other subpath one", () => {
-    const subpaths = [...page.matchAll(/^\| `@demlik\/tea\/([^`]+)` \|/gm)]
+    const subpaths = [...page.matchAll(/^\| `@kampus\/tea\/([^`]+)` \|/gm)]
       .map((row) => `./${row[1]}`)
       .sort();
 

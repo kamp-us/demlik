@@ -1,5 +1,5 @@
 /**
- * A log written by `@demlik/tea` 0.39.0 (`fixtures/written-by-0.39/`, produced by that code, never by
+ * A log written by `@kampus/tea` 0.39.0 (`fixtures/written-by-0.39/`, produced by that code, never by
  * this one) reads with today's code, and its next wake is bounded. The files are read-only: each
  * test copies them first and the last assertion proves they were not touched.
  */

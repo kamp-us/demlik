@@ -279,7 +279,7 @@ importers:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
         version: 4.20260312.1
-      '@demlik/code-graph':
+      '@kampus/code-graph':
         specifier: workspace:*
         version: link:../code-graph
       '@langfuse/otel':

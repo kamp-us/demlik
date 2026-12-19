@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — `tool()` + `toolRouter()`: declare a tool once and derive
+ * @kampus/tea/agent — `tool()` + `toolRouter()`: declare a tool once and derive
  * what a consumer used to hand-write twice — the `toolOf` mapping from a
  * model's `ToolCall` to an effect Cmd, and the interpret handler that runs it
  * and settles it.

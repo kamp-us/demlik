@@ -182,7 +182,7 @@ export interface BackgroundRuntimeContext<S, M> {
    * fn in a single hook call (e.g. effects that read state THEN
    * dispatch in response).
    *
-   * Not a `@demlik/tea` `Runtime<S, M>` — the bridge surface is a thinner
+   * Not a `@kampus/tea` `Runtime<S, M>` — the bridge surface is a thinner
    * client. This hook returns the same shape as `useBackgroundRuntime`,
    * just sourced from context instead of mounting a fresh client.
    */

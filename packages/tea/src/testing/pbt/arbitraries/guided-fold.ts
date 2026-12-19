@@ -3,9 +3,9 @@
 // answers a Cmd that was sent and not yet answered.
 //
 // Any generator can draw the blind events. `arbGuidedSequence` draws them with
-// fast-check, and `@demlik/tea/testing/effect` draws them with Effect's
+// fast-check, and `@kampus/tea/testing/effect` draws them with Effect's
 // `Arbitrary`, so this file imports neither: one rule, two generators.
-// The route: https://github.com/kamp-us/demlik/issues/745#issuecomment-6552209764
+// The route: https://github.com/kamp-us/tea/issues/745#issuecomment-6552209764
 // ---------------------------------------------------------------------------
 
 import {

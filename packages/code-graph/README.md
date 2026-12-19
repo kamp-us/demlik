@@ -1,4 +1,4 @@
-# @demlik/code-graph
+# @kampus/code-graph
 
 Scan TypeScript to find refactor targets, trace calls, and check architecture rules.
 The default scan measures functions and reports possible maintenance problems. Optional
@@ -9,7 +9,7 @@ reports cover reachability, storage access, duplicate logic, comments, and git h
 Requires Node.js 20 or later. Install it in the project you want to analyze:
 
 ```sh
-pnpm add -D @demlik/code-graph
+pnpm add -D @kampus/code-graph
 pnpm exec code-graph src
 pnpm exec code-graph src --plan
 ```
@@ -81,9 +81,9 @@ compared with string literals or switched on in two or more files, with every
 site and the files outside the declaring file. These three require accessible
 tsconfigs and combine with `--spread` and `--clones`/`--clumps`; all six are
 reports, never gates. On this public repository,
-`pnpm --filter @demlik/code-graph exec node --import tsx src/index.ts ../tea/src --builders --twins --json`
+`pnpm --filter @kampus/code-graph exec node --import tsx src/index.ts ../tea/src --builders --twins --json`
 reported 9 builder groups and 0 shape twins.
-`pnpm --filter @demlik/code-graph exec node --import tsx src/index.ts ../tea/src --branches --json`
+`pnpm --filter @kampus/code-graph exec node --import tsx src/index.ts ../tea/src --branches --json`
 reported 17 branch groups, 109 branch sites and 87 sites outside the declaring
 file. See
 [SPEC §16](SPEC.md#16-duplication-reports) for ownership, exclusions, settings and
@@ -122,7 +122,7 @@ Start with the [documentation index](docs/README.md), or go directly to:
 From the workspace root:
 
 ```sh
-pnpm --filter @demlik/code-graph build
+pnpm --filter @kampus/code-graph build
 node packages/code-graph/dist/index.js packages/code-graph/src --plan
 node packages/code-graph/dist/index.js packages/code-graph --graph --edges --out graph.json
 node packages/code-graph/dist/index.js packages/code-graph --html --out report.html
@@ -135,7 +135,7 @@ for other repository layouts.
 To run the source directly, without building:
 
 ```sh
-pnpm --filter @demlik/code-graph exec node --import tsx src/index.ts src --plan
+pnpm --filter @kampus/code-graph exec node --import tsx src/index.ts src --plan
 ```
 
 That command runs inside the package, so its paths are package-relative.
@@ -143,11 +143,11 @@ That command runs inside the package, so its paths are package-relative.
 Run the package checks:
 
 ```sh
-pnpm --filter @demlik/code-graph typecheck
-pnpm --filter @demlik/code-graph lint
-pnpm --filter @demlik/code-graph test
-pnpm --filter @demlik/code-graph build
-pnpm --filter @demlik/code-graph verify:exports
+pnpm --filter @kampus/code-graph typecheck
+pnpm --filter @kampus/code-graph lint
+pnpm --filter @kampus/code-graph test
+pnpm --filter @kampus/code-graph build
+pnpm --filter @kampus/code-graph verify:exports
 ```
 
 [Benchmark findings](bench/FINDINGS.md) record the engine measurements and reproduction commands.

@@ -1,6 +1,6 @@
-# demo/ — `@demlik/tea` terminal demos
+# demo/ — `@kampus/tea` terminal demos
 
-A recorded terminal cast of `@demlik/tea`'s runnable, deterministic **raft
+A recorded terminal cast of `@kampus/tea`'s runnable, deterministic **raft
 consensus** demo. Every byte on screen is real output
 captured from the actual demo — see [How these are recorded](#how-these-are-recorded).
 
@@ -29,7 +29,7 @@ bash packages/tea/demo/record-raft.sh           # rebuild gif + cast
 
 The underlying demo is `pnpm demo:raft` in `packages/raft-showcase` (with
 `pnpm demo:raft:viz` there for the full 35-step ASCII timeline) — the raft
-showcase is a private workspace package consuming `@demlik/tea`.
+showcase is a private workspace package consuming `@kampus/tea`.
 
 ---
 

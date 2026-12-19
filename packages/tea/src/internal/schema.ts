@@ -11,7 +11,7 @@
 
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
-const VENDOR = "@demlik/tea";
+const VENDOR = "@kampus/tea";
 
 function schema<T>(
   validate: (value: unknown) => StandardSchemaV1.Result<T>,

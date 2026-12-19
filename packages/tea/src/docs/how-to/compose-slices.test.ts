@@ -77,7 +77,7 @@ export const inFlight = {
 // #endregion batteries
 
 // #region host
-import { defineMachine, liftSlice } from "@demlik/tea";
+import { defineMachine, liftSlice } from "@kampus/tea";
 
 /**
  * The host Model: one Model carrying both slices at named keys, plus whatever the
@@ -130,7 +130,7 @@ export const lookup = defineMachine({
 // #endregion host
 
 // #region read
-import { type ReadStep, readInOrder } from "@demlik/tea";
+import { type ReadStep, readInOrder } from "@kampus/tea";
 
 /** What the host Model says about one key, for a caller that has to render something. */
 export type Status =
@@ -177,7 +177,7 @@ export const statusOf = (s: LookupState, key: string): Status =>
 // It runs.
 // ---------------------------------------------------------------------------
 
-import { applyCell } from "@demlik/tea";
+import { applyCell } from "@kampus/tea";
 
 /** One step of the real reducer — the cell lookup the runtime itself does. */
 const step = (s: LookupState, m: LookupMsg): LookupState =>

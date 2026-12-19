@@ -200,7 +200,7 @@ export type SubscribeOption<U extends Sub, B> = [
 /**
  * The options of the Effect engine's `run`. Beside `interpret` and
  * `subscribe`, they are the Promise engine's, with the same meaning; see `run`
- * in `@demlik/tea/promise` for each one's contract.
+ * in `@kampus/tea/promise` for each one's contract.
  */
 export type EffectRunOptions<
   S,
@@ -239,7 +239,7 @@ export type EffectRunOptions<
      * same store after a `stop()` that gave up needs a fenced store.
      */
     readonly disposeTimeoutMs?: number;
-    /** `"restored"`: this start is a wake; see `run` in `@demlik/tea/promise`. */
+    /** `"restored"`: this start is a wake; see `run` in `@kampus/tea/promise`. */
     readonly boot?: "restored";
   };
 

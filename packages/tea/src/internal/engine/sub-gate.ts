@@ -15,7 +15,7 @@
 
 import type { Dispose } from "../../pure/core";
 
-export const subGate: unique symbol = Symbol("demlik-tea.subGate");
+export const subGate: unique symbol = Symbol("kampus-tea.subGate");
 
 /** What the loop asks of a gate when the State wants a Sub started. */
 export interface SubAdmission {

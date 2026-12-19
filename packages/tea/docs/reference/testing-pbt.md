@@ -1,11 +1,11 @@
-# @demlik/tea/testing/pbt
+# @kampus/tea/testing/pbt
 
-> property-based testing for `@demlik/tea` machines, on `fast-check`, its only optional peer dependency.
+> property-based testing for `@kampus/tea` machines, on `fast-check`, its only optional peer dependency.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/testing/pbt";
+import { … } from "@kampus/tea/testing/pbt";
 ```
 
 ## Exports (30)

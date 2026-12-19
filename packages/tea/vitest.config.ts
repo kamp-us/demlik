@@ -10,7 +10,7 @@ type ExportEntry = string | { readonly import?: string };
 /**
  * The published export map, re-pointed at `src/`.
  *
- * `@demlik/tea/x` → `src/x/index.ts` holds for every subpath today, but a flat
+ * `@kampus/tea/x` → `src/x/index.ts` holds for every subpath today, but a flat
  * module (`src/x.tsx`) or a stylesheet would break the guess: it resolves the
  * one to a directory that does not exist and the other to a `.ts` file, so the
  * first test to import one dies with a module-not-found for a reason nothing in
@@ -45,8 +45,8 @@ const target = (entry: ExportEntry): string | undefined => {
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Longest subpath first: `/^@demlik\/tea\/testing$/` must not shadow
-// `@demlik/tea/testing/effect`. Exact-match anchors make that moot, but the
+// Longest subpath first: `/^@kampus\/tea\/testing$/` must not shadow
+// `@kampus/tea/testing/effect`. Exact-match anchors make that moot, but the
 // ordering is kept so an added prefix pattern cannot quietly reorder into a
 // shadow.
 const subpathAliases = Object.entries(pkg.exports)
@@ -55,7 +55,7 @@ const subpathAliases = Object.entries(pkg.exports)
   .filter((pair): pair is readonly [string, string] => pair[1] !== undefined)
   .sort(([a], [b]) => b.length - a.length)
   .map(([sub, file]) => ({
-    find: new RegExp(`^@demlik/tea/${escape(sub)}$`),
+    find: new RegExp(`^@kampus/tea/${escape(sub)}$`),
     replacement: file,
   }));
 
@@ -67,15 +67,15 @@ const subpathAliases = Object.entries(pkg.exports)
 export default defineConfig({
   // A test may import the PUBLISHED specifier (`src/export-map-alias.test.ts`
   // does). Point it at `src/` so the suite needs no prior `pnpm build`. Nothing
-  // under `src/` imports `@demlik/tea`, so no other test is affected.
+  // under `src/` imports `@kampus/tea`, so no other test is affected.
   resolve: {
     alias: [
-      { find: /^@demlik\/tea$/, replacement: abs("src/index.ts") },
+      { find: /^@kampus\/tea$/, replacement: abs("src/index.ts") },
       ...subpathAliases,
       // The API ratchet (`src/api-ratchet`) calls code-graph's library, and CI
       // tests before it builds, so the specifier resolves to source here too.
       {
-        find: /^@demlik\/code-graph\/api$/,
+        find: /^@kampus\/code-graph\/api$/,
         replacement: abs("../code-graph/src/api.ts"),
       },
     ],

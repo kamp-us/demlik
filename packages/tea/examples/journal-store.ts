@@ -1,14 +1,14 @@
 /** A host driver using only the published journal types and durable-log factory. */
 import assert from "node:assert/strict";
-import { defineMachine } from "@demlik/tea";
-import { memoryJournal } from "@demlik/tea/mem";
+import { defineMachine } from "@kampus/tea";
+import { memoryJournal } from "@kampus/tea/mem";
 import {
   type JournalKitFactory,
   type JournalKitFixture,
   journalConformance,
   type KitOptions,
   type KitResult,
-} from "@demlik/tea/testing/pbt";
+} from "@kampus/tea/testing/pbt";
 import {
   eventSourcedStore,
   type Journal,
@@ -16,8 +16,8 @@ import {
   type JournalEntry,
   type JournalRead,
   type JournalRefusal,
-} from "@demlik/tea/persistence";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea/persistence";
+import { run } from "@kampus/tea/promise";
 import { z } from "zod";
 
 type StoredBatch = {

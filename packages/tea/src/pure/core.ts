@@ -1,5 +1,5 @@
 /**
- * @demlik/tea — pure-core leaf (ADR 0006).
+ * @kampus/tea — pure-core leaf (ADR 0006).
  *
  * This is the runtime-free pure core of the substrate. It holds the
  * client-prediction fold seam (`foldMsgs`), the form reader
@@ -77,7 +77,7 @@ export function hasFunctionValues(obj: unknown): string | null {
 export function assertPureResult(result: unknown, msgType: string): void {
   if (result && typeof (result as { then?: unknown }).then === "function") {
     throw new Error(
-      `@demlik/tea: update cell "${msgType}" returned a Promise. ` +
+      `@kampus/tea: update cell "${msgType}" returned a Promise. ` +
         `update must be synchronous. Move async work to interpret.`,
     );
   }
@@ -87,7 +87,7 @@ export function assertPureResult(result: unknown, msgType: string): void {
     !Array.isArray(result[1])
   ) {
     throw new Error(
-      `@demlik/tea: update cell "${msgType}" returned a non-tuple. ` +
+      `@kampus/tea: update cell "${msgType}" returned a non-tuple. ` +
         `Expected [State, Cmd[]], got ${typeof result}.`,
     );
   }
@@ -96,7 +96,7 @@ export function assertPureResult(result: unknown, msgType: string): void {
     const fnField = hasFunctionValues(cmd);
     if (fnField !== null) {
       throw new Error(
-        `@demlik/tea: Cmd "${cmd._tag}" has function field "${fnField}". ` +
+        `@kampus/tea: Cmd "${cmd._tag}" has function field "${fnField}". ` +
           `Cmds must be plain data, not closures.`,
       );
     }
@@ -285,7 +285,7 @@ export class AsyncSchemaError extends Error {
     public readonly where: string,
   ) {
     super(
-      `@demlik/tea: ${where} validated asynchronously. tea checks schemas ` +
+      `@kampus/tea: ${where} validated asynchronously. tea checks schemas ` +
         `synchronously, so a schema whose \`~standard.validate\` returns a ` +
         `Promise cannot be used here.`,
     );
@@ -326,7 +326,7 @@ export class UndeclaredFailureError extends Error {
     public readonly declared: readonly string[],
   ) {
     super(
-      `@demlik/tea: the "${cmdType}" handler failed with ${describeTag(failure)}, ` +
+      `@kampus/tea: the "${cmdType}" handler failed with ${describeTag(failure)}, ` +
         `which its Cmd.define does not declare (declared: ` +
         `${declared.length === 0 ? "none" : declared.map((t) => `"${t}"`).join(", ")}). ` +
         `An undeclared failure goes to the error sink, never to "${cmdType}_err".`,
@@ -357,7 +357,7 @@ export class OutcomeContractError extends Error {
     detail: string,
   ) {
     super(
-      `@demlik/tea: the "${cmdType}" handler ${detail}. A Cmd.define'd ` +
+      `@kampus/tea: the "${cmdType}" handler ${detail}. A Cmd.define'd ` +
         `handler returns an outcome — \`ok(value)\` or \`err({ _tag })\` — and ` +
         `the engine mints "${cmdType}_ok" / "${cmdType}_err" from it.`,
     );
@@ -377,7 +377,7 @@ export class CmdNameCollisionError extends Error {
   readonly _tag = "CmdNameCollisionError" as const;
   constructor(public readonly cmdType: string) {
     super(
-      `@demlik/tea: two Cmds share the name "${cmdType}". A name builds one ` +
+      `@kampus/tea: two Cmds share the name "${cmdType}". A name builds one ` +
         `Cmd: it keys that Cmd's \`ok\` schema and the "${cmdType}_ok" / ` +
         `"${cmdType}_err" Msgs minted from it. Give each Cmd its own name, ` +
         `and list a def once.`,
@@ -1037,7 +1037,7 @@ export class NoCellError extends Error {
     super(
       // The pre-#14 text is kept VERBATIM as a prefix: a caller matching on it
       // keeps matching, and the new clause only ever appends.
-      `@demlik/tea: no update cell for msg._tag "${msgType}" in state ` +
+      `@kampus/tea: no update cell for msg._tag "${msgType}" in state ` +
         `"${stateName}" — the machine's update does not handle this Msg ` +
         `(an unknown wire msg._tag, or a missing cell reached by bypassing ` +
         `the mapped types).` +
@@ -1861,7 +1861,7 @@ function stableStringify(value: unknown): string {
   if (t === "undefined") return "undefined";
   if (t === "function") {
     throw new Error(
-      "@demlik/tea: structuralHash received a function in `deps`. " +
+      "@kampus/tea: structuralHash received a function in `deps`. " +
         "A dep-keyed Sub's `deps` must be a plain state slice (string / number / " +
         "boolean / null / array / object), not a closure — see invariant 1.",
     );
@@ -1880,7 +1880,7 @@ function stableStringify(value: unknown): string {
       const ctor = (value as { constructor?: { name?: string } }).constructor;
       const label = ctor?.name ?? "object";
       throw new Error(
-        `@demlik/tea: structuralHash received a non-plain object (${label}) in \`deps\`. ` +
+        `@kampus/tea: structuralHash received a non-plain object (${label}) in \`deps\`. ` +
           "A `Date`, `Map`, `Set`, `Error` or class instance carries no own enumerable " +
           "properties, so every one of them would hash to the same id as `{}` — a silent " +
           "collision, not a wrong-looking key. Project it to plain data first " +
@@ -1897,7 +1897,7 @@ function stableStringify(value: unknown): string {
   }
   // bigint / symbol — not JSON-representable; same class of error as function.
   throw new Error(
-    `@demlik/tea: structuralHash received an unsupported \`deps\` value of type "${t}". ` +
+    `@kampus/tea: structuralHash received an unsupported \`deps\` value of type "${t}". ` +
       "Use plain JSON-compatible data for a dep-keyed Sub's `deps`.",
   );
 }

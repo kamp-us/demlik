@@ -164,13 +164,13 @@ describe("planRelease", () => {
 
 describe("afterVersionStep", () => {
   it("names tea's versioned docs regeneration and nothing for other packages", () => {
-    expect(afterVersionStep("@demlik/tea")?.pnpmArgs).toEqual([
+    expect(afterVersionStep("@kampus/tea")?.pnpmArgs).toEqual([
       "--filter",
-      "@demlik/tea",
+      "@kampus/tea",
       "run",
       "docs:versioned",
     ]);
-    expect(afterVersionStep("@demlik/code-graph")).toBeNull();
+    expect(afterVersionStep("@kampus/code-graph")).toBeNull();
     expect(afterVersionStep("toString")).toBeNull();
   });
 });
@@ -199,31 +199,31 @@ describe("the CLI", () => {
   });
 
   it("regenerates tea's versioned docs after a tea bump, and not after another package's", () => {
-    pkg("tea", "@demlik/tea");
-    pkg("code-graph", "@demlik/code-graph");
-    changeset("a.md", { "@demlik/tea": "minor" });
-    changeset("b.md", { "@demlik/code-graph": "patch" });
+    pkg("tea", "@kampus/tea");
+    pkg("code-graph", "@kampus/code-graph");
+    changeset("a.md", { "@kampus/tea": "minor" });
+    changeset("b.md", { "@kampus/code-graph": "patch" });
 
-    const tea = runCli("@demlik/tea");
+    const tea = runCli("@kampus/tea");
     expect(tea.status).toBe(0);
     expect(tea.calls).toBe(
-      "exec changeset version --ignore @demlik/code-graph\n" +
-        "--filter @demlik/tea run docs:versioned\n",
+      "exec changeset version --ignore @kampus/code-graph\n" +
+        "--filter @kampus/tea run docs:versioned\n",
     );
 
     rmSync(path.join(repo, "changeset.log"));
-    const codeGraph = runCli("@demlik/code-graph");
+    const codeGraph = runCli("@kampus/code-graph");
     expect(codeGraph.status).toBe(0);
     expect(codeGraph.calls).toBe(
-      "exec changeset version --ignore @demlik/tea\n",
+      "exec changeset version --ignore @kampus/tea\n",
     );
   });
 
   it("does not regenerate when changeset version fails", () => {
-    pkg("tea", "@demlik/tea");
-    changeset("a.md", { "@demlik/tea": "minor" });
+    pkg("tea", "@kampus/tea");
+    changeset("a.md", { "@kampus/tea": "minor" });
 
-    const r = runCli("@demlik/tea", { EXIT_WITH: "2" });
+    const r = runCli("@kampus/tea", { EXIT_WITH: "2" });
     expect(r.status).toBe(2);
     expect(r.calls).toBe("exec changeset version\n");
   });

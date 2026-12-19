@@ -32,7 +32,7 @@
 
 ### Minor Changes
 
-- 46d8fc4: **Additive (declaration only): `ConvertDoLogOptions` gains an optional `rewrite`, and `@demlik/tea/do` exports its type `DoLogRewrite`.** `convertDoLog` validated an old run's States and Msgs with your schemas but wrote them as the old store had, so a host whose stored shape changed kept an old-shape reader for as long as the object lived, and could not take a large value out of a State or a Msg while it moved. Give `rewrite: { state, message }` and each old State and Msg goes through it, before the schemas read it and before it is written, so the converted log holds the values it returns. A function may be `async`. A function that throws, rejects or gives no JSON value makes the call answer `refused` at that record, with the old cells untouched. A call that carries on after a cut-off does not rewrite the steps of a recording an earlier call moved, but it can run a function twice for one record (the birth State, the steps in flight when the earlier call stopped, and every record of a log of bare Msgs, which is folded again from its start), so a function must give the same value for the same input. With `rewrite.message` set, a Msg with no `_tag` is no longer refused by the reader before the function sees it, so it can give a legacy discriminant its `_tag`. See [Convert every stored run once](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
+- 46d8fc4: **Additive (declaration only): `ConvertDoLogOptions` gains an optional `rewrite`, and `@demlik/tea/do` exports its type `DoLogRewrite`.** `convertDoLog` validated an old run's States and Msgs with your schemas but wrote them as the old store had, so a host whose stored shape changed kept an old-shape reader for as long as the object lived, and could not take a large value out of a State or a Msg while it moved. Give `rewrite: { state, message }` and each old State and Msg goes through it, before the schemas read it and before it is written, so the converted log holds the values it returns. A function may be `async`. A function that throws, rejects or gives no JSON value makes the call answer `refused` at that record, with the old cells untouched. A call that carries on after a cut-off does not rewrite the steps of a recording an earlier call moved, but it can run a function twice for one record (the birth State, the steps in flight when the earlier call stopped, and every record of a log of bare Msgs, which is folded again from its start), so a function must give the same value for the same input. With `rewrite.message` set, a Msg with no `_tag` is no longer refused by the reader before the function sees it, so it can give a legacy discriminant its `_tag`. See [Convert every stored run once](https://github.com/kamp-us/tea/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
 
 ### Patch Changes
 
@@ -130,7 +130,7 @@
 
   Keep a queue as a list in your machine's State and change each item's status in `update`.
 
-- 7515712: `convertDoLog(storage, machine, options)` on `@demlik/tea/do` moves a run kept by `doEventSourcedStore` into the log `eventSourcedStore(doJournal(storage), options)` reads, inside the same Durable Object, then deletes the old cells. It is temporary: convert every stored run once, then upgrade past it, because a later release removes it. Export an old run's step-by-step history first if you want it: the new log does not keep it. See [Convert every stored run once](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
+- 7515712: `convertDoLog(storage, machine, options)` on `@demlik/tea/do` moves a run kept by `doEventSourcedStore` into the log `eventSourcedStore(doJournal(storage), options)` reads, inside the same Durable Object, then deletes the old cells. It is temporary: convert every stored run once, then upgrade past it, because a later release removes it. Export an old run's step-by-step history first if you want it: the new log does not keep it. See [Convert every stored run once](https://github.com/kamp-us/tea/blob/main/packages/tea/docs/how-to/convert-stored-runs-once.md).
 
   With no old log the call reads one cell and answers `none`. Each step is written through the new store's own calls and passes its schemas, so a schema that upgrades an old shape upgrades the converted run too. A converted run keeps every Msg, a recording's provenance, and the State the run stopped at, stored as the log's newest checkpoint; a wake and every read of the current State start from it, so no old Msg is run through `update` again, even where today's `update` refuses it or gives another State. It does not keep the State after each earlier step or any step's Cmds, so it stays about the size of its Msgs (a 428-step agent run that was 3 MB came to 125 MB with a State per step and converts to about 4 MB). Converted Cmds ran under the old store, so none is owed: a run that stopped in a tool call or a model call resumes from its State. A log of bare Msgs is folded again with the machine. A conversion that stops part way carries on from its last step at the next call, and a log holding an oversized marker is refused and left as it is.
 
@@ -225,7 +225,7 @@
 
 - 7515712: **Breaking:** the `restart` supervision strategy is removed. `supervision` takes `"stop"` (the default) or `"escalate"`, and `Supervision` and `SupervisionStrategy` lose `restart` and its `rehydrate` callback. `Supervision` no longer takes type parameters.
 
-  `restart` replaced the State with one the host supplied after `update` threw. No message produces that State, so a log cannot replay it ([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). In Elm, `update` does not throw and nothing outside it sets the State. In Akka, a restart rebuilds the actor from its journal, which a tea wake already does.
+  `restart` replaced the State with one the host supplied after `update` threw. No message produces that State, so a log cannot replay it ([ADR 0049](https://github.com/kamp-us/tea/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). In Elm, `update` does not throw and nothing outside it sets the State. In Akka, a restart rebuilds the actor from its journal, which a tea wake already does.
 
   To upgrade: use `"escalate"`. The dispatch rejects with the throw, the run stays live, and the host decides what to do next. To move the run to a known State, dispatch a Msg that `update` handles.
 
@@ -288,7 +288,7 @@
   - No export is removed.
 
 - 7515712: - **Additive (declaration only): the fold and the laws are exported from `./testing/effect` and `./testing/pbt`.** Effect and fast-check users can import `foldEvents`, `Fold`, `Step`, `lawTrace`, `lawInvariant`, `lawTerminates` and `LawBreak` from their own testing entry with only their respective optional peer. The Effect law guide uses the Effect entry for the whole check.
-- 7515712: **Breaking:** a log store keeps messages, and the State only at birth and at checkpoints ([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). A wake starts from the newest checkpoint and runs the messages applied after it through `update`, with no Cmd and no Sub.
+- 7515712: **Breaking:** a log store keeps messages, and the State only at birth and at checkpoints ([ADR 0049](https://github.com/kamp-us/tea/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)). A wake starts from the newest checkpoint and runs the messages applied after it through `update`, with no Cmd and no Sub.
 
   Before, every applied step stored the whole State. A State that grew made each step cost more than the last, and the store held a decoded State per step since its last checkpoint. An audit whose State grows to 6 MB over 300 steps stored 923 MB and peaked at 381 MB of memory, three times what a Durable Object gets. It now stores 18 MB and peaks at 19 MB, and an ordinary step writes about its message's size (20 KB there). A 2 MB State that changes a few bytes per step wrote 2 MB per step; it now writes 390 bytes.
 
@@ -486,7 +486,7 @@
 
   `fileJournal` no longer keeps every record of a stream in memory. It keeps the newest few in a head-index deque with amortized O(1) eviction and a mark every 256, and reads behind them from the file; a handle scans each stream file once when it first opens it. `LogAppend.entry` of a repeat whose record a checkpoint dropped echoes the message you sent. `snapshotEvery` now documents what it bounds. `eventSourcedStore` stays `@experimental`.
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for an authed call, `authedCall`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `authedCall(config)` builds the knob and its types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for an authed call, `authedCall`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). `authedCall(config)` builds the knob and its types ride on it as a type-only namespace.
 
   - `createAuthedCall(config, rng?)` is `authedCall(config, rng?)`.
   - `AuthedConfig` is `authedCall.Config`, `AuthedState<I, R>` is `authedCall.State<I, R>` and `AuthedCmd<I>` is `authedCall.Cmd<I>`.
@@ -510,7 +510,7 @@
   type Slice = authedCall.State<string, User>;
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for circuit breakers, `circuitBreaker`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A breaker's verbs and default policy are the members of `circuitBreaker`, and its types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for circuit breakers, `circuitBreaker`, and the eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). A breaker's verbs and default policy are the members of `circuitBreaker`, and its types ride on it as a type-only namespace.
 
   - `initCircuit()` is `circuitBreaker.init()`.
   - `canPass`, `onFailure` and `onSuccess` are `circuitBreaker.canPass`, `circuitBreaker.onFailure` and `circuitBreaker.onSuccess`.
@@ -544,7 +544,7 @@
   );
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for deadlines, `deadline`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A deadline's verbs are the members of `deadline`, and its types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for deadlines, `deadline`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). A deadline's verbs are the members of `deadline`, and its types ride on it as a type-only namespace.
 
   - `deadlineSub(id, atMs, opts?)` is `deadline.sub(id, atMs, opts?)`.
   - `deadlinesSub(select)` is `deadline.subs(select)`.
@@ -583,7 +583,7 @@
   // a Msg of the deadline: deadline.Exceeded
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for rate limits, `rateLimit`, and the nine names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). The token bucket's and the sliding window's verbs are the members of `rateLimit`, and their types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for rate limits, `rateLimit`, and the nine names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). The token bucket's and the sliding window's verbs are the members of `rateLimit`, and their types ride on it as a type-only namespace.
 
   - `initBucket`, `refill`, `tryConsume`, `initWindow`, `record` and `remaining` are `rateLimit.initBucket`, `rateLimit.refill`, `rateLimit.tryConsume`, `rateLimit.initWindow`, `rateLimit.record` and `rateLimit.remaining`.
   - `TokenBucket` is `rateLimit.TokenBucket`, `SlidingWindow` is `rateLimit.SlidingWindow`, and `RateLimitConfig` (the knob of a resilient call) is `rateLimit.Config`.
@@ -606,7 +606,7 @@
   const [next, allowed] = rateLimit.tryConsume(bucket, Date.now());
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a resilient call, `resilientCall`, and the twenty-eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `resilientCall(config)` builds the knob, `cmd` and `DEFAULT_NAME` are its members, and its types ride on it as a type-only namespace. `@demlik/tea/jev` no longer re-exports `ResilientState`.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a resilient call, `resilientCall`, and the twenty-eight names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). `resilientCall(config)` builds the knob, `cmd` and `DEFAULT_NAME` are its members, and its types ride on it as a type-only namespace. `@demlik/tea/jev` no longer re-exports `ResilientState`.
 
   - `createResilientCall(config, rng?)` is `resilientCall(config, rng?)`.
   - `runCmdDef(name?)` is `resilientCall.cmd(name?)`, and `DEFAULT_RESILIENT_NAME` is `resilientCall.DEFAULT_NAME`.
@@ -637,7 +637,7 @@
   type Slice = resilientCall.State<string, User>;
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a credential's lifecycle, `tokenRefresh`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `tokenRefresh(config)` builds the knob, `init`, `cmd` and `refreshToken` are its members, and its types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for a credential's lifecycle, `tokenRefresh`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). `tokenRefresh(config)` builds the knob, `init`, `cmd` and `refreshToken` are its members, and its types ride on it as a type-only namespace.
 
   - `createTokenRefresh(config)` is `tokenRefresh(config)`.
   - `initTokenRefresh()` is `tokenRefresh.init()`, `refreshTokenCmd()` is `tokenRefresh.cmd()`, and the `refreshToken` Cmd def is `tokenRefresh.refreshToken`.
@@ -663,7 +663,7 @@
   const auth: tokenRefresh.State = tr.init();
   ```
 
-- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for TTL caches, `ttlCache`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). A cache's verbs are the members of `ttlCache`, and its types ride on it as a type-only namespace.
+- 90838a9: **Breaking:** `@demlik/tea/resilience` exports one thing for TTL caches, `ttlCache`, and the fifteen names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). A cache's verbs are the members of `ttlCache`, and its types ride on it as a type-only namespace.
 
   - `initCache()` is `ttlCache.init()`.
   - `get`, `has`, `set`, `remove` and `evictExpired` are `ttlCache.get`, `ttlCache.has`, `ttlCache.set`, `ttlCache.remove` and `ttlCache.evictExpired`.
@@ -689,7 +689,7 @@
   cache = ttlCache.set(cache, "k", "v", Date.now(), 60_000);
   ```
 
-- 0f4f6ef: **Breaking:** `@demlik/tea/work-queue` exports one thing, `workQueue`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/demlik/blob/main/.decisions/0047-one-concept-one-export.md)). `workQueue(store)` builds the queue, its verbs are the members of what it returns, and its types ride on it as a type-only namespace. A queue's verbs are the same ten as before: `enqueue`, `claimNext`, `markDone`, `markFailed`, `markCancelled`, `retryItem`, `resetRunningToPending`, `removeItem`, `list` and `bindOutput`.
+- 0f4f6ef: **Breaking:** `@demlik/tea/work-queue` exports one thing, `workQueue`, and the twelve names it carried are gone ([ADR 0047](https://github.com/kamp-us/tea/blob/main/.decisions/0047-one-concept-one-export.md)). `workQueue(store)` builds the queue, its verbs are the members of what it returns, and its types ride on it as a type-only namespace. A queue's verbs are the same ten as before: `enqueue`, `claimNext`, `markDone`, `markFailed`, `markCancelled`, `retryItem`, `resetRunningToPending`, `removeItem`, `list` and `bindOutput`.
 
   - `createQueue(store)` is `workQueue(store)`.
   - `QueueItem<I>` is `workQueue.Item<I>`.
@@ -2816,7 +2816,7 @@ readonly DeadlineSub[]>`. `cacheEvictionSub(name, everyMs)` returns a `subs`
 
   The door is a re-export file over `src/internal/jev/`; nothing moved and nothing
   was renamed to open it. `docs/reference/jev.md` is generated with the rest, and
-  [Ask Jev a typed question](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/how-to/ask-jev-a-typed-question.md)
+  [Ask Jev a typed question](https://github.com/kamp-us/tea/blob/main/packages/tea/docs/how-to/ask-jev-a-typed-question.md)
   wires a small machine end to end.
 
 - e1d1d1a: Refusals name the accepted set, and `acceptedTypes(machine, state)` lets a caller ask first.
@@ -2864,7 +2864,7 @@ readonly DeadlineSub[]>`. `cacheEvictionSub(name, everyMs)` returns a `subs`
   annotation, not a third update form.
 
   The new explanation page [Which update form, and what a missing cell
-  means](https://github.com/kamp-us/demlik/blob/main/packages/tea/docs/explanation/pick-an-update-form.md) covers
+  means](https://github.com/kamp-us/tea/blob/main/packages/tea/docs/explanation/pick-an-update-form.md) covers
   the choice and what the absence promises.
 
   **Migration: none.** An existing full table typechecks unchanged — optional cells only widen what
@@ -3942,12 +3942,12 @@ parts, ns)` keys a table `${ns}.${event}`; the lane's `ns` is the task id, so
 
 ### Patch Changes
 
-- 7a947bc: Republish from the package's new home, `kamp-us/demlik`.
+- 7a947bc: Republish from the package's new home, `kamp-us/tea`.
 
   `@demlik/tea` was extracted out of a private monorepo into its own public repo.
   No runtime behavior changes. What does change in the published artifact:
 
-  - `repository` now points at `kamp-us/demlik`, so the npm page links to the code.
+  - `repository` now points at `kamp-us/tea`, so the npm page links to the code.
   - `bugs` gains an issue-tracker URL.
   - Doc comments that referenced private consumer codebases, incident numbers and
     issue numbers are genericized. Those comments ship in the `.d.ts` files and the

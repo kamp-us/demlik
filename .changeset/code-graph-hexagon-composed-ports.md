@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 `code-graph <featureDir> --hexagon` and `--owners` now read a feature's port list when it is written with `&`, with `extends` or as an alias, and say so when a list is still not read.

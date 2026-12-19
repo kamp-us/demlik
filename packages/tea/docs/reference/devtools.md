@@ -1,11 +1,11 @@
-# @demlik/tea/devtools
+# @kampus/tea/devtools
 
 > debugging tools for tea machines. They read only what tea already publishes: Msgs are data and update cells are pure.
 
 Tier: `experimental`
 
 ```ts
-import { … } from "@demlik/tea/devtools";
+import { … } from "@kampus/tea/devtools";
 ```
 
 ## Exports (7)

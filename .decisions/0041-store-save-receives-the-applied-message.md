@@ -12,7 +12,7 @@ tags: [tea, persistence, engine, fencing]
 
 ## Context
 
-A host that fed its message log from `runtime.observe` wrote each Msg after the Cmds had run, because observers hear a transition after its effects ([ADR 0003](./0003-do-targets-event-sourced-virtual-actors.md), [ADR 0038](./0038-engine-owned-durable-log.md)). An activation lost inside a model call left no record that the call had started: the wake rebuilt the State from the log and found the run idle ([#989](https://github.com/kamp-us/demlik/issues/989)). The loop already holds the Msg when it saves: `commit(next, msg, cmds)` calls `store.save(next)` and then runs the Cmds. [ADR 0017](./0017-fencing-is-an-optional-store-widening.md) kept `Store<S>` untouched so no implementor broke. ADR 0038 gives the engine-owned admission, atomic step and recovery to a `LoggedStore`, and the snapshot `save` is never called on one.
+A host that fed its message log from `runtime.observe` wrote each Msg after the Cmds had run, because observers hear a transition after its effects ([ADR 0003](./0003-do-targets-event-sourced-virtual-actors.md), [ADR 0038](./0038-engine-owned-durable-log.md)). An activation lost inside a model call left no record that the call had started: the wake rebuilt the State from the log and found the run idle ([#989](https://github.com/kamp-us/tea/issues/989)). The loop already holds the Msg when it saves: `commit(next, msg, cmds)` calls `store.save(next)` and then runs the Cmds. [ADR 0017](./0017-fencing-is-an-optional-store-widening.md) kept `Store<S>` untouched so no implementor broke. ADR 0038 gives the engine-owned admission, atomic step and recovery to a `LoggedStore`, and the snapshot `save` is never called on one.
 
 ## Decision
 

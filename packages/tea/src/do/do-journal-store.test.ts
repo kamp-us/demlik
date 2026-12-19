@@ -1,6 +1,6 @@
 /**
  * A run logged in a Durable Object through the public door: `doJournal` from
- * `@demlik/tea/do` under `eventSourcedStore` from `@demlik/tea/persistence`,
+ * `@kampus/tea/do` under `eventSourcedStore` from `@kampus/tea/persistence`,
  * and the run's `provenance` written once, on its birth record.
  */
 import { describe, expect, it } from "vitest";
@@ -43,7 +43,7 @@ const birthOf = async (storage: Storage) => {
   return first?._tag === "birth" ? first : undefined;
 };
 
-describe("doJournal from @demlik/tea/do", () => {
+describe("doJournal from @kampus/tea/do", () => {
   it("keeps a run across activations in the object's own storage", async () => {
     const { storage } = fakeDoSqlStorage();
     const first = await run(tally, { store: open(storage), onError }).ready;

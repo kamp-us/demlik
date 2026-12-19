@@ -1,11 +1,11 @@
-# @demlik/tea/mem
+# @kampus/tea/mem
 
-> in-memory `Store<S>` adapter for `@demlik/tea`.
+> in-memory `Store<S>` adapter for `@kampus/tea`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/mem";
+import { … } from "@kampus/tea/mem";
 ```
 
 ## Exports (3)

@@ -1,5 +1,5 @@
 /**
- * `Cmd.make` from `@demlik/tea/effect` takes plain Effect schemas (#631).
+ * `Cmd.make` from `@kampus/tea/effect` takes plain Effect schemas (#631).
  *
  * The claims under test: a machine whose three Cmds are defined that way runs
  * on the Effect engine and settles the same Msgs every time; each def is the
@@ -524,7 +524,7 @@ describe("a schema whose validation needs a Promise is refused when the Cmd sett
     const error = await defect(slow);
     expect(error).toBeInstanceOf(AsyncSchemaError);
     expect((error as AsyncSchemaError).message).toBe(
-      '@demlik/tea: the "slow_read" Cmd\'s ok schema validated ' +
+      '@kampus/tea: the "slow_read" Cmd\'s ok schema validated ' +
         "asynchronously. tea checks schemas synchronously, so a schema whose " +
         "`~standard.validate` returns a Promise cannot be used here.",
     );

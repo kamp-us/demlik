@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
- * @demlik/tea/do — `stepHost`, the HTTP-PULL control carrier (#92).
+ * @kampus/tea/do — `stepHost`, the HTTP-PULL control carrier (#92).
  *
  * ## Carrier selection — pick by WHO INITIATES the message
  *

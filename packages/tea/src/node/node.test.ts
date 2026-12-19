@@ -16,7 +16,7 @@ import {
 } from "./index";
 
 // ───────────────────────────────────────────────────────────────────────────
-// @demlik/tea/node — fileStore (atomic JSON persistence) + nodeSubscribe (the
+// @kampus/tea/node — fileStore (atomic JSON persistence) + nodeSubscribe (the
 // node_ws / node_timer / node_signal runners). Each surface is exercised
 // through a real `run()`: machines whose `subs` declare the node Subs, with
 // the engine's reconciler driving install and teardown.

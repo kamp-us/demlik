@@ -67,7 +67,7 @@ const kit = spawnSync(
   [
     "--input-type=module",
     "-e",
-    'import { journalConformance } from "@demlik/tea/testing";',
+    'import { journalConformance } from "@kampus/tea/testing";',
   ],
   { cwd: pkgDir, encoding: "utf8" },
 );
@@ -81,7 +81,7 @@ const describeKit = spawnSync(
   [
     "--input-type=module",
     "-e",
-    'import { describeJournalConformance } from "@demlik/tea/testing/pbt";',
+    'import { describeJournalConformance } from "@kampus/tea/testing/pbt";',
   ],
   { cwd: pkgDir, encoding: "utf8" },
 );

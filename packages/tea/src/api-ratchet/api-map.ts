@@ -1,7 +1,7 @@
 /**
  * tea's published-API map: every export subpath with the source file it is
  * built from and the tier it is stamped with. It is the input
- * `@demlik/code-graph/api` asks its caller for, and every cell is READ from the
+ * `@kampus/code-graph/api` asks its caller for, and every cell is READ from the
  * file that already states it:
  *
  *   - the subpaths: `package.json` `exports`, bar `./package.json` and `*.css`

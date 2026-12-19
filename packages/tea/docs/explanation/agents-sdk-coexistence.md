@@ -2,11 +2,11 @@
 
 Cloudflare's [`agents`](https://www.npmjs.com/package/agents) SDK is how most
 people write a Durable Object today. It is a base class you extend, and it
-already owns several of the DO resources `@demlik/tea/do` reaches for: the
+already owns several of the DO resources `@kampus/tea/do` reaches for: the
 `alarm()` handler, a state cell, a queue, and a set of SQLite tables named
 `cf_agents_*`.
 
-So the obvious read of `@demlik/tea/do` from inside an `agents` subclass is:
+So the obvious read of `@kampus/tea/do` from inside an `agents` subclass is:
 *this wants to own the alarm, and something else already does — I cannot use
 it.* That read is wrong, and this page says exactly why, resource by resource.
 It also says the part that is true: **one** part of `/do` really does want to be
@@ -22,7 +22,7 @@ Everything below was checked against `agents@0.16.2`.
 | `alarm()` + `cf_agents_schedules` | yes, exclusively | an `AlarmStorage` port | **compose** — back the port with the SDK's scheduler |
 | `cf_agents_state` via `setState` | yes | `doStore` over `ctx.storage` | **sit beside** — different jobs, different cells |
 | the step/tool loop | only if you use its loop | `createAgentHost` wants it | **pick one** — this is the all-or-nothing line |
-| dedup of external writes | nothing | `idempotentEffect`, from `@demlik/tea` | **drop in** — no shared resource at all |
+| dedup of external writes | nothing | `idempotentEffect`, from `@kampus/tea` | **drop in** — no shared resource at all |
 
 ## The alarm
 
@@ -161,7 +161,7 @@ cannot adopt `createAgentHost` for part of the run — it either owns the loop o
 it does not run.
 
 `sseFromAgentEvents` is on the same side of the line for the same reason: it
-subscribes to a `@demlik/tea` runtime's `AgentEvent` stream, so it presupposes
+subscribes to a `@kampus/tea` runtime's `AgentEvent` stream, so it presupposes
 that runtime exists.
 
 **`stepHost` and `runStepLoop` are not.** This is the correction most likely to
@@ -179,7 +179,7 @@ interface StepEngine<R, I, O> {
 ```
 
 `Terminal<O>` stands for the existing `{ done: true, output }` response. Nothing
-in that port names a `@demlik/tea` runtime, and `step-host.ts` imports nothing
+in that port names a `@kampus/tea` runtime, and `step-host.ts` imports nothing
 from `../agent`. Implement those four methods against whatever loop you already
 have and you get the `/step` contract — constant-time token check,
 re-armed give-up alarm, idempotent settle of a re-POSTed result, hibernation
@@ -193,8 +193,8 @@ orders requests inside one activation, not two Durable Objects or two processes.
 
 ### The adoptability table
 
-Every export below comes from `@demlik/tea/do`, except the two effect-folding
-rows, which come from the root `@demlik/tea`.
+Every export below comes from `@kampus/tea/do`, except the two effect-folding
+rows, which come from the root `@kampus/tea`.
 
 | Export | Adoptable incrementally? | Why |
 | --- | --- | --- |
@@ -213,14 +213,14 @@ rows, which come from the root `@demlik/tea`.
 
 The rule underneath the table: an export is incrementally adoptable when
 everything impure arrives as an injected port, and it is all-or-nothing when it
-reaches for a `@demlik/tea` `Runtime` or the gateway that feeds one. That is the
+reaches for a `@kampus/tea` `Runtime` or the gateway that feeds one. That is the
 same seam-versus-assembly split the rest of the package is built on — see
-[ADR 0002](https://github.com/kamp-us/demlik/blob/main/.decisions/0002-do-host-layer.md).
+[ADR 0002](https://github.com/kamp-us/tea/blob/main/.decisions/0002-do-host-layer.md).
 
 ## Where to start
 
 If you are on the `agents` SDK today and want the smallest useful step: take
-`idempotentEffect` plus `appliedEffects`, both from `@demlik/tea`, for your external
+`idempotentEffect` plus `appliedEffects`, both from `@kampus/tea`, for your external
 writes. They are pure folds with no storage and no runtime, so they compose with anything, and they
 replace the dedup table most DO agents end up hand-rolling.
 

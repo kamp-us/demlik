@@ -20,7 +20,7 @@ import {
   ApiMapSchema,
   type Changeset,
   ratchetApiDiff,
-} from "@demlik/code-graph/api";
+} from "@kampus/code-graph/api";
 import { describe, expect, it } from "vitest";
 import { TIERS, type Tier } from "../docs/reference/tier-table";
 import { buildApiMap, PKG_ROOT, readApiMap } from "./api-map";
@@ -67,7 +67,7 @@ const changeset = (bump: Changeset["bump"], body: string): Changeset => ({
 
 const judge = (tier: Tier, kind: Kind, changesets: readonly Changeset[]) =>
   ratchetApiDiff(oneChange(tier, kind), TEA_BUMP_POLICY, {
-    package: "@demlik/tea",
+    package: "@kampus/tea",
     changesets,
   });
 
@@ -259,7 +259,7 @@ describe.runIf(BASE === undefined)("verdict text", () => {
       },
     };
     const verdict = ratchetApiDiff(diff, TEA_BUMP_POLICY, {
-      package: "@demlik/tea",
+      package: "@kampus/tea",
       changesets: [],
     });
 
@@ -294,7 +294,7 @@ describe.runIf(BASE === undefined)("verdict text", () => {
     );
 
     expect(text).toBe(
-      "api-ratchet: pass — 1 published name changed against 0123456; @demlik/tea changesets since: 1, highest bump minor\n",
+      "api-ratchet: pass — 1 published name changed against 0123456; @kampus/tea changesets since: 1, highest bump minor\n",
     );
   });
 });

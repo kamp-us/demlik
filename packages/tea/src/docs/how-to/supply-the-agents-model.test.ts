@@ -26,7 +26,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
-import { isAgentTurn, tool } from "@demlik/tea/agent";
+import { isAgentTurn, tool } from "@kampus/tea/agent";
 
 // The wiring region builds its client at import, and the client refuses to
 // construct without a key — so the key the reader exports is set before it.
@@ -46,7 +46,7 @@ import {
   type ResolvedContentPart,
   type ResolvedMediaSource,
   type TurnUsage,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import OpenAI from "openai";
 import type { CompletionUsage } from "openai/resources/completions";
 import type {
@@ -300,7 +300,7 @@ const note = tool(
 // #region wire
 // agent.ts
 import { readFile as readBlob } from "node:fs/promises";
-import { defineAgent } from "@demlik/tea/agent";
+import { defineAgent } from "@kampus/tea/agent";
 
 const { CF_ACCOUNT_ID, CF_GATEWAY_ID, CF_AIG_TOKEN = "" } = process.env;
 

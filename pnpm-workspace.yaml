@@ -101,7 +101,7 @@ catalogs:
   fast-check-4.10.2:
     fast-check: 4.10.2
 
-  # `@demlik/code-graph`'s pins that differ from the default catalog's (`catalog:code-graph`).
+  # `@kampus/code-graph`'s pins that differ from the default catalog's (`catalog:code-graph`).
   # Moved as they were; converging them on one version is a dependency change of its own.
   code-graph:
     fast-check: 4.9.0

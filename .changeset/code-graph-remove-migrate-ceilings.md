@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 `code-graph --boundaries --migrate-ceilings` is removed, and with it the one-time move off `boundary-ceilings.json` that it did. The flag is now an unknown option: commander prints `error: unknown option '--migrate-ceilings'` and the run exits 1, where before it measured every declared scope, seeded `boundary-ledger.json` and deleted the count file.

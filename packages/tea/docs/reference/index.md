@@ -1,12 +1,12 @@
-# @demlik/tea — reference
+# @kampus/tea — reference
 
-Generated API reference for `@demlik/tea` **v0.43.0**.
+Generated API reference for `@kampus/tea` **v0.43.0**.
 
 One page per curated public module. Every export — including the plumbing
 subpaths that have no dedicated page — is listed in [all-modules.md](./all-modules.md).
 
 > Generated from the typedoc model. Do not edit by hand — run `pnpm --filter
-> @demlik/tea docs:reference` to regenerate.
+> @kampus/tea docs:reference` to regenerate.
 
 Each module is listed with its tier: `stable`, [`battery`](../glossary.md#battery) or `experimental`.
 
@@ -15,36 +15,36 @@ defined in the [glossary](../glossary.md).
 
 ## Core
 
-- [`@demlik/tea`](./tea.md) — stable
-- [`@demlik/tea/promise`](./promise.md) — stable
-- [`@demlik/tea/effect`](./effect.md) — stable
+- [`@kampus/tea`](./tea.md) — stable
+- [`@kampus/tea/promise`](./promise.md) — stable
+- [`@kampus/tea/effect`](./effect.md) — stable
 
 ## Adapters
 
-- [`@demlik/tea/react`](./react.md) — stable
-- [`@demlik/tea/do`](./do.md) — stable
-- [`@demlik/tea/node`](./node.md) — stable
-- [`@demlik/tea/mem`](./mem.md) — stable
+- [`@kampus/tea/react`](./react.md) — stable
+- [`@kampus/tea/do`](./do.md) — stable
+- [`@kampus/tea/node`](./node.md) — stable
+- [`@kampus/tea/mem`](./mem.md) — stable
 
 ## Machines
 
-- [`@demlik/tea/agent`](./agent.md) — experimental
-- [`@demlik/tea/otel`](./otel.md) — experimental
+- [`@kampus/tea/agent`](./agent.md) — experimental
+- [`@kampus/tea/otel`](./otel.md) — experimental
 
 ## Resilience
 
-- [`@demlik/tea/retry-backoff`](./retry-backoff.md) — battery
-- [`@demlik/tea/resilience`](./resilience.md) — battery
+- [`@kampus/tea/retry-backoff`](./retry-backoff.md) — battery
+- [`@kampus/tea/resilience`](./resilience.md) — battery
 
 ## Batteries
 
-- [`@demlik/tea/persistence`](./persistence.md) — battery
-- [`@demlik/tea/jev`](./jev.md) — battery
+- [`@kampus/tea/persistence`](./persistence.md) — battery
+- [`@kampus/tea/jev`](./jev.md) — battery
 
 ## Testing
 
-- [`@demlik/tea/devtools`](./devtools.md) — experimental
-- [`@demlik/tea/devtools/react`](./devtools-react.md) — experimental
-- [`@demlik/tea/testing`](./testing.md) — stable
-- [`@demlik/tea/testing/effect`](./testing-effect.md) — stable
-- [`@demlik/tea/testing/pbt`](./testing-pbt.md) — stable
+- [`@kampus/tea/devtools`](./devtools.md) — experimental
+- [`@kampus/tea/devtools/react`](./devtools-react.md) — experimental
+- [`@kampus/tea/testing`](./testing.md) — stable
+- [`@kampus/tea/testing/effect`](./testing-effect.md) — stable
+- [`@kampus/tea/testing/pbt`](./testing-pbt.md) — stable

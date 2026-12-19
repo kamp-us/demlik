@@ -12,7 +12,7 @@ tags: [tea, react, effect, lifecycle]
 
 ## Context
 
-[#852](https://github.com/kamp-us/demlik/issues/852) asks for the Effect engine under `useMachine`, with the lifecycle [#774](https://github.com/kamp-us/demlik/issues/774) gave the Promise engine: one run per mount under Strict Mode, Subs paused on an `<Activity>` hide, the run stopped on a real unmount. `./react` imports no `effect` specifier, type-only included (`MAINTAINING.md`, import-graph rule 3). The Sub gate that pauses Subs wrapped the Promise engine's runners inside `./react`, so a second hook would have copied the whole lifecycle for an engine whose runners are Streams.
+[#852](https://github.com/kamp-us/tea/issues/852) asks for the Effect engine under `useMachine`, with the lifecycle [#774](https://github.com/kamp-us/tea/issues/774) gave the Promise engine: one run per mount under Strict Mode, Subs paused on an `<Activity>` hide, the run stopped on a real unmount. `./react` imports no `effect` specifier, type-only included (`MAINTAINING.md`, import-graph rule 3). The Sub gate that pauses Subs wrapped the Promise engine's runners inside `./react`, so a second hook would have copied the whole lifecycle for an engine whose runners are Streams.
 
 [ADR 0020](./0020-tea-owns-no-dependency-injection.md) says tea owns no DI and uses the caller's runtime as it is. [ADR 0030](./0030-a-sub-failure-closes-the-runs-own-scope.md) says whoever opens a Scope closes it.
 

@@ -10,8 +10,8 @@ tags: []
 
 **Scope:** the ordering guarantee `runInterpret` (`src/run.ts`) gives every machine, and where
 wall-clock parallelism for an agent's tool calls is allowed to live. Transcribes the founder
-ruling on [#163](https://github.com/kamp-us/demlik/issues/163), recorded at
-[`issuecomment-5598546621`](https://github.com/kamp-us/demlik/issues/163#issuecomment-5598546621).
+ruling on [#163](https://github.com/kamp-us/tea/issues/163), recorded at
+[`issuecomment-5598546621`](https://github.com/kamp-us/tea/issues/163#issuecomment-5598546621).
 
 **The invariants link is deleted:** `.patterns/tea/patterns/01-invariants.md` left in the "one concept, one export" restructure of `@demlik/tea` (slice P0); the serial-interpret guarantee it cites is now explained in [Cmd or Sub](../packages/tea/docs/explanation/cmd-or-sub.md). Everything else here stands.
 
@@ -55,7 +55,7 @@ not interchangeable.
    a time, each handler awaited before the next Cmd is reached, and this is a guarantee rather
    than an implementation detail. Settle Msgs the loop enqueues fold in **Cmd-emission order**, so
    a replayed log reproduces the same fold. That is invariant 2's serializability in
-   [`.patterns/tea/patterns/01-invariants.md`](https://github.com/kamp-us/demlik/blob/49af872350eb810c9f2b5561c4445ee3983476c1/.patterns/tea/patterns/01-invariants.md) —
+   [`.patterns/tea/patterns/01-invariants.md`](https://github.com/kamp-us/tea/blob/49af872350eb810c9f2b5561c4445ee3983476c1/.patterns/tea/patterns/01-invariants.md) —
    time-travel and durable replay are built on it — and it stays.
 
 2. **Option (a) is rejected.** Trading the serial fold for a speedup nobody has asked for by name
@@ -90,5 +90,5 @@ Building (3) is a real design pass rather than a doc fix — the router's tool `
 returns its `Settled` for the kernel to fold, and a fanning handler must instead settle one Msg
 per call through the injected dispatch, which touches the resilience ladder's launch/settle
 boundary, the `inFlightCmds` count, and run-idle detection. It is tracked as
-[#179](https://github.com/kamp-us/demlik/issues/179) and is not this record's deliverable; this
+[#179](https://github.com/kamp-us/tea/issues/179) and is not this record's deliverable; this
 record is the ruling, and the direction it fixes is what that lane builds against.

@@ -6,7 +6,7 @@
  * snippet there can name an argument the library never passes. Each page
  * listed here is read as one program, the way a reader pastes it: its ```ts
  * blocks in page order, as one module, importing tea only through the
- * `@demlik/tea` specifiers. Any diagnostic fails the page. Nothing runs it.
+ * `@kampus/tea` specifiers. Any diagnostic fails the page. Nothing runs it.
  *
  * A page that imports a file the package already holds, such as an example's
  * machine, names it under `beside`, and the program holds it next to the page's

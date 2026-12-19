@@ -1,11 +1,11 @@
-# demlik
+# TEA
 
 A pnpm workspace; every package under `packages/` publishes to npm on its own version.
 
 | Package | What it is |
 |---|---|
-| [`packages/tea`](./packages/tea) — `@demlik/tea` | TEA / Elm-Architecture library for durable, replayable state machines — one pure reducer, every host adapter. |
-| [`packages/code-graph`](./packages/code-graph) — `@demlik/code-graph` | Agent-native TypeScript code-graph + smell CLI (oxc + tsgo → deterministic JSON). |
+| [`packages/tea`](./packages/tea) — `@kampus/tea` | TEA / Elm-Architecture library for durable, replayable state machines — one pure reducer, every host adapter. |
+| [`packages/code-graph`](./packages/code-graph) — `@kampus/code-graph` | Agent-native TypeScript code-graph + smell CLI (oxc + tsgo → deterministic JSON). |
 
 Each package's export map in its `package.json` **is** its contract. For tea,
 [`MAINTAINING.md`](./packages/tea/MAINTAINING.md) stamps every subpath with the promise it
@@ -32,7 +32,7 @@ Tea and code-graph share [domain terms and decisions](docs/agents/domain.md).
 Consult the [roadmap](ROADMAP.md) for priorities. For Tea API changes, follow the
 [package guidance](packages/tea/AGENTS.md) and [published docs](packages/tea/docs/README.md).
 For a new machine, start from a [type-checked example](packages/tea/examples/order.ts).
-Regenerate reference pages with `pnpm --filter @demlik/tea docs:reference`.
+Regenerate reference pages with `pnpm --filter @kampus/tea docs:reference`.
 
 ## PRs
 

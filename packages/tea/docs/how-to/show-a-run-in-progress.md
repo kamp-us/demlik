@@ -11,7 +11,7 @@ drive the raw kernel loop yourself.
 ## 1. Attach a listener
 
 ```ts
-import { defineAgent } from "@demlik/tea/agent";
+import { defineAgent } from "@kampus/tea/agent";
 
 const agent = defineAgent({ model, tools: [note], instructions });
 

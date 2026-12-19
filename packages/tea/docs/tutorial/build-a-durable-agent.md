@@ -1,7 +1,7 @@
 # Build a durable agent
 
 In this lesson you build an agent that keeps a notebook, run it against a real
-model, and then do the thing that makes `@demlik/tea` worth using for agents:
+model, and then do the thing that makes `@kampus/tea` worth using for agents:
 kill the process in the middle of the run, run it again, and watch it pick up
 exactly where it stopped — same run, resumed at the one effect it was still
 waiting on, with everything the Model already recorded left alone. By the end you will
@@ -17,7 +17,7 @@ In an empty directory:
 ```sh
 pnpm init
 npm pkg set type=module
-pnpm add @demlik/tea @anthropic-ai/sdk zod
+pnpm add @kampus/tea @anthropic-ai/sdk zod
 pnpm add -D typescript @types/node @types/ws
 ```
 
@@ -27,7 +27,7 @@ The `type=module` line is not optional. `pnpm init` writes a CommonJS
 CommonJS module and cannot use 'await' at the top level."), which points at the
 `await` rather than at the missing field.
 
-`@types/ws` is there because `@demlik/tea/node`'s typings name `ws`, the
+`@types/ws` is there because `@kampus/tea/node`'s typings name `ws`, the
 optional peer behind the devtools socket. You never import it; without its types
 the typechecker stops at a module it cannot find.
 
@@ -94,7 +94,7 @@ import {
   type ResolvedMediaSource,
   resolveMediaParts,
   type TurnUsage,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import { z } from "zod";
 
 /** Anthropic's Messages API as tea's plain `(messages) => turn` model port. */
@@ -284,8 +284,8 @@ happen:
 
 ```ts
 // agent.ts
-import { type DefinedAgentState, defineAgent, tool } from "@demlik/tea/agent";
-import { fileStore } from "@demlik/tea/node";
+import { type DefinedAgentState, defineAgent, tool } from "@kampus/tea/agent";
+import { fileStore } from "@kampus/tea/node";
 import { appendFile, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { anthropic } from "./model.ts";
@@ -354,7 +354,7 @@ interrupted between.
 
 `agent.run` drives the agent to its final Model. Hand it a `Store` and every
 transition is saved before the next one starts — here a JSON file, via
-`fileStore` from `@demlik/tea/node`:
+`fileStore` from `@kampus/tea/node`:
 
 ```ts
 const final = await agent.run(
@@ -384,10 +384,10 @@ Model. A finished run keeps its `run` slice and `output`; `conversation` is
 it.
 
 The agent layer runs on the Promise engine. `defineAgent` drives its machine
-with `run` from `@demlik/tea/promise`, so `agent.run` returns a Promise and a
+with `run` from `@kampus/tea/promise`, so `agent.run` returns a Promise and a
 `tool()` handler is an `async` function. Whether the agent layer gets an Effect
 form is an open question, tracked in
-[kamp-us/demlik#322](https://github.com/kamp-us/demlik/issues/322).
+[kamp-us/tea#322](https://github.com/kamp-us/tea/issues/322).
 
 One term you will meet the moment you look past `agent.run`: the **runtime**.
 `agent.run` is a thin drive over the Promise engine's `run(machine, …)`, which

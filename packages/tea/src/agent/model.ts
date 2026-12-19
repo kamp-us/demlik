@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the model port and the brain call's Promise handler.
+ * @kampus/tea/agent — the model port and the brain call's Promise handler.
  *
  * `./call` is pure: it owns the brain call's slice and its `Cmd.define`d run
  * Cmd, and ships no engine code (ADR 0021). The agent is a Promise host —

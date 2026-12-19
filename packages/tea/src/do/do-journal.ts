@@ -233,7 +233,7 @@ export function doJournal(
   const partBytes = options.partBytes ?? DEFAULT_PART_BYTES;
   if (!Number.isSafeInteger(partBytes) || partBytes < 1)
     throw new Error(
-      `@demlik/tea/do: partBytes must be a positive safe integer, got ${partBytes}`,
+      `@kampus/tea/do: partBytes must be a positive safe integer, got ${partBytes}`,
     );
   return {
     fenced: true,

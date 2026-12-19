@@ -155,8 +155,8 @@ export interface ManagedResourceBattery<N extends string, TKey, Handle, Ctx> {
  *   type Interpret,
  *   type ManagedResourceSub,
  *   type Reducer,
- * } from "@demlik/tea";
- * import { run } from "@demlik/tea/promise";
+ * } from "@kampus/tea";
+ * import { run } from "@kampus/tea/promise";
  *
  * type RunId = string;
  * type State = { _tag: "idle" } | { _tag: "running"; runId: RunId };

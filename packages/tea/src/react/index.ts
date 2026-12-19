@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/react — React host adapter for `@demlik/tea`.
+ * @kampus/tea/react — React host adapter for `@kampus/tea`.
  *
  * The thinnest possible adapter that makes a tea machine consumable from a
  * React component. Three rules (PRD §"React adapter"):
@@ -55,7 +55,7 @@ const cleanupMayBeAHide = "Activity" in React;
 
 /**
  * Options passed to `useMachine`. `run` is the engine's `run` — `run` from
- * `@demlik/tea/promise`, or `runIn(runtime)` from `@demlik/tea/effect`; the hook
+ * `@kampus/tea/promise`, or `runIn(runtime)` from `@kampus/tea/effect`; the hook
  * imports no engine. `ctx` is required (every machine has one), `store` is
  * optional (omit it for volatile-state machines), and the handlers are the ones
  * `run` takes beside the machine: `interpret` (required once the machine emits
@@ -225,7 +225,7 @@ export function useMachine<
  */
 type FamilyOfRun<F extends HandlerFamily> = {
   readonly run: ((...args: never) => unknown) & {
-    readonly "~demlik/tea/handlers"?: F;
+    readonly "~kampus/tea/handlers"?: F;
   };
 };
 

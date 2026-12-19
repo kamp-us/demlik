@@ -1,6 +1,6 @@
 # Build and replay your first machine
 
-In this lesson you build a working `@demlik/tea` machine from nothing, run it
+In this lesson you build a working `@kampus/tea` machine from nothing, run it
 until it finishes, and then *replay* the exact same run to see the payoff that
 makes tea worth using: given the same messages, a machine always lands in the
 same state. By the end you will have written a Model, a Msg, an `update`, and
@@ -14,7 +14,7 @@ You need Node 22.6.0 or newer, the release that added
 ```sh
 pnpm init
 npm pkg set type=module
-pnpm add @demlik/tea
+pnpm add @kampus/tea
 pnpm add -D typescript @types/node
 ```
 
@@ -47,8 +47,8 @@ The whole lesson is one file, `main.ts`. Every TypeScript block below goes into
 it, in the order you meet them. Start it with the core and the Promise engine:
 
 ```ts
-import { defineMachine, replay } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { defineMachine, replay } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 ```
 
 ## Describe the world with a Model

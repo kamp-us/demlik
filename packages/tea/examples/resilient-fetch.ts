@@ -3,7 +3,7 @@
  * `update`.
  *
  *   • The retry counter is a field in the Model. `update` folds
- *     `@demlik/tea/retry-backoff`'s pure ops to decide whether to try again and
+ *     `@kampus/tea/retry-backoff`'s pure ops to decide whether to try again and
  *     how long to wait. They never run effects.
  *   • The retry timer is the engine's built-in `timer` Sub, on only while a
  *     retry is waiting, so `run` needs no runner for it.
@@ -19,8 +19,8 @@ import {
   defineMachine,
   type Interpret,
   tryInterpret,
-} from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 import {
   defaultRetryPolicy,
   initRetry,
@@ -28,7 +28,7 @@ import {
   type RetryState,
   recordFailure,
   shouldRetry,
-} from "@demlik/tea/retry-backoff";
+} from "@kampus/tea/retry-backoff";
 
 type Phase = "idle" | "fetching" | "waiting_retry" | "succeeded" | "failed";
 

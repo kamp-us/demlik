@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // state-walk — the structural-walk primitives `trace-replay` owns and the
-// `@demlik/tea/devtools` `diffState` imports (`src/devtools/state-diff.ts`).
+// `@kampus/tea/devtools` `diffState` imports (`src/devtools/state-diff.ts`).
 //
 // Two walkers cross this substrate: `trace-replay`'s `firstDivergence` (first
 // differing cell, for a regression verdict) and `diffState` (EVERY differing

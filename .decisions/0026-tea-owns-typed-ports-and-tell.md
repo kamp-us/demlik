@@ -15,22 +15,22 @@ running machine with `tell`; everything that finds, routes or lists machines sta
 
 Tuval wrote its own "program" on top of tea: a machine plus named, typed ports, a check that two
 ports fit, a route graph, a registry and `defineProgram`.
-[#635](https://github.com/kamp-us/demlik/issues/635) asked how much of that tea should own, and
+[#635](https://github.com/kamp-us/tea/issues/635) asked how much of that tea should own, and
 left three answers open: none, a typed boundary on `Cmd.define`, or the Tuval model.
 
 tea already had a thing called a port. `definePort` is a named outgoing channel with no shape, and
 nothing outside tea's own source and tests uses it. So "port" meant two things.
 
 Earlier rulings pull against tea taking any of this: round R1.1 of
-[#325](https://github.com/kamp-us/demlik/issues/325#issuecomment-5808832579) (tea does not grow to
-fit a host), "no registry" from [#312](https://github.com/kamp-us/demlik/issues/312) and
-[#554](https://github.com/kamp-us/demlik/issues/554),
+[#325](https://github.com/kamp-us/tea/issues/325#issuecomment-5808832579) (tea does not grow to
+fit a host), "no registry" from [#312](https://github.com/kamp-us/tea/issues/312) and
+[#554](https://github.com/kamp-us/tea/issues/554),
 [ADR 0020](./0020-tea-owns-no-dependency-injection.md) and
 [ADR 0022](./0022-no-battery-layer-plain-functions.md).
 
 The founder ruled on it in
-[this comment](https://github.com/kamp-us/demlik/issues/635#issuecomment-6139737462), after the
-grilling session [#637](https://github.com/kamp-us/demlik/issues/637). This record writes that
+[this comment](https://github.com/kamp-us/tea/issues/635#issuecomment-6139737462), after the
+grilling session [#637](https://github.com/kamp-us/tea/issues/637). This record writes that
 ruling down. The reason it gives for the shape of out ports and `tell` is Effect's: every send has a
 typed success and a typed failure, so both are always thought about.
 
@@ -80,7 +80,7 @@ an out port always reports back, and `tell`.
      or the first refusal".
    - The same helper hands a child's output to its parent.
    - `tell` takes the target run as an argument.
-   - The waiting `tell` built in [#556](https://github.com/kamp-us/demlik/issues/556) is replaced by
+   - The waiting `tell` built in [#556](https://github.com/kamp-us/tea/issues/556) is replaced by
      this one. `spawn` and `stop` do not change.
    - An out port is for handing a value to another machine. Its handler may also hand the value to
      host code that cannot refuse, such as a record of the last value, and answer `sent`. A call
@@ -112,7 +112,7 @@ No new package and no new export entry.
 | What | Entry |
 |---|---|
 | `port`, for any Standard Schema | `.` |
-| `port`, for plain Effect schemas | `@demlik/tea/effect`, next to its own `Cmd` from [#631](https://github.com/kamp-us/demlik/issues/631) |
+| `port`, for plain Effect schemas | `@demlik/tea/effect`, next to its own `Cmd` from [#631](https://github.com/kamp-us/tea/issues/631) |
 | `tell`, Promise engine | `@demlik/tea/promise` |
 | `tell`, Effect engine | `@demlik/tea/effect`, where it is today |
 | `spawn`, `stop` | `@demlik/tea/effect`, unchanged |
@@ -129,9 +129,9 @@ core `port` in `.` imports no engine and no `effect`. Only the `port` and `tell`
 
 | Ruling | Result |
 |---|---|
-| [#325](https://github.com/kamp-us/demlik/issues/325#issuecomment-5808832579) round R1.1 | **Narrows.** tea still does not grow to fit a host. The test moves from "can a host do it with tea plus Effect" to "can a host do it correctly itself". Two things a host cannot: a port's declaration, listing and check have one source only when they sit on the machine, and a hand-over that does not wait needs the run's own line. |
-| "No registry" ([#312](https://github.com/kamp-us/demlik/issues/312), [#554](https://github.com/kamp-us/demlik/issues/554)) | **Stands.** tea keeps no table of runs and finds nothing by name. |
-| [#554](https://github.com/kamp-us/demlik/issues/554) | **Stands.** tea ships the helpers. The `tell` built in #556 changes as in item 5. |
+| [#325](https://github.com/kamp-us/tea/issues/325#issuecomment-5808832579) round R1.1 | **Narrows.** tea still does not grow to fit a host. The test moves from "can a host do it with tea plus Effect" to "can a host do it correctly itself". Two things a host cannot: a port's declaration, listing and check have one source only when they sit on the machine, and a hand-over that does not wait needs the run's own line. |
+| "No registry" ([#312](https://github.com/kamp-us/tea/issues/312), [#554](https://github.com/kamp-us/tea/issues/554)) | **Stands.** tea keeps no table of runs and finds nothing by name. |
+| [#554](https://github.com/kamp-us/tea/issues/554) | **Stands.** tea ships the helpers. The `tell` built in #556 changes as in item 5. |
 | [ADR 0020](./0020-tea-owns-no-dependency-injection.md) | **Stands.** A port adds no provider, no registry of services and no requirements parameter. |
 | [ADR 0022](./0022-no-battery-layer-plain-functions.md) | **Stands.** A `ports` field and a plain `tell` mount, wrap and compose nothing. |
 
@@ -153,22 +153,22 @@ of [ADR 0021](./0021-handler-outcome-becomes-the-msg.md).
 
 Nothing is built with this record. The record is the whole of this change.
 
-The build is one epic, [#657](https://github.com/kamp-us/demlik/issues/657), in this order, each
+The build is one epic, [#657](https://github.com/kamp-us/tea/issues/657), in this order, each
 step with its guard:
 
 | Step | Items above | Where it lands |
 |---|---|---|
 | 1. The port itself | 1 without the limit, 2, 3, 8, and the fixed outcome shapes of 5 | #657 |
 | 2. Both outcomes forced | 4, and the every-state rule of 3 | #657 |
-| 3. `tell` and the in port's limit | 5 | #657. It closes [#639](https://github.com/kamp-us/demlik/issues/639), reworded from a docs page to this fix. |
+| 3. `tell` and the in port's limit | 5 | #657. It closes [#639](https://github.com/kamp-us/tea/issues/639), reworded from a docs page to this fix. |
 | 4. The answer cell helper | 6 | #657 |
 
 Outside the epic:
 
-- [#640](https://github.com/kamp-us/demlik/issues/640) is its own ticket and is ruled
+- [#640](https://github.com/kamp-us/tea/issues/640) is its own ticket and is ruled
   ([ADR 0025](./0025-stop-gives-up-on-handlers.md)). It does not run alongside step 3, because both
   change the same `stop()` code.
-- [#631](https://github.com/kamp-us/demlik/issues/631) is merged.
+- [#631](https://github.com/kamp-us/tea/issues/631) is merged.
 
 Not built now:
 
@@ -220,7 +220,7 @@ The ruling accepts these limits:
 
 **Cost:** removing the old port family breaks every caller of `definePort`, `fromPort`, `ctx.emit`,
 `subscribePort` and `emitPort`, and changes the ctx type of every handler.
-[`.patterns/tea/elm-canon.md`](https://github.com/kamp-us/demlik/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/elm-canon.md) section 2.12 describes the old
+[`.patterns/tea/elm-canon.md`](https://github.com/kamp-us/tea/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/elm-canon.md) section 2.12 describes the old
 `definePort`, so it goes out of date when the family is removed.
 
 ## Records

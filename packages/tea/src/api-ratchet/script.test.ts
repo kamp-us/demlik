@@ -31,7 +31,7 @@ describe("api:ratchet script", () => {
     expect(run.stderr).toContain("no base given");
     expect(run.stderr).toContain("nothing was compared");
     expect(run.stderr).toContain(
-      '  TEA_API_BASE="$(git merge-base origin/main HEAD)" pnpm --filter @demlik/tea run api:ratchet\n',
+      '  TEA_API_BASE="$(git merge-base origin/main HEAD)" pnpm --filter @kampus/tea run api:ratchet\n',
     );
   });
 

@@ -10,8 +10,8 @@
 // fit a Cmd really sent. It draws blind events first, then a `map` folds them
 // through the machine and gives each one its meaning, so a shrink can delete any
 // event and the rest still make a valid list. The fold is `./guided-fold.ts`,
-// which `@demlik/tea/testing/effect` shares. The route and its numbers are in
-// the ruling: https://github.com/kamp-us/demlik/issues/745#issuecomment-6552209764
+// which `@kampus/tea/testing/effect` shares. The route and its numbers are in
+// the ruling: https://github.com/kamp-us/tea/issues/745#issuecomment-6552209764
 // ---------------------------------------------------------------------------
 
 import * as fc from "fast-check";
@@ -39,7 +39,7 @@ import {
  *
  * @example
  * ```ts
- * import { arbMsgSequence } from "@demlik/tea/testing/pbt";
+ * import { arbMsgSequence } from "@kampus/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type Msg = { _tag: "ws:client:hello" } | { _tag: "tick" };
@@ -148,13 +148,13 @@ export interface GuidedCells<
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
+ * import type { Machine } from "@kampus/tea";
  * import {
  *   arbConstantMsg,
  *   arbGuidedSequence,
  *   propertyTrace,
  *   stubCtxThrowingProxy,
- * } from "@demlik/tea/testing/pbt";
+ * } from "@kampus/tea/testing/pbt";
  * import * as fc from "fast-check";
  *
  * type Merge = { readonly _tag: "merge"; readonly pr: number };
@@ -236,7 +236,7 @@ export function arbGuidedSequence<
   }
   if (arms.length === 0) {
     throw new Error(
-      "@demlik/tea/testing/pbt: arbGuidedSequence got no cells, in `outside` or `answers`, so it could only draw empty lists.",
+      "@kampus/tea/testing/pbt: arbGuidedSequence got no cells, in `outside` or `answers`, so it could only draw empty lists.",
     );
   }
 

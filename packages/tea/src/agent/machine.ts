@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the wired-machine surface.
+ * @kampus/tea/agent — the wired-machine surface.
  *
  * The Cmd / Msg vocabulary the agent speaks, the do↔agent boot port, and the
  * semantic lifecycle event stream + its projector (`agentEvents`). The reducer

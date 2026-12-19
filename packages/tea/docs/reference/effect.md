@@ -1,11 +1,11 @@
-# @demlik/tea/effect
+# @kampus/tea/effect
 
 > the Effect engine: `run` boots a machine with Effect handlers and sub runners, the caller's Layers and interruption on stop, and yields an Effect handle: the Promise engine's member names, with Effects that fail with `Stopped`, `StoreFailed` or a cell's declared failure where the Promise engine returns Promises. `spawn`, `stop` and `tell` are for a host that runs child machines under a parent: it keeps its own table of children, and they run the steps that race.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/effect";
+import { … } from "@kampus/tea/effect";
 ```
 
 ## Exports (30)
@@ -54,7 +54,7 @@ type BridgedRun<R> = (<S, M extends { _tag: string }, C extends Cmd, U extends S
   machine: Machine<S, M, C, U, Ctx>,
   opts: RunOptions<S, M, C, U, Ctx, never, EffectHandlers<R>>,
 ) => RunHandle<S, M>) & {
-  readonly "~demlik/tea/handlers"?: EffectHandlers<R>;
+  readonly "~kampus/tea/handlers"?: EffectHandlers<R>;
 }
 ```
 
@@ -156,7 +156,7 @@ const Cmd: {
    * `AsyncSchemaError` when the Cmd settles, as the core's is.
    *
    * It takes Effect schemas only. A zod schema, or any other Standard Schema,
-   * goes to `Cmd.define` from `@demlik/tea`.
+   * goes to `Cmd.define` from `@kampus/tea`.
    */
   make: <
     const Name extends string,
@@ -366,7 +366,7 @@ type EffectRunOptions<
   I,
   B,
 > = CtxArg<Ctx> & InterpretOption<C, I> & SubscribeOption<U, B> & StoreAndOnError<S> & {
-  /** `"restored"`: this start is a wake; see `run` in `@demlik/tea/promise`. */
+  /** `"restored"`: this start is a wake; see `run` in `@kampus/tea/promise`. */
   readonly boot?: "restored";
   /** Stamps `at` on minted Msgs and telemetry. Defaults to `Date.now`. */
   readonly clock?: () => number;

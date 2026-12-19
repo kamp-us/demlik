@@ -1,4 +1,4 @@
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 export type State =
   | { readonly _tag: "idle" }

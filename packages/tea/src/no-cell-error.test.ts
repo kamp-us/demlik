@@ -152,7 +152,7 @@ describe("NoCellError — the accepted set (#14)", () => {
   // The verbatim pre-#14 message, as a template. A caller that matched on it
   // must keep matching, so it is asserted as a PREFIX, never as equality.
   const legacy = (msgType: string, stateName: string) =>
-    `@demlik/tea: no update cell for msg._tag "${msgType}" in state ` +
+    `@kampus/tea: no update cell for msg._tag "${msgType}" in state ` +
     `"${stateName}" — the machine's update does not handle this Msg ` +
     `(an unknown wire msg._tag, or a missing cell reached by bypassing ` +
     `the mapped types).`;

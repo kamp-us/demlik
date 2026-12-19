@@ -199,8 +199,8 @@ export interface TransportBattery<N extends string, TKey, Outbound, M, Ctx> {
  *   type Reducer,
  *   type Transport,
  *   type TransportSub,
- * } from "@demlik/tea";
- * import { run } from "@demlik/tea/promise";
+ * } from "@kampus/tea";
+ * import { run } from "@kampus/tea/promise";
  *
  * type RunId = string;
  * type HandsInbound = { kind: "said"; text: string };

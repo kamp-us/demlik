@@ -8,7 +8,7 @@ emits nothing more, then returns the final Model and everything that ran. The
 test needs no host and no `run`.
 
 `drive` has one export per [engine](../glossary.md#engine):
-`@demlik/tea/testing` and `@demlik/tea/testing/effect`. Steps 1 to 4
+`@kampus/tea/testing` and `@kampus/tea/testing/effect`. Steps 1 to 4
 use the Promise engine. Step 5 runs the same tests on the Effect engine.
 
 To assert on a list of Msgs with no handlers at all, see
@@ -21,7 +21,7 @@ The tests below drive this order machine. It takes three steps in order
 the order.
 
 ```ts
-import { Cmd, defineMachine } from "@demlik/tea";
+import { Cmd, defineMachine } from "@kampus/tea";
 import { z } from "zod";
 
 /** Hold the stock. The handler returns an outcome; the engine mints the Msg. */
@@ -118,7 +118,7 @@ send, and one handler per Cmd. Write each handler the way you write it for
 `newOrder` from the machine file.
 
 ```ts
-import { drive } from "@demlik/tea/testing";
+import { drive } from "@kampus/tea/testing";
 
 /** Drive one order to the end. Only the step that fails changes between tests. */
 function driveOrder(failure?: "out_of_stock" | "declined" | "no_carrier") {
@@ -263,7 +263,7 @@ what it calls from a service. Keep the handlers your app hands `run`, and fake
 the service under them. These are the order machine's handlers:
 
 ```ts
-import type { CmdOf } from "@demlik/tea";
+import type { CmdOf } from "@kampus/tea";
 import { Context, Effect } from "effect";
 import type { chargeCard, reserveStock, shipParcel } from "./order";
 
@@ -303,12 +303,12 @@ export const orderHandlers = {
 };
 ```
 
-Import `drive` from `@demlik/tea/testing/effect`. It takes the same four
+Import `drive` from `@kampus/tea/testing/effect`. It takes the same four
 arguments and returns an `Effect`. Build the fake service as a Layer, provide
 it, and run the Effect. Import `Shop` and `orderHandlers` from the file above.
 
 ```ts
-import { drive } from "@demlik/tea/testing/effect";
+import { drive } from "@kampus/tea/testing/effect";
 import { Effect, Layer } from "effect";
 
 type Failure = "out_of_stock" | "declined" | "no_carrier";
@@ -348,8 +348,8 @@ steps 3 and 4 run against it unchanged.
 
 ## See also
 
-- [`@demlik/tea/testing`](../reference/testing.md) and
-  [`@demlik/tea/testing/effect`](../reference/testing-effect.md) for `drive`'s
+- [`@kampus/tea/testing`](../reference/testing.md) and
+  [`@kampus/tea/testing/effect`](../reference/testing-effect.md) for `drive`'s
   full signature, its options and the errors it fails with.
 - [Run a machine on the Effect engine](./run-on-the-effect-engine.md) for how
   Effect handlers and Layers reach `run`.

@@ -1,11 +1,11 @@
-# @demlik/tea/agent
+# @kampus/tea/agent
 
 > a durable, crash-recoverable AI agent that drives the loop `llm → tools → fold → llm` until the model stops asking for tools.
 
 Tier: `experimental`
 
 ```ts
-import { … } from "@demlik/tea/agent";
+import { … } from "@kampus/tea/agent";
 ```
 
 ## Start here

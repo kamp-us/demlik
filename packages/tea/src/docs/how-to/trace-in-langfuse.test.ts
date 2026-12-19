@@ -10,7 +10,7 @@
  *
  * `@langfuse/otel` is a devDependency and only this file imports it. tea's
  * `dependencies`, its peers and its export map name no Langfuse package: the
- * link to Langfuse is the attributes `@demlik/tea/otel` writes, and this page.
+ * link to Langfuse is the attributes `@kampus/tea/otel` writes, and this page.
  */
 
 // biome-ignore-all assist/source/organizeImports: the region markers below pin
@@ -23,12 +23,12 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
-import { defineAgent } from "@demlik/tea/agent";
+import { defineAgent } from "@kampus/tea/agent";
 
 // #region provider
 import { LangfuseSpanProcessor } from "@langfuse/otel";
 import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
-import { maskBase64DataUris } from "@demlik/tea/otel";
+import { maskBase64DataUris } from "@kampus/tea/otel";
 
 /**
  * A tracer whose spans go to Langfuse. The processor reads
@@ -46,7 +46,7 @@ export function langfuseTracing(name: string) {
 // #endregion provider
 
 // #region runtime
-import { type AgentEventSource, traceAgent } from "@demlik/tea/otel";
+import { type AgentEventSource, traceAgent } from "@kampus/tea/otel";
 
 /**
  * Trace every run a runtime drives. `runtime` is one built from
@@ -69,7 +69,7 @@ const agent = defineAgent({
 });
 
 // #region lid
-import { agentSpans } from "@demlik/tea/otel";
+import { agentSpans } from "@kampus/tea/otel";
 
 const langfuse = langfuseTracing("notebook-agent");
 

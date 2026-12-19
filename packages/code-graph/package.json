@@ -1,15 +1,15 @@
 {
-  "name": "@demlik/code-graph",
+  "name": "@kampus/code-graph",
   "version": "0.17.0",
   "description": "Agent-native TypeScript code-graph + smell CLI: parse a folder with oxc, resolve it with tsgo, measure every function, flag smells, and rank refactor targets as deterministic JSON.",
-  "homepage": "https://github.com/kamp-us/demlik/tree/main/packages/code-graph",
+  "homepage": "https://github.com/kamp-us/tea/tree/main/packages/code-graph",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kamp-us/demlik.git",
+    "url": "git+https://github.com/kamp-us/tea.git",
     "directory": "packages/code-graph"
   },
   "bugs": {
-    "url": "https://github.com/kamp-us/demlik/issues"
+    "url": "https://github.com/kamp-us/tea/issues"
   },
   "license": "Apache-2.0",
   "author": "Can Sirin",

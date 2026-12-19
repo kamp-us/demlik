@@ -1,4 +1,4 @@
-import type { CmdOf } from "@demlik/tea";
+import type { CmdOf } from "@kampus/tea";
 import { Context, Effect } from "effect";
 import type { chargeCard, reserveStock, shipParcel } from "./order";
 

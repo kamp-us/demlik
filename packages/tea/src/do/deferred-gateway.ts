@@ -1,6 +1,6 @@
 /**
  * The deferred-tool gateway + its durable wrappers — the Promise-owning half of
- * the `@demlik/tea/do` transport. See `./host` for the transport-model
+ * the `@kampus/tea/do` transport. See `./host` for the transport-model
  * rationale (ONE Sub type, gateway-bridged I/O).
  */
 

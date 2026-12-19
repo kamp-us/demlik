@@ -12,12 +12,12 @@ tags: [tea, supervision, effect, scope, errors]
 
 ## Context
 
-[#697](https://github.com/kamp-us/demlik/issues/697) made `done()` fail on a reducer throw. It left the teardown alone: the gate closed and `done()` failed, but the Subs kept running, nothing did the final save, and the run's Scope stayed open until the host called `stop()` or closed the Scope. A Sub failure, by contrast, stops the run by itself
+[#697](https://github.com/kamp-us/tea/issues/697) made `done()` fail on a reducer throw. It left the teardown alone: the gate closed and `done()` failed, but the Subs kept running, nothing did the final save, and the run's Scope stayed open until the host called `stop()` or closed the Scope. A Sub failure, by contrast, stops the run by itself
 ([ADR 0030](./0030-a-sub-failure-closes-the-runs-own-scope.md)).
 
 That left `docs/how-to/run-many-machines.md` wrong. It promises the parent a `child_stopped` Msg when a worker stops, but `spawn` runs `remove` and `notify` only when the worker's scope closes, and a reducer throw did not close it. A dead worker stayed in the host's table and its parent was never told.
 
-The [owner ruled on #817](https://github.com/kamp-us/demlik/issues/817#issuecomment-6564370270): tear down. It matches a Sub failure, and it matches OTP, where a crashed process ends and its monitors hear. The `Supervision` comment already places these strategies beside Akka and OTP.
+The [owner ruled on #817](https://github.com/kamp-us/tea/issues/817#issuecomment-6564370270): tear down. It matches a Sub failure, and it matches OTP, where a crashed process ends and its monitors hear. The `Supervision` comment already places these strategies beside Akka and OTP.
 
 ## Decision
 

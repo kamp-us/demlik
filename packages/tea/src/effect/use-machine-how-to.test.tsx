@@ -23,8 +23,8 @@ import { profile } from "../../examples/profile-lookup";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // #region on-effect
-import { runIn } from "@demlik/tea/effect";
-import { useMachine } from "@demlik/tea/react";
+import { runIn } from "@kampus/tea/effect";
+import { useMachine } from "@kampus/tea/react";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 /** Where names come from, as an Effect service. */

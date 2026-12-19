@@ -1,7 +1,7 @@
 # Run a machine on the Promise engine
 
-To run a `@demlik/tea` machine with handlers that return Promises, import `run`
-from `@demlik/tea/promise`. The machine file imports only `@demlik/tea`, so the
+To run a `@kampus/tea` machine with handlers that return Promises, import `run`
+from `@kampus/tea/promise`. The machine file imports only `@kampus/tea`, so the
 same file also runs on the Effect engine. See
 [Run a machine on the Effect engine](./run-on-the-effect-engine.md) for that
 side; it uses this exact machine.
@@ -12,7 +12,7 @@ The machine is plain data: `init`, `update`, the Cmds it emits and the Subs it
 wants. It names no engine and holds no handler.
 
 ```ts
-import { Cmd, defineMachine } from "@demlik/tea";
+import { Cmd, defineMachine } from "@kampus/tea";
 import { z } from "zod";
 
 /** Look a user up by id. The handler returns an outcome; the engine mints the Msg. */
@@ -64,7 +64,7 @@ Listing `fetchUser` in `cmds` is what gives `update` its `fetch_user_ok` and
 ## 2. Hand `run` the handlers
 
 ```ts
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 import { profile } from "./profile-lookup";
 
 /** Where names come from. Swap in your real client. */

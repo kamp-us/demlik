@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PKG_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
-const SCRIPT = "pnpm --filter @demlik/tea run api:ratchet";
+const SCRIPT = "pnpm --filter @kampus/tea run api:ratchet";
 
 function refuse(lines) {
   process.stderr.write(`${lines.join("\n")}\n`);

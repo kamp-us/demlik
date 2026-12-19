@@ -7,7 +7,7 @@
  * file, and a `text` block is what the command above it must have printed.
  *
  * One thing is stood in for. `pnpm add` would fetch the published packages, so
- * it installs this checkout instead: `@demlik/tea` is built from `src/` (the
+ * it installs this checkout instead: `@kampus/tea` is built from `src/` (the
  * entry points the lessons import, with their declarations) and the other
  * packages are linked from this package's own `node_modules`. A package a page
  * adds that has no stand-in fails the follow.
@@ -34,7 +34,7 @@ const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const ENTRIES = { ".": "index", "./promise": "promise/index" } as const;
 
 /**
- * `@demlik/tea` as an installed package, built from `src/` into `dir`.
+ * `@kampus/tea` as an installed package, built from `src/` into `dir`.
  *
  * The declarations are one `.d.ts` per source file, with the extensionless
  * relative imports `src/` uses. The reader's `nodenext` resolver accepts those
@@ -87,7 +87,7 @@ export async function buildTea(dir: string): Promise<void> {
   await writeFile(
     join(dir, "package.json"),
     JSON.stringify({
-      name: "@demlik/tea",
+      name: "@kampus/tea",
       exports: Object.fromEntries(
         Object.entries(ENTRIES).map(([spec, stem]) => [
           spec,
@@ -100,7 +100,7 @@ export async function buildTea(dir: string): Promise<void> {
 
 /** Where `pnpm add <name>` gets each package a page installs. */
 const stoodIn = (tea: string): Readonly<Record<string, string>> => ({
-  "@demlik/tea": tea,
+  "@kampus/tea": tea,
   typescript: join(repo, "node_modules/typescript"),
   "@types/node": join(repo, "node_modules/@types/node"),
   zod: join(repo, "node_modules/zod"),

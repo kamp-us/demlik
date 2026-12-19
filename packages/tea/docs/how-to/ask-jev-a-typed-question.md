@@ -1,7 +1,7 @@
 # Ask Jev a typed question
 
 You have items to classify — expenses, tickets, messages — and a rubric for
-them. `@demlik/tea/jev` sends that rubric to [TypeSafe Jev](https://typesafe.ai)
+them. `@kampus/tea/jev` sends that rubric to [TypeSafe Jev](https://typesafe.ai)
 as a map of questions, and the answer comes back **narrowed to the keys you
 wrote**: a `choice` question's `criteria` keys are its answer's `choice` domain,
 so nothing downstream ever handles a `string` you have to re-validate.
@@ -17,7 +17,7 @@ so your literal keys survive inference without every call site spelling
 `as const`.
 
 ```ts
-import { jevQuestions } from "@demlik/tea/jev";
+import { jevQuestions } from "@kampus/tea/jev";
 
 /**
  * The rubric, written once. `jevQuestions` is an identity function with a
@@ -77,14 +77,14 @@ confidence and decides nothing with it, on purpose: what counts as confident
 enough to book is a policy per caller.
 
 ```ts
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 import {
   createJevAsk,
   type JevCmd,
   type JevRequest,
   type JevSlice,
   type JevTimerMsg,
-} from "@demlik/tea/jev";
+} from "@kampus/tea/jev";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -191,7 +191,7 @@ export function expenseMachine(ask: Ask) {
 ```
 
 The state stays yours
-([ADR 0015](https://github.com/kamp-us/demlik/blob/main/.decisions/0015-hide-the-wiring-never-the-state.md)):
+([ADR 0015](https://github.com/kamp-us/tea/blob/main/.decisions/0015-hide-the-wiring-never-the-state.md)):
 `resilience` is a plain field you read, `replay` sees and the journal prints.
 
 ## 3. Write the handler — or don't call Jev at all
@@ -203,8 +203,8 @@ the call itself threw. That split is what lets a test swap the network for a
 function of the same type.
 
 ```ts
-import type { Interpret } from "@demlik/tea";
-import type { JevHttpReply } from "@demlik/tea/jev";
+import type { Interpret } from "@kampus/tea";
+import type { JevHttpReply } from "@kampus/tea/jev";
 
 /** One HTTP call to Jev, as the handler sees it: a request in, a reply out. */
 export type CallJev = (request: JevRequest<Questions>) => Promise<JevHttpReply>;
@@ -277,7 +277,7 @@ must be pure, because that path runs it inside the `fail` verb.
 
 ## 4. Drive it in a test
 
-`drive` from [`@demlik/tea/testing`](../reference/testing.md) runs the machine
+`drive` from [`@kampus/tea/testing`](../reference/testing.md) runs the machine
 the way the runtime does. It folds the Msg, hands every emitted Cmd to the real
 handler, turns each outcome into its settle Msg, feeds it back, and stops when
 the machine is quiet. There is no runtime, no clock and no socket anywhere on
@@ -285,7 +285,7 @@ the path. It returns the settled `state` **and** the `trace`: every Cmd
 dispatched and every Msg folded, in order.
 
 ```ts
-import { drive } from "@demlik/tea/testing";
+import { drive } from "@kampus/tea/testing";
 
 /**
  * Feed one `classify` and let `drive` do what the runtime does: run the real
@@ -357,7 +357,7 @@ The timer Msg is the odd one: unnamed it is `deadline_exceeded`, named it is
 takes it as its only one. `createJevAsk` infers the name from the config.
 
 ```ts
-import { liftSlice } from "@demlik/tea";
+import { liftSlice } from "@kampus/tea";
 
 /** A second rubric, for a second question about the same expense. */
 export const reviewQuestions = jevQuestions({

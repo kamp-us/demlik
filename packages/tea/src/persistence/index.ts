@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/persistence — the durability batteries: record a run to a trace,
+ * @kampus/tea/persistence — the durability batteries: record a run to a trace,
  * replay that trace back, checkpoint a long-running machine to a host store
  * between evictions, and keep a machine's State in a store this subpath ships:
  * `eventSourcedStore`, a durable log over a journal, and `rowStore`, one SQL

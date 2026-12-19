@@ -17,10 +17,10 @@ not to `defineMachine`; tea keeps only the typed Msgs a machine already has.
 [ADR 0026](./0026-tea-owns-typed-ports-and-tell.md) put typed in and out ports on a tea machine,
 and a `tell` that never waits in tea. Its reason for the ports half was that a port's declaration,
 listing and check have one source only when they sit on the machine. The build was epic
-[#657](https://github.com/kamp-us/demlik/issues/657).
+[#657](https://github.com/kamp-us/tea/issues/657).
 
 The epic was put on hold
-([comment](https://github.com/kamp-us/demlik/issues/657#issuecomment-6241624646)) while the same
+([comment](https://github.com/kamp-us/tea/issues/657#issuecomment-6241624646)) while the same
 work was tried one layer up, in tea-program
 ([usirin/tea-fabrika](https://github.com/usirin/tea-fabrika), `src/program/`). tea-program runs on
 tea unchanged (its experiment 62). A program there declares typed inputs and outputs with a
@@ -41,15 +41,15 @@ Tuval's real use of ports, read in kamp-us/phoenix, settled where they belong:
   inside one.
 
 Before the epic closed, each rule in it and in the
-[#635 ruling](https://github.com/kamp-us/demlik/issues/635#issuecomment-6139737462) was compared
+[#635 ruling](https://github.com/kamp-us/tea/issues/635#issuecomment-6139737462) was compared
 against tea-program. Four were worth taking and are built there (its experiments 79 and 80): a
 resent value whose input got stricter goes to dead letters; each input's line has a limit; a program
 `defineProgram` did not make is refused; a run's end counts what it never read. The epic, its
 children #664 to #669 and the draft PR #675 are closed
-([note](https://github.com/kamp-us/demlik/issues/657#issuecomment-6253983368)).
+([note](https://github.com/kamp-us/tea/issues/657#issuecomment-6253983368)).
 
 This record amends 0026 in part. Its `tell` half stands and is carried by
-[#639](https://github.com/kamp-us/demlik/issues/639#issuecomment-6253991185).
+[#639](https://github.com/kamp-us/tea/issues/639#issuecomment-6253991185).
 
 ## Decision
 
@@ -89,10 +89,10 @@ the table of running machines, the route graph, wiring from config, finding a ma
 
 | Ruling | Result |
 |---|---|
-| [#325](https://github.com/kamp-us/demlik/issues/325#issuecomment-5808832579) round R1.1 | **Back to the original.** 0026 narrowed it to "can a host do it correctly itself". tea-program did both things 0026 said a host could not: one source for an input's declaration, listing and check (on the program), and a hand-over that does not wait (on the program's own lines). So tea does not grow to fit a host. |
-| "No registry" ([#312](https://github.com/kamp-us/demlik/issues/312), [#554](https://github.com/kamp-us/demlik/issues/554)) | **Stands.** |
+| [#325](https://github.com/kamp-us/tea/issues/325#issuecomment-5808832579) round R1.1 | **Back to the original.** 0026 narrowed it to "can a host do it correctly itself". tea-program did both things 0026 said a host could not: one source for an input's declaration, listing and check (on the program), and a hand-over that does not wait (on the program's own lines). So tea does not grow to fit a host. |
+| "No registry" ([#312](https://github.com/kamp-us/tea/issues/312), [#554](https://github.com/kamp-us/tea/issues/554)) | **Stands.** |
 | [ADR 0020](./0020-tea-owns-no-dependency-injection.md), [ADR 0022](./0022-no-battery-layer-plain-functions.md) | **Stand.** |
-| [ADR 0025](./0025-stop-gives-up-on-handlers.md) | **Stands.** The Msgs a `stop()` drops behind a stuck handler are counted per type in its notice since [#698](https://github.com/kamp-us/demlik/issues/698). |
+| [ADR 0025](./0025-stop-gives-up-on-handlers.md) | **Stands.** The Msgs a `stop()` drops behind a stuck handler are counted per type in its notice since [#698](https://github.com/kamp-us/tea/issues/698). |
 
 **Binding constraints.**
 

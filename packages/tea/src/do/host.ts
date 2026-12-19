@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/do — the minimum-viable Durable-Object HOST for a `@demlik/tea`
+ * @kampus/tea/do — the minimum-viable Durable-Object HOST for a `@kampus/tea`
  * `defineAgent` runtime.
  *
  * `doStore` (in `./index`) is the durability half. This module is the rest of
@@ -34,7 +34,7 @@
  * cell awaits; the transport bridges results into `dispatch` from outside the
  * Sub system. The agent's Sub type stays exactly `deadline.Subs` — there is no
  * competing DO-native Sub variant to union in, and the host needs none. This is
- * the single transport model for `@demlik/tea/do` (#52); see
+ * the single transport model for `@kampus/tea/do` (#52); see
  * `.decisions/0003-do-targets-event-sourced-virtual-actors.md` for the host-layer
  * north star.
  */

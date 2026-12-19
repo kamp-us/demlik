@@ -1,5 +1,5 @@
-import type { Store } from "@demlik/tea";
-import { run } from "@demlik/tea/effect";
+import type { Store } from "@kampus/tea";
+import { run } from "@kampus/tea/effect";
 import { Effect } from "effect";
 import {
   isStreaming,

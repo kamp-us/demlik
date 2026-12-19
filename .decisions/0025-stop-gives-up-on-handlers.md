@@ -21,21 +21,21 @@ happened.
 The written promises pointed two ways. The TSDoc of `disposeTimeoutMs` and a comment in
 `driveToDone` said `stop()` resolving is a contract. A test and a how-to page said `stop()` drains
 the queue. Nothing said what happens when a handler never returns.
-[#640](https://github.com/kamp-us/demlik/issues/640) put the question to a person, with a measured
+[#640](https://github.com/kamp-us/tea/issues/640) put the question to a person, with a measured
 run of each case.
 
 The founder ruled on it in
-[this comment](https://github.com/kamp-us/demlik/issues/640#issuecomment-6138418781). This record
+[this comment](https://github.com/kamp-us/tea/issues/640#issuecomment-6138418781). This record
 writes that ruling down. The reason it gives: a host must always be able to shut down, and a rule
 that every host bounds its own handlers is a rule on paper, not a guard.
 
 That ruling's point 3 said nothing is saved after `stop()` has returned.
-[#656](https://github.com/kamp-us/demlik/issues/656) showed the sentence reads wider than tea can
+[#656](https://github.com/kamp-us/tea/issues/656) showed the sentence reads wider than tea can
 hold: a store call is a Promise too, so one already under way cannot be called back. It also showed
 one case where tea itself started a save late, after a `store.load()` held past the limit.
-[#660](https://github.com/kamp-us/demlik/issues/660) measured both, on both engines. The founder
+[#660](https://github.com/kamp-us/tea/issues/660) measured both, on both engines. The founder
 narrowed the sentence in
-[this comment](https://github.com/kamp-us/demlik/issues/656#issuecomment-6140793623). The Decision
+[this comment](https://github.com/kamp-us/tea/issues/656#issuecomment-6140793623). The Decision
 and the Consequences below carry that narrowing.
 
 ## Decision
@@ -45,7 +45,7 @@ and the Consequences below carry that narrowing.
 - `stop()` waits for the queue for at most `disposeTimeoutMs`. No new option sets that limit.
 - When the limit passes, `stop()` reports a `DrainTimeoutNotice` to `onError` under
   `phase: "discard"`. It names the Cmd of each handler still running and counts the Msgs queued
-  behind them, per Msg type ([#698](https://github.com/kamp-us/demlik/issues/698)). The count holds
+  behind them, per Msg type ([#698](https://github.com/kamp-us/tea/issues/698)). The count holds
   types and numbers, no payload. Then `stop()` stops the Subs, runs the final save and returns.
 - Work that turns up after `stop()` gave up is dropped: what the stuck handler returns later, the
   next Cmd of its step, and the Msgs already queued behind it. A Msg the stuck handler returns later

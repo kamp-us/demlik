@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
  * The command-runner WebSocket host + broadcast — the WS half of the
- * `@demlik/tea/do` transport, in both the resident (`acceptCommandSocket`) and
+ * `@kampus/tea/do` transport, in both the resident (`acceptCommandSocket`) and
  * hibernation-aware (`acceptDurableCommandSocket`) forms. See `./host` for the
  * transport-model rationale (ONE Sub type, gateway-bridged I/O).
  */

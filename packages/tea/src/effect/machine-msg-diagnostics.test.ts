@@ -3,7 +3,7 @@
  *
  * The `@ts-expect-error` rows in `machine.test-d.ts` prove each declaration is
  * refused, and say nothing of the words. Here the `desk` machine is compiled
- * the way a user compiles it, importing `@demlik/tea/effect`, and the
+ * the way a user compiles it, importing `@kampus/tea/effect`, and the
  * diagnostic on its `msg:` line is read: it names each colliding tag, or says
  * the tags must be literals. One compile is about a second, so each is its own
  * `it`, under a timeout past Vitest's 5 second default (#573).
@@ -21,7 +21,7 @@ const MSG_LINE = "  msg: DeskMsg,";
 const desk = readFileSync(
   new URL("./fixtures/schema-machine.ts", import.meta.url),
   "utf8",
-).replace('from "../index"', 'from "@demlik/tea/effect"');
+).replace('from "../index"', 'from "@kampus/tea/effect"');
 
 /** `text` with its one `anchor` replaced; an anchor the fixture lost is an error, not a no-op. */
 function replaced(text: string, anchor: string, by: string): string {

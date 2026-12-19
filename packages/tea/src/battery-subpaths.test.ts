@@ -110,7 +110,7 @@ function declaredIn(symbol: ts.Symbol): string {
   return decl ? relative(PKG_ROOT, decl.getSourceFile().fileName) : "?";
 }
 
-describe.each([...SUBPATHS])("@demlik/tea/%s", (subpath, modules) => {
+describe.each([...SUBPATHS])("@kampus/tea/%s", (subpath, modules) => {
   const subpathExports = exportsOf(join(PKG_ROOT, "src", subpath, "index.ts"));
   const renames = RENAMED.get(subpath) ?? new Map<string, string>();
 

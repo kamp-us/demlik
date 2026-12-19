@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — `defineAgent`, the convenience layer over `createAgent`.
+ * @kampus/tea/agent — `defineAgent`, the convenience layer over `createAgent`.
  *
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
  * defaults the single-stage wiring (`stages`, `turnOf`, `schemas`), derives the
@@ -855,7 +855,7 @@ function overlaid<T extends AnyToolDef>(
       const cell = cells[type];
       if (cell === undefined) {
         throw new Error(
-          `@demlik/tea: defineAgent(...).with named the interpret cell ` +
+          `@kampus/tea: defineAgent(...).with named the interpret cell ` +
             `"${type}", which this agent's machine has none of. Its cells are: ` +
             `${Object.keys(cells).sort().join(", ")}.`,
         );
@@ -915,7 +915,7 @@ function contained<E>(what: string, listener: (event: E) => void) {
     try {
       listener(event);
     } catch (err) {
-      console.warn(`@demlik/tea: a run's ${what} listener threw`, err);
+      console.warn(`@kampus/tea: a run's ${what} listener threw`, err);
     }
   };
 }
@@ -1256,7 +1256,7 @@ function forwardLadderErrors<T extends AnyToolDef>(
           name: call.name,
         }),
       ).catch((err: unknown) => {
-        console.warn("@demlik/tea: a run's onToolError hook threw", err);
+        console.warn("@kampus/tea: a run's onToolError hook threw", err);
       });
     }
   });
@@ -1313,7 +1313,7 @@ function withToolErrorHook<T extends AnyToolDef>(
           name: calledName(cmd),
         });
       } catch (err) {
-        console.warn("@demlik/tea: a run's onToolError hook threw", err);
+        console.warn("@kampus/tea: a run's onToolError hook threw", err);
       }
       return returned;
     };

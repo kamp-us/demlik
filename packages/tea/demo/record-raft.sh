@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # record-raft.sh — one command to (re)build the raft consensus demo (the raft
-# showcase lives in packages/raft-showcase, a private consumer of @demlik/tea).
+# showcase lives in packages/raft-showcase, a private consumer of @kampus/tea).
 #   1. run the REAL demo (runDemo + narrateDemo) and capture its authentic bytes
 #      — every phase, leader, term, commit index, and committed log on screen
 #   2. synthesize demo/raft.cast (make-raft-cast.py) — adds title/voiceover/pacing

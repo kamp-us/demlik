@@ -13,7 +13,7 @@ and no API key.
 
 ## Pick up where you left off
 
-Work in the project folder from the first lesson. It already has `@demlik/tea`,
+Work in the project folder from the first lesson. It already has `@kampus/tea`,
 TypeScript and the `tsconfig.json` you wrote. Add one package:
 
 ```sh
@@ -30,8 +30,8 @@ with the imports:
 ```ts
 // effects.ts
 import { readFile } from "node:fs/promises";
-import { Cmd, defineMachine } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { Cmd, defineMachine } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 import { z } from "zod";
 ```
 

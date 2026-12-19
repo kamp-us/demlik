@@ -8,14 +8,14 @@ Add one with `pnpm changeset`. See https://github.com/changesets/changesets for 
 To cut a release of one package, run this on a branch and open the result as a PR:
 
 ```sh
-pnpm release:version <package>   # e.g. pnpm release:version @demlik/tea
+pnpm release:version <package>   # e.g. pnpm release:version @kampus/tea
 ```
 
 It runs `changeset version` for that package alone. Every other package with a pending changeset
 is passed to `--ignore`, along with each package that depends on one of them at runtime, so their
 changesets stay in this folder for a later release. It prints each ignored package and why before
 it runs. It refuses, and changes nothing, when the target has no pending changeset or shares a
-changeset file with a package it has to hold back. For `@demlik/tea` it then regenerates
+changeset file with a package it has to hold back. For `@kampus/tea` it then regenerates
 `packages/tea/docs/reference/`, which prints tea's version, so commit those pages with the bump.
 
 When the version PR merges, the `publish` workflow (`.github/workflows/publish.yaml`) publishes

@@ -1,5 +1,5 @@
 /**
- * @demlik/tea runtime interface surface + pure helpers — the public types,
+ * @kampus/tea runtime interface surface + pure helpers — the public types,
  * interfaces, and construction/composition helpers the runtime (`./run`)
  * implements against: `Store`, the error-sink and supervision contracts, the
  * engine-neutral `RunHandle` / `BootedRunHandle` host adapters are typed on,
@@ -61,7 +61,7 @@ export type Branded<T> = T & { readonly [ReducerBrand]: true };
  *
  * @example
  * ```ts
- * import { absurd } from "@demlik/tea";
+ * import { absurd } from "@kampus/tea";
  *
  * type Msg = { type: "a" } | { type: "b" };
  *
@@ -280,7 +280,7 @@ export class QuiescenceTimeoutError extends Error {
   readonly _tag = "QuiescenceTimeoutError" as const;
   constructor(public readonly iterations: number) {
     super(
-      `@demlik/tea: idle() did not reach quiescence after ${iterations} ` +
+      `@kampus/tea: idle() did not reach quiescence after ${iterations} ` +
         `iterations — the dispatch tail kept advancing. The machine is ` +
         `likely livelocking (an interpret handler enqueues a follow-up Msg ` +
         `that enqueues another, without end). Bound the follow-up chain in ` +
@@ -301,7 +301,7 @@ export class DriveFailedError<S> extends Error {
   readonly _tag = "DriveFailedError" as const;
   constructor(public readonly state: S) {
     super(
-      `@demlik/tea: driveToDone ended on a failed State — the run reached a ` +
+      `@kampus/tea: driveToDone ended on a failed State — the run reached a ` +
         `terminal State the \`failed\` predicate marks as a failure. Read ` +
         `\`error.state\` for the final Model.`,
     );
@@ -327,7 +327,7 @@ export class DriveStalledError<S> extends Error {
   readonly _tag = "DriveStalledError" as const;
   constructor(public readonly state: S) {
     super(
-      `@demlik/tea: driveToDone stalled — the start chain quiesced on a State ` +
+      `@kampus/tea: driveToDone stalled — the start chain quiesced on a State ` +
         `that is neither terminal nor failed, with no live Sub and no Cmd in ` +
         `flight to move it further. Read \`error.state\` for the State it ` +
         `parked on; if a later transition was expected, the machine needs a ` +
@@ -358,7 +358,7 @@ export abstract class RuntimeDiscardNotice extends Error {}
  * observers and event handlers that would have consumed the resulting
  * transitions are gone, so the Cmds' results reach nobody.
  *
- * The motivating shape is `@demlik/tea/react`'s `useMachine`, which memoizes on
+ * The motivating shape is `@kampus/tea/react`'s `useMachine`, which memoizes on
  * `[machine, ctx, store]` — a ctx re-derived mid-flight replaces the runtime,
  * and the in-flight mutation's response arrives for a runtime the UI no longer
  * renders, silently rewinding the visible state. Never a throw: tearing a
@@ -371,7 +371,7 @@ export class RuntimeDiscardedError extends RuntimeDiscardNotice {
   readonly _tag = "RuntimeDiscardedError" as const;
   constructor(public readonly pendingCmds: number) {
     super(
-      `@demlik/tea: runtime stopped with ${pendingCmds} Cmd(s) in flight — ` +
+      `@kampus/tea: runtime stopped with ${pendingCmds} Cmd(s) in flight — ` +
         `their results will reach no listener. In React this is usually a ` +
         `ctx-identity change rebuilding useMachine's runtime mid-flight: ` +
         `stabilize the ctx (useMemo / useState) so the runtime outlives the ` +
@@ -403,7 +403,7 @@ export class IdentityDropNotice extends RuntimeDiscardNotice {
   readonly _tag = "IdentityDropNotice" as const;
   constructor(public readonly msgType: string) {
     super(
-      `@demlik/tea: Msg "${msgType}" was addressed to a different instance ` +
+      `@kampus/tea: Msg "${msgType}" was addressed to a different instance ` +
         `than this state owns and was dropped before \`update\` ran — the ` +
         `machine's \`identity\` filter working as declared. If this Msg was ` +
         `meant for THIS instance, its \`ofMsg\` projection disagrees with ` +
@@ -431,7 +431,7 @@ export class DisposeTimeoutNotice extends RuntimeDiscardNotice {
     public readonly timeoutMs: number,
   ) {
     super(
-      `@demlik/tea: stop() gave up waiting for ${pendingDisposals} async ` +
+      `@kampus/tea: stop() gave up waiting for ${pendingDisposals} async ` +
         `teardown(s) after ${timeoutMs}ms — the resources they release may ` +
         `still be open. Make \`release\` / the Sub cleanup settle (bound its ` +
         `own IO), or raise run({ disposeTimeoutMs }).`,
@@ -458,7 +458,7 @@ export class DispatchDiscardedError extends RuntimeDiscardNotice {
   readonly _tag = "DispatchDiscardedError" as const;
   constructor(public readonly msgType: string) {
     super(
-      `@demlik/tea: Msg "${msgType}" arrived while the runtime was stopping ` +
+      `@kampus/tea: Msg "${msgType}" arrived while the runtime was stopping ` +
         `and was discarded — stop() refuses new work so the drain terminates. ` +
         `It is the result of a Cmd that outlived its runtime; keep the runtime ` +
         `alive until the Cmd settles (in React: stabilize useMachine's ctx) if ` +
@@ -574,7 +574,7 @@ export class StoreRefusedError extends Error {
     options?: { readonly cause?: unknown },
   ) {
     super(
-      `@demlik/tea: store refused — ${reason}. The saved state was not ` +
+      `@kampus/tea: store refused — ${reason}. The saved state was not ` +
         `restored and nothing was written.`,
       options,
     );
@@ -674,7 +674,7 @@ export class StoreConflictError extends Error {
     readonly actualVersion: number,
   ) {
     super(
-      `@demlik/tea: store conflict — expected version ${expectedVersion}, ` +
+      `@kampus/tea: store conflict — expected version ${expectedVersion}, ` +
         `found ${actualVersion}. Another process has written this state; ` +
         `this run is no longer the single writer and has stopped.`,
     );
@@ -850,7 +850,7 @@ export type RunOptions<
 /**
  * An engine's `run`, seen from a host adapter: a machine and its
  * {@link RunOptions} in, a {@link RunHandle} out. `useMachine` and
- * `createAgentHost` take one — `run` from `@demlik/tea/promise` fits it as it
+ * `createAgentHost` take one — `run` from `@kampus/tea/promise` fits it as it
  * is.
  */
 export type EngineRun<
@@ -1370,7 +1370,7 @@ export function wrapDetached<
   return (cmd, ctx, dispatch) => {
     if (dispatch === undefined) {
       throw new Error(
-        "@demlik/tea: a wrapDetached handler was invoked without the injected dispatch. " +
+        "@kampus/tea: a wrapDetached handler was invoked without the injected dispatch. " +
           "The kernel always supplies it; call the handler through the runtime, not directly.",
       );
     }

@@ -1,11 +1,11 @@
-# @demlik/tea/persistence
+# @kampus/tea/persistence
 
 > the durability batteries: record a run to a trace, replay that trace back, checkpoint a long-running machine to a host store between evictions, and keep a machine's State in a store this subpath ships: `eventSourcedStore`, a durable log over a journal, and `rowStore`, one SQL row fenced by its revision.
 
 Tier: `battery`
 
 ```ts
-import { … } from "@demlik/tea/persistence";
+import { … } from "@kampus/tea/persistence";
 ```
 
 ## Check a host-written journal
@@ -13,10 +13,10 @@ import { … } from "@demlik/tea/persistence";
 The experimental K1–K10 kit checks a driver for `eventSourcedStore`: exact record order, exclusive reads, atomic batches, reopen, append cost, stream isolation, optional fencing, torn tails and, for a driver that sets `ranged`, a read cut to its `limit` and refusal of an invalid limit.
 
 ```ts
-import { journalConformance, type JournalKitFactory } from "@demlik/tea/testing/pbt";
+import { journalConformance, type JournalKitFactory } from "@kampus/tea/testing/pbt";
 ```
 
-Install `@demlik/tea` and `fast-check`. A `JournalKitFactory` creates fresh, isolated storage for each history and returns a fixture with these members:
+Install `@kampus/tea` and `fast-check`. A `JournalKitFactory` creates fresh, isolated storage for each history and returns a fixture with these members:
 
 | Member | Responsibility |
 | --- | --- |
@@ -30,7 +30,7 @@ Install `@demlik/tea` and `fast-check`. A `JournalKitFactory` creates fresh, iso
 
 Call `await journalConformance(make, { records: 10000, now: () => performance.now() })`, where `make` is your factory. `records` sets the fixed scale and `now` supplies a monotonic millisecond clock for K5. Each `KitResult` names K1–K10 with a `passed`, `failed` or `skipped` status; `detail` carries diagnostics, including the seed and shrinking path on generated failures. `KitOptions` also accepts `seed`, `runs`, `repeats` and `replay: { id, path }`.
 
-A fenced driver returned by `open()` exposes `fenced: true` and `appendFenced`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose `writePoints` returns no point gets K3 `failed` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.
+A fenced driver returned by `open()` exposes `fenced: true` and `appendFenced`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose `writePoints` returns no point gets K3 `failed` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/tea/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.
 
 ## Exports (27)
 

@@ -104,7 +104,7 @@ persisted shape; widening a handler's `E` to `unknown` to "keep it simple".
   the host-side graph, DI's word for DI's concept ([0019](./0019-a-host-side-provider-graph-satisfies-r.md)).
   The field shipped as `needs`, which matches no reference system; it was renamed with no alias
   because it was still unreleased ([0016](./0016-removal-lands-in-a-minor-at-0x.md)). Ruling:
-  Can, 2026-09-10, on https://github.com/kamp-us/demlik/issues/189.
+  Can, 2026-09-10, on https://github.com/kamp-us/tea/issues/189.
 
 ## Records
 

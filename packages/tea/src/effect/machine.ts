@@ -118,7 +118,7 @@ export type Machine<
  *
  * @example
  * ```ts
- * import { Machine } from "@demlik/tea/effect";
+ * import { Machine } from "@kampus/tea/effect";
  * import { Schema } from "effect";
  *
  * const counter = Machine.make({

@@ -34,12 +34,12 @@
     // makes tsc 5.7.3 abort with an internal `Debug Failure`). Shipped code never
     // imports the specifier, so this is scoped to the test program deliberately.
     "paths": {
-      "@demlik/tea": ["./src/index.ts"],
-      "@demlik/tea/*": ["./src/*/index.ts", "./src/*"],
+      "@kampus/tea": ["./src/index.ts"],
+      "@kampus/tea/*": ["./src/*/index.ts", "./src/*"],
       // The API ratchet (`src/api-ratchet`, which only this program compiles)
       // calls code-graph's library. CI typechecks before it builds, so the
       // specifier resolves to source, not to a `dist/` that does not exist yet.
-      "@demlik/code-graph/api": ["../code-graph/src/api.ts"]
+      "@kampus/code-graph/api": ["../code-graph/src/api.ts"]
     }
   },
   "include": ["src"],

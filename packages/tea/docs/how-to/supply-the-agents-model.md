@@ -35,7 +35,7 @@ stored it. If you rebuild the assistant message from `content` and `toolCalls`
 alone, it compiles and passes a happy-path test, then fails the first time a
 resume replays a reasoning turn. The value is written to the `Store` with the
 rest of the Model, so it must be JSON-serializable. A
-[compaction](https://github.com/kamp-us/demlik/blob/main/.decisions/0004-agent-context-compaction.md) fold summarises
+[compaction](https://github.com/kamp-us/tea/blob/main/.decisions/0004-agent-context-compaction.md) fold summarises
 old turns into text and drops their `provider` with them. That is fine, because
 nothing replays a summarised turn.
 
@@ -62,7 +62,7 @@ import {
   type ResolvedContentPart,
   type ResolvedMediaSource,
   type TurnUsage,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import OpenAI from "openai";
 import type { CompletionUsage } from "openai/resources/completions";
 import type {
@@ -337,7 +337,7 @@ OpenAI-compatible endpoint, the model id is `<provider>/<model>`:
 ```ts
 // agent.ts
 import { readFile as readBlob } from "node:fs/promises";
-import { defineAgent } from "@demlik/tea/agent";
+import { defineAgent } from "@kampus/tea/agent";
 
 const { CF_ACCOUNT_ID, CF_GATEWAY_ID, CF_AIG_TOKEN = "" } = process.env;
 

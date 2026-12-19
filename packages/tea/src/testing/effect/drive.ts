@@ -78,7 +78,7 @@ type ForkEffect = (
  * Yields the settled state together with the whole history, `{ state, trace }`.
  *
  * The rounds, the trace, `maxRounds` and `clock` are the Promise `drive`'s
- * (`@demlik/tea/testing`). What is the Effect engine's:
+ * (`@kampus/tea/testing`). What is the Effect engine's:
  *
  *   - a cell returns an Effect. A `Cmd.define`d Cmd's success mints `_ok` and
  *     its declared failure `_err`; a hand-written Cmd's success is its
@@ -270,7 +270,7 @@ function effectSubs<S, M>(
         const make = subscribe[sub._tag] ?? builtins[sub._tag];
         if (make === undefined) {
           throw new Error(
-            `@demlik/tea: no subscribe runner for Sub type "${sub._tag}". ` +
+            `@kampus/tea: no subscribe runner for Sub type "${sub._tag}". ` +
               "Pass one to drive in `subscribe`.",
           );
         }

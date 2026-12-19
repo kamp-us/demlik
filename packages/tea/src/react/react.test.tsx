@@ -16,7 +16,7 @@ import { run } from "../promise";
 import { useMachine, useRuntime } from "./index";
 
 // ───────────────────────────────────────────────────────────────────────────
-// @demlik/tea/react — useMachine / useRuntime. Rendered with a real
+// @kampus/tea/react — useMachine / useRuntime. Rendered with a real
 // react-dom/client root under happy-dom (no renderer mocks): the runtime is
 // the source of truth and React subscribes via useSyncExternalStore, so the
 // tests must drive actual commits. The boot-race block pins the ref-capture

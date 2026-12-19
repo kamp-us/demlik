@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/otel — an agent run as OpenTelemetry spans.
+ * @kampus/tea/otel — an agent run as OpenTelemetry spans.
  *
  * `traceAgent(runtime, { tracer })` listens to an agent runtime's semantic
  * events and writes one span tree per run: a run span, a `chat` span per model
@@ -168,7 +168,7 @@ export interface AgentEventSource<R> {
  *
  * @example
  * ```ts
- * import { type AgentEventSource, traceAgent } from "@demlik/tea/otel";
+ * import { type AgentEventSource, traceAgent } from "@kampus/tea/otel";
  * import type { TracerProvider } from "@opentelemetry/api";
  *
  * declare const provider: TracerProvider;
@@ -211,8 +211,8 @@ export interface AgentSpans<R> {
  *
  * @example
  * ```ts
- * import { defineAgent } from "@demlik/tea/agent";
- * import { agentSpans } from "@demlik/tea/otel";
+ * import { defineAgent } from "@kampus/tea/agent";
+ * import { agentSpans } from "@kampus/tea/otel";
  * import { trace } from "@opentelemetry/api";
  *
  * const agent = defineAgent({

@@ -61,7 +61,7 @@ Cmds run.
 A machine whose `init` marks work in
 flight and relies on its Cmds to finish it must not use the option, and a log
 store already never calls `init` on a wake
-([ADR 0039](https://github.com/kamp-us/demlik/blob/main/.decisions/0039-a-request-is-run-with-an-opt-in-restored-boot.md)).
+([ADR 0039](https://github.com/kamp-us/tea/blob/main/.decisions/0039-a-request-is-run-with-an-opt-in-restored-boot.md)).
 
 Stopping the host and cancelling the run have different meanings. A killed
 process leaves its last saved phase in place. An agent cancellation records a
@@ -71,11 +71,11 @@ A completed agent likewise stays completed.
 ## A logged run
 
 A store with a durable log (`logged: true`,
-[ADR 0038](https://github.com/kamp-us/demlik/blob/main/.decisions/0038-engine-owned-durable-log.md)),
+[ADR 0038](https://github.com/kamp-us/tea/blob/main/.decisions/0038-engine-owned-durable-log.md)),
 such as `eventSourcedStore`, works differently from a snapshot store. It logs
 each message before the reducer runs, then the deliveries it owes, and stores
 the State only at birth and at checkpoints
-([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+([ADR 0049](https://github.com/kamp-us/tea/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
 A wake reads the latest checkpoint and the records after it, and runs the
 messages applied since the checkpoint through the reducer again, with no
 effects. A delivery logged as owed
@@ -101,7 +101,7 @@ An agent tool's `callId` survives the restart. A `tool()` handler receives
 interpret wrapper. See [Wrap one tool's interpret cell](../how-to/wrap-one-tool-cell.md).
 TEA does not apply external-effect deduplication automatically.
 [`idempotentEffect`](../reference/tea.md#idempotentEffect) and `appliedEffects`,
-both from `@demlik/tea`, are the helpers; the host supplies the stable key,
+both from `@kampus/tea`, are the helpers; the host supplies the stable key,
 keeps the keys it has applied, and checks one before it applies a call.
 
 Saving state also does not make an arbitrary reducer idempotent. Custom
@@ -128,9 +128,9 @@ refuses it. A custom plain store
 that waits between being called and writing takes the late save over what a
 newer run saved, and nothing reports it, so it checks at its own write point or
 is fenced.
-[ADR 0025](https://github.com/kamp-us/demlik/blob/main/.decisions/0025-stop-gives-up-on-handlers.md) records
+[ADR 0025](https://github.com/kamp-us/tea/blob/main/.decisions/0025-stop-gives-up-on-handlers.md) records
 the limit and
-[ADR 0042](https://github.com/kamp-us/demlik/blob/main/.decisions/0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md)
+[ADR 0042](https://github.com/kamp-us/tea/blob/main/.decisions/0042-a-save-abandoned-at-dispose-never-overwrites-a-later-run.md)
 the check.
 
 `fileStore`, `doStore`, and `memoryStore` support `{ fenced: true }`. A custom
@@ -139,12 +139,12 @@ stays unfenced rather than pretending.
 A run on a fenced store must be given an `onError`, held by its type and, where
 the type was thrown away, by a refusal at start, because a lost fence can
 surface with no caller to reject at
-([ADR 0031](https://github.com/kamp-us/demlik/blob/main/.decisions/0031-a-fenced-run-must-pass-on-error.md)).
+([ADR 0031](https://github.com/kamp-us/tea/blob/main/.decisions/0031-a-fenced-run-must-pass-on-error.md)).
 The [durability how-to](../how-to/make-durable.md#4-refuse-a-second-writer-if-two-processes-can-reach-the-storage)
-shows the setup; [ADR 0017](https://github.com/kamp-us/demlik/blob/main/.decisions/0017-fencing-is-an-optional-store-widening.md)
+shows the setup; [ADR 0017](https://github.com/kamp-us/tea/blob/main/.decisions/0017-fencing-is-an-optional-store-widening.md)
 records the design.
 
-`rowStore` on `@demlik/tea/persistence` is fenced by construction: the State
+`rowStore` on `@kampus/tea/persistence` is fenced by construction: the State
 lives in the columns of one SQL row, the fence is the row's revision, and a
 stateless request runs the machine for one Msg with `boot: "restored"`. For an
 existing row, when `init` returns the loaded State itself and storage succeeds,
@@ -171,7 +171,7 @@ calls read that saved prompt. Redeploying with a different prompt changes new
 runs; an existing run continues with its original instructions.
 
 Compaction changes the conversation, not the stored instructions. Using a new
-prompt requires a new run. See [ADR 0004](https://github.com/kamp-us/demlik/blob/main/.decisions/0004-agent-context-compaction.md).
+prompt requires a new run. See [ADR 0004](https://github.com/kamp-us/tea/blob/main/.decisions/0004-agent-context-compaction.md).
 
 ## What a finished agent run keeps
 

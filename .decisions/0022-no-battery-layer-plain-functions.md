@@ -13,16 +13,16 @@ is a plain function or a `Cmd.define`d Cmd, and you call it from your own `updat
 
 ## Context
 
-Map https://github.com/kamp-us/demlik/issues/245 asked how demlik should package reusable logic.
-Spikes https://github.com/kamp-us/demlik/issues/261 and
-https://github.com/kamp-us/demlik/issues/265 showed that a composition layer (`mount*` helpers,
+Map https://github.com/kamp-us/tea/issues/245 asked how demlik should package reusable logic.
+Spikes https://github.com/kamp-us/tea/issues/261 and
+https://github.com/kamp-us/tea/issues/265 showed that a composition layer (`mount*` helpers,
 `with*` machine wrappers, or a new `defineBattery` / `plug` / `wrap` / `composeMachines` API) can
 work. Each one also adds API that Elm does without: in Elm, reusable logic is just modules of
 functions.
 
-Session https://github.com/kamp-us/demlik/issues/268 ruled on it as R1.1. The founders' ruling is
-at https://github.com/kamp-us/demlik/issues/268#issuecomment-5788678598 and is carried onto this
-record's issue at https://github.com/kamp-us/demlik/issues/272#issuecomment-5790163287. Can
+Session https://github.com/kamp-us/tea/issues/268 ruled on it as R1.1. The founders' ruling is
+at https://github.com/kamp-us/tea/issues/268#issuecomment-5788678598 and is carried onto this
+record's issue at https://github.com/kamp-us/tea/issues/272#issuecomment-5790163287. Can
 (cansirin), relayed by umut: "let's just remove batteries man, let's just simplify this". Asked
 whether that means "drop the `mount*` and `with*` layers, keep the function libraries", umut
 answered: "yes, record it on the map".
@@ -48,7 +48,7 @@ ruling removes `withResilience`.
    `handlers(ports)` already goes, per [0021](./0021-handler-outcome-becomes-the-msg.md).
 3. **The wrappers are removed.** `mount*`, `withResilience` and `withDeadline` go.
 4. **`withTelemetry` moves inside tea** as one of tea's internal extensions
-   (https://github.com/kamp-us/demlik/issues/263). It is no longer a user-facing wrapper.
+   (https://github.com/kamp-us/tea/issues/263). It is no longer a user-facing wrapper.
 
 **What this changes in 0001.** The wrapper tier (`with-resilience`, `with-deadline`) leaves
 0001's scope, and so do its wrapper wording and its per-wrapper conformance duty. 0001 still
@@ -73,7 +73,7 @@ verdict no longer names the resilience subpath to keep. The resilient-call pure 
   have to get simpler to wire.
 - No known external user imports anything that is removed. The removal lands in one minor, per
   [0016](./0016-removal-lands-in-a-minor-at-0x.md). The removal itself is spec
-  https://github.com/kamp-us/demlik/issues/273, not this record.
+  https://github.com/kamp-us/tea/issues/273, not this record.
 - [0015](./0015-hide-the-wiring-never-the-state.md) still governs the convenience surfaces that
   remain. Its scope line lists `withResilience` as an example, and that example goes away with the
   code.

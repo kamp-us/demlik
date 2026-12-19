@@ -27,9 +27,9 @@ made a step write about its message's size, "however large the State grows". Tha
 the State. It did not hold for the work a step owes: the `applied` record carries each owed Cmd
 whole, and the Cmd of an agent's model call carries the whole prompt, which is the whole
 conversation. A step that asks the model again writes the conversation again, and a run of `n`
-turns writes it `n` times. [#1142](https://github.com/kamp-us/demlik/pull/1142) took the copy out
+turns writes it `n` times. [#1142](https://github.com/kamp-us/tea/pull/1142) took the copy out
 of the State. The Cmd's copy stayed, and so did its cost
-([#1149](https://github.com/kamp-us/demlik/issues/1149)).
+([#1149](https://github.com/kamp-us/tea/issues/1149)).
 
 Measured on `eventSourcedStore` over `memoryJournal`, an agent that reads one document of 1,000
 characters per turn, a checkpoint every 100 steps, bytes exact, on 2026-12-15, before this change:
@@ -192,5 +192,5 @@ handler `{"id":"a","prompt":null,"_tag":"ask"}`.
 
 ## Records
 
-- [#1149](https://github.com/kamp-us/demlik/issues/1149)
-- [#1142](https://github.com/kamp-us/demlik/pull/1142)
+- [#1149](https://github.com/kamp-us/tea/issues/1149)
+- [#1142](https://github.com/kamp-us/tea/pull/1142)

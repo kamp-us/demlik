@@ -1,5 +1,5 @@
-import { Cmd, defineMachine } from "@demlik/tea";
-import { type EffectRun, run, spawn, stop, tell } from "@demlik/tea/effect";
+import { Cmd, defineMachine } from "@kampus/tea";
+import { type EffectRun, run, spawn, stop, tell } from "@kampus/tea/effect";
 import { Context, Effect, Layer, type Scope } from "effect";
 import { z } from "zod";
 import { type ParentMsg, type ParentState, parent } from "./parent-and-workers";

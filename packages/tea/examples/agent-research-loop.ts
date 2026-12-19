@@ -25,7 +25,7 @@ import {
   type AgentTurn,
   defineAgent,
   tool,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import { z } from "zod";
 
 // ===========================================================================

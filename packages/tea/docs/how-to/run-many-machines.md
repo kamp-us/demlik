@@ -2,7 +2,7 @@
 
 tea runs one machine per `run`. It has no supervisor and no registry of runs,
 and Elm has none either. A tree of machines is built from Effect scopes, `run`
-from `@demlik/tea/effect`, and three helpers from the same entry:
+from `@kampus/tea/effect`, and three helpers from the same entry:
 [`spawn`](../reference/effect.md#spawn) starts a child in a scope of its own,
 [`stop`](../reference/effect.md#stop) stops one child, and
 [`tell`](../reference/effect.md#tell) puts a notice on the parent's line
@@ -23,7 +23,7 @@ the transitions form, so a `closed` parent has no cell for `child_stopped`.
 Save them as `parent-and-workers.ts`.
 
 ```ts
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 /** A child: counts the jobs it has done. */
 export interface WorkerState {
@@ -76,7 +76,7 @@ import {
   spawn,
   stop,
   tell,
-} from "@demlik/tea/effect";
+} from "@kampus/tea/effect";
 import { Effect, type Scope } from "effect";
 import {
   type ParentMsg,
@@ -162,7 +162,7 @@ This goes in a third file beside the other two. It imports `Scope` as a value
 and `Exit` with it, because it opens the parent's scope and closes it.
 
 ```ts
-import { run } from "@demlik/tea/effect";
+import { run } from "@kampus/tea/effect";
 import { Effect, Exit, Scope } from "effect";
 import { parent } from "./parent-and-workers";
 import {
@@ -205,8 +205,8 @@ A host often does more than start a run. This one gives every process its own
 own beside `parent-and-workers.ts`.
 
 ```ts
-import { Cmd, defineMachine } from "@demlik/tea";
-import { type EffectRun, run, spawn, stop, tell } from "@demlik/tea/effect";
+import { Cmd, defineMachine } from "@kampus/tea";
+import { type EffectRun, run, spawn, stop, tell } from "@kampus/tea/effect";
 import { Context, Effect, Layer, type Scope } from "effect";
 import { z } from "zod";
 import { type ParentMsg, type ParentState, parent } from "./parent-and-workers";
@@ -335,7 +335,7 @@ You do not guard any of these in host code.
   line and answers at once, before the receiver's step has run. A result comes
   back later as its own Msg. So a child can tell its parent from a Cmd handler,
   the parent can answer from its own, and neither stops. The Promise engine has
-  the same `tell`, in `@demlik/tea/promise`.
+  the same `tell`, in `@kampus/tea/promise`.
 - **`tell` says where the Msg stands, in three words.** `"queued"` means it is
   on the line. `"stopped"` means the receiver is stopping or has stopped, so it
   is not. `"no_cell"` means the receiver's current State has no cell for it, so

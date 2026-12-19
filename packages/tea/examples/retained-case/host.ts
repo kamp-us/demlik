@@ -1,7 +1,7 @@
-import { applyCell, refuse, type Store } from "@demlik/tea";
-import type { AgentEndedStatus, AgentEvent } from "@demlik/tea/agent";
-import type { fileJournal } from "@demlik/tea/node";
-import { run } from "@demlik/tea/promise";
+import { applyCell, refuse, type Store } from "@kampus/tea";
+import type { AgentEndedStatus, AgentEvent } from "@kampus/tea/agent";
+import type { fileJournal } from "@kampus/tea/node";
+import { run } from "@kampus/tea/promise";
 import { investigation, type Ports, reason } from "./agent";
 import {
   type CaseRecord,

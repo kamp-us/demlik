@@ -15,9 +15,9 @@ and the Effect engine. That lets batteries ship Cmds instead of Promise code.
 ## Context
 
 demlik is splitting into a core that knows neither `Promise` nor `Effect`, plus two engines
-(https://github.com/kamp-us/demlik/issues/36, map https://github.com/kamp-us/demlik/issues/245).
+(https://github.com/kamp-us/tea/issues/36, map https://github.com/kamp-us/tea/issues/245).
 [0020](./0020-tea-owns-no-dependency-injection.md) and session
-https://github.com/kamp-us/demlik/issues/251 already moved `interpret` off `Machine` and gave both
+https://github.com/kamp-us/tea/issues/251 already moved `interpret` off `Machine` and gave both
 engines one name per concept (`run`, `interpret`, `subscribe`). What was left was the handler's
 contract: what a handler gives back, and who turns that into a Msg.
 
@@ -25,7 +25,7 @@ Today a handler builds the Msg itself. It is handed the `ok` / `err` builders, a
 helper wraps a `better-result` `Result`. That is Promise-shaped: an Effect handler would have to
 end in `Effect.map(ok)`, which is brittle. And a battery's `handlers(ports)` lifted into Effect
 loses interruption and Layers, since the port is still a Promise. The code read on
-https://github.com/kamp-us/demlik/issues/249 showed that every L2 battery's handler is only "call
+https://github.com/kamp-us/tea/issues/249 showed that every L2 battery's handler is only "call
 the user's port, then map ok/err," which is work an engine can do.
 
 [0014](./0014-typed-effect-channels-on-cmd-constructors.md) §2 put the `Result` in a helper and
@@ -33,7 +33,7 @@ kept it out of the kernel contract. This ADR puts an outcome into the contract, 
 in part. 0014's other rules stand: no `Effect` value at the core, `E` is the declared `_tag`
 union, and constructors are functions, never classes.
 
-Ruled in session https://github.com/kamp-us/demlik/issues/257: R3.1 (replacing R1.1), R1.2, R1.3,
+Ruled in session https://github.com/kamp-us/tea/issues/257: R3.1 (replacing R1.1), R1.2, R1.3,
 R2.1, R1.4.
 
 ## Decision
@@ -59,7 +59,7 @@ Cmd's `<name>_ok` or `<name>_err` Msg.**
 6. **A battery ships Cmd defs and pure cells, never engine code.** Its async work is a
    `Cmd.define`d Cmd whose handler the user writes in their engine's style. `handlers(ports)` goes
    away. This holds whether a battery is a plugin with hooks or a machine plus wiring (spikes
-   https://github.com/kamp-us/demlik/issues/261 and #262).
+   https://github.com/kamp-us/tea/issues/261 and #262).
 7. **Plain Cmds are unchanged.** A Cmd not built with `Cmd.define` still has a handler that
    returns a Msg (or nothing).
 

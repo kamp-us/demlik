@@ -902,7 +902,7 @@ describe("this repository's legs", { timeout: 120_000 }, () => {
     expect(teaLeg).toBeDefined();
     const tea = [...projectsOf(teaLeg.args.split(" "))];
 
-    expect(tea).toContain("@demlik/tea");
+    expect(tea).toContain("@kampus/tea");
     expect(tea.some((name) => name.startsWith("tea on react "))).toBe(true);
     expect(tea.some((name) => name.startsWith("tea pbt on fast-check "))).toBe(
       true,

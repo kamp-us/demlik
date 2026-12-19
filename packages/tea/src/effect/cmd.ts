@@ -90,7 +90,7 @@ export const Cmd = {
    * `AsyncSchemaError` when the Cmd settles, as the core's is.
    *
    * It takes Effect schemas only. A zod schema, or any other Standard Schema,
-   * goes to `Cmd.define` from `@demlik/tea`.
+   * goes to `Cmd.define` from `@kampus/tea`.
    */
   make,
   /**

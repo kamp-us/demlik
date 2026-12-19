@@ -56,7 +56,7 @@ export function withAnswers<M extends { readonly _tag: string }>(
         const admitted = dispatch(msg, part);
         if (admitted === undefined)
           return Effect.die(
-            new Error(`@demlik/tea: the answer "${msg._tag}" was refused`),
+            new Error(`@kampus/tea: the answer "${msg._tag}" was refused`),
           );
         return Effect.promise(() => admitted);
       }),

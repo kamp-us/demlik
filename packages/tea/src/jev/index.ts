@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/jev — ask TypeSafe **Jev** (System One) a map of typed questions
+ * @kampus/tea/jev — ask TypeSafe **Jev** (System One) a map of typed questions
  * and get a typed answer back under each name: the wire contract, the one Cmd
  * that issues the call, and the batching composition over it.
  *

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// The round loop both `drive`s run — `@demlik/tea/testing` and
-// `@demlik/tea/testing/effect` — said once, so the two cannot drift.
+// The round loop both `drive`s run — `@kampus/tea/testing` and
+// `@kampus/tea/testing/effect` — said once, so the two cannot drift.
 //
 // A fold hands back the Cmds it emitted and stops there; performing them is the
 // caller's. So every consumer test that exercises a Cmd-emitting machine
@@ -129,7 +129,7 @@ export class DriveRoundsExceededError<M, C> extends Error {
     public readonly trace: readonly DriveTraceEntry<M, C>[],
   ) {
     super(
-      `@demlik/tea: drive did not settle within ${maxRounds} round(s) — the ` +
+      `@kampus/tea: drive did not settle within ${maxRounds} round(s) — the ` +
         `machine was still emitting work at round ${rounds}. The partial ` +
         `trace (${trace.length} entr${trace.length === 1 ? "y" : "ies"}) is ` +
         `on the error's \`trace\` field.`,
@@ -153,7 +153,7 @@ export class DriveNoHandlerError<M, C> extends Error {
     public readonly trace: readonly DriveTraceEntry<M, C>[],
   ) {
     super(
-      `@demlik/tea: drive found no interpret handler for Cmd type ` +
+      `@kampus/tea: drive found no interpret handler for Cmd type ` +
         `"${cmdType}" — the handlers record must answer every Cmd the ` +
         `machine emits.`,
     );

@@ -1,9 +1,9 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // THE TEST RUNNER RESOLVES THE PUBLISHED SPECIFIER — every subpath, not most.
 //
-// `examples/*.ts` import `@demlik/tea/…`, and tests import the published
+// `examples/*.ts` import `@kampus/tea/…`, and tests import the published
 // specifier directly, so `vitest.config.ts` aliases it back at `src/`. That
-// alias used to be a GUESS — `@demlik/tea/(.*)` → `src/$1/index.ts` — which is
+// alias used to be a GUESS — `@kampus/tea/(.*)` → `src/$1/index.ts` — which is
 // right for most subpaths and wrong for a flat module or for the one subpath that
 // is not a module at all (`devtools/styles.css`). Nothing imported those
 // through the specifier yet, so the breakage was latent: the FIRST test or
@@ -23,7 +23,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 import { describe, expect, it } from "vitest";
 
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,12 +47,12 @@ describe("every published subpath resolves under the test alias", () => {
     expect(typeof defineMachine).toBe("function");
   });
 
-  it.each(moduleSubpaths())("@demlik/tea/%s", async (sub) => {
+  it.each(moduleSubpaths())("@kampus/tea/%s", async (sub) => {
     // `@vite-ignore`: the specifier is computed from the export map, so vite's
     // dynamic-import-vars analysis cannot enumerate it and warns. The alias is
     // applied at resolve time either way — which is exactly what this asserts.
     const mod = (await import(
-      /* @vite-ignore */ `@demlik/tea/${sub}`
+      /* @vite-ignore */ `@kampus/tea/${sub}`
     )) as Record<string, unknown>;
     expect(Object.keys(mod).length).toBeGreaterThan(0);
   });

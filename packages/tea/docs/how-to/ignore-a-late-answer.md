@@ -11,8 +11,8 @@ handler carries that number back from the command. The controlled service
 answers three requests in reverse order, so the oldest result wins:
 
 ```ts
-import { type Cmd, defineMachine } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { type Cmd, defineMachine } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 
 interface State {
   readonly query: string;
@@ -105,7 +105,7 @@ older request runs no cell and comes back as `[state, []]`: the State it arrived
 in and no Cmds. A host that steps by hand needs no filter of its own:
 
 ```ts
-import { applyCell } from "@demlik/tea";
+import { applyCell } from "@kampus/tea";
 
 let [manual] = search.init(null, undefined);
 for (const query of ["t", "te", "tea"]) {
@@ -140,7 +140,7 @@ carries the Cmd it answers as `cmd`. Put the request number in the Cmd's input
 and read it back from `m.cmd`:
 
 ```ts
-import { Cmd as Command, matchesIdentity } from "@demlik/tea";
+import { Cmd as Command, matchesIdentity } from "@kampus/tea";
 import { z } from "zod";
 
 const find = Command.define("find", {

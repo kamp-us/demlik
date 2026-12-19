@@ -90,15 +90,15 @@ describe("reference generator", { timeout: 120_000 }, () => {
       const refusal = (): void =>
         assertEveryRowDescribed([
           {
-            module: "@demlik/tea",
+            module: "@kampus/tea",
             symbol: "replay",
             summary: "Run a machine.",
           },
-          { module: "@demlik/tea/promise", symbol: "run", summary: "" },
-          { module: "@demlik/tea/flow", symbol: "ActivityCmd", summary: "  " },
+          { module: "@kampus/tea/promise", symbol: "run", summary: "" },
+          { module: "@kampus/tea/flow", symbol: "ActivityCmd", summary: "  " },
         ]);
-      expect(refusal).toThrowError(/@demlik\/tea\/promise: run/);
-      expect(refusal).toThrowError(/@demlik\/tea\/flow: ActivityCmd/);
+      expect(refusal).toThrowError(/@kampus\/tea\/promise: run/);
+      expect(refusal).toThrowError(/@kampus\/tea\/flow: ActivityCmd/);
       expect(refusal).not.toThrowError(/replay/);
     });
 

@@ -1,4 +1,4 @@
-# demlik domain vocabulary (TERMS)
+# tea domain vocabulary (TERMS)
 
 The repo-owned vocabulary spine. One row per term: the canonical definition, and where a name has
 drifted, what the term is **not**. When the code and this file disagree, the code is authoritative

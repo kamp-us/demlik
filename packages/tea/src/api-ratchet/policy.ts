@@ -1,7 +1,7 @@
 /**
  * tea's bump policy: what changeset a change to a published name owes, by the
  * tier of its subpath. This is `MAINTAINING.md`'s "Semver policy" section, with
- * ADR 0016 for removals, in the shape `@demlik/code-graph/api`'s ratchet reads.
+ * ADR 0016 for removals, in the shape `@kampus/code-graph/api`'s ratchet reads.
  * It is written here once; when the policy text changes, this changes with it.
  *
  *   - `stable` and `battery`: a changed name lands in a `minor` with a
@@ -14,7 +14,7 @@
  * `**Breaking` (`CHANGELOG.md`). The additive marker is the author's word that
  * the change adds to the declaration and an ordinary call still compiles. The
  * check cannot tell the two apart from the text, so it asks for one of them
- * (https://github.com/kamp-us/demlik/issues/777#issuecomment-6564371162).
+ * (https://github.com/kamp-us/tea/issues/777#issuecomment-6564371162).
  */
 
 import type { Tier } from "../docs/reference/tier-table";

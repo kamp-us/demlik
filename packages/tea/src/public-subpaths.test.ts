@@ -138,6 +138,6 @@ describe("every subpath closed since v0.12.0 is named in a release note", () => 
   it.each(removed)("%s", (subpath) => {
     // The specifier as a consumer wrote it — that is the string a reader
     // searches the changelog for when their import stops resolving.
-    expect(notes).toContain(`@demlik/tea/${subpath.slice(2)}`);
+    expect(notes).toContain(`@kampus/tea/${subpath.slice(2)}`);
   });
 });

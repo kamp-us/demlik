@@ -89,7 +89,7 @@ no vocabulary impact.
   `./retry-backoff` → `./resilience` `{ retryBackoff }` example reads as that internal-folder
   move — `./retry-backoff` stays a bare public subpath, and no `./resilience` subpath exists. Ruling:
   epic #41's 2026-09-04 grilling session, recorded at
-  https://github.com/kamp-us/demlik/issues/41#issuecomment-5556466033 (2026-09-06).**
+  https://github.com/kamp-us/tea/issues/41#issuecomment-5556466033 (2026-09-06).**
 
 - **#205 — supersedes the #83 amendment above. `./resilience` exists, and so do `./idempotency`,
   `./flow`, `./timing`, `./persistence`, `./paginate` and `./work-queue`: seven grouped public
@@ -99,4 +99,4 @@ no vocabulary impact.
   on a real external callsite. What this does not change is the removal ritual itself: a
   `battery` subpath is removable, and its removal lands in one minor with a changeset callout,
   exactly as this ADR requires. Ruling: the Ruling section of
-  https://github.com/kamp-us/demlik/issues/205 (Can, 2026-09-14).**
+  https://github.com/kamp-us/tea/issues/205 (Can, 2026-09-14).**

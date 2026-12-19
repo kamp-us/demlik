@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the tool ledger: one turn's tool calls, and which of them
+ * @kampus/tea/agent — the tool ledger: one turn's tool calls, and which of them
  * are waiting, in flight or settled.
  *
  * A turn's calls are scattered across it at most `concurrency` at a time. The

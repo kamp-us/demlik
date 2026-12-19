@@ -28,7 +28,7 @@ changed is the specifier a consumer types, not the guarantee.
 runtime-free import boundary is enforced**. No implementation; this records the
 choices the build children cite: #211 (seam), #212 (ack), #213 (boundary +
 guard), #214 (reconcile). The long-form purity canon is
-[`.patterns/tea/tea-invariants.md`](https://github.com/kamp-us/demlik/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/tea-invariants.md).
+[`.patterns/tea/tea-invariants.md`](https://github.com/kamp-us/tea/blob/b882c9a633f6274b8302c498ba111ef26153aee9/.patterns/tea/tea-invariants.md).
 
 ## Context
 

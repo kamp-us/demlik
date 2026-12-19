@@ -1,6 +1,6 @@
 # Cmd or Sub: do this once, or tell me whenever
 
-Every effect you reach for in `@demlik/tea` is one of two things, and picking the
+Every effect you reach for in `@kampus/tea` is one of two things, and picking the
 wrong one produces a machine that appears to hang with nothing in the logs to say
 why. Elm draws the line in one sentence each, and this library means it the same
 way:
@@ -16,7 +16,7 @@ The runtime interprets a transition's Cmds **serially**, awaiting each handler
 before it reaches the next one, and it folds nothing else until they have all
 settled. That is not an implementation detail that might get optimised away
 later — it is the guarantee replay is built on, and
-[ADR 0018](https://github.com/kamp-us/demlik/blob/main/.decisions/0018-tool-overlap-inside-the-cmd-handler.md)
+[ADR 0018](https://github.com/kamp-us/tea/blob/main/.decisions/0018-tool-overlap-inside-the-cmd-handler.md)
 records the decision to keep it and the rejection of the concurrent alternative.
 
 So a Cmd handler that waits is a Cmd handler that holds the whole machine. Every
@@ -43,7 +43,7 @@ A vending machine gives the customer thirty seconds to finish paying. Written as
 a Cmd, that reads perfectly reasonably:
 
 ```ts
-import { Cmd, type CmdOf, type Interpret } from "@demlik/tea";
+import { Cmd, type CmdOf, type Interpret } from "@kampus/tea";
 import { z } from "zod";
 
 // Don't do this.
@@ -83,7 +83,7 @@ built-in `timer`. Its `deps` are `{ ms, msg }`: dispatch `msg` once, `ms` after
 it starts.
 
 ```ts
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 type VendingState =
   | { readonly _tag: "idle" }
@@ -143,8 +143,8 @@ does not live on the machine: it is handed to `run` in `subscribe`, gets the Sub
 as `{ id, _tag, deps }`, and returns the function that closes it.
 
 ```ts
-import type { Sub } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import type { Sub } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 
 type JobPoll = Sub<"job_poll", { readonly jobId: string }>;
 
@@ -222,4 +222,4 @@ Msg and emits the retry Cmd, which does the work and settles.
 The tutorial introduces the effect list in [Build and replay your first
 machine](../tutorial/build-your-first-machine.md), and the ordering guarantee
 this page rests on is
-[ADR 0018](https://github.com/kamp-us/demlik/blob/main/.decisions/0018-tool-overlap-inside-the-cmd-handler.md).
+[ADR 0018](https://github.com/kamp-us/tea/blob/main/.decisions/0018-tool-overlap-inside-the-cmd-handler.md).

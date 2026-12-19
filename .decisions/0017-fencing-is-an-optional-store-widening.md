@@ -70,7 +70,7 @@ interface; or leave the type alone and make single-writer a documented precondit
    — a fence that reports success while both writers win, which is worse than no fence.
 
 Both sub-questions triage left open are ruled here, per the founder ruling on #143
-(https://github.com/kamp-us/demlik/issues/143): the throw in (3), the opt-in default in (4).
+(https://github.com/kamp-us/tea/issues/143): the throw in (3), the opt-in default in (4).
 
 ## Consequences
 

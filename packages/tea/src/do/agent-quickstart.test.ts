@@ -35,9 +35,9 @@ it("shares one runtime between overlapping requests in the DO quickstart", async
   let runtimes = 0;
   const modules = new Map<string, unknown>([
     ["cloudflare:workers", { DurableObject }],
-    ["@demlik/tea/do", { doStore }],
+    ["@kampus/tea/do", { doStore }],
     [
-      "@demlik/tea/agent",
+      "@kampus/tea/agent",
       {
         defineAgent: (config: agent.DefineAgentConfig<never>) => {
           const defined = agent.defineAgent(config);

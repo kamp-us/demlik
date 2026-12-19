@@ -1,5 +1,5 @@
 {
-  "name": "@demlik/tea-fast-check-peer-3.0.0",
+  "name": "@kampus/tea-fast-check-peer-3.0.0",
   "version": "0.0.0",
   "private": true,
   "description": "fast-check 3.0.0, for the tea tests and typecheck of src/testing/pbt across the published peer range.",

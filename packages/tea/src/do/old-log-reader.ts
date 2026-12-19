@@ -32,7 +32,7 @@ import {
 
 /** What a read throws for an event cell whose parts do not reassemble. */
 const EVENT_PARTS_MISSING =
-  "@demlik/tea/do: a stored event's parts are missing";
+  "@kampus/tea/do: a stored event's parts are missing";
 
 /** Default cell prefixes. Chosen to sort log keys lexicographically by seq. */
 const DEFAULT_SNAPSHOT_KEY = "@@es/snapshot";
@@ -107,7 +107,7 @@ function logKeys(keys: EventLogReaderOptions<never>["keys"] = {}): LogKeys {
   const { eventPrefix, parts } = resolved;
   if (eventPrefix.startsWith(parts) || parts.startsWith(eventPrefix)) {
     throw new Error(
-      `@demlik/tea/do: keys.eventPrefix and keys.parts must not prefix each other, got ${JSON.stringify(eventPrefix)} and ${JSON.stringify(parts)}`,
+      `@kampus/tea/do: keys.eventPrefix and keys.parts must not prefix each other, got ${JSON.stringify(eventPrefix)} and ${JSON.stringify(parts)}`,
     );
   }
   return resolved;
@@ -335,13 +335,13 @@ function parseMetaCell(raw: string): {
 } {
   const meta = JSON.parse(raw) as MetaCell;
   if (!Number.isSafeInteger(meta.lastSeq) || meta.lastSeq < 0) {
-    throw new Error("@demlik/tea/do: invalid committed sequence");
+    throw new Error("@kampus/tea/do: invalid committed sequence");
   }
   if (
     meta.marked !== undefined &&
     (!Number.isSafeInteger(meta.marked) || meta.marked < 1)
   ) {
-    throw new Error("@demlik/tea/do: invalid marked sequence");
+    throw new Error("@kampus/tea/do: invalid marked sequence");
   }
   return { lastSeq: meta.lastSeq, marked: meta.marked ?? null };
 }

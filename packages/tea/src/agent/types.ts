@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the domain data model: the tool + turn shapes the consumer
+ * @kampus/tea/agent — the domain data model: the tool + turn shapes the consumer
  * supplies, the conversation, and the durable agent slice + its lifecycle
  * status.
  *
@@ -584,7 +584,7 @@ export class MissingAgentDomainError extends Error {
   readonly _tag = "MissingAgentDomainError" as const;
   constructor(readonly runId: string | null) {
     super(
-      "@demlik/tea: this agent keeps a domain slice, but the Model it met is " +
+      "@kampus/tea: this agent keeps a domain slice, but the Model it met is " +
         "mid-run and has none. Upgrade the saved Model in the Store's `migrate`.",
     );
   }

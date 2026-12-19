@@ -2,7 +2,7 @@ import { copyFileSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 // One package, every host adapter. Each module is its own entry so subpath
-// imports (`@demlik/tea/react`, `@demlik/tea/do`, …) tree-shake independently.
+// imports (`@kampus/tea/react`, `@kampus/tea/do`, …) tree-shake independently.
 // Output mirrors src/ structure; the entry KEY is the dist path.
 export default defineConfig({
   entry: {

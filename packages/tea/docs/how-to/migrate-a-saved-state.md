@@ -23,7 +23,7 @@ reads the saved version, runs each step from there up to the current one, and
 checks the result:
 
 ```ts
-import { defineMachine, type Migrated, refuse } from "@demlik/tea";
+import { defineMachine, type Migrated, refuse } from "@kampus/tea";
 
 /** The settings version this build reads and writes. */
 const CURRENT = 3;
@@ -116,7 +116,7 @@ version or send the walk back to an old one.
 fileStore("settings.json", migrateSettings);
 ```
 
-`fileStore` comes from `@demlik/tea/node`. Any `Store` takes the same function
+`fileStore` comes from `@kampus/tea/node`. Any `Store` takes the same function
 as its `migrate`. A refusal makes `ready` reject with a `StoreRefusedError` and
 leaves the saved bytes alone, so a later build that adds the missing step can
 still read them. To show a view instead of failing, see
@@ -139,7 +139,7 @@ The page's example is `examples/versioned-save.ts`.
 
 An `eventSourcedStore` keeps every Msg of a run, and the State only at birth and
 at each checkpoint
-([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
+([ADR 0049](https://github.com/kamp-us/tea/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)).
 A shape change leaves the old records in the log as they were written. The
 store parses every record it reads with the `state`, `message` and `command`
 schemas you hand it, so a schema that turns an old record into the current
@@ -150,8 +150,8 @@ Version 1 of this tally sent `{ _tag: "add", n }` and kept `{ count }`.
 Version 2 renames both:
 
 ```ts
-import { defineMachine, type Schema } from "@demlik/tea";
-import { eventSourcedStore, type Journal } from "@demlik/tea/persistence";
+import { defineMachine, type Schema } from "@kampus/tea";
+import { eventSourcedStore, type Journal } from "@kampus/tea/persistence";
 import { z } from "zod";
 
 // Version 2 of a tally. Version 1 sent `{ _tag: "add", n }` and kept

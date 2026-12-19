@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
- * @demlik/tea/do — CQRS projections as a first-class seam.
+ * @kampus/tea/do — CQRS projections as a first-class seam.
  *
  * TODAY (`./host`), "Model → views" is ad-hoc: `sseHub` is a hand-rolled
  * sink-set fanning `runtime.observe` events out. It re-derives a common shape:

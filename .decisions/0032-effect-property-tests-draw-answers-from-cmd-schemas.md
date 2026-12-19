@@ -12,13 +12,13 @@ tags: [tea, pbt, effect, testing]
 
 ## Context
 
-A Cmd made with `Cmd.define` from `@demlik/tea/effect` already holds its `ok` schema and its `err` tags. `./pbt` takes only fast-check arbitraries, so a test author on the Effect engine wrote every answer a second time, by hand ([#749](https://github.com/kamp-us/demlik/issues/749)). Effect 4's `Arbitrary` is its own generator, not fast-check, so reusing the schemas needed either a bridge to fast-check or an Effect flavor of the runners.
+A Cmd made with `Cmd.define` from `@demlik/tea/effect` already holds its `ok` schema and its `err` tags. `./pbt` takes only fast-check arbitraries, so a test author on the Effect engine wrote every answer a second time, by hand ([#749](https://github.com/kamp-us/tea/issues/749)). Effect 4's `Arbitrary` is its own generator, not fast-check, so reusing the schemas needed either a bridge to fast-check or an Effect flavor of the runners.
 
 tea-fabrika's experiment 174 measured the routes: a bridge loses shrinking, and Effect's generator, folded through the machine, shrinks as well as fast-check does.
 
 ## Decision
 
-By the owner's rulings on #749: [the first](https://github.com/kamp-us/demlik/issues/749#issuecomment-6552228314) and [the one that replaces its name and checks](https://github.com/kamp-us/demlik/issues/749#issuecomment-6564369809).
+By the owner's rulings on #749: [the first](https://github.com/kamp-us/tea/issues/749#issuecomment-6552228314) and [the one that replaces its name and checks](https://github.com/kamp-us/tea/issues/749#issuecomment-6564369809).
 
 - **The home is the existing `./testing/effect`.** No new subpath. Each new function carries `@experimental` in its TSDoc, so it has no stability promise on a `stable` subpath, the way `fileJournal` sits on `./node`.
 - **`arbSchemaGuidedSequence` draws the lists.** An `ok` answer comes from the Cmd's `schema.ok` and an `err` answer carries one of its `errTags`. The blind events fold through the same rule `arbGuidedSequence` uses (`src/pbt/arbitraries/guided-fold.ts`), so every answer answers a Cmd that was sent and not yet answered.
@@ -41,4 +41,4 @@ By the owner's rulings on #749: [the first](https://github.com/kamp-us/demlik/is
 
 ## Amendments
 
-- **2026-12-10 — the testing entries moved ([#1094](https://github.com/kamp-us/demlik/pull/1094)).** Read `./pbt` above as `./testing/pbt`. The laws and fold now live in `src/testing/laws.ts` and `src/testing/replay-fold.ts`, and all three testing entries export them. The Effect and fast-check entries can each run the laws with their own optional peer. The guided fold moved to `src/testing/pbt/arbitraries/guided-fold.ts`.
+- **2026-12-10 — the testing entries moved ([#1094](https://github.com/kamp-us/tea/pull/1094)).** Read `./pbt` above as `./testing/pbt`. The laws and fold now live in `src/testing/laws.ts` and `src/testing/replay-fold.ts`, and all three testing entries export them. The Effect and fast-check entries can each run the laws with their own optional peer. The guided fold moved to `src/testing/pbt/arbitraries/guided-fold.ts`.

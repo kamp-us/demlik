@@ -12,7 +12,7 @@ tags: [tea, effect, scope, errors]
 
 ## Context
 
-[Ruling R3.1 of #325](https://github.com/kamp-us/demlik/issues/325#issuecomment-5808927812)
+[Ruling R3.1 of #325](https://github.com/kamp-us/tea/issues/325#issuecomment-5808927812)
 says an unhandled Sub failure "stops the whole run and closes its Scope". The
 engine did that by closing the Scope the caller provided.
 
@@ -22,7 +22,7 @@ Moving to Effect 4.1.1 brings in
 from the service is not one. The changelog says to use a scope created by
 `Scope.make` or `Scope.fork`. Whoever opened a Scope owns closing it, so a cast
 would hide a contract the run was breaking. The
-[owner ruled on #793](https://github.com/kamp-us/demlik/issues/793#issuecomment-6552763562)
+[owner ruled on #793](https://github.com/kamp-us/tea/issues/793#issuecomment-6552763562)
 for no cast, the run's own child Scope, and a failure that does not go quiet.
 
 Closing the caller's Scope was also the only signal a caller had. `done()` stayed

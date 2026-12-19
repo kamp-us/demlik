@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": patch
+"@kampus/code-graph": patch
 ---
 
 `--spread` no longer crashes with `Maximum call stack size exceeded` on a project where a type parameter's constraint does not resolve, such as `<C extends Cmd>` while `Cmd` comes from an import that cannot be found, and a tsgo request that fails halfway ends the run with that first failure.

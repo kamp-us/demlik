@@ -1,4 +1,4 @@
-import { fileJournal } from "@demlik/tea/node";
+import { fileJournal } from "@kampus/tea/node";
 import { committedView, fixturePorts, verifyCase } from "./fixture";
 import { type CaseHost, type CaseJournal, openCase } from "./host";
 

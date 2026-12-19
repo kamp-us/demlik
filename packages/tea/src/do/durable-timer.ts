@@ -1,6 +1,6 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
- * `@demlik/tea/do` — the durable-timer / alarm-carrier port (#180).
+ * `@kampus/tea/do` — the durable-timer / alarm-carrier port (#180).
  *
  * Every native-DO grain that wants a wall-clock tick hand-rolls the SAME
  * eviction-safe pattern: compute the next absolute deadline off the live state,
@@ -107,7 +107,7 @@ export interface DurableTimerConfig {
    * once, as fast as it can run it. A deadline further out than the floor is
    * armed as it is. A fire that returns arms its deadline unchanged.
    *
-   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@demlik/tea/retry-backoff`):
+   * Defaults to `defaultRetryPolicy.capMs` (30 s, from `@kampus/tea/retry-backoff`):
    * the longest wait tea's own retry ladder puts between two attempts at one
    * failing operation, and a timer whose fire throws again is that case. The timer
    * keeps no attempt count (it keeps no state at all), so it cannot walk the

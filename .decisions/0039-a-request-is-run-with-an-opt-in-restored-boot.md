@@ -12,7 +12,7 @@ tags: [tea, engine, boot, fencing, persistence]
 
 ## Context
 
-A host that sleeps when idle and wakes on its next Msg boots on every wake, so `init`'s Cmds run on every wake ([#964](https://github.com/kamp-us/demlik/issues/964)). [ADR 0028](./0028-restored-init-may-resume.md) lets restored init resume work with no host latch, and that is the default. A request handler over one SQL row is the same shape with a second cost: `boot()` ends in `commit(initial, undefined, cmds)` and `teardown()` saves once more, so on a fenced store every request writes twice before it does any work, and a request that changed nothing can make a legal one lose ([#975](https://github.com/kamp-us/demlik/issues/975)). [ADR 0017](./0017-fencing-is-an-optional-store-widening.md) point 5 makes the boot save how a long-lived run takes the fence. [ADR 0038](./0038-engine-owned-durable-log.md) says a separate entry beside the engine would be a second owner of recovery, and that a wake on a log never calls `init`.
+A host that sleeps when idle and wakes on its next Msg boots on every wake, so `init`'s Cmds run on every wake ([#964](https://github.com/kamp-us/tea/issues/964)). [ADR 0028](./0028-restored-init-may-resume.md) lets restored init resume work with no host latch, and that is the default. A request handler over one SQL row is the same shape with a second cost: `boot()` ends in `commit(initial, undefined, cmds)` and `teardown()` saves once more, so on a fenced store every request writes twice before it does any work, and a request that changed nothing can make a legal one lose ([#975](https://github.com/kamp-us/tea/issues/975)). [ADR 0017](./0017-fencing-is-an-optional-store-widening.md) point 5 makes the boot save how a long-lived run takes the fence. [ADR 0038](./0038-engine-owned-durable-log.md) says a separate entry beside the engine would be a second owner of recovery, and that a wake on a log never calls `init`.
 
 ## Decision
 
@@ -31,7 +31,7 @@ A host that sleeps when idle and wakes on its next Msg boots on every wake, so `
 - A machine whose `init` marks work in flight and relies on `init`'s Cmds to finish it must not be started with the option. The host that passes it says the Cmds already ran.
 - A run on a fenced store that changed nothing moves no version, so it cannot make another writer's save lose. A lost fence reaches the host as the rejection of the dispatch whose save was refused, or of `ready` for a birth race. A run whose saves were all accepted, or that changed nothing, reports no `"stop-save"`; one whose last save was refused flushes at `stop()` and reports `"stop-save"` if that fails too, as a default run does.
 - ADR 0017 point 5 still holds for long-lived runs: the newer starter takes the fence at its boot save.
-- A fenced Store over one SQL row ([#975](https://github.com/kamp-us/demlik/issues/975)) builds on this.
+- A fenced Store over one SQL row ([#975](https://github.com/kamp-us/tea/issues/975)) builds on this.
 
 ## Records
 

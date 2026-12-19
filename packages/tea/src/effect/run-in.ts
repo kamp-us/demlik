@@ -88,7 +88,7 @@ export type BridgedRun<R> = (<
   machine: Machine<S, M, C, U, Ctx>,
   opts: RunOptions<S, M, C, U, Ctx, never, EffectHandlers<R>>,
 ) => RunHandle<S, M>) & {
-  readonly "~demlik/tea/handlers"?: EffectHandlers<R>;
+  readonly "~kampus/tea/handlers"?: EffectHandlers<R>;
 };
 
 const bridges = new WeakMap<object, BridgedRun<never>>();
@@ -349,7 +349,7 @@ class HostedRun<S, M extends { _tag: string }>
       this.discard(
         this.close(
           new Error(
-            "@demlik/tea: the run was stopped before its Layer was built",
+            "@kampus/tea: the run was stopped before its Layer was built",
           ),
         ),
       );

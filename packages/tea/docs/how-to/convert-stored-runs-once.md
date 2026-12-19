@@ -84,12 +84,12 @@ Give `rewrite` instead: each old State and Msg goes through it first, the log
 keeps what it returns, and your schemas see only the new shape.
 
 ```ts
-import type { Machine, Schema } from "@demlik/tea";
+import type { Machine, Schema } from "@kampus/tea";
 import {
   type ConvertDoLogStorage,
   convertDoLog,
   type DoLogRewrite,
-} from "@demlik/tea/do";
+} from "@kampus/tea/do";
 
 // Today's shapes. The old run said `total` where this says `count`, and
 // `add` with an `amount` where this says `inc` with a `by`.
