@@ -52,7 +52,7 @@ function targetLabel(target: SmellTarget): string {
   }
 }
 
-describe("self-gate — @demlik/code-graph passes its own smell checks (dogfooding)", () => {
+describe("self-gate — @kampus/code-graph passes its own smell checks (dogfooding)", () => {
   it("has zero structural smells on its own non-test src at the gate thresholds", () => {
     const thresholds = gateThresholds();
     const loaded = loadCheapProject(SRC_DIR);

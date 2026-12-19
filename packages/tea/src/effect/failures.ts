@@ -36,7 +36,7 @@ export class Stopped extends Data.TaggedError("Stopped")<{
 }> {
   override get message(): string {
     return (
-      `@demlik/tea: Msg "${this.msgType}" was refused — the run is ` +
+      `@kampus/tea: Msg "${this.msgType}" was refused — the run is ` +
       `${this.when}.`
     );
   }
@@ -53,7 +53,7 @@ export class StoreFailed extends Data.TaggedError("StoreFailed")<{
   readonly cause: unknown;
 }> {
   override get message(): string {
-    return `@demlik/tea: store ${this.operation} failed.`;
+    return `@kampus/tea: store ${this.operation} failed.`;
   }
 }
 
@@ -66,7 +66,7 @@ export class SubFailed extends Data.TaggedError("SubFailed")<{
   readonly cause: unknown;
 }> {
   override get message(): string {
-    return "@demlik/tea: a Sub failed and stopped the run.";
+    return "@kampus/tea: a Sub failed and stopped the run.";
   }
 }
 

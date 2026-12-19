@@ -1,5 +1,5 @@
-import type { Store } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import type { Store } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 import {
   isStreaming,
   type ReplyState,

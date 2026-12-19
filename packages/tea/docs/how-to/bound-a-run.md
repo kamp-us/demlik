@@ -14,15 +14,15 @@ exact behaviour is on
 [`DefineAgentConfig`](../reference/agent.md#DefineAgentConfig) in the reference.
 
 The guard samples below are quoted from
-[`examples/agent-stop-conditions.ts`](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/agent-stop-conditions.ts),
+[`examples/agent-stop-conditions.ts`](https://github.com/kamp-us/tea/blob/main/packages/tea/examples/agent-stop-conditions.ts),
 which runs in-process with scripted models:
 `modelAsking(napMs)` asks for one `tick` every turn, and each `tick` naps that
 many milliseconds. Step 7 uses a model that tries to finish early instead.
 They use these imports:
 
 ```ts
-import { type AgentMessage, type AgentTurn, defineAgent, status } from "@demlik/tea/agent";
-import { DriveFailedError } from "@demlik/tea";
+import { type AgentMessage, type AgentTurn, defineAgent, status } from "@kampus/tea/agent";
+import { DriveFailedError } from "@kampus/tea";
 ```
 
 ## 1. Cap the model round-trips with `maxTurns`
@@ -198,7 +198,7 @@ For image tools that report no token usage, pass this image-only budget as
 `defineAgent`'s `compaction` beside your model and image-producing tools:
 
 ```ts
-import type { DefineAgentCompaction } from "@demlik/tea/agent";
+import type { DefineAgentCompaction } from "@kampus/tea/agent";
 
 const imageBudget = {
   compactWhen: (f) => f.imageBytes > 4_000_000 || f.imageCount >= 8,

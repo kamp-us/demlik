@@ -9,8 +9,8 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "@demlik/tea": ["../src/index.ts"],
-      "@demlik/tea/*": ["../src/*/index.ts", "../src/*"]
+      "@kampus/tea": ["../src/index.ts"],
+      "@kampus/tea/*": ["../src/*/index.ts", "../src/*"]
     }
   },
   "include": ["**/*.ts"]

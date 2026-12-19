@@ -41,8 +41,8 @@ import {
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { msgTypeKeys } from "@demlik/tea/testing/pbt";
+ * import type { Machine } from "@kampus/tea";
+ * import { msgTypeKeys } from "@kampus/tea/testing/pbt";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" };
  * type Msg = { _tag: "start_audit" } | { _tag: "stop_audit" } | { _tag: "window_created" };

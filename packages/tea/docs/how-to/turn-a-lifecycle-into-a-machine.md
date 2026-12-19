@@ -80,7 +80,7 @@ code did in a writer (here, telling the worker to stop) becomes a
 [Cmd](../glossary.md#cmd) the cell returns:
 
 ```ts
-import { Cmd, defineMachine } from "@demlik/tea";
+import { Cmd, defineMachine } from "@kampus/tea";
 import { z } from "zod";
 
 const stopWorker = Cmd.define("stop_worker", {
@@ -135,7 +135,7 @@ directly, with no runtime: `applyCell` answers the next State and the Cmds, and
 `tryApplyCell` returns a refusal as a value instead of throwing.
 
 ```ts
-import { tryApplyCell } from "@demlik/tea";
+import { tryApplyCell } from "@kampus/tea";
 
 const decided = tryApplyCell(job, { _tag: "ended", outcome: "done" }, {
   _tag: "cancel",
@@ -168,13 +168,13 @@ the State back. Each column shape maps to one variant, so no cast stands between
 the row and the State:
 
 ```ts
-import { refuse, type Refusal } from "@demlik/tea";
+import { refuse, type Refusal } from "@kampus/tea";
 import {
   type RowPort,
   type RowStoreOptions,
   rowStore,
-} from "@demlik/tea/persistence";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea/persistence";
+import { run } from "@kampus/tea/promise";
 
 const jobColumns = z.union([
   z

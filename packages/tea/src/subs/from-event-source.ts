@@ -134,7 +134,7 @@ export interface EventSourceFactoryOpts<S, M, T extends string = string> {
  *
  * @example
  * ```ts
- * import { fromEventSource, type Sub } from "@demlik/tea";
+ * import { fromEventSource, type Sub } from "@kampus/tea";
  *
  * type FeedSub = Sub<"feed", { readonly url: string }>;
  * type Msg =

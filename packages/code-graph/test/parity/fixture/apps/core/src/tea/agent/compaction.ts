@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the context-compaction seam.
+ * @kampus/tea/agent — the context-compaction seam.
  *
  * The opt-in transcript snapshot-and-compact policy, shaped exactly like
  * `AgentSnapshotConfig` (see `./types`) so a short agent pays nothing and cannot

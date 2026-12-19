@@ -1,11 +1,11 @@
-# @demlik/tea/testing/effect
+# @kampus/tea/testing/effect
 
 > `drive` for the Effect engine: a machine run against its real Effect `interpret` handlers and its Subs, round by round, until it goes quiet, yielding `{ state, trace }`. The services the handlers read come from the caller's Layers.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/testing/effect";
+import { … } from "@kampus/tea/testing/effect";
 ```
 
 ## Exports (24)

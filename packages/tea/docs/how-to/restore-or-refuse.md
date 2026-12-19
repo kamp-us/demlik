@@ -28,8 +28,8 @@ import {
   refuse,
   type Store,
   StoreRefusedError,
-} from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 
 /** A note list, or the "couldn't restore" view shown in its place. */
 export type NotesState =
@@ -82,7 +82,7 @@ export async function openNotes(store: Store<NotesState>) {
 ```
 
 Hand it any store, for example `fileStore("notes.json", parseNotes)` from
-`@demlik/tea/node`. When the file holds notes, you get them. When it holds
+`@kampus/tea/node`. When the file holds notes, you get them. When it holds
 something else, you get `{ phase: "unrestored", reason }` and the file is left
 alone.
 

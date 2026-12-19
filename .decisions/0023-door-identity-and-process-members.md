@@ -17,15 +17,15 @@ list in this repo.
 Three decisions about door identity shipped inside feature PRs without a record, and the third
 undid a promise the first PR made.
 
-https://github.com/kamp-us/demlik/pull/512 ("feat: code-graph boundaries: declare one owner per
+https://github.com/kamp-us/tea/pull/512 ("feat: code-graph boundaries: declare one owner per
 world door, and ledger every other use", issue
-https://github.com/kamp-us/demlik/issues/511) added the door catalog, the B5 `door-outside-owner`
-check and B2 on globals in `rules/`. https://github.com/kamp-us/demlik/pull/514 ("feat: code-graph
+https://github.com/kamp-us/tea/issues/511) added the door catalog, the B5 `door-outside-owner`
+check and B2 on globals in `rules/`. https://github.com/kamp-us/tea/pull/514 ("feat: code-graph
 boundaries: a rules/ file using process.hrtime or process.platform passes as pure, and a type-only
-node:fs import counts as a door use", issue https://github.com/kamp-us/demlik/issues/510) folded the
+node:fs import counts as a door use", issue https://github.com/kamp-us/tea/issues/510) folded the
 seven `process` rows into one family row. That PR's own Deviations disclosed the cost: a `doors`
 declaration of `process.envv` was now accepted and policed nothing, where #511 had promised that a
-door name outside the catalog exits 2. https://github.com/kamp-us/demlik/issues/516 ("code-graph
+door name outside the catalog exits 2. https://github.com/kamp-us/tea/issues/516 ("code-graph
 boundaries: a mistyped process door like process.envv is accepted and silently enforces nothing")
 asked for the promise back, and the three decisions are recorded together because the third rests on
 the other two.
@@ -39,7 +39,7 @@ the PR it names, and that PR does not state it. An unmarked line restates what t
 `process` member a declaration names is judged against Node's own `process`, to the member and no
 deeper.**
 
-1. **The `global: true` ledger flag** (https://github.com/kamp-us/demlik/pull/512). A ledger entry
+1. **The `global: true` ledger flag** (https://github.com/kamp-us/tea/pull/512). A ledger entry
    is keyed `(scope, kind, from, to ?? specifier)`. A global read in `rules/` has a null `to` and
    the door as its `specifier`, and so does a bare-specifier import, so a global `fetch` and
    `import "fetch"` from one file would be one key. An `impure-rules` entry with a null `to` may
@@ -51,7 +51,7 @@ deeper.**
    - Chosen against a new ledger `kind` for globals: that forks B2 in the schema, the report,
      `--migrate-ceilings` and every reader of `kind` to carry one bit, where an absent flag leaves
      every ledger written before it reading and gating as it did. *Reconstructed from #512.*
-2. **The `process.<member>` family** (https://github.com/kamp-us/demlik/pull/514). The catalog has
+2. **The `process.<member>` family** (https://github.com/kamp-us/tea/pull/514). The catalog has
    one row for `process`, shape `members`, and each static member is its own door, named for the
    member a use read: `process.hrtime()` and `process.hrtime.bigint()` are one door,
    `process.hrtime`. The seven names the catalog once listed row by row (`process.env`,
@@ -64,7 +64,7 @@ deeper.**
      names would stop matching a recorded ledger, and an owner could not own `process.env` apart
      from `process.stdin`. *Reconstructed from #514.*
 3. **A declaration is judged against Node's own `process`**
-   (https://github.com/kamp-us/demlik/issues/516). A `doors` key
+   (https://github.com/kamp-us/tea/issues/516). A `doors` key
    naming a member of `process` is refused with exit 2, and nothing written, unless the running
    `process` has that member, own or inherited (`process.on` is EventEmitter's). The names
    are read by name only, once, where the rules file is read, so no getter runs

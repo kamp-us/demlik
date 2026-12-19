@@ -27,8 +27,8 @@ import { expectEveryCellReached, type Trace } from "./every-cell-reached";
 
 const traces = vi.hoisted((): Trace[] => []);
 
-vi.mock("@demlik/tea/testing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@demlik/tea/testing")>();
+vi.mock("@kampus/tea/testing", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@kampus/tea/testing")>();
   const drive = (async (...args: Parameters<typeof actual.drive>) => {
     const run = await actual.drive(...args);
     traces.push(run.trace);
@@ -38,7 +38,7 @@ vi.mock("@demlik/tea/testing", async (importOriginal) => {
 });
 
 // #region drive
-import { drive } from "@demlik/tea/testing";
+import { drive } from "@kampus/tea/testing";
 
 /** Drive one order to the end. Only the step that fails changes between tests. */
 function driveOrder(failure?: "out_of_stock" | "declined" | "no_carrier") {

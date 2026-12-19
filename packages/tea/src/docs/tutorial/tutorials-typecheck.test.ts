@@ -12,7 +12,7 @@
  * The files are served from memory at a path inside the package, so their bare
  * imports (`zod`, `@anthropic-ai/sdk`) resolve from its `node_modules`. The
  * options are the test program's (`tsconfig.test.json`), whose `paths` point
- * `@demlik/tea/*` at `src/`, plus the page's own `allowImportingTsExtensions`
+ * `@kampus/tea/*` at `src/`, plus the page's own `allowImportingTsExtensions`
  * so `./model.ts` resolves under its real name.
  */
 

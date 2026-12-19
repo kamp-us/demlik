@@ -14,13 +14,13 @@
 // pin import blocks the page reproduces verbatim; sorting the harness's imports
 // into them would move a marker and break the row this file backs.
 
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 import { describe, expect, it } from "vitest";
 import { downloader, type Msg } from "../../../examples/downloader";
 import { fetchUser, profile } from "../../../examples/profile-lookup";
 
 // #region replay
-import { replay } from "@demlik/tea";
+import { replay } from "@kampus/tea";
 
 const msgs: Msg[] = [
   { _tag: "start", total: 3 },
@@ -36,7 +36,7 @@ expect(cmds).toEqual([]); // this machine emits no effects
 // #endregion replay
 
 // #region assertions
-import { expectCmdEmitted, expectFinalState } from "@demlik/tea/testing";
+import { expectCmdEmitted, expectFinalState } from "@kampus/tea/testing";
 
 expectFinalState(
   downloader,
@@ -52,7 +52,7 @@ expectCmdEmitted(
 // #endregion assertions
 
 // #region window
-import { recorder, replayTrace } from "@demlik/tea/persistence";
+import { recorder, replayTrace } from "@kampus/tea/persistence";
 
 const live = run(downloader, { terminal: (s) => s._tag === "done" });
 const rec = recorder(live, { window: 2 });

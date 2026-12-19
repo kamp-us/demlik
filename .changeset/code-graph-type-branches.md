@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 Add four report-only views for finding where one decision or one shape is spread across files, all combinable with `--clones` and `--clumps` and refused beside any gate flag. They need an accessible `tsconfig.json`.

@@ -15,7 +15,7 @@ The machine below streams a reply. `isStreaming` says which states are
 short-lived, and `skipSaving` wraps any `Store` so it only writes the others:
 
 ```ts
-import { defineMachine, type Store } from "@demlik/tea";
+import { defineMachine, type Store } from "@kampus/tea";
 
 /** An agent reply that arrives one token at a time. */
 export interface ReplyState {
@@ -63,8 +63,8 @@ export function skipSaving<S>(
 On the Promise engine:
 
 ```ts
-import type { Store } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import type { Store } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 import {
   isStreaming,
   type ReplyState,
@@ -94,8 +94,8 @@ export async function streamReply(
 On the Effect engine, the wrapper is the same call:
 
 ```ts
-import type { Store } from "@demlik/tea";
-import { run } from "@demlik/tea/effect";
+import type { Store } from "@kampus/tea";
+import { run } from "@kampus/tea/effect";
 import { Effect } from "effect";
 import {
   isStreaming,

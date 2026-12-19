@@ -14,7 +14,7 @@ It returns the final `state`, the `cmds` that would have been emitted, and the
 (`{ id, _tag, deps }`):
 
 ```ts
-import { replay } from "@demlik/tea";
+import { replay } from "@kampus/tea";
 
 const msgs: Msg[] = [
   { _tag: "start", total: 3 },
@@ -35,16 +35,16 @@ this test can never flake on timing.
 To test restored initialization, pass `loaded`. Init may transform that State
 and emit resume Cmds; `replay` collects those Cmds along with the update Cmds.
 To step an existing State without initializing it, use `step` or
-`bindMachine(...).step` from `@demlik/tea/testing`.
+`bindMachine(...).step` from `@kampus/tea/testing`.
 
-## 2. Or use the `@demlik/tea/testing` assertions
+## 2. Or use the `@kampus/tea/testing` assertions
 
-`@demlik/tea/testing` wraps the common replay checks so a test reads as one line.
+`@kampus/tea/testing` wraps the common replay checks so a test reads as one line.
 `expectFinalState` replays and asserts the whole Model; `expectCmdEmitted`
 asserts a particular effect was produced:
 
 ```ts
-import { expectCmdEmitted, expectFinalState } from "@demlik/tea/testing";
+import { expectCmdEmitted, expectFinalState } from "@kampus/tea/testing";
 
 expectFinalState(
   downloader,
@@ -62,7 +62,7 @@ expectCmdEmitted(
 ## 3. Replay a trace captured from a live run
 
 For a run whose messages you did not write by hand, record them off a live runtime
-with `recorder` from `@demlik/tea/persistence` and re-fold the captured trace
+with `recorder` from `@kampus/tea/persistence` and re-fold the captured trace
 with `replayTrace`. It folds from the captured post-init State without calling
 init again or executing any commands, and reports the first differing field. A trace recorded with `captureSteps: true` also names
 the Msg it starts at (`divergence.at`), and a Msg the machine no longer has a
@@ -72,7 +72,7 @@ different effects diverges too, at a path such as `cmds[0].total`. A trace witho
 record the boot rather than trying to reconstruct it with fresh init. A recording read back from storage has plain data for its states and Msgs, not the
 machine's types: `replayStoredTrace` takes it as a `Trace<unknown, { readonly _tag: string }>`
 and returns `unknown` states. It trusts the recording to be the machine's own, which
-`replayTrace` checks at compile time and `replayStoredTrace` cannot. A `runStepLoop` drive records the same way: its `attach` option hands you the drive's runtime for `recorder`, and `stepLoopMachine` from `@demlik/tea/do` is the machine to replay it against. That is how a stuck run becomes a diff at one field instead of a re-run.
+`replayTrace` checks at compile time and `replayStoredTrace` cannot. A `runStepLoop` drive records the same way: its `attach` option hands you the drive's runtime for `recorder`, and `stepLoopMachine` from `@kampus/tea/do` is the machine to replay it against. That is how a stuck run becomes a diff at one field instead of a re-run.
 
 Re-record a trace when an update changes the States or commands it captured.
 
@@ -84,7 +84,7 @@ the run fails, should not hold every msg since boot. Give `recorder` a
 last two messages, and the trace still replays:
 
 ```ts
-import { recorder, replayTrace } from "@demlik/tea/persistence";
+import { recorder, replayTrace } from "@kampus/tea/persistence";
 
 const live = run(downloader, { terminal: (s) => s._tag === "done" });
 const rec = recorder(live, { window: 2 });

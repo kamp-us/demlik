@@ -1,4 +1,4 @@
-import { defineMachine, type Migrated, refuse } from "@demlik/tea";
+import { defineMachine, type Migrated, refuse } from "@kampus/tea";
 
 /** The settings version this build reads and writes. */
 const CURRENT = 3;

@@ -17,8 +17,8 @@
 import { act, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineMachine, type Sub, SubFailedError } from "@demlik/tea";
-import { memoryStore } from "@demlik/tea/mem";
+import { defineMachine, type Sub, SubFailedError } from "@kampus/tea";
+import { memoryStore } from "@kampus/tea/mem";
 import { downloader, type State } from "../../../examples/downloader";
 import {
   resilientFetch,
@@ -30,8 +30,8 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // #region component
-import { run } from "@demlik/tea/promise";
-import { useMachine } from "@demlik/tea/react";
+import { run } from "@kampus/tea/promise";
+import { useMachine } from "@kampus/tea/react";
 
 function Downloader() {
   const [state, send] = useMachine(downloader, { run, ctx: undefined });
@@ -156,8 +156,8 @@ function SavedDownloader() {
 }
 
 // #region use-runtime
-import type { OnError } from "@demlik/tea";
-import { useRuntime } from "@demlik/tea/react";
+import type { OnError } from "@kampus/tea";
+import { useRuntime } from "@kampus/tea/react";
 
 const onError: OnError = (error, context) =>
   console.error("run error", context.phase, error);
@@ -199,7 +199,7 @@ const finished = finish(runtime);
 // #endregion use-runtime
 
 // #region select
-import type { ViewHandle } from "@demlik/tea/react";
+import type { ViewHandle } from "@kampus/tea/react";
 
 type TileId = "inbox" | "notes" | "timer";
 type TileMsg = { readonly _tag: "increment" };

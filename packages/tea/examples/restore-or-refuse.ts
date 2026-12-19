@@ -4,8 +4,8 @@ import {
   refuse,
   type Store,
   StoreRefusedError,
-} from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 
 /** A note list, or the "couldn't restore" view shown in its place. */
 export type NotesState =

@@ -29,7 +29,7 @@ const dir = await mkdtemp(join(tmpdir(), "tea-make-durable-"));
 process.env.DOWNLOAD_FILE = join(dir, "download.json");
 
 // #region store
-import { type Migrated, refuse, type Store } from "@demlik/tea";
+import { type Migrated, refuse, type Store } from "@kampus/tea";
 
 /** Recognize a saved State, boot fresh on nothing, refuse anything else. */
 function parse(raw: unknown): Migrated<State> {
@@ -52,7 +52,7 @@ function memStore(box: { snapshot: string | null }): Store<State> {
 // #endregion store
 
 // #region boot
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 
 const box = { snapshot: null as string | null };
 
@@ -69,8 +69,8 @@ const resumed = b.getState(); // _tag "downloading", received 1: where A stopped
 // #endregion resume
 
 // #region fence
-import type { OnError } from "@demlik/tea";
-import { fileStore } from "@demlik/tea/node";
+import type { OnError } from "@kampus/tea";
+import { fileStore } from "@kampus/tea/node";
 
 // A fenced run must be given a sink, or it does not compile.
 const onError: OnError = (error, { phase }) => {
@@ -94,7 +94,7 @@ const second = await run(downloader, {
 // #endregion second-writer
 
 // #region guard
-import { StoreConflictError } from "@demlik/tea";
+import { StoreConflictError } from "@kampus/tea";
 
 let takenOver = false;
 try {
@@ -216,13 +216,13 @@ function handOff(
 // #endregion external-work
 
 // #region convert
-import type { Schema } from "@demlik/tea";
+import type { Schema } from "@kampus/tea";
 import {
   type ConvertDoLogStorage,
   convertDoLog,
   doJournal,
-} from "@demlik/tea/do";
-import { eventSourcedStore } from "@demlik/tea/persistence";
+} from "@kampus/tea/do";
+import { eventSourcedStore } from "@kampus/tea/persistence";
 
 // Inside each stored object, once, before `run`.
 async function openDownload(

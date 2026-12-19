@@ -1,4 +1,4 @@
-# MAINTAINING — `@demlik/tea`
+# MAINTAINING — `@kampus/tea`
 
 Maintainer policy for the published contract surface. The npm export map **is** the
 contract: every subpath in `package.json` `exports` carries a semver promise and a
@@ -90,7 +90,7 @@ invited to import — the way in is a published subpath that re-exports what it 
 renaming or deleting an internal part is not a break and needs no changelog entry.
 
 Prose that names an internal part points at its **in-tree path** (`src/internal/journal/`), never
-at a `@demlik/tea/…` specifier — `src/closed-subpath-specifiers.test.ts` fails any tracked file under
+at a `@kampus/tea/…` specifier — `src/closed-subpath-specifiers.test.ts` fails any tracked file under
 `src/` outside tests that names a subpath `exports` does not carry.
 
 Promoting an internal part to a subpath is the deliberate act this file governs: it earns a row in
@@ -205,11 +205,11 @@ The package is at 0.x. Semver's 0.x escape hatch is not the policy — the tier 
 An added published name on an existing subpath owes at least a **minor** changeset on a
 `stable` or `battery` subpath and any bump on an `experimental` one, with no separate
 changelog callout on any tier — the changeset entry naming the export is the record
-([ruling](https://github.com/kamp-us/demlik/issues/612#issuecomment-6102843973)).
+([ruling](https://github.com/kamp-us/tea/issues/612#issuecomment-6102843973)).
 
 A changed published name on a `stable` or `battery` subpath owes at least a **minor**
 changeset, and that changeset says which kind of change it is
-([ruling](https://github.com/kamp-us/demlik/issues/777#issuecomment-6564371162)):
+([ruling](https://github.com/kamp-us/tea/issues/777#issuecomment-6564371162)):
 
 - **It breaks a call:** `**Breaking`, the changelog callout the tiers above ask for. A
   removed name always takes this marker; the other one does not meet it.
@@ -219,7 +219,7 @@ changeset, and that changeset says which kind of change it is
   `f(o: { a?: number })`, a variable typed `{ a: number; size: string }` compiles until
   `f` gains `size?: number`.
 
-The API ratchet (`pnpm --filter @demlik/tea run api:ratchet`) passes a `changed` row on
+The API ratchet (`pnpm --filter @kampus/tea run api:ratchet`) passes a `changed` row on
 either marker and a `removed` row on `**Breaking` alone. It reads the markers and not the
 change, and one marker meets every row of its kind in the pull request, so the marker is
 the author's word: a real break labelled additive passes, and only reading the changeset

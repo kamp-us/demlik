@@ -243,7 +243,7 @@ export function refuseFencedRunWithoutSink<S>(
     return;
   }
   throw new Error(
-    "@demlik/tea: a run on a fenced store needs an `onError`. Without one, a lost fence ends the process and every run in it. Pass `onError` to `run`.",
+    "@kampus/tea: a run on a fenced store needs an `onError`. Without one, a lost fence ends the process and every run in it. Pass `onError` to `run`.",
   );
 }
 

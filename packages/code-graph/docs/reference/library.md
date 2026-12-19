@@ -7,7 +7,7 @@ library export; the `code-graph` executable is the CLI.
 
 ## Project
 
-`@demlik/code-graph/project` exports shared discovery and path helpers:
+`@kampus/code-graph/project` exports shared discovery and path helpers:
 
 | Function | Result |
 |---|---|
@@ -26,7 +26,7 @@ Source: [project exports](../../src/project.ts).
 
 ## Resolve
 
-`@demlik/code-graph/resolve` exports `loadInProcessGraph`, `moduleSymbolOf` and the types
+`@kampus/code-graph/resolve` exports `loadInProcessGraph`, `moduleSymbolOf` and the types
 `InProcessGraph`, `InProcessGraphOptions`, `ExportOrigin`, `ExportDeclaration`,
 `SubpathEntries`, `SubpathExport`, `UnresolvableSubpath`, and `SubpathAnswer`.
 
@@ -88,7 +88,7 @@ Example, run in this checkout's `packages/code-graph` directory after building:
 
 ```ts
 import path from "node:path";
-import { loadInProcessGraph } from "@demlik/code-graph/resolve";
+import { loadInProcessGraph } from "@kampus/code-graph/resolve";
 
 const root = process.cwd();
 const graph = loadInProcessGraph(root);
@@ -117,7 +117,7 @@ Source: [resolver](../../src/resolve.ts).
 
 ## API
 
-`@demlik/code-graph/api` is the library side of `--api` (see the
+`@kampus/code-graph/api` is the library side of `--api` (see the
 [CLI reference](cli.md#published-api)). It exports:
 
 | Export | Result |
@@ -147,7 +147,7 @@ name with no text. So a clean emit can still call it. The emit runs in a temp
 folder outside the checkout and is removed before the promise settles.
 
 ```ts
-import { readPublishedApi } from "@demlik/code-graph/api";
+import { readPublishedApi } from "@kampus/code-graph/api";
 
 const api = await readPublishedApi("packages/tea", {
   ".": { entry: "src/index.ts", tier: "stable" },
@@ -186,7 +186,7 @@ diff.subpaths["./paginate"]?.removed; // every name the deleted subpath publishe
 ```
 
 ```ts
-import { diffPublishedApi } from "@demlik/code-graph/api";
+import { diffPublishedApi } from "@kampus/code-graph/api";
 
 const diff = await diffPublishedApi("packages/tea", map, "origin/main");
 diff.subpaths["./testing"]?.changed.expectCmdEmitted?.before.text;
@@ -225,7 +225,7 @@ import {
   diffPublishedApi,
   ratchetApiDiff,
   readChangesetsSince,
-} from "@demlik/code-graph/api";
+} from "@kampus/code-graph/api";
 
 const diff = await diffPublishedApi("packages/tea", map, "origin/main");
 const verdict = ratchetApiDiff(
@@ -255,7 +255,7 @@ parsed through `ApiDocsShapeSchema`, applies the shape's `skip` globs and rules,
 and returns how many declarations it judged and the ones with a finding:
 
 ```ts
-import { ApiDocsShapeSchema, judgeApiDocs, readApiDocFacts } from "@demlik/code-graph/api";
+import { ApiDocsShapeSchema, judgeApiDocs, readApiDocFacts } from "@kampus/code-graph/api";
 
 const shape = ApiDocsShapeSchema.parse({
   skip: ["**/internal/**"],
@@ -272,7 +272,7 @@ Source: [API exports](../../src/api.ts).
 
 ## SCC
 
-`@demlik/code-graph/scc` exports `stronglyConnectedComponents` and `sccMembers`.
+`@kampus/code-graph/scc` exports `stronglyConnectedComponents` and `sccMembers`.
 
 The inputs are string node ids and a `Map<string, string[]>` adjacency list.
 Components receive ascending numbers from leaves toward callers. Nodes in
@@ -283,7 +283,7 @@ Source: [SCC exports](../../src/scc.ts).
 
 ## Boundaries
 
-`@demlik/code-graph/boundaries` exports the ledger schema, types, and helpers.
+`@kampus/code-graph/boundaries` exports the ledger schema, types, and helpers.
 
 | Helpers | Purpose |
 |---|---|

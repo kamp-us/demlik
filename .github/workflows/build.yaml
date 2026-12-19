@@ -127,8 +127,8 @@ jobs:
       # generator reads SOURCE via typedoc (not dist), so it needs no prior build.
       - name: Docs reference drift
         run: |
-          pnpm --filter @demlik/tea run docs:reference:check || {
-            echo "::error::Reference docs are stale — run 'pnpm --filter @demlik/tea run docs:reference' and commit packages/tea/docs/reference/. Drift patch is printed above.";
+          pnpm --filter @kampus/tea run docs:reference:check || {
+            echo "::error::Reference docs are stale — run 'pnpm --filter @kampus/tea run docs:reference' and commit packages/tea/docs/reference/. Drift patch is printed above.";
             exit 1;
           }
 
@@ -136,7 +136,7 @@ jobs:
       # a subpath added to the export map with no tier stamp ships with no stated
       # stability promise. Runs before the slower suites.
       - name: Check every export carries a tier stamp
-        run: pnpm --filter @demlik/tea exec node scripts/check-export-stamps.mjs
+        run: pnpm --filter @kampus/tea exec node scripts/check-export-stamps.mjs
 
       # The step above checks that every subpath HAS a tier; this one holds a PR
       # to what the tier promises. It diffs every name tea publishes against the
@@ -152,7 +152,7 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           TEA_API_BASE: HEAD^1
-        run: pnpm --filter @demlik/tea run api:ratchet
+        run: pnpm --filter @kampus/tea run api:ratchet
 
       - name: Build
         run: pnpm run build
@@ -165,7 +165,7 @@ jobs:
       # drifted sixteen errors red (#24); a gate that is off is not a gate that is
       # lenient, it is a gate that is lying.
       - name: Typecheck consumers
-        run: pnpm --filter @demlik/tea run typecheck:consumers
+        run: pnpm --filter @kampus/tea run typecheck:consumers
 
       # The dist walker that makes the v0.1.1 failure class (an export map entry
       # with no matching dist/ output — a broken published subpath) unshippable.
@@ -174,18 +174,18 @@ jobs:
       # and neither `pnpm pack` nor a tarball publish runs `prepublishOnly`. So
       # this step is the one place the guard actually executes on every change.
       - name: Verify every export resolves in dist
-        run: pnpm --filter @demlik/tea exec node scripts/verify-exports.mjs
+        run: pnpm --filter @kampus/tea exec node scripts/verify-exports.mjs
 
       - name: Import every code-graph subpath from dist
-        run: pnpm --filter @demlik/code-graph run verify:exports
+        run: pnpm --filter @kampus/code-graph run verify:exports
 
       # The one gate that runs the case this repo's node_modules can never
       # reproduce: pack the tarball, install it into a temp project WITHOUT the
-      # optional `ws` peer, and import `@demlik/tea/node`. Every in-repo gate
+      # optional `ws` peer, and import `@kampus/tea/node`. Every in-repo gate
       # stayed green while 0.12.0 shipped a subpath no clean install could import
       # (#113), because `ws` is always present here.
       - name: Import /node with no optional peer installed
-        run: pnpm --filter @demlik/tea exec node scripts/verify-optional-peer-install.mjs
+        run: pnpm --filter @kampus/tea exec node scripts/verify-optional-peer-install.mjs
 
   # One job per leg `changes` chose, each the vitest run of one slice of the suite (a package, or
   # the root's `scripts` project): `vitest run <slice>` under the root config, the same projects

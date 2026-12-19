@@ -1,11 +1,11 @@
 /**
- * @demlik/tea/agent — what each {@link AgentStatus} kind means for a run's life.
+ * @kampus/tea/agent — what each {@link AgentStatus} kind means for a run's life.
  *
  * NOT part of the public `./agent` barrel: `createAgent` reads it for
  * `isSettled`, every verb's settled guard and the domain-slice refusal,
  * `defineAgent` reads it to choose between `agent_start` and `agent_boot` and to
  * decide when its drive is over, `agentEvents` reads it for `RunDone`, and
- * `@demlik/tea/do` reads it to choose whether a cold wake dispatches `agent_boot`
+ * `@kampus/tea/do` reads it to choose whether a cold wake dispatches `agent_boot`
  * and what `host.result()` answers. One table answers all of them, so no two of
  * them can disagree about a run.
  */

@@ -31,7 +31,7 @@ const KIND_ACCESSOR = 262144;
 const KIND_TYPE_ALIAS = 2097152;
 
 /** The package typedoc stamps on a reference to a declaration of tea's own. */
-const OWN_PACKAGE = "@demlik/tea";
+const OWN_PACKAGE = "@kampus/tea";
 
 /** Past this many columns a parameter list or a union breaks one item per line. */
 const WIDTH = 80;

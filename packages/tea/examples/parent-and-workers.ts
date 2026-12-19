@@ -1,4 +1,4 @@
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 /** A child: counts the jobs it has done. */
 export interface WorkerState {

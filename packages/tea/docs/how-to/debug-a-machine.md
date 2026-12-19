@@ -2,8 +2,8 @@
 
 **Goal:** see what a machine does while you debug it: a diagram of where each
 Msg takes each State, the exact cells two States differ at, and a live list of
-the Msgs a run folds. Everything here is on `@demlik/tea/devtools`, and the
-React views are on `@demlik/tea/devtools/react`.
+the Msgs a run folds. Everything here is on `@kampus/tea/devtools`, and the
+React views are on `@kampus/tea/devtools/react`.
 
 ## 1. Draw a machine
 
@@ -12,7 +12,7 @@ cells on sample States to find where each Msg goes, so the edges are real, not
 parsed from source. A State with no sample gets a `?` self-edge.
 
 ```ts
-import { toMermaid } from "@demlik/tea/devtools";
+import { toMermaid } from "@kampus/tea/devtools";
 
 const diagram = toMermaid(checkout, {
   samples: {
@@ -29,8 +29,8 @@ const diagram = toMermaid(checkout, {
 `replayTrace` uses, so a `divergence.path` from a replay is one of the paths here.
 
 ```ts
-import { diffState, formatDiff } from "@demlik/tea/devtools";
-import { replayTrace } from "@demlik/tea/persistence";
+import { diffState, formatDiff } from "@kampus/tea/devtools";
+import { replayTrace } from "@kampus/tea/persistence";
 
 const result = replayTrace(checkout, trace);
 if (!result.matches) console.log(formatDiff(diffState(result.expected, result.actual)));
@@ -44,9 +44,9 @@ including the Msgs its handlers and Subs send back. `<MsgLog>` lists them,
 list. Import the stylesheet once.
 
 ```tsx
-import { MsgLog, StateInspector, useMsgHistory } from "@demlik/tea/devtools/react";
-import "@demlik/tea/devtools/styles.css";
-import { useRuntime } from "@demlik/tea/react";
+import { MsgLog, StateInspector, useMsgHistory } from "@kampus/tea/devtools/react";
+import "@kampus/tea/devtools/styles.css";
+import { useRuntime } from "@kampus/tea/react";
 
 function Debugger({ runtime }) {
   const [state] = useRuntime(runtime);

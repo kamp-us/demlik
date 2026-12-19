@@ -20,7 +20,7 @@ const source = [
   " *", // 3
   " * @example", // 4
   ` * ${fence}ts`, // 5
-  ' * import { init } from "@demlik/tea";', // 6
+  ' * import { init } from "@kampus/tea";', // 6
   " * @decorated();", // 7
   ` * ${fence}`, // 8
   " * @returns the thing", // 9
@@ -37,7 +37,7 @@ describe("examplesOf", () => {
       kind: "fenced",
       at: "src/thing.ts",
       tag: 4,
-      body: 'import { init } from "@demlik/tea";\n@decorated();\n',
+      body: 'import { init } from "@kampus/tea";\n@decorated();\n',
       line: 6,
     });
   });

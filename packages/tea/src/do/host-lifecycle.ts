@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/do — the agent host's lifecycle, as one state × message table.
+ * @kampus/tea/do — the agent host's lifecycle, as one state × message table.
  *
  * `createAgentHost` interprets it. The host's whole life is the four phases
  * below and the five messages that move between them, so a build that settles
@@ -53,7 +53,7 @@ export class HostOverlapError extends Error {
     public readonly during: "teardown" | "run",
   ) {
     super(
-      `@demlik/tea: createAgentHost().${call}() was called while ` +
+      `@kampus/tea: createAgentHost().${call}() was called while ` +
         (during === "teardown"
           ? "a reset() was still stopping the run"
           : "run() was still building the handle") +

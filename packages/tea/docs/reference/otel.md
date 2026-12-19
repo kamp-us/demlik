@@ -1,11 +1,11 @@
-# @demlik/tea/otel
+# @kampus/tea/otel
 
 > an agent run as OpenTelemetry spans.
 
 Tier: `experimental`
 
 ```ts
-import { … } from "@demlik/tea/otel";
+import { … } from "@kampus/tea/otel";
 ```
 
 ## Start here

@@ -24,9 +24,9 @@ describe("hand-authored docs — subpath specifier gate", () => {
   it("fires on a page naming a specifier the export map does not carry", () => {
     const subpaths = new Set([".", "./retry-backoff"]);
     const page = [
-      'import { initRetry } from "@demlik/tea/retry-backoff";',
-      'import { createAuthedCall } from "@demlik/tea/authed-call";',
-      "prose naming @demlik/tea/deadline in passing",
+      'import { initRetry } from "@kampus/tea/retry-backoff";',
+      'import { createAuthedCall } from "@kampus/tea/authed-call";',
+      "prose naming @kampus/tea/deadline in passing",
     ].join("\n");
 
     const hits = unknownSpecifiersIn("docs/how-to/x.md", page, subpaths);
@@ -40,8 +40,8 @@ describe("hand-authored docs — subpath specifier gate", () => {
   it("accepts the bare package and a nested public subpath", () => {
     const subpaths = new Set([".", "./chart/lane"]);
     const page = [
-      'import { run } from "@demlik/tea";',
-      'import { defineLane } from "@demlik/tea/chart/lane";',
+      'import { run } from "@kampus/tea";',
+      'import { defineLane } from "@kampus/tea/chart/lane";',
     ].join("\n");
 
     expect(unknownSpecifiersIn("docs/how-to/y.md", page, subpaths)).toEqual([]);

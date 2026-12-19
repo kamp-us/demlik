@@ -22,7 +22,7 @@ host-side provider graph (`provide` / `layer` / `value`) that copies Effect's `L
 point for point. Both were careful work. 0019 in particular named a real gap, since no resource
 in the package had a managed lifetime.
 
-Where tea is heading has changed the question. https://github.com/kamp-us/demlik/issues/36,
+Where tea is heading has changed the question. https://github.com/kamp-us/tea/issues/36,
 reopened as an epic on 2026-09-22, splits demlik into a core that knows neither `Promise` nor
 `Effect`, plus two engines: `tea-promise` (today's `run()`) and `tea-effect`. Userland async lives
 in handlers, and a handler is either Promise-based or Effect-based. Seen that way:
@@ -90,7 +90,7 @@ world, and a Cmd carries no `R`.**
   (2026-09-22).** Decision item 4 ("the Promise path stays as it is today … code written against
   0.5.0 in this shape keeps working") and the third **Banned** line (no Promise-path change that
   makes a 0.5.0-shape consumer write anything new) are withdrawn. Session
-  https://github.com/kamp-us/demlik/issues/251 ruled that `interpret` comes off `Machine` and that
+  https://github.com/kamp-us/tea/issues/251 ruled that `interpret` comes off `Machine` and that
   handlers arrive at run time on both engines (R1.1), under one name per concept, `run` /
   `interpret` / `subscribe` (R1.2, R1.3). A consumer on the 0.5.0 shape stays pinned until it
   migrates. What still holds: `ctx` remains a plain object on the Promise engine, and tea still

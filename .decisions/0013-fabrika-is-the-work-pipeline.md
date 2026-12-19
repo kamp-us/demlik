@@ -8,7 +8,7 @@ tags: []
 
 # 0013 — fabrika is this repo's work pipeline
 
-**Scope:** how work enters, gets classified, and gets built in `kamp-us/demlik`.
+**Scope:** how work enters, gets classified, and gets built in `kamp-us/tea`.
 Records the surfaces this repo now carries so the pipeline can run here, and the
 ones it deliberately does not.
 

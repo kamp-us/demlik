@@ -1,4 +1,4 @@
-# `@demlik/code-graph` — `--html` visual report
+# `@kampus/code-graph` — `--html` visual report
 
 > **Status:** implemented and shipped. `--html` (`renderHtml`) is CLI-wired and banner-safe via `--out` (#1761). This doc describes the actual output and its design rationale. The data contract is `SPEC.md` (the `Graph` shape); this doc describes the *human-facing renderer* over that data.
 

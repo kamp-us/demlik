@@ -24,7 +24,7 @@ import { isTurnUsage } from "../../agent";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { TurnUsage } from "@demlik/tea/agent";
+import type { TurnUsage } from "@kampus/tea/agent";
 
 // #region usage
 /**

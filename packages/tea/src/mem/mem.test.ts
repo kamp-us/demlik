@@ -4,7 +4,7 @@ import { run } from "../promise";
 import { memoryStore } from "./index";
 
 // ───────────────────────────────────────────────────────────────────────────
-// @demlik/tea/mem — the standard test Store. Until now it was only exercised
+// @kampus/tea/mem — the standard test Store. Until now it was only exercised
 // transitively through other suites; these tests pin its own contract:
 // save→load round-trip, seed semantics, reference (not clone) semantics, the
 // permissive identity migrate default, and the strict-parse override. The

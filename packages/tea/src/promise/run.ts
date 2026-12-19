@@ -1,5 +1,5 @@
 /**
- * @demlik/tea runtime — `run`: boot a machine and drive its serial dispatch loop
+ * @kampus/tea runtime — `run`: boot a machine and drive its serial dispatch loop
  * on Promises; `driveToDone`: run one to its terminal State.
  *
  * `run` is assembly. The loop itself is `src/internal/engine/loop.ts` — a small

@@ -12,7 +12,7 @@ prints the transcript at the bottom of this page, verbatim. They start from two
 imports:
 
 ```ts
-import { defineAgent, tool } from "@demlik/tea/agent";
+import { defineAgent, tool } from "@kampus/tea/agent";
 import { z } from "zod";
 ```
 
@@ -239,5 +239,5 @@ instead of retrying the identical one.
 
 - [Build a durable agent](../tutorial/build-a-durable-agent.md) — where `tool()`
   and the adapter are introduced.
-- [`@demlik/tea/agent` reference](../reference/agent.md) — `tool`, `toolRouter`,
+- [`@kampus/tea/agent` reference](../reference/agent.md) — `tool`, `toolRouter`,
   `toolErrorReason`, `ToolOutcome`, `ToolError`, `defineAgent`.

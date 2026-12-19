@@ -147,7 +147,7 @@ const ownCompanions = (run: ApiRun): string =>
     ? "--api-base, --api-policy, --ci, --accept-api, --json, --pretty and --out"
     : "--api-base, --api-policy, --json, --pretty and --out";
 
-// A thin caller of the `@demlik/code-graph/api` exports: it holds no logic of its own beyond
+// A thin caller of the `@kampus/code-graph/api` exports: it holds no logic of its own beyond
 // reading the map and policy files and refusing flags the mode does not take.
 export async function runApiView(run: ApiRun): Promise<number> {
   const stray = strayFlags(run.given, API_COMPANIONS);

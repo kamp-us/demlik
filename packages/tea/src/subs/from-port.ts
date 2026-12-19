@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // fromPort — universal `Runtime.subscribePort`-shaped Sub factory.
 //
-// The canonical cross-runtime coordination pattern in @demlik/tea: one
+// The canonical cross-runtime coordination pattern in @kampus/tea: one
 // runtime emits to a typed Port; another runtime's machine declares an
 // `audit-idle`-shaped Sub whose runner attaches to the publisher's Port.
 // The recurring 4-line shape at every such runner:

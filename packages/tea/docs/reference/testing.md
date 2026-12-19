@@ -1,11 +1,11 @@
-# @demlik/tea/testing
+# @kampus/tea/testing
 
 > testing a machine, with nothing beyond `vitest`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/testing";
+import { … } from "@kampus/tea/testing";
 ```
 
 ## Exports (29)

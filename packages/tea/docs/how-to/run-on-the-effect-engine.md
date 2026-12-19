@@ -1,7 +1,7 @@
 # Run a machine on the Effect engine
 
-To run a `@demlik/tea` machine with Effect handlers, Layers and interruption,
-import `run` from `@demlik/tea/effect`. The machine file is the one the Promise
+To run a `@kampus/tea` machine with Effect handlers, Layers and interruption,
+import `run` from `@kampus/tea/effect`. The machine file is the one the Promise
 engine runs, unchanged: see
 [Run a machine on the Promise engine](./run-on-the-promise-engine.md).
 
@@ -10,13 +10,13 @@ and `stop` from the same entry: see
 [Run many machines under one parent](./run-many-machines.md).
 
 The agent layer runs on the Promise engine, not this one. `defineAgent` from
-`@demlik/tea/agent` drives its machine with the Promise engine's `run`, so
+`@kampus/tea/agent` drives its machine with the Promise engine's `run`, so
 `agent.run` returns a Promise and a `tool()` handler is an `async` function, not
 an `Effect`. Whether the agent layer gets an Effect form is an open question,
 tracked in
-[kamp-us/demlik#322](https://github.com/kamp-us/demlik/issues/322).
+[kamp-us/tea#322](https://github.com/kamp-us/tea/issues/322).
 
-`@demlik/tea/effect` is `stable` and targets Effect v4 (still a release
+`@kampus/tea/effect` is `stable` and targets Effect v4 (still a release
 candidate). `effect` is an optional peer dependency, so install it yourself:
 
 ```sh
@@ -25,10 +25,10 @@ pnpm add effect
 
 ## 1. Write the machine once
 
-This is the same file the Promise how-to uses. It imports only `@demlik/tea`.
+This is the same file the Promise how-to uses. It imports only `@kampus/tea`.
 
 ```ts
-import { Cmd, defineMachine } from "@demlik/tea";
+import { Cmd, defineMachine } from "@kampus/tea";
 import { z } from "zod";
 
 /** Look a user up by id. The handler returns an outcome; the engine mints the Msg. */
@@ -75,10 +75,10 @@ export const profile = defineMachine({
 ```
 
 To write the schemas in Effect Schema instead of zod, import `Cmd` from
-`@demlik/tea/effect`. Its `Cmd.make` takes plain Effect schemas:
+`@kampus/tea/effect`. Its `Cmd.make` takes plain Effect schemas:
 
 ```ts
-import { Cmd } from "@demlik/tea/effect";
+import { Cmd } from "@kampus/tea/effect";
 import { Schema } from "effect";
 
 /** `fetchUser` again, with its schemas written in Effect Schema. */
@@ -99,7 +99,7 @@ To keep its checks, pass `Schema.toType(schema)`.
 ## 2. Hand `run` Effect handlers
 
 ```ts
-import { run } from "@demlik/tea/effect";
+import { run } from "@kampus/tea/effect";
 import { Context, Effect } from "effect";
 import { profile } from "./profile-lookup";
 
@@ -168,7 +168,7 @@ What changes from the Promise engine:
   `dispatchOnce`, `idle`, `done`, `stop`), this one returns an Effect, so you
   `yield*` it. `getState`, `result` and the listeners (`subscribe`, `observe`,
   `onBoot`, `on`) are the same functions on both engines. `useRuntime` from
-  `@demlik/tea/react` accepts the booted run from either engine and returns
+  `@kampus/tea/react` accepts the booted run from either engine and returns
   `[state, send]`; `send(msg)` returns `undefined` and runs no Effect in the
   component. The run's sink hears step failures; pass `{ onError }` to the hook
   for sends to a stopped run.
@@ -185,7 +185,7 @@ A Sub runner returns a `Stream` of Msgs. A `subscribe` entry with a built-in's
 name replaces it, so a test can fire the `timer` Msg at once:
 
 ```ts
-import { run } from "@demlik/tea/effect";
+import { run } from "@kampus/tea/effect";
 import { Effect, Stream } from "effect";
 import { profile } from "./profile-lookup";
 
@@ -294,7 +294,7 @@ your Scope, does nothing more.
 
 ## 6. Drive it from a React component
 
-`useMachine` from `@demlik/tea/react` runs this engine too. Hand it
-`runIn(runtime)` from `@demlik/tea/effect`, with your `ManagedRuntime`, as its `run`,
+`useMachine` from `@kampus/tea/react` runs this engine too. Hand it
+`runIn(runtime)` from `@kampus/tea/effect`, with your `ManagedRuntime`, as its `run`,
 and the `interpret` cells above go beside it unchanged. See
 [step 7 of Drive a machine from React](./drive-from-react.md#7-run-the-hook-on-the-effect-engine).

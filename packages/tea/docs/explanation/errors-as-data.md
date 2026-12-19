@@ -1,6 +1,6 @@
 # Why failures are values and bugs are throws
 
-`@demlik/tea` splits everything that can go wrong into two kinds, and gives each
+`@kampus/tea` splits everything that can go wrong into two kinds, and gives each
 kind a different shape. A **recoverable failure** — the network said no, the
 token expired, the deadline lapsed — is a plain tagged value folded into your
 Model. A **contract breach** — two ports registered under one name, a reducer
@@ -40,7 +40,7 @@ is the entire reason for the shape: it is the only one that still means
 something on the other side of persistence.
 
 ```ts
-import type { Cmd } from "@demlik/tea";
+import type { Cmd } from "@kampus/tea";
 
 type CallFailure =
   | { readonly _tag: "unauthorized"; readonly status: number }
@@ -126,5 +126,5 @@ under it.
 
 - [Make a machine durable and crash-recoverable](../how-to/make-durable.md) — why
   Model has to be JSON in the first place.
-- [ADR 0011 — Errors are data; a throw is reserved for a contract breach](https://github.com/kamp-us/demlik/blob/main/.decisions/0011-errors-as-data.md)
+- [ADR 0011 — Errors are data; a throw is reserved for a contract breach](https://github.com/kamp-us/tea/blob/main/.decisions/0011-errors-as-data.md)
   — the decision record, written for maintainers of the library.

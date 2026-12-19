@@ -53,7 +53,7 @@ function collectGraph(entry: string): Set<string> {
   return seen;
 }
 
-describe("@demlik/tea/pure import-graph boundary (ADR 0006, #213)", () => {
+describe("@kampus/tea/pure import-graph boundary (ADR 0006, #213)", () => {
   const graph = collectGraph(PURE_ENTRY);
 
   it("never transitively imports the runtime root (run/Store/host)", () => {

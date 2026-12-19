@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 `code-graph <pkg> --api <map> --api-docs <shape> --ci` fails when a published declaration has a doc block that is missing or out of shape and nobody has excused it.

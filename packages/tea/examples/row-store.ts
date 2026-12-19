@@ -8,13 +8,13 @@ import {
   type Refusal,
   refuse,
   StoreConflictError,
-} from "@demlik/tea";
+} from "@kampus/tea";
 import {
   type RowPort,
   type RowStoreOptions,
   rowStore,
-} from "@demlik/tea/persistence";
-import { run } from "@demlik/tea/promise";
+} from "@kampus/tea/persistence";
+import { run } from "@kampus/tea/promise";
 import { z } from "zod";
 
 type Ticket =

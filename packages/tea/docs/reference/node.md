@@ -1,11 +1,11 @@
-# @demlik/tea/node
+# @kampus/tea/node
 
-> Node host adapter for `@demlik/tea`.
+> Node host adapter for `@kampus/tea`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/node";
+import { … } from "@kampus/tea/node";
 ```
 
 ## Exports (20)

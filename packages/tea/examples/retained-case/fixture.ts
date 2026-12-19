@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fileJournal } from "@demlik/tea/node";
+import { fileJournal } from "@kampus/tea/node";
 import { MAX_MODEL_TURNS, type Ports } from "./agent";
 import { type CaseHost, type CaseView, openCase } from "./host";
 

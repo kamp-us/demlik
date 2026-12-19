@@ -3,7 +3,7 @@
 //
 // `exports` in `package.json` IS the public contract (MAINTAINING.md), and the
 // epic that moved the composed flows behind `internal/` closed eleven subpaths
-// that prose kept naming. Nothing gated it: a `@demlik/tea/work-queue` inside a
+// that prose kept naming. Nothing gated it: a `@kampus/tea/work-queue` inside a
 // JSDoc comment is not an import, so typecheck, lint and the suite all stayed
 // green while documentation described a subpath a reader cannot open (#81).
 //
@@ -24,14 +24,14 @@ import { describe, expect, it } from "vitest";
 const PKG_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * Every `@demlik/tea…` specifier in `text`, whole. The trailing-extension arm
- * keeps `@demlik/tea/devtools/styles.css` — a real subpath — from truncating to
- * `@demlik/tea/devtools/styles`, which `exports` does not carry and which would
+ * Every `@kampus/tea…` specifier in `text`, whole. The trailing-extension arm
+ * keeps `@kampus/tea/devtools/styles.css` — a real subpath — from truncating to
+ * `@kampus/tea/devtools/styles`, which `exports` does not carry and which would
  * therefore read as a violation.
  */
-const SPECIFIER = /@demlik\/tea(?:\/[a-z0-9-]+)*(?:\.[a-z]{2,4})?/g;
+const SPECIFIER = /@kampus\/tea(?:\/[a-z0-9-]+)*(?:\.[a-z]{2,4})?/g;
 
-/** The `@demlik/tea…` specifiers in `text` that `allowed` does not carry. */
+/** The `@kampus/tea…` specifiers in `text` that `allowed` does not carry. */
 function closedSubpathSpecifiers(
   text: string,
   allowed: ReadonlySet<string>,
@@ -50,7 +50,7 @@ function publishedSpecifiers(): Set<string> {
   };
   return new Set(
     Object.keys(pkg.exports).map((key) =>
-      key === "." ? "@demlik/tea" : `@demlik/tea/${key.slice(2)}`,
+      key === "." ? "@kampus/tea" : `@kampus/tea/${key.slice(2)}`,
     ),
   );
 }
@@ -67,38 +67,38 @@ function scannedFiles(): string[] {
 
 describe("closedSubpathSpecifiers", () => {
   const allowed = new Set([
-    "@demlik/tea",
-    "@demlik/tea/mem",
-    "@demlik/tea/devtools/styles.css",
+    "@kampus/tea",
+    "@kampus/tea/mem",
+    "@kampus/tea/devtools/styles.css",
   ]);
 
   it("flags a subpath `exports` does not carry", () => {
     expect(
       closedSubpathSpecifiers(
-        "see `@demlik/tea/work-queue` for the ops",
+        "see `@kampus/tea/work-queue` for the ops",
         allowed,
       ),
-    ).toEqual(["@demlik/tea/work-queue"]);
+    ).toEqual(["@kampus/tea/work-queue"]);
   });
 
   it("flags one inside a JSDoc comment, where no importer ever would", () => {
-    const jsdoc = " * Same pure-state-ops shape as `@demlik/tea/idempotency`.";
+    const jsdoc = " * Same pure-state-ops shape as `@kampus/tea/idempotency`.";
     expect(closedSubpathSpecifiers(jsdoc, allowed)).toEqual([
-      "@demlik/tea/idempotency",
+      "@kampus/tea/idempotency",
     ]);
   });
 
   it("passes a published subpath, the bare root, and a non-.ts subpath", () => {
     const prose =
-      'import { memoryStore } from "@demlik/tea/mem"; // over @demlik/tea\n' +
-      "plus `@demlik/tea/devtools/styles.css`";
+      'import { memoryStore } from "@kampus/tea/mem"; // over @kampus/tea\n' +
+      "plus `@kampus/tea/devtools/styles.css`";
     expect(closedSubpathSpecifiers(prose, allowed)).toEqual([]);
   });
 
   it("does not swallow the period that ends a sentence", () => {
     expect(
       closedSubpathSpecifiers(
-        "the store ships on @demlik/tea/mem. The host wires it.",
+        "the store ships on @kampus/tea/mem. The host wires it.",
         allowed,
       ),
     ).toEqual([]);

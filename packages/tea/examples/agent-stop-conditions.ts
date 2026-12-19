@@ -27,14 +27,14 @@
  * Run it:  node --experimental-strip-types examples/agent-stop-conditions.ts
  */
 
-import { DriveFailedError } from "@demlik/tea";
+import { DriveFailedError } from "@kampus/tea";
 import {
   type AgentMessage,
   type AgentTurn,
   defineAgent,
   status,
   tool,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import { z } from "zod";
 
 // ===========================================================================

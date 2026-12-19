@@ -347,7 +347,7 @@ describe("printDeclaration — a type-only namespace (ADR 0047, R3)", () => {
       type: "reference",
       name: "Item",
       qualifiedName: "workQueue.Item",
-      package: "@demlik/tea",
+      package: "@kampus/tea",
       typeArguments: [{ ...ref("J"), refersToTypeParameter: true }],
     };
     expect(printType(member)).toBe("workQueue.Item<J>");
@@ -359,7 +359,7 @@ describe("printDeclaration — a type-only namespace (ADR 0047, R3)", () => {
         type: "reference",
         name: "J",
         qualifiedName: "workQueue.Item.J",
-        package: "@demlik/tea",
+        package: "@kampus/tea",
         refersToTypeParameter: true,
       }),
     ).toBe("J");

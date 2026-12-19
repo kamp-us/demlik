@@ -1,7 +1,7 @@
 /**
- * The generated + drift-gated reference quadrant for `@demlik/tea`.
+ * The generated + drift-gated reference quadrant for `@kampus/tea`.
  *
- * `@demlik/tea` is a LIBRARY, so the reference is ONE PAGE PER PUBLIC MODULE
+ * `@kampus/tea` is a LIBRARY, so the reference is ONE PAGE PER PUBLIC MODULE
  * (every entry of `MODULE_ALLOWLIST`), never one page per symbol. The structured
  * source is the typedoc JSON model (`typedoc --json`), read once and rendered to
  * markdown by this module — never typedoc-plugin-markdown (the per-symbol
@@ -77,7 +77,7 @@ interface StartHere {
 interface Curated {
   /** package.json exports subpath, e.g. "." or "./testing/pbt". */
   readonly subpath: string;
-  /** Import specifier shown on the page, e.g. "@demlik/tea/testing/pbt". */
+  /** Import specifier shown on the page, e.g. "@kampus/tea/testing/pbt". */
   readonly importPath: string;
   /** Output page filename under docs/reference/. */
   readonly file: string;
@@ -99,56 +99,56 @@ interface Curated {
 export const MODULE_ALLOWLIST: readonly Curated[] = [
   {
     subpath: ".",
-    importPath: "@demlik/tea",
+    importPath: "@kampus/tea",
     file: "tea.md",
     typedocName: "index",
     group: "Core",
   },
   {
     subpath: "./promise",
-    importPath: "@demlik/tea/promise",
+    importPath: "@kampus/tea/promise",
     file: "promise.md",
     typedocName: "promise",
     group: "Core",
   },
   {
     subpath: "./effect",
-    importPath: "@demlik/tea/effect",
+    importPath: "@kampus/tea/effect",
     file: "effect.md",
     typedocName: "effect",
     group: "Core",
   },
   {
     subpath: "./react",
-    importPath: "@demlik/tea/react",
+    importPath: "@kampus/tea/react",
     file: "react.md",
     typedocName: "react",
     group: "Adapters",
   },
   {
     subpath: "./do",
-    importPath: "@demlik/tea/do",
+    importPath: "@kampus/tea/do",
     file: "do.md",
     typedocName: "do",
     group: "Adapters",
   },
   {
     subpath: "./node",
-    importPath: "@demlik/tea/node",
+    importPath: "@kampus/tea/node",
     file: "node.md",
     typedocName: "node",
     group: "Adapters",
   },
   {
     subpath: "./mem",
-    importPath: "@demlik/tea/mem",
+    importPath: "@kampus/tea/mem",
     file: "mem.md",
     typedocName: "mem",
     group: "Adapters",
   },
   {
     subpath: "./agent",
-    importPath: "@demlik/tea/agent",
+    importPath: "@kampus/tea/agent",
     file: "agent.md",
     typedocName: "agent",
     group: "Machines",
@@ -177,7 +177,7 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
   },
   {
     subpath: "./otel",
-    importPath: "@demlik/tea/otel",
+    importPath: "@kampus/tea/otel",
     file: "otel.md",
     typedocName: "otel",
     group: "Machines",
@@ -196,35 +196,35 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
   },
   {
     subpath: "./devtools",
-    importPath: "@demlik/tea/devtools",
+    importPath: "@kampus/tea/devtools",
     file: "devtools.md",
     typedocName: "devtools",
     group: "Testing",
   },
   {
     subpath: "./devtools/react",
-    importPath: "@demlik/tea/devtools/react",
+    importPath: "@kampus/tea/devtools/react",
     file: "devtools-react.md",
     typedocName: "devtools/react",
     group: "Testing",
   },
   {
     subpath: "./retry-backoff",
-    importPath: "@demlik/tea/retry-backoff",
+    importPath: "@kampus/tea/retry-backoff",
     file: "retry-backoff.md",
     typedocName: "retry-backoff",
     group: "Resilience",
   },
   {
     subpath: "./resilience",
-    importPath: "@demlik/tea/resilience",
+    importPath: "@kampus/tea/resilience",
     file: "resilience.md",
     typedocName: "resilience",
     group: "Resilience",
   },
   {
     subpath: "./persistence",
-    importPath: "@demlik/tea/persistence",
+    importPath: "@kampus/tea/persistence",
     file: "persistence.md",
     typedocName: "persistence",
     group: "Batteries",
@@ -233,10 +233,10 @@ export const MODULE_ALLOWLIST: readonly Curated[] = [
 The experimental K1–K10 kit checks a driver for \`eventSourcedStore\`: exact record order, exclusive reads, atomic batches, reopen, append cost, stream isolation, optional fencing, torn tails and, for a driver that sets \`ranged\`, a read cut to its \`limit\` and refusal of an invalid limit.
 
 \`\`\`ts
-import { journalConformance, type JournalKitFactory } from "@demlik/tea/testing/pbt";
+import { journalConformance, type JournalKitFactory } from "@kampus/tea/testing/pbt";
 \`\`\`
 
-Install \`@demlik/tea\` and \`fast-check\`. A \`JournalKitFactory\` creates fresh, isolated storage for each history and returns a fixture with these members:
+Install \`@kampus/tea\` and \`fast-check\`. A \`JournalKitFactory\` creates fresh, isolated storage for each history and returns a fixture with these members:
 
 | Member | Responsibility |
 | --- | --- |
@@ -250,32 +250,32 @@ Install \`@demlik/tea\` and \`fast-check\`. A \`JournalKitFactory\` creates fres
 
 Call \`await journalConformance(make, { records: 10000, now: () => performance.now() })\`, where \`make\` is your factory. \`records\` sets the fixed scale and \`now\` supplies a monotonic millisecond clock for K5. Each \`KitResult\` names K1–K10 with a \`passed\`, \`failed\` or \`skipped\` status; \`detail\` carries diagnostics, including the seed and shrinking path on generated failures. \`KitOptions\` also accepts \`seed\`, \`runs\`, \`repeats\` and \`replay: { id, path }\`.
 
-A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenced\`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose \`writePoints\` returns no point gets K3 \`failed\` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/demlik/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.`,
+A fenced driver returned by \`open()\` exposes \`fenced: true\` and \`appendFenced\`; the same call then checks K7's atomic expected-head comparison and competing writers. K7 is skipped for plain drivers, and K8 for non-file fixtures. K3, the atomic-batch case, needs the fixture's interruption controls: a fixture whose \`writePoints\` returns no point gets K3 \`failed\` with "Fixture exposes no interruption points", and its other results still stand. See [the host fixture and deliberately broken driver](https://github.com/kamp-us/tea/blob/main/packages/tea/examples/journal-store.ts) for a runnable example.`,
   },
   {
     subpath: "./jev",
-    importPath: "@demlik/tea/jev",
+    importPath: "@kampus/tea/jev",
     file: "jev.md",
     typedocName: "jev",
     group: "Batteries",
   },
   {
     subpath: "./testing",
-    importPath: "@demlik/tea/testing",
+    importPath: "@kampus/tea/testing",
     file: "testing.md",
     typedocName: "testing",
     group: "Testing",
   },
   {
     subpath: "./testing/effect",
-    importPath: "@demlik/tea/testing/effect",
+    importPath: "@kampus/tea/testing/effect",
     file: "testing-effect.md",
     typedocName: "testing/effect",
     group: "Testing",
   },
   {
     subpath: "./testing/pbt",
-    importPath: "@demlik/tea/testing/pbt",
+    importPath: "@kampus/tea/testing/pbt",
     file: "testing-pbt.md",
     typedocName: "testing/pbt",
     group: "Testing",
@@ -412,7 +412,7 @@ function cell(text: string): string {
 function tagline(summary: string): string {
   const firstPara = summary.split(/\n\s*\n/)[0] ?? "";
   const flat = firstPara.replace(/\s+/g, " ").trim();
-  return flat.replace(/^@demlik\/tea[\w/-]*\s*[—-]\s*/, "").trim();
+  return flat.replace(/^@kampus\/tea[\w/-]*\s*[—-]\s*/, "").trim();
 }
 
 /**
@@ -517,15 +517,15 @@ function renderCompass(
 ): string {
   const lines: string[] = [];
   lines.push(
-    "# @demlik/tea — reference",
+    "# @kampus/tea — reference",
     "",
-    `Generated API reference for \`@demlik/tea\` **v${version}**.`,
+    `Generated API reference for \`@kampus/tea\` **v${version}**.`,
     "",
     "One page per curated public module. Every export — including the plumbing",
     "subpaths that have no dedicated page — is listed in [all-modules.md](./all-modules.md).",
     "",
     "> Generated from the typedoc model. Do not edit by hand — run `pnpm --filter",
-    "> @demlik/tea docs:reference` to regenerate.",
+    "> @kampus/tea docs:reference` to regenerate.",
     "",
     "Each module is listed with its tier: `stable`, [`battery`](../glossary.md#battery) or `experimental`.",
     "",
@@ -575,8 +575,8 @@ async function barrelGloss(srcRelPath: string): Promise<string> {
   const body = block[1]
     .replace(/^\s*\*/gm, "")
     .replace(/@packageDocumentation|@module\b/g, "")
-    .replace(/^@demlik\/tea[\w/-]*\s*[—-]\s*/, "")
-    .replace(/@demlik\/tea[\w/-]*\s*[—-]\s*/, "");
+    .replace(/^@kampus\/tea[\w/-]*\s*[—-]\s*/, "")
+    .replace(/@kampus\/tea[\w/-]*\s*[—-]\s*/, "");
   return firstSentence(body);
 }
 
@@ -626,7 +626,7 @@ function renderCatalog(
   );
   const lines: string[] = [];
   lines.push(
-    "# @demlik/tea — all modules",
+    "# @kampus/tea — all modules",
     "",
     `The complete export catalog — all ${rows.length} public subpaths. Curated`,
     "modules link to their dedicated reference page; the rest are plumbing,",

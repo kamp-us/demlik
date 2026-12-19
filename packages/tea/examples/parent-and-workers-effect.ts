@@ -5,7 +5,7 @@ import {
   spawn,
   stop,
   tell,
-} from "@demlik/tea/effect";
+} from "@kampus/tea/effect";
 import { Effect, type Scope } from "effect";
 import {
   type ParentMsg,

@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/do — the durable pending-effects ledger (substrate primitive #1).
+ * @kampus/tea/do — the durable pending-effects ledger (substrate primitive #1).
  *
  * Durable *state* and durable *effects* are different problems. An
  * event-sourced actor rebuilds its STATE from its log. But an outbound side effect — a tool

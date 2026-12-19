@@ -17,7 +17,7 @@ Before starting, check that every prerequisite is complete. To close a ticket, c
 
 ## GitHub
 
-For a GitHub URL or `#N`, use `gh issue view N -R kamp-us/demlik --json number,title,body,comments,labels,state,parent,blockedBy` and read the linked spec and blockers. Keep updates on the referenced issue. A local ticket number is scoped to its feature. It never identifies a GitHub issue.
+For a GitHub URL or `#N`, use `gh issue view N -R kamp-us/tea --json number,title,body,comments,labels,state,parent,blockedBy` and read the linked spec and blockers. Keep updates on the referenced issue. A local ticket number is scoped to its feature. It never identifies a GitHub issue.
 
 **PRs as a request surface: no.**
 

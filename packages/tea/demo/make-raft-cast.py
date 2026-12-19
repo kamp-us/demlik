@@ -2,7 +2,7 @@
 """
 make-raft-cast.py — synthesize demo/raft.cast: "consensus you can replay".
 
-A story cast for `@demlik/tea/raft`. The body is the REAL output of
+A story cast for `@kampus/tea/raft`. The body is the REAL output of
 `narrateDemo(runDemo())` — every phase headline, leader, term, commit index, and
 committed log on screen is captured live by record-raft.sh (CAP/narrate.txt) from
 the actual demo, never invented here. This generator only adds *direction*: a
@@ -97,7 +97,7 @@ PHASE = re.compile(r"^(\d+)\.\s+(.*)$")
 clearscreen()
 wait(0.3)
 blank(1)
-line("  " + MAG + BLD + "@demlik/tea/raft" + RST + WHT + "  —  consensus you can replay" + RST)
+line("  " + MAG + BLD + "@kampus/tea/raft" + RST + WHT + "  —  consensus you can replay" + RST)
 line("  " + DIM + "─" * 44 + RST)
 wait(0.7)
 vo("  Raft keeps a cluster agreeing on one log, even when a node dies.")
@@ -120,7 +120,7 @@ for ln in raw:
     # the title card above already framed it.
     if set(stripped) == {"="}:
         continue
-    if stripped.startswith("@demlik/tea/raft") or stripped.startswith("cluster:"):
+    if stripped.startswith("@kampus/tea/raft") or stripped.startswith("cluster:"):
         continue
 
     # enter the summary block on the ---- rule.

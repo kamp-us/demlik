@@ -2,7 +2,7 @@
 
 This page gets an agent run into Langfuse as one trace. The trace holds a span
 for the run, a generation for each model call, a span under it for each attempt
-of that call, and a tool span for each tool call. `traceAgent` from `@demlik/tea/otel` writes the spans from the agent's
+of that call, and a tool span for each tool call. `traceAgent` from `@kampus/tea/otel` writes the spans from the agent's
 events, and Langfuse's own span processor exports them over OpenTelemetry.
 
 Install the OpenTelemetry API, an SDK tracer provider and Langfuse's processor
@@ -12,7 +12,7 @@ beside tea:
 pnpm add @opentelemetry/api @opentelemetry/sdk-trace-base @langfuse/otel
 ```
 
-`@opentelemetry/api` is the optional peer `@demlik/tea/otel` imports. The other
+`@opentelemetry/api` is the optional peer `@kampus/tea/otel` imports. The other
 two are *your* dependencies: tea names no Langfuse package. What ties the spans
 to Langfuse is the attributes tea writes on them.
 
@@ -24,7 +24,7 @@ environment the agent runs in.
 ```ts
 import { LangfuseSpanProcessor } from "@langfuse/otel";
 import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
-import { maskBase64DataUris } from "@demlik/tea/otel";
+import { maskBase64DataUris } from "@kampus/tea/otel";
 
 /**
  * A tracer whose spans go to Langfuse. The processor reads
@@ -56,7 +56,7 @@ machine's `events` projector comes with `wired`, so the runtime delivers the
 agent's events. Hand it to `traceAgent` before you dispatch the first Msg:
 
 ```ts
-import { type AgentEventSource, traceAgent } from "@demlik/tea/otel";
+import { type AgentEventSource, traceAgent } from "@kampus/tea/otel";
 
 /**
  * Trace every run a runtime drives. `runtime` is one built from
@@ -82,7 +82,7 @@ stays open until the run ends, with no result on it.
 instead. Put `agentSpans`, the span writer `traceAgent` uses, on that listener:
 
 ```ts
-import { agentSpans } from "@demlik/tea/otel";
+import { agentSpans } from "@kampus/tea/otel";
 
 const langfuse = langfuseTracing("notebook-agent");
 

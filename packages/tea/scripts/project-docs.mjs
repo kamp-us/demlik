@@ -47,7 +47,7 @@ if (!OUT_ARG) {
 }
 const OUT_ROOT = path.resolve(PKG_ROOT, OUT_ARG);
 
-const GITHUB_BLOB = "https://github.com/kamp-us/demlik/blob/main";
+const GITHUB_BLOB = "https://github.com/kamp-us/tea/blob/main";
 
 /**
  * Every tree that becomes site content, as `repo-relative source` → `route prefix`.

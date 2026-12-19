@@ -1,11 +1,11 @@
-# @demlik/tea/react
+# @kampus/tea/react
 
-> React host adapter for `@demlik/tea`.
+> React host adapter for `@kampus/tea`.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/react";
+import { … } from "@kampus/tea/react";
 ```
 
 ## Exports (5)

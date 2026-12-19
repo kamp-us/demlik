@@ -1,4 +1,4 @@
-import { defineMachine, type Store } from "@demlik/tea";
+import { defineMachine, type Store } from "@kampus/tea";
 
 /** An agent reply that arrives one token at a time. */
 export interface ReplyState {

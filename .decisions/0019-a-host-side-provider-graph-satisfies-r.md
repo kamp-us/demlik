@@ -93,4 +93,4 @@ put behind a door of its own.
   site instead of a boot-time throw. The error class stays for the untyped path — a cast map, one
   assembled at runtime, one read back through an erased `Provider<unknown, …>` — where there was
   never a key set to check against. Ruling: Can, 2026-09-09, on
-  https://github.com/kamp-us/demlik/issues/186.**
+  https://github.com/kamp-us/tea/issues/186.**

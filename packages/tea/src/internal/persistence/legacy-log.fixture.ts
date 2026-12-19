@@ -1,5 +1,5 @@
 /**
- * The machine whose log `durable-log/fixtures/written-by-0.39/` holds, byte for byte as `@demlik/tea` 0.39.0 wrote it:
+ * The machine whose log `durable-log/fixtures/written-by-0.39/` holds, byte for byte as `@kampus/tea` 0.39.0 wrote it:
  * checkpoints inside the log's own frames, one checkpoint on the sibling stream, two owed deliveries.
  * `legacy-log.test.ts` reads it with today's code. The directory is read-only: a test copies it first.
  */

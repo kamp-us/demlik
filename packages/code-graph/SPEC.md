@@ -1,4 +1,4 @@
-# `@demlik/code-graph` — Specification
+# `@kampus/code-graph` — Specification
 
 > **Status:** locked design (v2, post-review). This file is the contract. Read it before writing or changing any code in this package. If the code and this spec disagree, the spec wins until this file is changed first.
 
@@ -229,7 +229,7 @@ type Graph = {
 ## 6. Extraction semantics
 
 ### A1 — what gets a node
-Two node sets, widened from "named callables only" on the founder's ruling (https://github.com/kamp-us/demlik/issues/599#issuecomment-6102379297): function nodes exactly as below, and declaration nodes for the top-level declarations that are not functions.
+Two node sets, widened from "named callables only" on the founder's ruling (https://github.com/kamp-us/tea/issues/599#issuecomment-6102379297): function nodes exactly as below, and declaration nodes for the top-level declarations that are not functions.
 
 **Declaration nodes (`DeclarationNode`, §5).** One per **top-level** statement of a loaded file (a direct child of the file, or of its `export` / `export default` wrapper) of kind: type alias (`type-alias`), interface (`interface`), enum and `const enum` (`enum`), class and abstract class (`class`), and each `const` declarator whose binding is a plain identifier (`constant`). A `declare` form counts as its plain form (`declare class`, `declare const`). Not a node: a `const` bound directly to an arrow or function expression (it is already a function node, so no name gets two), a destructured `const`, `let` / `var` / `using`, anything inside a function, class, `namespace` / `module` or `declare global` block, `export default <expression>`, and a function or overload signature (functions are the other set). Merged declarations stay one node each (`interface Foo` twice; `interface Foo` + `const Foo`). `isExported` is true when the statement carries `export` / `export default` or the file exports the name from its own top level (`export { Foo }`, `export default Foo`, `export = Foo`). Discovery is syntax only and runs in the cheap pass; uses are C6's. No metrics, smells, or header text.
 
@@ -420,7 +420,7 @@ The caller says which subpaths exist, which source file each comes from, and its
 ```
 
 - **Keys** are export subpaths, spelled as the caller spells them. **`entry`** (required) is the source file for that subpath, relative to the analyzed `<path>`. **`tier`** (optional) is any non-empty string.
-- **The subpath-to-source map is the caller's.** code-graph holds no `dist/X` → `src/X` rule anywhere, in the CLI or the library. An export map points at build output, and only the package's own build config knows which source file each entry comes from, so any rule here would be a guess about one package's layout. This follows the ruling on #601 ([option (b)](https://github.com/kamp-us/demlik/issues/601#issuecomment-6102379089)), and the map has the same subpath → source shape as #601's `SubpathEntries`: an API map without its tiers is one.
+- **The subpath-to-source map is the caller's.** code-graph holds no `dist/X` → `src/X` rule anywhere, in the CLI or the library. An export map points at build output, and only the package's own build config knows which source file each entry comes from, so any rule here would be a guess about one package's layout. This follows the ruling on #601 ([option (b)](https://github.com/kamp-us/tea/issues/601#issuecomment-6102379089)), and the map has the same subpath → source shape as #601's `SubpathEntries`: an API map without its tiers is one.
 - **A tier is an opaque string.** code-graph never interprets it. It copies the tier onto the view and the diff, and the ratchet uses it only as a key into the caller's policy (§13.5). `stable`, `battery` and `experimental` mean nothing to code-graph. A package that stamps its tiers in a `MAINTAINING.md` reads them with its own reader and writes them into the map.
 - **Parse boundary.** The file is parsed through a zod schema (`ApiMapSchema`), as `--thresholds` is (§5). An unknown key, an empty map, an empty `entry` or an empty `tier` exits 2. So does an `entry` that is not a `.ts`, `.tsx`, `.mts` or `.cts` file, that lies outside `<path>`, or that does not exist.
 
@@ -660,7 +660,7 @@ Every subpath in the map is a key, including one with no change, and so is every
 
 - **`tiers`** maps a tier string to one row per change kind. Every row names all three kinds, `added`, `changed` and `removed`. A kind's rule is `bump`, one of `none` < `patch` < `minor` < `major`, and `callout`, which defaults to `false`. A rule's `callout` is `false`, `true`, or `{ "or": "<second marker>" }`.
 - **`callout`** is the marker text, non-empty. A rule with `callout: true` is met only when a counted changeset's body contains this text. The marker is policy, not a constant, because each package marks a breaking change its own way.
-- **`{ "or": "<second marker>" }`** on a rule is met when a counted changeset's body contains the policy's `callout` text or this non-empty text. It is how a package lets an author state that a change is not a break, as `@demlik/tea` does on its `changed` rows ([ruling](https://github.com/kamp-us/demlik/issues/777#issuecomment-6564371162)): `"changed": { "bump": "minor", "callout": { "or": "**Additive (declaration only)" } }`. Only the rule that names a marker accepts it, so a `removed` rule with `callout: true` beside it still needs the policy's marker. The ratchet reads markers and not the change, so either marker is the author's word: a real break under the second marker passes.
+- **`{ "or": "<second marker>" }`** on a rule is met when a counted changeset's body contains the policy's `callout` text or this non-empty text. It is how a package lets an author state that a change is not a break, as `@kampus/tea` does on its `changed` rows ([ruling](https://github.com/kamp-us/tea/issues/777#issuecomment-6564371162)): `"changed": { "bump": "minor", "callout": { "or": "**Additive (declaration only)" } }`. Only the rule that names a marker accepts it, so a `removed` rule with `callout: true` beside it still needs the policy's marker. The ratchet reads markers and not the change, so either marker is the author's word: a real break under the second marker passes.
 - **`default`** is optional and has the shape of one `tiers` row. It applies to a subpath whose tier the policy does not name, and to a subpath with no tier. Without `default`, a diff row whose subpath's tier the policy does not name, or whose tier is `null`, exits 2 naming the subpath and tier, so no change passes unpoliced.
 - An unknown key exits 2. code-graph ships no policy and no default row: every rule is the caller's, and it adds none stricter.
 
@@ -795,7 +795,7 @@ the same run prints `"changesets": [".changeset/demo-options.md"]`, `"highestBum
 
 Exit 3 for any other error inside the run, on every row: one stderr line, `code-graph: unexpected error: <message>`, no stack trace and nothing on stdout. The emit's diagnostics warning (§13.3) is a line of its own and still comes first when tsgo reported any. An `--out` file that cannot be written is one of these and exits 3, not 2. So exit 1 always means a ratchet miss, an unrecorded name or an unrecorded declaration, never a crash.
 
-### 13.7 Library subpath `@demlik/code-graph/api`
+### 13.7 Library subpath `@kampus/code-graph/api`
 
 The mode ships as the `./api` export (`src/api.ts`, a barrel over `src/api/`), built and verified like the other subpaths: `package.json` `exports`, the tsup entry, and a row in `scripts/verify-exports.mjs`.
 
@@ -814,7 +814,7 @@ It also exports the types `ApiMap`, `ApiEntryText`, `PublishedApi`, `ApiDiff`, `
 ### 13.8 Where it is documented
 
 - `docs/reference/cli.md` gains a "Published API" section: the three flags, what each prints, and the exit codes of §13.6, pointing here for the JSON.
-- `docs/reference/library.md` gains an "API" section for `@demlik/code-graph/api`: the exports of §13.7, the map and policy shapes, and one example.
+- `docs/reference/library.md` gains an "API" section for `@kampus/code-graph/api`: the exports of §13.7, the map and policy shapes, and one example.
 
 Each child documents the part it builds: the view child `--api` and `readPublishedApi`, the diff child `--api-base` and `diffPublishedApi`, the ratchet child `--api-policy`, `readChangesetsSince` and `ratchetApiDiff`.
 
@@ -962,7 +962,7 @@ Gaps print in the table's order, and inside a kind by file then specifier, by fi
 
 **Flags and exit codes.** `--api <map> --api-docs <shape>` prints the report and exits 0 whatever it finds. It takes `--json`, `--pretty` and `--out`; with `--ci` or `--accept-api-docs` it is the doc gate (§13.11). Exit 2, with one stderr line and nothing written: `--api-docs` without `--api`; `--api-docs` beside any other flag but the doc gate's (§13.11), `--api-base`, `--api-policy`, `--accept-api` and a `--reason` with no `--accept-api-docs` among them; an unreadable or invalid shape file, which is read before the map's entries are checked and before any program opens; an invalid map (§13.2); and no tsconfig for `<path>`. Exit 3 as in §13.6. With `--api-docs` absent, every other run of §13.6 prints the bytes and exits with the code it did before.
 
-**Library.** `@demlik/code-graph/api` exports the reader, the judgment and the schema (§13.7). `readApiDocFacts(root, map, options?)` returns `{ facts, gaps }`: one fact per declaration (`block`, `file`, `line`, `name`, `reachedBy`, and `text`, the doc block as written or `null`), unjudged and with no skip applied. `judgeApiDocs(facts, shape)` is pure: it applies `skip` and the rules and returns `{ judged, declarations }`. The CLI reads the two files, calls the two functions and prints.
+**Library.** `@kampus/code-graph/api` exports the reader, the judgment and the schema (§13.7). `readApiDocFacts(root, map, options?)` returns `{ facts, gaps }`: one fact per declaration (`block`, `file`, `line`, `name`, `reachedBy`, and `text`, the doc block as written or `null`), unjudged and with no skip applied. `judgeApiDocs(facts, shape)` is pure: it applies `skip` and the rules and returns `{ judged, declarations }`. The CLI reads the two files, calls the two functions and prints.
 
 ### 13.11 The doc gate (`--api <map> --api-docs <shape> --ci`)
 
@@ -1364,7 +1364,7 @@ These findings identify repeated construction of one owned type from potentially
 different inputs; they do not assert expression equivalence.
 
 A measurement on this public repository
-(`pnpm --filter @demlik/code-graph exec node --import tsx src/index.ts ../tea/src --builders --twins --json`)
+(`pnpm --filter @kampus/code-graph exec node --import tsx src/index.ts ../tea/src --builders --twins --json`)
 reported 9 builder groups and 0 shape twins.
 These are observed report groups, not confirmed duplication.
 
@@ -1415,7 +1415,7 @@ for concentrating decisions at their owner, not proof that each site implements
 the same rule.
 
 A measurement on this public repository
-(`pnpm --filter @demlik/code-graph exec node --import tsx src/index.ts ../tea/src --branches --json`)
+(`pnpm --filter @kampus/code-graph exec node --import tsx src/index.ts ../tea/src --branches --json`)
 reported 17 named types branched on in two or more files, with 109 branch sites,
 87 outside the declaring file. These are observed report groups and sites.
 

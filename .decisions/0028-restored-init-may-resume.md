@@ -12,7 +12,7 @@ tags: [tea, init, replay]
 
 ## Context
 
-The [owner ruling on #693](https://github.com/kamp-us/demlik/issues/693#issuecomment-6246398878)
+The [owner ruling on #693](https://github.com/kamp-us/tea/issues/693#issuecomment-6246398878)
 permits resume commands from restored initialization. A host resume message sent
 after boot can race the subscriptions already opened for the restored state.
 

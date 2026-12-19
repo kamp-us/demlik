@@ -11,7 +11,7 @@
  * an engine.
  */
 export const installedState: unique symbol = Symbol(
-  "demlik-tea.installedState",
+  "kampus-tea.installedState",
 );
 
 /** A run handle a view can read the installed State of. */

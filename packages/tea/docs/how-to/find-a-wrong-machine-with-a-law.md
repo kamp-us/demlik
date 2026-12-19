@@ -14,10 +14,10 @@ This page finds an order machine that charges the wrong amount.
 
 `arbSchemaGuidedSequence` and the laws (`lawInvariant`, `lawTerminates` and
 `lawTrace`) are `@experimental` on subpaths that are otherwise `stable`.
-[`MAINTAINING.md`](https://github.com/kamp-us/demlik/blob/main/packages/tea/MAINTAINING.md)
+[`MAINTAINING.md`](https://github.com/kamp-us/tea/blob/main/packages/tea/MAINTAINING.md)
 promises nothing for an experimental name: it may change or disappear in any
 release, so a test built on them may need an edit when you upgrade. `foldEvents`
-keeps the `stable` promise of `@demlik/tea/testing/effect`. The generator, fold
+keeps the `stable` promise of `@kampus/tea/testing/effect`. The generator, fold
 and laws are available there with `effect` as the only optional peer.
 
 The Cmds must be written with Effect Schema. `arbSchemaGuidedSequence` draws an
@@ -34,11 +34,11 @@ page's `order.ts`.
 This is the twin of the drive page's `order.ts`. It imports the order's state
 and its starting value from there, and its seven `update` cells are the same.
 Only the Cmds change, from `Cmd.define` over zod to `Cmd.make` from
-`@demlik/tea/effect` over Effect Schema.
+`@kampus/tea/effect` over Effect Schema.
 
 ```ts
-import { defineMachine } from "@demlik/tea";
-import { Cmd } from "@demlik/tea/effect";
+import { defineMachine } from "@kampus/tea";
+import { Cmd } from "@kampus/tea/effect";
 import { Schema } from "effect";
 import { newOrder, type OrderMsg, type OrderState } from "./order";
 
@@ -115,7 +115,7 @@ import {
   arbSchemaGuidedSequence,
   foldEvents,
   lawTrace,
-} from "@demlik/tea/testing/effect";
+} from "@kampus/tea/testing/effect";
 import { Arbitrary, Result } from "effect";
 
 /** The Msg no Cmd answers for: someone placing an order. */
@@ -148,7 +148,7 @@ comes steps before the Cmd it governs, and `lawInvariant` judges one step at a
 time.
 
 ```ts
-import type { Settled } from "@demlik/tea";
+import type { Settled } from "@kampus/tea";
 
 type Msg =
   | OrderMsg
@@ -268,10 +268,10 @@ it("draws lists that reach every Msg", async () => {
 
 ## See also
 
-- [`@demlik/tea/testing/effect`](../reference/testing-effect.md) for the
+- [`@kampus/tea/testing/effect`](../reference/testing-effect.md) for the
   signatures and options of `arbSchemaGuidedSequence`, `foldEvents` and the laws.
-- [ADR 0032](https://github.com/kamp-us/demlik/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)
+- [ADR 0032](https://github.com/kamp-us/tea/blob/main/.decisions/0032-effect-property-tests-draw-answers-from-cmd-schemas.md)
   for why the lists are drawn from each Cmd's schema.
 - If your Cmds use zod, draw the lists with `arbGuidedSequence` and judge them
-  with `propertyTrace` from `@demlik/tea/testing/pbt`, which takes the answers you write
-  and runs on fast-check: [`@demlik/tea/testing/pbt`](../reference/testing-pbt.md).
+  with `propertyTrace` from `@kampus/tea/testing/pbt`, which takes the answers you write
+  and runs on fast-check: [`@kampus/tea/testing/pbt`](../reference/testing-pbt.md).

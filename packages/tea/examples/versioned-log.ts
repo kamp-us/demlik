@@ -1,5 +1,5 @@
-import { defineMachine, type Schema } from "@demlik/tea";
-import { eventSourcedStore, type Journal } from "@demlik/tea/persistence";
+import { defineMachine, type Schema } from "@kampus/tea";
+import { eventSourcedStore, type Journal } from "@kampus/tea/persistence";
 import { z } from "zod";
 
 // Version 2 of a tally. Version 1 sent `{ _tag: "add", n }` and kept

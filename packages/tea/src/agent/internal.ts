@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the closure-free PURE reducer helpers.
+ * @kampus/tea/agent — the closure-free PURE reducer helpers.
  *
  * NOT part of the public `./agent` barrel: these are the reducer core's pure
  * conversation / state operations, factored OUT of the `createAgent` closure so

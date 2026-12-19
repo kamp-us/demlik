@@ -1,10 +1,10 @@
 {
-  "name": "demlik",
+  "name": "tea",
   "private": true,
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kamp-us/demlik.git"
+    "url": "git+https://github.com/kamp-us/tea.git"
   },
   "license": "MIT",
   "scripts": {

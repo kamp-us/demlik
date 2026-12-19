@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/testing/pbt — property-based testing for `@demlik/tea` machines,
+ * @kampus/tea/testing/pbt — property-based testing for `@kampus/tea` machines,
  * on `fast-check`, its only optional peer dependency.
  *
  * This entry exports `foldEvents` and the experimental laws (`lawTerminates`,

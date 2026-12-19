@@ -13,7 +13,7 @@
  * (`tsconfig.test.json`, gated in CI as `typecheck:test`), and the tests below
  * assert the page's `ts` blocks are this file's `#region` bodies verbatim. The
  * page cannot drift from a compiling artifact, because the page IS the
- * artifact. The last region is driven through `@demlik/tea/testing`'s `drive`
+ * artifact. The last region is driven through `@kampus/tea/testing`'s `drive`
  * against a scripted Jev, so the recipe is proven to RUN and not only to
  * compile.
  */
@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
 import { expectPageMirrors, regionMirror } from "../page-mirrors";
 
 // #region questions
-import { jevQuestions } from "@demlik/tea/jev";
+import { jevQuestions } from "@kampus/tea/jev";
 
 /**
  * The rubric, written once. `jevQuestions` is an identity function with a
@@ -53,14 +53,14 @@ export type Category = keyof Questions["category"]["criteria"];
 // #endregion questions
 
 // #region machine
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 import {
   createJevAsk,
   type JevCmd,
   type JevRequest,
   type JevSlice,
   type JevTimerMsg,
-} from "@demlik/tea/jev";
+} from "@kampus/tea/jev";
 
 /** Where one expense ended up. `triage` is a human's queue, not a category. */
 export type Verdict =
@@ -167,8 +167,8 @@ export function expenseMachine(ask: Ask) {
 // #endregion machine
 
 // #region handler
-import type { Interpret } from "@demlik/tea";
-import type { JevHttpReply } from "@demlik/tea/jev";
+import type { Interpret } from "@kampus/tea";
+import type { JevHttpReply } from "@kampus/tea/jev";
 
 /** One HTTP call to Jev, as the handler sees it: a request in, a reply out. */
 export type CallJev = (request: JevRequest<Questions>) => Promise<JevHttpReply>;
@@ -236,7 +236,7 @@ export function fakeJev(
 // #endregion handler
 
 // #region drive
-import { drive } from "@demlik/tea/testing";
+import { drive } from "@kampus/tea/testing";
 
 /**
  * Feed one `classify` and let `drive` do what the runtime does: run the real
@@ -260,7 +260,7 @@ export function classifyOne(
 // #endregion drive
 
 // #region two-knobs
-import { liftSlice } from "@demlik/tea";
+import { liftSlice } from "@kampus/tea";
 
 /** A second rubric, for a second question about the same expense. */
 export const reviewQuestions = jevQuestions({

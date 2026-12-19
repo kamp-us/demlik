@@ -1,10 +1,10 @@
 /**
  * @packageDocumentation
- * @demlik/tea — TEA-faithful state machine substrate.
+ * @kampus/tea — TEA-faithful state machine substrate.
  *
  * Root barrel — the neutral core. It carries `defineMachine`, `Cmd`, `replay`
  * and the pure types, and it imports no engine: `run` lives on
- * `@demlik/tea/promise`, and the Effect engine on `@demlik/tea/effect`.
+ * `@kampus/tea/promise`, and the Effect engine on `@kampus/tea/effect`.
  * `src/entry-points.import-graph.test.ts` fails the build if that changes.
  */
 
@@ -77,7 +77,7 @@ export type {
   UpdateForm,
   Wired,
 } from "./pure/core";
-// Re-export the pure-core surface so the root `@demlik/tea` entry is unchanged
+// Re-export the pure-core surface so the root `@kampus/tea` entry is unchanged
 // (additive; the runtime-free guarantee lives in `src/pure/`).
 export {
   AsyncSchemaError,

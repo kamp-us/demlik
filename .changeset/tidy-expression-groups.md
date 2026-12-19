@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 Add report-only `--clones` and `--clumps` views for repeated normalized expressions,

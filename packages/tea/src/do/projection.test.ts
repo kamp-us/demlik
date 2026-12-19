@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/do — CQRS projection seam tests (#69).
+ * @kampus/tea/do — CQRS projection seam tests (#69).
  *
  * The load-bearing contracts (projections.md / offset-tracking.md /
  * delivery-semantics.md):

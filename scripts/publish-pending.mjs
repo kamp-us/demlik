@@ -101,19 +101,20 @@ function git(repo, args) {
   return run("git", args, { cwd: repo });
 }
 
-/** `version` of `<dir>/package.json` at `rev`, or `undefined` where the file does not exist. */
-function versionAt(repo, rev, dir) {
+/** `name@version` of `<dir>/package.json` at `rev`, or `undefined` where the file does not exist. */
+function packageVersionAt(repo, rev, dir) {
   const r = spawnSync("git", ["show", `${rev}:${dir}/package.json`], {
     cwd: repo,
     encoding: "utf8",
   });
   if (r.status !== 0) return undefined;
-  return JSON.parse(r.stdout).version;
+  const { name, version } = JSON.parse(r.stdout);
+  return `${name}@${version}`;
 }
 
 /**
- * The commit that set `<dir>/package.json`'s current `version`: walking that file's history back
- * from HEAD, the oldest commit of the unbroken run that still carries the current version.
+ * The commit that set `<dir>/package.json`'s current `name@version`: walking that file's history back
+ * from HEAD, the oldest commit of the unbroken run that still carries the current package name and version.
  */
 export function versionCommit(repo, dir) {
   // A shallow history can end inside the run of commits carrying the current version, and the
@@ -127,7 +128,7 @@ export function versionCommit(repo, dir) {
       "version-commit",
       "the clone is shallow (or its depth is unreadable); fetch full history (fetch-depth: 0)",
     );
-  const current = versionAt(repo, "HEAD", dir);
+  const current = packageVersionAt(repo, "HEAD", dir);
   if (current === undefined)
     throw new StepFailure(
       "version-commit",
@@ -145,7 +146,7 @@ export function versionCommit(repo, dir) {
     throw new StepFailure("version-commit", `git log exited ${log.status}`);
   let found;
   for (const sha of log.stdout.split("\n").filter(Boolean)) {
-    if (versionAt(repo, sha, dir) !== current) break;
+    if (packageVersionAt(repo, sha, dir) !== current) break;
     found = sha;
   }
   if (found === undefined)

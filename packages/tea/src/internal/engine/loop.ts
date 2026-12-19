@@ -123,7 +123,7 @@ export function isAnswerPart(part: unknown): part is number {
 
 /** Why a part was refused, in the words both engines report it with. */
 export function answerPartMessage(part: unknown): string {
-  return `@demlik/tea: an answer's part must be a whole number of 1 or more, not ${String(part)}`;
+  return `@kampus/tea: an answer's part must be a whole number of 1 or more, not ${String(part)}`;
 }
 
 // A caller-chosen part has its own id space, so it never meets the loop's
@@ -296,7 +296,7 @@ export type RunFailure =
 // and symbol-keyed so it reaches no export (the export map is the contract —
 // MAINTAINING.md), yet enumerable so it survives the spread a wrapper does over
 // the handle.
-export const liveWork: unique symbol = Symbol("demlik-tea.liveWork");
+export const liveWork: unique symbol = Symbol("kampus-tea.liveWork");
 
 /** The runtime's own sources of a caller-less transition, counted. */
 export interface LiveWork {
@@ -340,7 +340,7 @@ export interface DriveWatch {
   late(error: unknown): void;
 }
 
-export const driveFailure: unique symbol = Symbol("demlik-tea.driveFailure");
+export const driveFailure: unique symbol = Symbol("kampus-tea.driveFailure");
 
 export interface DriveFailureProbe {
   readonly [driveFailure]: () => DriveWatch;
@@ -351,7 +351,7 @@ export interface DriveFailureProbe {
 // What `tell` stands on (ADR 0029, item 5). Module-private and symbol-keyed for
 // the same reason `liveWork` is: it reaches no export, and it survives the
 // spread a wrapper does over the handle.
-export const post: unique symbol = Symbol("demlik-tea.post");
+export const post: unique symbol = Symbol("kampus-tea.post");
 
 /**
  * What `tell` answers, at once, about the Msg it was handed. It says where the
@@ -448,7 +448,7 @@ export function sinkOrDefault(
  */
 export class RuntimeStoppedError extends Error {
   constructor(readonly msgType: string) {
-    super("@demlik/tea: runtime stopped");
+    super("@kampus/tea: runtime stopped");
   }
 }
 
@@ -624,7 +624,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   );
   if (session !== undefined && config.cancellation !== undefined) {
     throw new Error(
-      "@demlik/tea: `cancellation` is not available with a store that keeps a " +
+      "@kampus/tea: `cancellation` is not available with a store that keeps a " +
         "log. Dispatch the cancel Msg yourself.",
     );
   }
@@ -893,7 +893,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
       if (runner === undefined) {
         remember(
           new Error(
-            `@demlik/tea: no subscribe runner for Sub type "${sub._tag}". ` +
+            `@kampus/tea: no subscribe runner for Sub type "${sub._tag}". ` +
               "Pass one to run in `subscribe`.",
           ),
         );
@@ -1281,7 +1281,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
     recovering = false,
   ): Promise<readonly OwedEffect<C>[]> {
     if (!session) return [];
-    if (state === undefined) throw new Error("@demlik/tea: runtime not booted");
+    if (state === undefined) throw new Error("@kampus/tea: runtime not booted");
     if (session.poisoned()) throw session.poisoned();
     let transition: Transition<S, C> | null;
     refused = false;
@@ -1485,7 +1485,7 @@ export function startLoop<S, M extends { _tag: string }, C, Ctx>(
   // it RESOLVES the dispatch. A throw from the fold rejects it.
   async function stepDispatch(msg: M): Promise<void> {
     if (state === undefined) {
-      throw new Error("@demlik/tea: runtime not booted");
+      throw new Error("@kampus/tea: runtime not booted");
     }
     const transition = update(state, msg);
     if (transition === null) return;

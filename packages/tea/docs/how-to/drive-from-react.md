@@ -1,7 +1,7 @@
 # Drive a machine from React
 
-To use a `@demlik/tea` machine as a component's state, reach for `useMachine`
-from `@demlik/tea/react`. It builds and owns a runtime for the lifetime of the
+To use a `@kampus/tea` machine as a component's state, reach for `useMachine`
+from `@kampus/tea/react`. It builds and owns a runtime for the lifetime of the
 mount and hands you back `[state, send]`. Like `useReducer`'s dispatch,
 `send(msg)` returns `undefined` immediately. The hook imports no engine: you
 hand it the engine's `run`. The examples use the Promise engine's; the Effect
@@ -11,7 +11,7 @@ The machine driven here is the download from
 [Build and replay your first machine](../tutorial/build-your-first-machine.md):
 
 ```ts
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 export type State =
   | { readonly _tag: "idle" }
@@ -53,8 +53,8 @@ export const downloader = defineMachine({
 ## 1. Call `useMachine` in your component
 
 ```tsx
-import { run } from "@demlik/tea/promise";
-import { useMachine } from "@demlik/tea/react";
+import { run } from "@kampus/tea/promise";
+import { useMachine } from "@kampus/tea/react";
 
 function Downloader() {
   const [state, send] = useMachine(downloader, { run, ctx: undefined });
@@ -214,8 +214,8 @@ failures from a hand-built handle's `dispatch`. The run reports its own step
 failures to its own sink. Pass the same sink to both to hear all failures together:
 
 ```tsx
-import type { OnError } from "@demlik/tea";
-import { useRuntime } from "@demlik/tea/react";
+import type { OnError } from "@kampus/tea";
+import { useRuntime } from "@kampus/tea/react";
 
 const onError: OnError = (error, context) =>
   console.error("run error", context.phase, error);
@@ -297,7 +297,7 @@ React compares the selected value with `Object.is`; there is no equality option.
 To supply an error sink too, use `useRuntime(run, select, { onError })`.
 
 ```tsx
-import type { ViewHandle } from "@demlik/tea/react";
+import type { ViewHandle } from "@kampus/tea/react";
 
 type TileId = "inbox" | "notes" | "timer";
 type TileMsg = { readonly _tag: "increment" };
@@ -345,15 +345,15 @@ like Elm's `Html.map`.
 ## 7. Run the hook on the Effect engine
 
 `useMachine` takes the engine's `run`, so the Effect engine drives the same hook.
-`runIn(runtime)` from `@demlik/tea/effect` turns your `ManagedRuntime` into that
+`runIn(runtime)` from `@kampus/tea/effect` turns your `ManagedRuntime` into that
 `run`. The machine is the one from
 [Run a machine on the Effect engine](./run-on-the-effect-engine.md). Each
 `interpret` cell returns an `Effect` and each `subscribe` runner returns a
 `Stream`, and they read their services from your runtime:
 
 ```tsx
-import { runIn } from "@demlik/tea/effect";
-import { useMachine } from "@demlik/tea/react";
+import { runIn } from "@kampus/tea/effect";
+import { useMachine } from "@kampus/tea/react";
 import { Context, Effect, Layer, ManagedRuntime } from "effect";
 
 /** Where names come from, as an Effect service. */

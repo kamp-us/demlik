@@ -9,7 +9,7 @@ Choose the storage seam your database already supports:
   A plain journal requires one active writer per stream. For competing writers,
   supply a `FencedJournal` and `{ fenced: true }` to `eventSourcedStore`.
   On a Durable Object you write none: `doJournal(ctx.storage)` from
-  `@demlik/tea/do` keeps the log in the object's own SQLite storage.
+  `@kampus/tea/do` keeps the log in the object's own SQLite storage.
   An object that ran on the removed `doEventSourcedStore` has its run moved once
   with `convertDoLog`: see [step 7](#7-move-a-durable-object-off-the-old-log).
   Steps [5](#5-end-each-call-and-return-the-next-alarm) and
@@ -24,7 +24,7 @@ The machine saved here is the download from
 The blocks on this page are one file, in order, and this is its top:
 
 ```ts
-import { defineMachine } from "@demlik/tea";
+import { defineMachine } from "@kampus/tea";
 
 export type State =
   | { readonly _tag: "idle" }
@@ -70,7 +70,7 @@ to validate loaded data. Return `null` for no saved state and `refuse(reason)`
 for unreadable data. Step 4 reuses this `parse` function with a file store:
 
 ```ts
-import { type Migrated, refuse, type Store } from "@demlik/tea";
+import { type Migrated, refuse, type Store } from "@kampus/tea";
 
 /** Recognize a saved State, boot fresh on nothing, refuse anything else. */
 function parse(raw: unknown): Migrated<State> {
@@ -105,7 +105,7 @@ for how a store with a log recovers instead.
 ## 2. Boot with the Store, and let it persist
 
 ```ts
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 
 const box = { snapshot: null as string | null };
 
@@ -165,7 +165,7 @@ A machine whose `init` marks work in flight and relies on its Cmds to finish it
 must not use the option: the host that passes it says those Cmds already ran. A
 store with a durable log needs no option, because a wake on a log never calls
 `init`. The rule is recorded in
-[ADR 0039](https://github.com/kamp-us/demlik/blob/main/.decisions/0039-a-request-is-run-with-an-opt-in-restored-boot.md).
+[ADR 0039](https://github.com/kamp-us/tea/blob/main/.decisions/0039-a-request-is-run-with-an-opt-in-restored-boot.md).
 
 ## 4. Refuse a second writer, if two processes can reach the storage
 
@@ -174,8 +174,8 @@ drive the run to done and every effect fires twice — a retried job, a second
 pod, the CLI started twice. When that is reachable, ask the store to fence:
 
 ```ts
-import type { OnError } from "@demlik/tea";
-import { fileStore } from "@demlik/tea/node";
+import type { OnError } from "@kampus/tea";
+import { fileStore } from "@kampus/tea/node";
 
 // A fenced run must be given a sink, or it does not compile.
 const onError: OnError = (error, { phase }) => {
@@ -209,7 +209,7 @@ any save, and by then this process has already fired the effects it got to.
 Catch it and stop dispatching — another worker owns this run now.
 
 ```ts
-import { StoreConflictError } from "@demlik/tea";
+import { StoreConflictError } from "@kampus/tea";
 
 let takenOver = false;
 try {
@@ -235,7 +235,7 @@ stop that run, and leave the others alone. A run on a fenced store with no
 `Store<S>`, or the caller is JavaScript, the run is refused at start instead:
 the Promise engine's `run` throws, the Effect engine's dies, and nothing is
 loaded or saved.
-[ADR 0031](https://github.com/kamp-us/demlik/blob/main/.decisions/0031-a-fenced-run-must-pass-on-error.md) records
+[ADR 0031](https://github.com/kamp-us/tea/blob/main/.decisions/0031-a-fenced-run-must-pass-on-error.md) records
 this.
 
 A fenced `fileStore` takes a lock file beside the state for each save, and a
@@ -253,7 +253,7 @@ precondition you keep yourself; see
 
 ## 5. End each call and return the next alarm
 
-Use the [executable per-call recipe](https://github.com/kamp-us/demlik/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
+Use the [executable per-call recipe](https://github.com/kamp-us/tea/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
 (the `per-call` region) when the host destroys its activation between calls:
 
 1. Keep absolute deadlines in State. Give the feature one `deadlinesFor` selector,
@@ -275,10 +275,10 @@ The host sets its platform alarm outside tea; the next deadline comes from
 State, not the log's `timers` field.
 
 A Promise handler that has not finished can keep running after `stop()` returns;
-tea drops its late result ([ADR 0025](https://github.com/kamp-us/demlik/blob/main/.decisions/0025-stop-gives-up-on-handlers.md)).
+tea drops its late result ([ADR 0025](https://github.com/kamp-us/tea/blob/main/.decisions/0025-stop-gives-up-on-handlers.md)).
 
 A log store keeps each message and the work it owes, not the State after it
-([ADR 0049](https://github.com/kamp-us/demlik/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)),
+([ADR 0049](https://github.com/kamp-us/tea/blob/main/.decisions/0049-a-log-store-keeps-messages-and-the-state-only-where-they-cannot-rebuild-it.md)),
 so a step writes about its message's size however large the State grows. The State is
 stored at birth and at checkpoints. The transition that crosses `snapshotEvery` applied
 messages (default 100), or that follows frames of `snapshotEveryBytes` bytes (default
@@ -297,7 +297,7 @@ every wake after it.
 
 A step also writes each Cmd it owes, so a Cmd that carries what the State already holds
 writes it again on every step
-([ADR 0050](https://github.com/kamp-us/demlik/blob/main/.decisions/0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md)).
+([ADR 0050](https://github.com/kamp-us/tea/blob/main/.decisions/0050-an-owed-cmd-is-written-once-and-a-checkpoint-is-due-by-bytes.md)).
 A `Cmd.define`d def says what the log leaves out with `loggedCmd: { keep, restore }`:
 `keep(cmd)` is the Cmd the log writes, and `restore(kept, state)` is the Cmd the handler
 runs, built from the State the run holds when it hands the Cmd out, right after the step and
@@ -329,7 +329,7 @@ the run asked for then, not what `update` would ask for now).
 
 ## 6. Hand long work to an external owner
 
-Use the [executable handler recipe](https://github.com/kamp-us/demlik/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
+Use the [executable handler recipe](https://github.com/kamp-us/tea/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
 (the `external-work` region) with a `Cmd.define`d job and a log store:
 
 1. Read `deliveryIdOf(ctx)` in the handler. Send that id and the Cmd to the
@@ -348,7 +348,7 @@ Use the [executable handler recipe](https://github.com/kamp-us/demlik/blob/main/
    The answer's admission also confirms the delivery in one write. A wake after
    admission replays an unfinished answer and never re-hands that Cmd.
 
-The same [executable recipe](https://github.com/kamp-us/demlik/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
+The same [executable recipe](https://github.com/kamp-us/tea/blob/main/packages/tea/src/docs/how-to/make-durable.test.ts)
 has an `external-answer` region. It answers on the third closed call and verifies
 that the fourth call has the result without another handoff.
 
@@ -387,13 +387,13 @@ the log of steps 5–6 with [`convertDoLog`](../reference/do.md#convertDoLog),
 called before `run` with the schemas you open the new store with:
 
 ```ts
-import type { Schema } from "@demlik/tea";
+import type { Schema } from "@kampus/tea";
 import {
   type ConvertDoLogStorage,
   convertDoLog,
   doJournal,
-} from "@demlik/tea/do";
-import { eventSourcedStore } from "@demlik/tea/persistence";
+} from "@kampus/tea/do";
+import { eventSourcedStore } from "@kampus/tea/persistence";
 
 // Inside each stored object, once, before `run`.
 async function openDownload(

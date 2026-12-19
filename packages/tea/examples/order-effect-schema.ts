@@ -1,5 +1,5 @@
-import { defineMachine } from "@demlik/tea";
-import { Cmd } from "@demlik/tea/effect";
+import { defineMachine } from "@kampus/tea";
+import { Cmd } from "@kampus/tea/effect";
 import { Schema } from "effect";
 import { newOrder, type OrderMsg, type OrderState } from "./order";
 

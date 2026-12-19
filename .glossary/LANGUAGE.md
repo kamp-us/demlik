@@ -1,4 +1,4 @@
-# demlik architecture vocabulary (LANGUAGE)
+# tea architecture vocabulary (LANGUAGE)
 
 The repo-owned architecture vocabulary. One row per term: the canonical definition, and where a name
 has drifted, what the term is **not**. When the code and this file disagree, the code is
@@ -15,7 +15,7 @@ and a [Sub](../packages/tea/docs/glossary.md#sub) after its source.
 | Msg | A record that something **happened**, past tense, with the actor in the name — `UserClickedSignInButton`, not `WindowCreated`. Name the actor so readers can follow what caused the event. | A request for something to happen. That is a Cmd. |
 | Runtime | One running instance of a Machine — the thing that holds current state, accepts `dispatch`, reconciles Subs and performs Cmds. Created by `run`. | The Machine. One Machine can back many Runtimes. |
 | State | A named way of being, and one of the finite set a Machine declares. The name is a noun or gerund-noun, never a verb. | The data carried alongside it. State is the name; the payload is the data the state holds. |
-| Store | The persistence seam a Runtime folds through — `@demlik/tea/mem` in tests, `@demlik/tea/do` over a Durable Object. It has no Elm analogue; Elm does not expose one. | A cache or a database client. The Store is the substrate's own interface, not the storage behind it. |
+| Store | The persistence seam a Runtime folds through — `@kampus/tea/mem` in tests, `@kampus/tea/do` over a Durable Object. It has no Elm analogue; Elm does not expose one. | A cache or a database client. The Store is the substrate's own interface, not the storage behind it. |
 
 ## The seam
 | Term | Definition | Not |

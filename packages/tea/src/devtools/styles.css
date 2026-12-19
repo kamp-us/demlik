@@ -1,5 +1,5 @@
 /*
- * @demlik/tea/devtools — visual defaults. All classes are .tea-dt-* so they
+ * @kampus/tea/devtools — visual defaults. All classes are .tea-dt-* so they
  * won't collide with host styles. Override anything by re-declaring with
  * higher specificity, or pass your own className via the `className` prop.
  *

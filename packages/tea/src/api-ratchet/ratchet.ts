@@ -2,7 +2,7 @@
  * The published-API ratchet for tea: diff what every export subpath publishes
  * against a base commit, and hold each change to the changeset its tier's
  * policy asks for. The diff, the changeset read and the verdict are
- * `@demlik/code-graph/api`'s; tea supplies its map and its policy, and prints
+ * `@kampus/code-graph/api`'s; tea supplies its map and its policy, and prints
  * the verdict.
  */
 
@@ -14,7 +14,7 @@ import {
   diffPublishedApi,
   ratchetApiDiff,
   readChangesetsSince,
-} from "@demlik/code-graph/api";
+} from "@kampus/code-graph/api";
 import { PKG_ROOT, readApiMap, type TeaApiMap } from "./api-map";
 import { TEA_BUMP_POLICY } from "./policy";
 

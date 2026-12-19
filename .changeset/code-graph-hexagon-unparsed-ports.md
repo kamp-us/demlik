@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": patch
+"@kampus/code-graph": patch
 ---
 
 `code-graph <featureDir> --hexagon` and `--owners` now mark a feature's two main lists as not read when its `ports.ts` does not parse or cannot be read.

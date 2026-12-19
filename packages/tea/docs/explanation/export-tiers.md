@@ -1,6 +1,6 @@
 # What each import is allowed to do to you
 
-`@demlik/tea` publishes one package with a wide import surface, and the parts of
+`@kampus/tea` publishes one package with a wide import surface, and the parts of
 it are not equally settled. Rather than stretch one stability promise across all
 of them, every published subpath carries one **tier stamp**, and the tier is the
 promise.
@@ -28,10 +28,10 @@ over `src/internal/`, so nothing about a battery moves when its subpath opens:
 
 | Subpath | What is behind it |
 |---|---|
-| `@demlik/tea/resilience` | `deadline`: deadlines kept in State, armed through the `timer` Sub |
-| `@demlik/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
-| `@demlik/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
-| `@demlik/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |
+| `@kampus/tea/resilience` | `deadline`: deadlines kept in State, armed through the `timer` Sub |
+| `@kampus/tea/persistence` | record a run, replay a trace, checkpoint a long-running machine |
+| `@kampus/tea/retry-backoff` | exponential backoff with jitter and a cap, plus the retry-attempt state |
+| `@kampus/tea/jev` | a typed question to Jev: the wire contract, the one `ask` Cmd over it, and the batching composition |
 
 Grouped rather than one subpath per module on purpose: a subpath is a permanent
 promise and a maintenance cost, so a few of them is a bill this library can pay
@@ -124,8 +124,8 @@ What it will not do is leave you guessing where something went.
 
 ## Further reading
 
-- [ADR 0010 — Export-map tiers](https://github.com/kamp-us/demlik/blob/main/.decisions/0010-export-map-tiers.md) and
-  [ADR 0016 — Removal lands in a minor at 0.x](https://github.com/kamp-us/demlik/blob/main/.decisions/0016-removal-lands-in-a-minor-at-0x.md)
+- [ADR 0010 — Export-map tiers](https://github.com/kamp-us/tea/blob/main/.decisions/0010-export-map-tiers.md) and
+  [ADR 0016 — Removal lands in a minor at 0.x](https://github.com/kamp-us/tea/blob/main/.decisions/0016-removal-lands-in-a-minor-at-0x.md)
   — the decision records behind the policy, written for maintainers.
 - `MAINTAINING.md` in the repository — the canonical tier stamp per subpath, and
   the store factory each host adapter ships.

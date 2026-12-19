@@ -1,4 +1,4 @@
-import { Cmd, defineMachine } from "@demlik/tea";
+import { Cmd, defineMachine } from "@kampus/tea";
 import { z } from "zod";
 
 /** Hold the stock. The handler returns an outcome; the engine mints the Msg. */

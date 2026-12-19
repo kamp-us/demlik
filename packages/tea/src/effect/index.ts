@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/effect — the Effect engine: `run` boots a machine with Effect
+ * @kampus/tea/effect — the Effect engine: `run` boots a machine with Effect
  * handlers and sub runners, the caller's Layers and interruption on stop, and
  * yields an Effect handle: the Promise engine's member names, with Effects
  * that fail with `Stopped`, `StoreFailed` or a cell's declared failure where
@@ -13,7 +13,7 @@
  * expose the same schemas for explicit host validation of decoded values;
  * construction, boot and dispatch perform no automatic schema decoding.
  * The neutral core's `defineMachine` is
- * also accepted; either result runs on `@demlik/tea/promise`. `effect` is an
+ * also accepted; either result runs on `@kampus/tea/promise`. `effect` is an
  * optional peer dependency, and this entry is the only place in the package
  * allowed to import it.
  */

@@ -280,7 +280,7 @@ export function nextTimer<N extends string | undefined = undefined>(
  *
  * @example
  * ```ts
- * import { deadline } from "@demlik/tea/resilience";
+ * import { deadline } from "@kampus/tea/resilience";
  *
  * // In a machine: arm whatever deadlines the State lists.
  * //   subs: [deadline.subs((s: State) => s.due.map((d) => deadline.sub(d.id, d.atMs)))],

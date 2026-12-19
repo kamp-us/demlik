@@ -1,8 +1,8 @@
 /**
  * @packageDocumentation
- * @demlik/tea/node — Node host adapter for `@demlik/tea`.
+ * @kampus/tea/node — Node host adapter for `@kampus/tea`.
  *
- * Every host adapter ships two halves (mirrors `@demlik/tea/do`):
+ * Every host adapter ships two halves (mirrors `@kampus/tea/do`):
  *
  *   1. `fileStore<S>(path, parse)` — a `Store<S>` over a JSON file on disk.
  *      Atomic save (temp + rename). Absent file → `load()` resolves `null`
@@ -11,7 +11,7 @@
  *      substrate calls `migrate`, which returns `refuse(reason)`. Both make
  *      `ready` reject with `StoreRefusedError`, and the file is left as is.
  *      Use for resumable scripts / local repro of prod machines. Ephemeral
- *      CLIs can skip persistence with `memoryStore` from `@demlik/tea/mem`.
+ *      CLIs can skip persistence with `memoryStore` from `@kampus/tea/mem`.
  *
  *   2. `nodeSubscribe<M, Ctx>({ ws })` — the runners for the three node-native
  *      Sub types this package owns, handed to `run` as its `subscribe`:

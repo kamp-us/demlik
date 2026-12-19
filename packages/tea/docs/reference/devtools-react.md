@@ -1,11 +1,11 @@
-# @demlik/tea/devtools/react
+# @kampus/tea/devtools/react
 
-> React views over a tea run. Import `@demlik/tea/devtools/styles.css` once for their look.
+> React views over a tea run. Import `@kampus/tea/devtools/styles.css` once for their look.
 
 Tier: `experimental`
 
 ```ts
-import { … } from "@demlik/tea/devtools/react";
+import { … } from "@kampus/tea/devtools/react";
 ```
 
 ## Exports (10)

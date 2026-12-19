@@ -4,7 +4,7 @@
  * `docs/reference/` is generated and has its own drift gate; the Diátaxis prose
  * quadrants (tutorial / how-to / explanation) are hand-written and compiled by
  * nothing, so a subpath that leaves `package.json` `exports` leaves the prose
- * behind still naming it. This module reads every `@demlik/tea/...` specifier
+ * behind still naming it. This module reads every `@kampus/tea/...` specifier
  * out of that prose and answers which ones the export map no longer carries.
  */
 
@@ -20,10 +20,10 @@ export const DOCS_DIR = join(PKG_ROOT, "docs");
 const GENERATED_DIR = join(DOCS_DIR, "reference");
 
 /**
- * Every `@demlik/tea` specifier a markdown source names, bare package included
+ * Every `@kampus/tea` specifier a markdown source names, bare package included
  * (as `.`, the export map's own spelling for the root entry).
  */
-const SPECIFIER = /@demlik\/tea(\/[A-Za-z0-9._/-]+)?/g;
+const SPECIFIER = /@kampus\/tea(\/[A-Za-z0-9._/-]+)?/g;
 
 /** One prose line naming a specifier the export map does not carry. */
 export interface SpecifierHit {

@@ -1,4 +1,4 @@
-import { Cmd } from "@demlik/tea/effect";
+import { Cmd } from "@kampus/tea/effect";
 import { Schema } from "effect";
 
 /** `fetchUser` again, with its schemas written in Effect Schema. */

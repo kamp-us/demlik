@@ -4,7 +4,7 @@ This guide ends at 0.19.0, the current release. To move a 0.15 codebase onto
 it, work through the sections below in order. Each one names what was removed
 or reshaped and shows it before and after.
 
-- Sections 1 to 10 are the 0.16 split of `@demlik/tea` into a core and two
+- Sections 1 to 10 are the 0.16 split of `@kampus/tea` into a core and two
   engines. The machine ends up as plain data, and everything that runs it moves
   to `run`.
 - Section 11 is 0.17.
@@ -15,18 +15,18 @@ or reshaped and shows it before and after.
 
 The short version:
 
-- `run` lives in `@demlik/tea/promise` now.
+- `run` lives in `@kampus/tea/promise` now.
 - A machine has no `interpret`, no `subscribe` and no `subscriptions`. Handlers
   and Sub runners go to `run`.
 - Subs are `{ _tag, deps }` data. `timer` is built in.
 - A `Cmd.define`d handler returns an outcome, and the engine mints the Msg.
 - There is no DI (`provide`, `layer`, `R`) and no battery layer (`mount*`,
   `with*`, `handlers(ports)`).
-- `drive` lives in `@demlik/tea/testing`.
+- `drive` lives in `@kampus/tea/testing`.
 - `store.migrate` can answer a `Refusal`, and a Sub runner that throws stops
   the run.
 
-The [release notes](https://github.com/kamp-us/demlik/blob/main/packages/tea/CHANGELOG.md) list every renamed type. This page
+The [release notes](https://github.com/kamp-us/tea/blob/main/packages/tea/CHANGELOG.md) list every renamed type. This page
 covers the moves that change how you write code.
 
 **Sections 6 to 9 name APIs that the 0.41 cuts removed.** They describe how a
@@ -38,21 +38,21 @@ those sections opens with a note on what replaces its "after" today. Moving to
 0.41 from 0.15 means doing sections 6 to 9 with that replacement, not with the
 code shown.
 
-## 1. Import `run` from `@demlik/tea/promise`
+## 1. Import `run` from `@kampus/tea/promise`
 
 `run`, `driveToDone` and `DriveToDoneOptions` left the root. The root is the
 neutral core and imports no engine.
 
 ```ts
 // before
-import { defineMachine, run } from "@demlik/tea";
+import { defineMachine, run } from "@kampus/tea";
 
 // after
-import { defineMachine } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { defineMachine } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 ```
 
-To run on Effect instead, import `run` from `@demlik/tea/effect`. See
+To run on Effect instead, import `run` from `@kampus/tea/effect`. See
 [Run a machine on the Effect engine](./run-on-the-effect-engine.md).
 
 ## 2. Move `interpret` from the machine to `run`
@@ -226,16 +226,16 @@ try {
 You own the resource's lifetime. On the Effect engine, a handler reads services
 from your Layers instead, and `run`'s type names the services it needs.
 
-In `@demlik/tea/agent`, `tool()` no longer takes `requirements`. Annotate the
+In `@kampus/tea/agent`, `tool()` no longer takes `requirements`. Annotate the
 handler's ctx instead: `async (args, ctx: { kb: Kb }, { ok, fail }) => …`.
 
 ## 6. Hand-wire what `mountResilientCall` spread for you
 
 > **0.41 removed `resilientCall` itself.** The "after" below calls `rc.run`,
 > `rc.attempt`, `rc.settle`, `rc.onTimer` and `rc.timer`, and none of them is
-> published now: `@demlik/tea/resilience` keeps only `deadline`. Today you keep
+> published now: `@kampus/tea/resilience` keeps only `deadline`. Today you keep
 > the call's phase, attempt count and retry time in your own Model and fold them
-> in `update`, take the backoff arithmetic from `@demlik/tea/retry-backoff`, and
+> in `update`, take the backoff arithmetic from `@kampus/tea/retry-backoff`, and
 > arm the retry with the built-in `timer` Sub. [Add retry and backoff to a
 > call](./add-resilience.md) walks through it. What still holds here is the shape
 > of the move: your `update` cells and one `Cmd.define`d handler replace the
@@ -300,7 +300,7 @@ The settle Msgs are the engine-minted
 > this section makes, reading the outcome through one verb and not off the Msg by
 > hand, is now yours to write: a settle cell in your own `update` reads the Cmd
 > off the minted Msg (`m.cmd`) and folds the outcome into your own slice, and the
-> slice's phase is what a caller reads. `createJevAsk` on `@demlik/tea/jev`
+> slice's phase is what a caller reads. `createJevAsk` on `@kampus/tea/jev`
 > keeps `succeed` and `fail` over its own `JevSlice`; see
 > [Ask Jev a typed question](./ask-jev-a-typed-question.md).
 
@@ -339,7 +339,7 @@ can't fold the result in while the call still reads `running`. The knob's
 > for. Write the steps as State and Msgs in your own machine's `update`, and one
 > `Cmd.define`d handler for each outside call. The two that remain are
 > `classify-batch` (`createClassifyBatch`) and `jev` (`createJevAsk`) on
-> `@demlik/tea/jev`; the second is covered in
+> `@kampus/tea/jev`; the second is covered in
 > [Ask Jev a typed question](./ask-jev-a-typed-question.md). The handler shape
 > below, which returns `ok(...)` or `err(...)`, is still how any Cmd's handler
 > is written.
@@ -370,16 +370,16 @@ The same move applies to `authed-call`, `paginated-walk`, `reconciler`,
 `monitored-run`, `snapshot`, `classify-batch` and `jev`. Their settle Msgs are
 the minted `<cmd>_ok` / `<cmd>_err`, and their verbs take that Msg. `fan-out`'s
 `handlers(ports)` is renamed `completion(ports)`. The
-[release notes](https://github.com/kamp-us/demlik/blob/main/packages/tea/CHANGELOG.md) list each helper's new names.
+[release notes](https://github.com/kamp-us/tea/blob/main/packages/tea/CHANGELOG.md) list each helper's new names.
 
 ## 9. Replace `withResilience`, `withDeadline` and `withTelemetry`
 
 > **Two of the three "after" blocks still hold; the first does not.** The
 > `withResilience` block hands a wrapped machine to `resilientCall`, which 0.41
 > removed (see the note on section 6): keep the retry state in your own Model
-> with `@demlik/tea/retry-backoff` instead. The `withDeadline` block (a `timer`
+> with `@kampus/tea/retry-backoff` instead. The `withDeadline` block (a `timer`
 > Sub with a counter in `deps`) and the `withTelemetry` block (the `telemetry`
-> option of `run`) are current. `deadline` on `@demlik/tea/resilience` keeps
+> option of `run`) are current. `deadline` on `@kampus/tea/resilience` keeps
 > absolute deadlines in State, if you want more than one.
 
 The three wrappers are gone. None of them wraps your Model any more.
@@ -438,7 +438,7 @@ comes from `run`'s `clock`.
 
 ## 10. Pass the engine's `run` to `useMachine` and `createAgentHost`
 
-`@demlik/tea/react` and `@demlik/tea/do` import no engine. You hand them
+`@kampus/tea/react` and `@kampus/tea/do` import no engine. You hand them
 `run`.
 
 ```ts
@@ -447,7 +447,7 @@ useMachine(machine, { ctx });
 createAgentHost({ buildMachine, store, ctx, toSseFrame });
 
 // after
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 
 useMachine(machine, { run, ctx, interpret });
 createAgentHost({ run, buildMachine, store, ctx, toSseFrame });
@@ -466,7 +466,7 @@ createAgentHost({ run, buildMachine, store, ctx, toSseFrame });
 
 ## 11. Replace `assertWrapperFaithful` with `expectReplayDeterministic`
 
-`assertWrapperFaithful` is removed from `@demlik/tea/testing`, with
+`assertWrapperFaithful` is removed from `@kampus/tea/testing`, with
 `AssertWrapperFaithfulOpts`, `InterceptingOpt` and `WrapperModel`. It checked
 the `withX` wrappers that section 9 removed. Its clock and RNG check lives on
 as `expectReplayDeterministic`, which takes the machine itself:
@@ -476,7 +476,7 @@ as `expectReplayDeterministic`, which takes the machine itself:
 assertWrapperFaithful(wired.machine, () => withX(wired, cfg).machine, { msgs, ctx });
 
 // after
-import { expectReplayDeterministic } from "@demlik/tea/testing";
+import { expectReplayDeterministic } from "@kampus/tea/testing";
 
 expectReplayDeterministic(machine, { msgs, ctx });
 ```
@@ -484,13 +484,13 @@ expectReplayDeterministic(machine, { msgs, ctx });
 It fails when `init` or `update` reads `Date.now()` or `Math.random()`. Delete
 the other wrapper checks. They have no successor.
 
-## 12. Keep importing `drive` from `@demlik/tea/testing`
+## 12. Keep importing `drive` from `@kampus/tea/testing`
 
-The Promise engine's `drive` is still on `@demlik/tea/testing`, with
+The Promise engine's `drive` is still on `@kampus/tea/testing`, with
 `DriveResult`, `DriveTraceEntry`, `DriveOptions`, `DriveCtxArg`,
 `DriveRoundsExceededError`, `DriveNoHandlerError`, `driveTraceOf` and
 `DEFAULT_MAX_ROUNDS`. The signature is the same. To drive a machine with
-Effect handlers, import `drive` from `@demlik/tea/testing/effect`.
+Effect handlers, import `drive` from `@kampus/tea/testing/effect`.
 
 `drive` now throws `OutcomeContractError` when a `Cmd.define`d handler
 dispatches its own `_ok` or `_err` Msg, as `run` already did. Return the
@@ -507,7 +507,7 @@ const state = store.migrate(raw);
 if (state !== null) use(state);
 
 // after
-import { Refusal } from "@demlik/tea";
+import { Refusal } from "@kampus/tea";
 
 const answer = store.migrate(raw);
 if (answer instanceof Refusal) report(answer.reason);
@@ -523,7 +523,7 @@ fresh run, and the first save overwrites those bytes.
 migrate: (raw) => (isSettings(raw) ? raw : null),
 
 // after
-import { refuse } from "@demlik/tea";
+import { refuse } from "@kampus/tea";
 
 migrate: (raw) =>
   raw == null ? null : isSettings(raw) ? raw : refuse("settings: unknown shape"),
@@ -584,7 +584,7 @@ For why an unexpected error is fatal, see
 
 ## 15. Yield the Effect handle's members directly
 
-This step is for code on `@demlik/tea/effect`. Its `run` no longer yields the
+This step is for code on `@kampus/tea/effect`. Its `run` no longer yields the
 Promise engine's handle. `ready`, `dispatch`, `dispatchOnce`, `idle`, `done`
 and `stop` return Effects.
 
@@ -604,14 +604,14 @@ yield* runtime.dispatch(msg);
   error. Sort them with `Effect.catchTags`. See
   [Catch a run's failures by tag](./run-on-the-effect-engine.md#5-catch-a-runs-failures-by-tag).
 - The handle is not a `BootingRuntime` or a `RunHandle`. Hosts typed on those
-  need an adapter. `useRuntime` from `@demlik/tea/react` accepts the booted run
+  need an adapter. `useRuntime` from `@kampus/tea/react` accepts the booted run
   directly and returns a void sender. If you awaited a hook's `dispatch`,
   remove the await and read state; host code that must wait uses the owned
   handle's `dispatch`, `idle`, or `done` with the engine's execution model.
 
 ## 16. Read an agent run's output off `RunDone.status`
 
-This step is for code on `@demlik/tea/agent`. `RunDone.output` is gone.
+This step is for code on `@kampus/tea/agent`. `RunDone.output` is gone.
 `RunDone` now fires on every ending and carries `status`.
 
 ```ts

@@ -1,7 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
 /**
  * @packageDocumentation
- * @demlik/tea/do — Durable Object adapter for `@demlik/tea`.
+ * @kampus/tea/do — Durable Object adapter for `@kampus/tea`.
  *
  * The integration is built on ONE transport model and one durability primitive:
  *
@@ -47,7 +47,7 @@ export {
   type DoLogConversion,
   type DoLogRewrite,
 } from "./convert-do-log";
-// The Durable Object journal for `eventSourcedStore` from `@demlik/tea/persistence`:
+// The Durable Object journal for `eventSourcedStore` from `@kampus/tea/persistence`:
 // a run's log in the object's own SQLite storage, one row per record.
 export {
   type DoJournalOptions,
@@ -71,7 +71,7 @@ export {
 // gateway, auto-boot, WS accept + inbound bridge, runtime→SSE plumbing, the
 // terminal-output capture. Kept in a sibling file so this
 // module stays the durability + subs surface; the host re-exports through the
-// same `@demlik/tea/do` subpath the consumer already imports `doStore` from.
+// same `@kampus/tea/do` subpath the consumer already imports `doStore` from.
 export {
   type AgentHost,
   type AgentHostConfig,

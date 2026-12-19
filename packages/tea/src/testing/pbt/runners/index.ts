@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Property runners, published on the `@demlik/tea/testing/pbt` subpath (`propertyTerminates`,
+// Property runners, published on the `@kampus/tea/testing/pbt` subpath (`propertyTerminates`,
 // `propertyInvariant`, `propertyTrace`) plus the internal `foldEvents`
 // helper they all share.
 // ---------------------------------------------------------------------------

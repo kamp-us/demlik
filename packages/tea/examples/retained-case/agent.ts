@@ -1,4 +1,4 @@
-import { applyCell, type Machine, type Reducer } from "@demlik/tea";
+import { applyCell, type Machine, type Reducer } from "@kampus/tea";
 import {
   type AgentMessage,
   type AgentTurn,
@@ -8,7 +8,7 @@ import {
   defineAgent,
   isAgentTurn,
   status,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import { type Msg, type SearchPort, search } from "./source";
 
 export interface Ports extends SearchPort {

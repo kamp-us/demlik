@@ -1,7 +1,7 @@
 # Compose two battery slices in one Model
 
 You have two batteries — pure state plus verbs over that state — and one Model
-that has to carry both. Two jobs fall out of that, and `@demlik/tea`'s root entry
+that has to carry both. Two jobs fall out of that, and `@kampus/tea`'s root entry
 covers each with one function: `liftSlice` threads a verb's
 `readonly [Slice, readonly Cmd[]]` result back into the host Model at a typed
 key, and `readInOrder` turns a read spanning both slices into a precedence you
@@ -10,8 +10,8 @@ can name, export and assert on.
 This guide wires a two-battery host Model end to end and reads across it. Each
 function's own surface is in [the reference page](../reference/tea.md);
 why this is forty lines here rather than a dependency is settled in
-[ADR 0001](https://github.com/kamp-us/demlik/blob/main/.decisions/0001-no-offtheshelf-resilience.md) and
-[ADR 0014](https://github.com/kamp-us/demlik/blob/main/.decisions/0014-typed-effect-channels-on-cmd-constructors.md) —
+[ADR 0001](https://github.com/kamp-us/tea/blob/main/.decisions/0001-no-offtheshelf-resilience.md) and
+[ADR 0014](https://github.com/kamp-us/tea/blob/main/.decisions/0014-typed-effect-channels-on-cmd-constructors.md) —
 everything below is the wiring.
 
 ## 1. Start from two batteries that do not know about each other
@@ -82,7 +82,7 @@ has to be assignable to the field `key` names, so swapping the two keys is a
 compile error instead of a Model whose reads quietly stop agreeing.
 
 ```ts
-import { defineMachine, liftSlice } from "@demlik/tea";
+import { defineMachine, liftSlice } from "@kampus/tea";
 
 /**
  * The host Model: one Model carrying both slices at named keys, plus whatever the
@@ -150,7 +150,7 @@ Each step returns `undefined` to defer to the next one, and `readInOrder` return
 the `absent` value you pass when every step defers.
 
 ```ts
-import { type ReadStep, readInOrder } from "@demlik/tea";
+import { type ReadStep, readInOrder } from "@kampus/tea";
 
 /** What the host Model says about one key, for a caller that has to render something. */
 export type Status =

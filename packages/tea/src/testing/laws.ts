@@ -5,11 +5,11 @@
 // a `LawBreak` saying what broke. It draws nothing and throws nothing of its
 // own, so any checker can run it: fast-check through `propertyTerminates`,
 // `propertyInvariant` and `propertyTrace`, which call these, or Effect's
-// `Arbitrary.checkEffect`, through `@demlik/tea/testing/effect`.
+// `Arbitrary.checkEffect`, through `@kampus/tea/testing/effect`.
 //
 // This file imports neither `fast-check` nor `effect`, and
 // `src/entry-points.import-graph.test.ts` keeps it that way, so both entries
-// export it. The ruling: https://github.com/kamp-us/demlik/issues/749#issuecomment-6564369809
+// export it. The ruling: https://github.com/kamp-us/tea/issues/749#issuecomment-6564369809
 // ---------------------------------------------------------------------------
 
 import type { Fold, Step } from "./replay-fold";
@@ -44,8 +44,8 @@ function verdict(
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawTerminates } from "@demlik/tea/testing";
+ * import type { Machine } from "@kampus/tea";
+ * import { foldEvents, lawTerminates } from "@kampus/tea/testing";
  *
  * type State = { _tag: "idle" } | { _tag: "done" };
  * type Msg = { _tag: "finish" };
@@ -78,8 +78,8 @@ export function lawTerminates<S, M, C>(
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawInvariant } from "@demlik/tea/testing";
+ * import type { Machine } from "@kampus/tea";
+ * import { foldEvents, lawInvariant } from "@kampus/tea/testing";
  *
  * type State = { readonly n: number };
  * type Msg = { _tag: "inc" };
@@ -118,8 +118,8 @@ export function lawInvariant<S, M, C>(
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { foldEvents, lawTrace } from "@demlik/tea/testing";
+ * import type { Machine } from "@kampus/tea";
+ * import { foldEvents, lawTrace } from "@kampus/tea/testing";
  *
  * type State = { _tag: "open" } | { _tag: "done" };
  * type Msg = { _tag: "close" };

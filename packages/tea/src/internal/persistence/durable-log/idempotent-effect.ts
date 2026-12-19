@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/do — the idempotent-effect brick (the receiver/effect-side dedup).
+ * @kampus/tea/do — the idempotent-effect brick (the receiver/effect-side dedup).
  *
  * ## The half this closes (do NOT re-implement the ledger)
  *

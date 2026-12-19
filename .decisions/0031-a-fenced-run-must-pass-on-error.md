@@ -14,9 +14,9 @@ tags: [tea, store, errors]
 
 With no `onError`, the default sink rethrows on a fresh macrotask. That ends a Node process and every run in it.
 
-A host that moves runs between processes by lease loses a fence as a matter of course. In a live experiment with three processes, a frozen owner woke up, called `stop()`, and its final save threw `StoreConflictError`. No `onError` was set, so the process died ([#728](https://github.com/kamp-us/demlik/issues/728)).
+A host that moves runs between processes by lease loses a fence as a matter of course. In a live experiment with three processes, a frozen owner woke up, called `stop()`, and its final save threw `StoreConflictError`. No `onError` was set, so the process died ([#728](https://github.com/kamp-us/tea/issues/728)).
 
-`stop()` is not the only way there. The `fencing` built-in refuses at the run's next save, and a Msg from a Sub or a Cmd has no caller to reject at, so it reports under `"follow-up"`. A failing Sub on an unfenced run reaches the same default under `"sub"` ([#697](https://github.com/kamp-us/demlik/issues/697)).
+`stop()` is not the only way there. The `fencing` built-in refuses at the run's next save, and a Msg from a Sub or a Cmd has no caller to reject at, so it reports under `"follow-up"`. A failing Sub on an unfenced run reaches the same default under `"sub"` ([#697](https://github.com/kamp-us/tea/issues/697)).
 
 Three answers were on the table:
 
@@ -26,7 +26,7 @@ Three answers were on the table:
 
 ## Decision
 
-**Route B**, by the [owner's ruling on #728](https://github.com/kamp-us/demlik/issues/728#issuecomment-6551510296): "With no `onError`, a fenced run must pass one, enforced by its type. A failing Sub on an unfenced run keeps today's behaviour."
+**Route B**, by the [owner's ruling on #728](https://github.com/kamp-us/tea/issues/728#issuecomment-6551510296): "With no `onError`, a fenced run must pass one, enforced by its type. A failing Sub on an unfenced run keeps today's behaviour."
 
 - **`StoreAndOnError<S>` holds the rule.** It is a union of two shapes: no store or an `UnfencedStore<S>` with an optional `onError`, or any store with a required `onError`.
 - **Every way of starting a run takes it.** That is `run` on both engines, `RunOptions`, `useMachine`, `createAgentHost`, a defined agent's `run`, and `agentTool`. The last four had no `onError` to pass, so they gained one. Without it they could not start a fenced run at all under this rule.
@@ -47,7 +47,7 @@ Three answers were on the table:
 
 ## Amendments
 
-- **#810 — a run on a store fenced at runtime, with no `onError`, is refused at start, on both engines (2026-11-01).** Option A, by the [owner's ruling on #810](https://github.com/kamp-us/demlik/issues/810#issuecomment-6564370065): "A run on a store fenced at runtime with no `onError` is refused at start, on both engines."
+- **#810 — a run on a store fenced at runtime, with no `onError`, is refused at start, on both engines (2026-11-01).** Option A, by the [owner's ruling on #810](https://github.com/kamp-us/tea/issues/810#issuecomment-6564370065): "A run on a store fenced at runtime with no `onError` is refused at start, on both engines."
   - **What counts as fenced** is what the `fencing` built-in already reads: `isFencedStore`, the store's `fenced: true` field. The declared type plays no part, so a widened store and a JavaScript caller are held the same way.
   - **Where it is checked.** Each engine's `run` reads the caller's own `onError`, before the loop starts: the Promise engine's `run` throws, and the Effect engine's `run` dies. Nothing is loaded or saved. A check in `startLoop` alone would miss the Effect engine, because it always hands the loop a wrapped sink.
   - **What does not change.** A fenced store with an `onError`, an unfenced store with none and no store at all start as before. The type rule above stands, and `defaultOnError` still grows no case for `StoreConflictError`: one that reaches it came through a throwing sink, or from a store that does not say it is fenced.

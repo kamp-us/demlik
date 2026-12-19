@@ -116,7 +116,7 @@ export interface AgentHostWiring<
   D = never,
 > {
   /**
-   * The engine's `run` — `run` from `@demlik/tea/promise`, or any engine's. The
+   * The engine's `run` — `run` from `@kampus/tea/promise`, or any engine's. The
    * host imports no engine; it boots the machine through this. `NoInfer` keeps
    * the generic engine from widening the messages inferred from `buildMachine`.
    */
@@ -261,15 +261,15 @@ export interface AgentHost<
  *
  * @example
  * ```ts
- * import type { Migrated } from "@demlik/tea";
+ * import type { Migrated } from "@kampus/tea";
  * import {
  *   type DefinedAgent,
  *   type DefinedAgentState,
  *   type ToolResult,
  *   tool,
- * } from "@demlik/tea/agent";
- * import { createAgentHost, doStore } from "@demlik/tea/do";
- * import { run } from "@demlik/tea/promise";
+ * } from "@kampus/tea/agent";
+ * import { createAgentHost, doStore } from "@kampus/tea/do";
+ * import { run } from "@kampus/tea/promise";
  *
  * declare const lookup: ReturnType<typeof tool<"lookup", { q: string }, string, []>>;
  * type Result = ToolResult<typeof lookup>;

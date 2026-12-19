@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — content parts: the provider-neutral shape a multimodal
+ * @kampus/tea/agent — content parts: the provider-neutral shape a multimodal
  * message is written in.
  *
  * A `user` message's content is a string or a list of parts, and a tool can

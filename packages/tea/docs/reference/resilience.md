@@ -1,11 +1,11 @@
-# @demlik/tea/resilience
+# @kampus/tea/resilience
 
 > `deadline`: absolute wall-clock deadlines kept in State, and `nextTimer`, which arms the soonest of a list through the engine's built-in `timer` Sub. A host that ends its call reads the same deadlines to set its platform alarm.
 
 Tier: `battery`
 
 ```ts
-import { … } from "@demlik/tea/resilience";
+import { … } from "@kampus/tea/resilience";
 ```
 
 ## Exports (1)

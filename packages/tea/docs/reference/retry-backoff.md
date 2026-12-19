@@ -1,11 +1,11 @@
-# @demlik/tea/retry-backoff
+# @kampus/tea/retry-backoff
 
 > exponential backoff with jitter + cap, and the retry-attempt state every fallible `interpret` handler folds over.
 
 Tier: `battery`
 
 ```ts
-import { … } from "@demlik/tea/retry-backoff";
+import { … } from "@kampus/tea/retry-backoff";
 ```
 
 ## Exports (22)

@@ -1,4 +1,4 @@
-import { run } from "@demlik/tea/effect";
+import { run } from "@kampus/tea/effect";
 import { Effect, Stream } from "effect";
 import { profile } from "./profile-lookup";
 

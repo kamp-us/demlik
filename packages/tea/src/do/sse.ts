@@ -11,7 +11,7 @@ import type { Projection } from "./projection";
 // sseStream — runtime→SSE adapter (seam D).
 //
 // The sink-set + ReadableStream + encoder + cancel is generic; only the
-// Msg→event mapping is domain. Sibling-in-spirit to `@demlik/tea/react`: the
+// Msg→event mapping is domain. Sibling-in-spirit to `@kampus/tea/react`: the
 // host owns the plumbing, the consumer supplies the mapping.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@ type Opening<E> = { readonly pending: Delivery<E>[] };
  *
  * @example
  * ```ts
- * import { sseHub } from "@demlik/tea/do";
+ * import { sseHub } from "@kampus/tea/do";
  *
  * type RunEvent =
  *   | { kind: "turn"; turn: number }
@@ -421,13 +421,13 @@ export function sseHub<E>(options: SseHubOptions<E> = {}): SseStreamHub<E> {
  *
  * @example
  * ```ts
- * import type { Runtime } from "@demlik/tea";
+ * import type { Runtime } from "@kampus/tea";
  * import {
  *   driveProjections,
  *   projectionRegistry,
  *   sseHub,
  *   sseProjection,
- * } from "@demlik/tea/do";
+ * } from "@kampus/tea/do";
  *
  * type MyState = { readonly turns: number };
  * type MyMsg = { _tag: "turn_done"; turn: number } | { _tag: "tick" };
@@ -515,9 +515,9 @@ export function sseProjection<Model, Msg extends { _tag: string }, E>(
  *
  * @example
  * ```ts
- * import type { Runtime } from "@demlik/tea";
- * import type { AgentEndedStatus, AgentEvent } from "@demlik/tea/agent";
- * import { sseFromAgentEvents, sseHub } from "@demlik/tea/do";
+ * import type { Runtime } from "@kampus/tea";
+ * import type { AgentEndedStatus, AgentEvent } from "@kampus/tea/agent";
+ * import { sseFromAgentEvents, sseHub } from "@kampus/tea/do";
  *
  * type MyFrame = { kind: "ended"; status: AgentEndedStatus };
  * // Built with `run(wired.machine, { ...wired, ctx }).ready`.

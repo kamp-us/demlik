@@ -158,9 +158,9 @@ export function planRelease({ packages, changesets, target }) {
  * it is regenerated (#583).
  */
 export const AFTER_VERSION = {
-  "@demlik/tea": {
+  "@kampus/tea": {
     why: "packages/tea/docs/reference/ and packages/tea/AGENTS.md print the tea version",
-    pnpmArgs: ["--filter", "@demlik/tea", "run", "docs:versioned"],
+    pnpmArgs: ["--filter", "@kampus/tea", "run", "docs:versioned"],
   },
 };
 

@@ -14,12 +14,12 @@
 // pin import blocks the page reproduces verbatim; sorting the harness's imports
 // into them would move a marker and break the row this file backs.
 
-import { replay } from "@demlik/tea";
-import { expectCmdEmitted } from "@demlik/tea/testing";
+import { replay } from "@kampus/tea";
+import { expectCmdEmitted } from "@kampus/tea/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // #region model
-import { type RetryState, initRetry } from "@demlik/tea/retry-backoff";
+import { type RetryState, initRetry } from "@kampus/tea/retry-backoff";
 
 interface State {
   readonly phase: "idle" | "fetching" | "waiting_retry" | "ok" | "failed";
@@ -42,7 +42,7 @@ import {
   defineMachine,
   type Interpret,
   tryInterpret,
-} from "@demlik/tea";
+} from "@kampus/tea";
 
 type DoFetch = Cmd<"do_fetch"> & { readonly url: string };
 
@@ -62,7 +62,7 @@ import {
   nextDelayMs,
   recordFailure,
   shouldRetry,
-} from "@demlik/tea/retry-backoff";
+} from "@kampus/tea/retry-backoff";
 
 const resilientFetch = defineMachine({
   types: {
@@ -102,7 +102,7 @@ const resilientFetch = defineMachine({
 // #endregion machine
 
 // #region run
-import { run } from "@demlik/tea/promise";
+import { run } from "@kampus/tea/promise";
 
 const ctx: Ctx = {
   http: async (url) => {
@@ -127,7 +127,7 @@ const runtime = run(resilientFetch, { ctx, interpret });
 import {
   type DurationRetryPolicy,
   retryElapsedMs,
-} from "@demlik/tea/retry-backoff";
+} from "@kampus/tea/retry-backoff";
 
 /** How long the peer above this call waits before it gives up on it. */
 const PEER_GIVE_UP_MS = 10_000;

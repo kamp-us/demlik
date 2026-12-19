@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
 // `arbSchemaGuidedSequence(machine, ctx, opts)`: Msg lists for Effect's
 // `Arbitrary.checkEffect`, whose answers come from each Cmd's own Effect schema
-// (#749). A Cmd made with `Cmd.make` from `@demlik/tea/effect` already holds
+// (#749). A Cmd made with `Cmd.make` from `@kampus/tea/effect` already holds
 // its `ok` schema and its `err` tags, so nobody writes its answers a second time.
 //
 // The lists are drawn as blind events and folded through the machine by the
@@ -10,7 +10,7 @@
 // generator differs: Effect's `Arbitrary` here, fast-check there. Nothing here
 // imports fast-check, and nothing here runs a check: the caller runs
 // `Arbitrary.checkEffect`, folds with `foldEvents` and judges with a law.
-// The ruling: https://github.com/kamp-us/demlik/issues/749#issuecomment-6564369809
+// The ruling: https://github.com/kamp-us/tea/issues/749#issuecomment-6564369809
 // ---------------------------------------------------------------------------
 
 import { Arbitrary, Data, Result, Schema } from "effect";
@@ -39,7 +39,7 @@ export class NoCmdsError extends Data.TaggedError("NoCmdsError")<{
 
 /**
  * A Cmd's `ok` schema is not an Effect schema, so no answer can be drawn from
- * it. A Cmd made with `Cmd.define` from `@demlik/tea` over zod, or any other
+ * it. A Cmd made with `Cmd.define` from `@kampus/tea` over zod, or any other
  * Standard Schema, lands here. `cmdType` names that Cmd.
  *
  * @experimental
@@ -108,7 +108,7 @@ interface Minting {
   readonly err: (cmd: Cmd, error: { readonly _tag: string }) => unknown;
 }
 
-const PREFIX = "@demlik/tea/testing/effect: arbSchemaGuidedSequence";
+const PREFIX = "@kampus/tea/testing/effect: arbSchemaGuidedSequence";
 
 /** An arbitrary of the integers from 0 to `max`, both included. */
 const upTo = (max: number): Arbitrary.Arbitrary<number> =>
@@ -181,9 +181,9 @@ function outcomesOf(def: AnyCmdDef): Arbitrary.Arbitrary<Outcome> | null {
  *
  * @example
  * ```ts
- * import type { CmdOf, Machine, Settled } from "@demlik/tea";
- * import { Cmd } from "@demlik/tea/effect";
- * import { arbSchemaGuidedSequence, foldEvents, lawInvariant } from "@demlik/tea/testing/effect";
+ * import type { CmdOf, Machine, Settled } from "@kampus/tea";
+ * import { Cmd } from "@kampus/tea/effect";
+ * import { arbSchemaGuidedSequence, foldEvents, lawInvariant } from "@kampus/tea/testing/effect";
  * import { Arbitrary, Effect, Result, Schema } from "effect";
  *
  * const fetchCount = Cmd.make("fetch_count", {
@@ -248,7 +248,7 @@ export function arbSchemaGuidedSequence<
       return Result.fail(
         new NotEffectSchemaError({
           cmdType: def.cmdType,
-          message: `${PREFIX}: the "${def.cmdType}" Cmd's ok schema is not an Effect schema, so no answer can be drawn from it. Define it with \`Cmd.make\` from \`@demlik/tea/effect\`.`,
+          message: `${PREFIX}: the "${def.cmdType}" Cmd's ok schema is not an Effect schema, so no answer can be drawn from it. Define it with \`Cmd.make\` from \`@kampus/tea/effect\`.`,
         }),
       );
     }

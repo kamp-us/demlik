@@ -2,7 +2,7 @@
 // platform.ts — minimal structural declarations for the host globals the
 // factories need.
 //
-// `@demlik/tea`'s tsconfig pins `lib: ["ES2020"]` on purpose: the substrate
+// `@kampus/tea`'s tsconfig pins `lib: ["ES2020"]` on purpose: the substrate
 // must build in any host (Node, Cloudflare Workers, browser, service
 // worker) without dragging in DOM or WebWorker lib types that are
 // host-specific. The factories in this subpath DO need a handful of host

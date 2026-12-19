@@ -1,5 +1,5 @@
 ---
-"@demlik/code-graph": minor
+"@kampus/code-graph": minor
 ---
 
 **Breaking:** `code-graph` now checks these companion requirements before another mode can silently ignore the flag. A missing requirement exits 2 with one stderr line and nothing written:

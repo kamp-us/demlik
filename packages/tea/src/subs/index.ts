@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * Universal Sub factories — published on the root `@demlik/tea` entry (#51; the
+ * Universal Sub factories — published on the root `@kampus/tea` entry (#51; the
  * `/subs` subpath closed and its parts moved up, per ADR 0016).
  *
  * Each factory returns a sub runner — the `(sub, ctx, dispatch) => Dispose`
@@ -16,8 +16,8 @@
  * value is a new Sub id, so the engine stops the old runner and starts a new
  * one — no factory here watches its own deps.
  *
- * Subpath separation rationale (mirrors `@demlik/tea/testing`): the main
- * `@demlik/tea` entry stays substrate-only; these factories depend on
+ * Subpath separation rationale (mirrors `@kampus/tea/testing`): the main
+ * `@kampus/tea` entry stays substrate-only; these factories depend on
  * platform globals (`setInterval`, `EventTarget`, `BroadcastChannel`,
  * `EventSource`, `WebSocket`) that some consumers (pure unit tests,
  * server-only substrate users) MUST be able to skip. Importing them from a

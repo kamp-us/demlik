@@ -31,9 +31,9 @@ import {
 
 const traces = vi.hoisted((): Trace[] => []);
 
-vi.mock("@demlik/tea/testing/effect", async (importOriginal) => {
+vi.mock("@kampus/tea/testing/effect", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@demlik/tea/testing/effect")>();
+    await importOriginal<typeof import("@kampus/tea/testing/effect")>();
   const { Effect } = await import("effect");
   const drive = ((...args: Parameters<typeof actual.drive>) =>
     Effect.map(actual.drive(...args), (run) => {
@@ -44,7 +44,7 @@ vi.mock("@demlik/tea/testing/effect", async (importOriginal) => {
 });
 
 // #region drive
-import { drive } from "@demlik/tea/testing/effect";
+import { drive } from "@kampus/tea/testing/effect";
 import { Effect, Layer } from "effect";
 
 type Failure = "out_of_stock" | "declined" | "no_carrier";

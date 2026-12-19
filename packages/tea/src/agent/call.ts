@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the model call.
+ * @kampus/tea/agent — the model call.
  *
  * What the agent sends the model (`LlmCall`), what it takes back (`LlmOk` /
  * `LlmErr`), and the run Cmd the brain handler answers. The slice that tracks a

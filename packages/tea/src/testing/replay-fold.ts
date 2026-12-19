@@ -79,8 +79,8 @@ export interface Fold<S, M, C> {
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { foldEvents } from "@demlik/tea/testing";
+ * import type { Machine } from "@kampus/tea";
+ * import { foldEvents } from "@kampus/tea/testing";
  *
  * type State = { _tag: "idle" } | { _tag: "counting"; n: number } | { _tag: "stopped" };
  * type Msg = { _tag: "start" } | { _tag: "tick" } | { _tag: "stop" };

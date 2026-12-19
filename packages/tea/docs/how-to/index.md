@@ -1,6 +1,6 @@
 # How-to guides
 
-Goal-oriented directions for getting a specific job done with `@demlik/tea`.
+Goal-oriented directions for getting a specific job done with `@kampus/tea`.
 Grouped by the job, not by the module — reach for the guide whose title matches
 what you are trying to do, and it names the subpath you need. The words the
 guides use are each defined in the [glossary](../glossary.md).
@@ -8,10 +8,10 @@ guides use are each defined in the [glossary](../glossary.md).
 ## Upgrade
 
 - [Migrate from 0.15 to 0.19](./migrate-from-0-15.md) — every removed or
-  reshaped API, before and after: [`run`](../glossary.md#run) on `@demlik/tea/promise`,
+  reshaped API, before and after: [`run`](../glossary.md#run) on `@kampus/tea/promise`,
   [handlers](../glossary.md#handler) and [Sub](../glossary.md#sub) runners at `run`, Subs as `{ _tag, deps }` data, handler outcomes, the end
   of `provide`, `mount*` and the `with*` wrappers, `drive` on
-  `@demlik/tea/testing`, and `store.migrate`'s `Refusal`.
+  `@kampus/tea/testing`, and `store.migrate`'s `Refusal`.
 
 - [Convert every stored run once](./convert-stored-runs-once.md) — export each
   old Durable Object run's history, move every stored run into the new log with
@@ -33,11 +33,11 @@ guides use are each defined in the [glossary](../glossary.md).
   newer search results when replies arrive out of order with the machine's
   `identity`, including a host that steps by hand with `applyCell`.
 - [Run a machine on the Promise engine](./run-on-the-promise-engine.md) — hand
-  `run` from `@demlik/tea/promise` Promise handlers for a
+  `run` from `@kampus/tea/promise` Promise handlers for a
   [machine](../glossary.md#machine) file that
-  imports only `@demlik/tea`.
+  imports only `@kampus/tea`.
 - [Run a machine on the Effect engine](./run-on-the-effect-engine.md) — run the
-  same machine file with `run` from `@demlik/tea/effect`: Effect handlers,
+  same machine file with `run` from `@kampus/tea/effect`: Effect handlers,
   services from your Layers, and interruption when the scope closes.
 - [Run many machines under one parent](./run-many-machines.md) — start each
   [child](../glossary.md#child) with `spawn` from the Effect [engine](../glossary.md#engine), keep your own table of live
@@ -69,12 +69,12 @@ guides use are each defined in the [glossary](../glossary.md).
   settle, and the run's one `RunDone`, as the run produces them, instead of
   waiting on the one promise that resolves at the end.
 - [Trace an agent run in Langfuse](./trace-an-agent-run-in-langfuse.md) — hand
-  `traceAgent` from `@demlik/tea/otel` a tracer whose provider exports through
+  `traceAgent` from `@kampus/tea/otel` a tracer whose provider exports through
   `LangfuseSpanProcessor`, and every run lands as one trace — a run span, a
   generation per turn, a tool span per call — that a resume from the `Store`
   keeps writing into. Any OpenTelemetry backend reads the same spans.
 - [Drive a machine from React](./drive-from-react.md) — use `useMachine` from
-  `@demlik/tea/react` to own a [runtime](../glossary.md#runtime) for a component's lifetime and get a
+  `@kampus/tea/react` to own a [runtime](../glossary.md#runtime) for a component's lifetime and get a
   `[state, send]` pair, with a returnless sender for click handlers.
 
 ## Give an agent a model
@@ -88,22 +88,22 @@ guides use are each defined in the [glossary](../glossary.md).
 ## Test and verify
 
 - [Replay a recorded run in a test](./replay-in-a-test.md) — assert what a machine
-  did by [re-folding](../glossary.md#fold) its messages with [`replay`](../glossary.md#replay) and the `@demlik/tea/testing`
+  did by [re-folding](../glossary.md#fold) its messages with [`replay`](../glossary.md#replay) and the `@kampus/tea/testing`
   assertions — pure, synchronous, no effects.
 - [Test a machine with `drive`](./test-a-machine-with-drive.md) — hand `drive`
-  from `@demlik/tea/testing` or `@demlik/tea/testing/effect` fake
+  from `@kampus/tea/testing` or `@kampus/tea/testing/effect` fake
   [handlers](../glossary.md#handler), then assert on the final Model, on the
   whole [Cmds](../glossary.md#cmd) that ran in order, and on each failure path.
 - [Find a wrong machine with a law](./find-a-wrong-machine-with-a-law.md) —
   state a [law](../glossary.md#law) such as "every `charge_card` Cmd carries the
   amount the order holds", draw Msg lists whose answers come from each Cmd's
-  Effect Schema with `arbSchemaGuidedSequence` from `@demlik/tea/testing/effect`,
+  Effect Schema with `arbSchemaGuidedSequence` from `@kampus/tea/testing/effect`,
   and read the smallest list that breaks it when a machine charges the wrong
   amount.
 - [Draw a machine, diff two States, and watch a run](./debug-a-machine.md) —
   draw a machine as a Mermaid diagram with `toMermaid`, list every cell two
   States differ at with `diffState`, and watch a run's Msgs in React with
-  `@demlik/tea/devtools/react`.
+  `@kampus/tea/devtools/react`.
 
 ## Build an agent
 
@@ -132,7 +132,7 @@ guides use are each defined in the [glossary](../glossary.md).
 ## Harden a call
 
 - [Add retry and backoff to a call](./add-resilience.md) — fold
-  `@demlik/tea/retry-backoff`'s pure ops into [`update`](../glossary.md#update) so a flaky call schedules a
+  `@kampus/tea/retry-backoff`'s pure ops into [`update`](../glossary.md#update) so a flaky call schedules a
   backed-off retry without your `update` authoring any timing. Ends with the
   one-field version for a `defineAgent` model call, the policy to declare
   against a provider 429/529, and how the step loop stops retrying a failure
@@ -141,7 +141,7 @@ guides use are each defined in the [glossary](../glossary.md).
 ## Classify something
 
 - [Ask Jev a typed question](./ask-jev-a-typed-question.md) — send a rubric to
-  TypeSafe [Jev](../glossary.md#jev) with `@demlik/tea/jev` and get the answer back narrowed to the
+  TypeSafe [Jev](../glossary.md#jev) with `@kampus/tea/jev` and get the answer back narrowed to the
   criteria keys you wrote, with the HTTP call as a handler you write so the whole
   call replays in a test without a key.
 

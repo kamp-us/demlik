@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — the context-compaction seam.
+ * @kampus/tea/agent — the context-compaction seam.
  *
  * The opt-in transcript compaction policy: an agent without one never emits a
  * `compact_run` Cmd. This module owns the whole `$compact` vocabulary: the

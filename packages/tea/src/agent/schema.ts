@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — internal structured-output schema helper.
+ * @kampus/tea/agent — internal structured-output schema helper.
  *
  * NOT part of the public `./agent` barrel: `schemaFromGuard` is the shared
  * zod-style `parse` throw-wrapper the two owned structured-output schemas

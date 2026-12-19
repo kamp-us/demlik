@@ -299,6 +299,23 @@ describe("publish-pending", { timeout: 120_000 }, () => {
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
   });
 
+  it("builds a renamed package from the rename commit at the same version", () => {
+    writePackage("packages/a", "@fx/renamed", "1.0.0", "renamed-release");
+    const renameCommit = commit("rename a");
+    write(path.join(repo, "packages/a/src.txt"), "merged-later");
+    commit("merge later code");
+
+    const { status, out } = runScript([
+      "--publish-cmd", writeFakePublish(), "packages/a",
+    ]);
+
+    expect(status).toBe(0);
+    expect(publishLog()).toEqual(["fx-renamed-1.0.0.tgz renamed-release"]);
+    expect(summary(out)).toEqual([
+      `@fx/renamed@1.0.0: published (built from ${renameCommit.slice(0, 12)})`,
+    ]);
+  });
+
   it("--dry-run packs every package and never runs npm", () => {
     const bin = path.join(root, "bin");
     write(

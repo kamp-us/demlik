@@ -3,8 +3,8 @@
 To run a `defineAgent` agent on Cloudflare, give `agent.run` a `Store` backed by
 the Durable Object's storage. The tool, the `defineAgent` and the `agent.run`
 are the three lines from [Build a durable agent](../tutorial/build-a-durable-agent.md);
-only the `Store` changes, from `@demlik/tea/node`'s `fileStore` to
-`@demlik/tea/do`'s `doStore`. The Model is saved after every transition, so a
+only the `Store` changes, from `@kampus/tea/node`'s `fileStore` to
+`@kampus/tea/do`'s `doStore`. The Model is saved after every transition, so a
 DO evicted mid-run resumes on its next request rather than starting over.
 
 ## 1. Move the agent's definition into the Durable Object
@@ -16,8 +16,8 @@ from its own `note.ts`:
 
 ```ts
 import { DurableObject } from "cloudflare:workers";
-import { type DefinedAgentState, defineAgent } from "@demlik/tea/agent";
-import { doStore } from "@demlik/tea/do";
+import { type DefinedAgentState, defineAgent } from "@kampus/tea/agent";
+import { doStore } from "@kampus/tea/do";
 import { anthropic } from "./model";
 import { note } from "./note";
 
@@ -90,7 +90,7 @@ back without a model call; a fresh input needs a fresh instance name.
 
 The sections above use `defineAgent` and `agent.run`, which build and boot their
 own run. A Durable Object that holds the run itself, answers `/step` pulls from a
-driver and wakes on an alarm composes the pieces from `@demlik/tea/do` instead:
+driver and wakes on an alarm composes the pieces from `@kampus/tea/do` instead:
 the same `defineAgent` agent's `agent.machine(input)` and `createAgentHost`. That is a
 different host with a different owner of boot, so use one host or the other for a
 run, never both. Each block below is a piece of that Durable Object.

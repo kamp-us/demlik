@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/retry-backoff — exponential backoff with jitter + cap, and the
+ * @kampus/tea/retry-backoff — exponential backoff with jitter + cap, and the
  * retry-attempt state every fallible `interpret` handler folds over.
  *
  * This is a "pure state + ops" module: a state type plus pure transition
@@ -28,7 +28,7 @@
  * `defaultRng` when they need a fresh random draw.
  *
  * NOT a substrate primitive: it depends on nothing from `../index`. It is a
- * leaf utility consumers reach via the `@demlik/tea/retry-backoff` subpath.
+ * leaf utility consumers reach via the `@kampus/tea/retry-backoff` subpath.
  *
  * ── THE BOUND MAY BE A DURATION, NOT ONLY A COUNT ──────────────────────────
  * `maxAttempts` was the module's only terminal bound, and a count is the wrong

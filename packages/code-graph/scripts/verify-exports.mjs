@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 const expected = {
-  "@demlik/code-graph/project": [
+  "@kampus/code-graph/project": [
     "listVisibleFiles",
     "listSourceFiles",
     "discoverPackageRoots",
@@ -11,9 +11,9 @@ const expected = {
     "toRelative",
     "findRepoRoot",
   ],
-  "@demlik/code-graph/resolve": ["loadInProcessGraph"],
-  "@demlik/code-graph/scc": ["stronglyConnectedComponents", "sccMembers"],
-  "@demlik/code-graph/boundaries": [
+  "@kampus/code-graph/resolve": ["loadInProcessGraph"],
+  "@kampus/code-graph/scc": ["stronglyConnectedComponents", "sccMembers"],
+  "@kampus/code-graph/boundaries": [
     "boundaryLedgerOf",
     "ledgerKey",
     "ledgerTargetOf",
@@ -24,7 +24,7 @@ const expected = {
     "rekeyBoundaryLedger",
     "rekeyBoundaryLedgerFile",
   ],
-  "@demlik/code-graph/api": [
+  "@kampus/code-graph/api": [
     "readPublishedApi",
     "diffPublishedApi",
     "readChangesetsSince",
@@ -37,12 +37,12 @@ const expected = {
 
 // Exports that are values but not functions: the zod schemas a caller parses through.
 const schemas = {
-  "@demlik/code-graph/boundaries": ["BoundaryRulesSchema"],
-  "@demlik/code-graph/api": ["ApiMapSchema", "BumpPolicySchema", "ApiDocsShapeSchema"],
+  "@kampus/code-graph/boundaries": ["BoundaryRulesSchema"],
+  "@kampus/code-graph/api": ["ApiMapSchema", "BumpPolicySchema", "ApiDocsShapeSchema"],
 };
 
 // Removed from ./project in #397 with ts-morph: the loaders returned ts-morph's Project.
-const removed = { "@demlik/code-graph/project": ["loadEdgeProject", "loadCheapProject"] };
+const removed = { "@kampus/code-graph/project": ["loadEdgeProject", "loadCheapProject"] };
 
 const packageDir = path.dirname(createRequire(import.meta.url).resolve("../package.json"));
 const exportMap = JSON.parse(
@@ -50,7 +50,7 @@ const exportMap = JSON.parse(
 ).exports;
 
 function typesFileOf(specifier) {
-  const entry = exportMap[`.${specifier.slice("@demlik/code-graph".length)}`];
+  const entry = exportMap[`.${specifier.slice("@kampus/code-graph".length)}`];
   return typeof entry === "object" && entry.types ? path.join(packageDir, entry.types) : null;
 }
 

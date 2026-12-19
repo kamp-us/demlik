@@ -1,7 +1,7 @@
 # Triage labels
 
 Use one state for incoming work. Local files use the role name in `Status:`.
-For GitHub issues use the existing labels in `kamp-us/demlik`.
+For GitHub issues use the existing labels in `kamp-us/tea`.
 
 | Role and local status | GitHub label |
 | --- | --- |

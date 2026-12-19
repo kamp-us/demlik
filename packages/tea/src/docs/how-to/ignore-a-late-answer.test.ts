@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 // #region search
-import { type Cmd, defineMachine } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { type Cmd, defineMachine } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 
 interface State {
   readonly query: string;
@@ -79,7 +79,7 @@ const fixed = await answersOutOfOrder(search);
 // #endregion identity
 
 // #region manual
-import { applyCell } from "@demlik/tea";
+import { applyCell } from "@kampus/tea";
 
 let [manual] = search.init(null, undefined);
 for (const query of ["t", "te", "tea"]) {
@@ -99,7 +99,7 @@ for (const request of [3, 2, 1]) {
 // #endregion manual
 
 // #region defined
-import { Cmd as Command, matchesIdentity } from "@demlik/tea";
+import { Cmd as Command, matchesIdentity } from "@kampus/tea";
 import { z } from "zod";
 
 const find = Command.define("find", {

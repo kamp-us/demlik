@@ -1,4 +1,4 @@
-// Expense triage over `@demlik/tea/jev`: one choice question, answered per
+// Expense triage over `@kampus/tea/jev`: one choice question, answered per
 // transaction, booked automatically when the model is confident and queued for
 // a human when it is not.
 //
@@ -6,8 +6,8 @@
 // `tsconfig.consumers.json` resolves these specifiers against `dist`, not
 // `src`, so an export map that resolves internally and not from outside fails
 // here rather than in someone's project.
-import { defineMachine, type Interpret } from "@demlik/tea";
-import { run } from "@demlik/tea/promise";
+import { defineMachine, type Interpret } from "@kampus/tea";
+import { run } from "@kampus/tea/promise";
 import {
   createJevAsk,
   type JevCmd,
@@ -16,7 +16,7 @@ import {
   type JevSlice,
   type JevTimerMsg,
   jevQuestions,
-} from "@demlik/tea/jev";
+} from "@kampus/tea/jev";
 
 // ---------------------------------------------------------------------------
 // The rubric. Its keys are the answer's `choice` domain — `Category` below is

@@ -20,7 +20,7 @@ export function tellRun<S, M extends { _tag: string }>(
   const postable = (runtime as Partial<Postable<S, M>>)[post];
   if (postable === undefined) {
     throw new Error(
-      "@demlik/tea: `tell` needs a run handle from `run`; this object has no line to post to.",
+      "@kampus/tea: `tell` needs a run handle from `run`; this object has no line to post to.",
     );
   }
   return postable(msg, (state) =>

@@ -1,5 +1,5 @@
 {
-  "name": "@demlik/tea",
+  "name": "@kampus/tea",
   "version": "0.43.0",
   "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Node, in-memory and property-testing modules as subpaths.",
   "keywords": [
@@ -12,10 +12,10 @@
     "react",
     "effects-as-data"
   ],
-  "homepage": "https://demlik.run",
+  "homepage": "https://github.com/kamp-us/tea",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kamp-us/demlik.git",
+    "url": "git+https://github.com/kamp-us/tea.git",
     "directory": "packages/tea"
   },
   "license": "MIT",
@@ -164,7 +164,7 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "catalog:",
     "@cloudflare/workers-types": "catalog:",
-    "@demlik/code-graph": "workspace:*",
+    "@kampus/code-graph": "workspace:*",
     "@langfuse/otel": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace-base": "catalog:",
@@ -190,6 +190,6 @@
     "access": "public"
   },
   "bugs": {
-    "url": "https://github.com/kamp-us/demlik/issues"
+    "url": "https://github.com/kamp-us/tea/issues"
   }
 }

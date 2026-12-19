@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Engine benchmark for @demlik/code-graph. #384 measured ts-morph against oxc and tsgo prototypes;
+// Engine benchmark for @kampus/code-graph. #384 measured ts-morph against oxc and tsgo prototypes;
 // since #397 code-graph runs on oxc and tsgo itself, so this measures the production passes and,
 // given a baseline, checks their output against the ts-morph engine's. Run by hand, never in CI:
 //

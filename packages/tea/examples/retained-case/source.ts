@@ -3,7 +3,7 @@ import {
   type DefinedAgentMsg,
   isAgentTurn,
   tool,
-} from "@demlik/tea/agent";
+} from "@kampus/tea/agent";
 import { z } from "zod";
 
 export type Evidence = { readonly snippet: string };

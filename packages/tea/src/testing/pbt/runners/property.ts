@@ -158,8 +158,8 @@ export interface PropertyRun {
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { PropertyFailure, propertyInvariant } from "@demlik/tea/testing/pbt";
+ * import type { Machine } from "@kampus/tea";
+ * import { PropertyFailure, propertyInvariant } from "@kampus/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "done" };
@@ -495,12 +495,12 @@ function runProperty<
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
+ * import type { Machine } from "@kampus/tea";
  * import {
  *   arbMsgSequence,
  *   propertyTerminates,
  *   stubCtxThrowingProxy,
- * } from "@demlik/tea/testing/pbt";
+ * } from "@kampus/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" } | { _tag: "done" };
@@ -559,8 +559,8 @@ export function propertyTerminates<
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { arbMsgSequence, propertyInvariant } from "@demlik/tea/testing/pbt";
+ * import type { Machine } from "@kampus/tea";
+ * import { arbMsgSequence, propertyInvariant } from "@kampus/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "idle" } | { _tag: "auditing" };
@@ -621,8 +621,8 @@ export function propertyInvariant<
  *
  * @example
  * ```ts
- * import type { Machine } from "@demlik/tea";
- * import { propertyTrace } from "@demlik/tea/testing/pbt";
+ * import type { Machine } from "@kampus/tea";
+ * import { propertyTrace } from "@kampus/tea/testing/pbt";
  * import type * as fc from "fast-check";
  *
  * type State = { _tag: "auditing" } | { _tag: "done" };

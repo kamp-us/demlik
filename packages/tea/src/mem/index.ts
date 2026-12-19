@@ -1,6 +1,6 @@
 /**
  * @packageDocumentation
- * @demlik/tea/mem — in-memory `Store<S>` adapter for `@demlik/tea`.
+ * @kampus/tea/mem — in-memory `Store<S>` adapter for `@kampus/tea`.
  *
  * The standard test adapter — used everywhere a Worker or DO would be
  * overkill. Mirrors the source-only convention from `packages/widget-engine`

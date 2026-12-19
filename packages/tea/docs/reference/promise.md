@@ -1,11 +1,11 @@
-# @demlik/tea/promise
+# @kampus/tea/promise
 
 > the Promise engine: `run` boots a machine and drives its serial dispatch loop on Promises, `driveToDone` runs one to its terminal state, and `tell` puts a Msg on a run's line without waiting for it.
 
 Tier: `stable`
 
 ```ts
-import { … } from "@demlik/tea/promise";
+import { … } from "@kampus/tea/promise";
 ```
 
 ## Exports (8)

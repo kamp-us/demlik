@@ -1,5 +1,5 @@
 /**
- * @demlik/tea/agent — `defineAgent`, the one way to build an agent.
+ * @kampus/tea/agent — `defineAgent`, the one way to build an agent.
  *
  * `defineAgent({ model, tools, instructions })` is the three-line entry: it
  * stores the input on the Model, derives the tool handlers from `toolRouter`,
@@ -835,7 +835,7 @@ function overlaid<T extends AnyToolDef, D = never>(
       const cell = cells[type];
       if (cell === undefined) {
         throw new Error(
-          `@demlik/tea: defineAgent(...).with named the interpret cell ` +
+          `@kampus/tea: defineAgent(...).with named the interpret cell ` +
             `"${type}", which this agent's machine has none of. Its cells are: ` +
             `${Object.keys(cells).sort().join(", ")}.`,
         );
@@ -1124,7 +1124,7 @@ function forwardEvents<T extends AnyToolDef, D = never>(
     try {
       onEvent(event);
     } catch (err) {
-      console.warn("@demlik/tea: a run's onEvent listener threw", err);
+      console.warn("@kampus/tea: a run's onEvent listener threw", err);
     }
   };
   for (const type of AGENT_EVENT_TYPES) {
@@ -1174,7 +1174,7 @@ function withToolErrorHook<T extends AnyToolDef>(
           name: calledName(cmd),
         });
       } catch (err) {
-        console.warn("@demlik/tea: a run's onToolError hook threw", err);
+        console.warn("@kampus/tea: a run's onToolError hook threw", err);
       }
       return returned;
     };
