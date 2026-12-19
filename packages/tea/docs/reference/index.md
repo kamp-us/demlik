@@ -1,6 +1,6 @@
 # @kampus/tea — reference
 
-Generated API reference for `@kampus/tea` **v0.43.0**.
+Generated API reference for `@kampus/tea` **v0.44.0**.
 
 One page per curated public module. Every export — including the plumbing
 subpaths that have no dedicated page — is listed in [all-modules.md](./all-modules.md).

@@ -1,4 +1,105 @@
-# @demlik/code-graph
+# @kampus/code-graph
+
+## 0.18.0
+
+### Minor Changes
+
+- aab5d73: `code-graph <pkg> --api <map> --api-docs <shape> --ci` fails when a published declaration has a doc block that is missing or out of shape and nobody has excused it.
+
+  Before, the doc report listed those declarations and exited 0, so a new public export with no doc block still landed green. Now `--ci` beside the report exits 1 on each one that `api-docs-ledger.json` at the repo root does not hold, and prints its finding lines:
+
+  ```
+  API DOCS LEDGER FAILED — 1 declaration(s) in scope packages/core not in api-docs-ledger.json:
+    src/ledger/Log.ts:42  make  no doc block
+  Fix each doc block, or record the declaration: --api <map> --api-docs <shape> --accept-api-docs --reason "<why>".
+  ```
+
+  `--accept-api-docs --reason "<why>"` records every such declaration, so a package with a backlog can turn the gate on today and fail only on what is new. An entry is `{ scope, block, file, name, reason }`, with no line number. When a recorded declaration has no finding any more, `--ci` drops its entry and prints it. On a run where the read could not see everything it drops nothing. It works like the API ledger (`--api <map> --ci`), needs no git and runs no emit.
+
+  Two things changed on the way:
+
+  - The doc report names a declaration inside a namespace with its namespaces, `Labels.long` where it printed `long`, in the text and in `name` of `--json`. Two namespaces of one file can each hold an `Options`, and the ledger needs to tell them apart.
+  - `api-ledger.json` is written sorted by code unit, so it reads the same on every machine. A file whose names differ in case can be reordered the next time `--api <map> --ci` or `--accept-api` writes it. No entry is added or dropped by this.
+
+- b73a3d6: `code-graph <pkg> --api <map> --api-docs <shape>` lists every published declaration whose doc block is missing or out of the shape you hold the package to.
+
+  Before, nothing checked that a public export was documented. A lint rule sees the `export` keyword and cannot tell a published name from a private one, so a new public class could land with no doc block and every check stayed green. `--api <map>` already says which names a package publishes; `--api-docs` reads the source behind those names.
+
+  `<shape>` is a JSON file you write: `skip` globs, the `order` tags stand in, and an `export` rule (`block` and `description`, each `"required"` or `"optional"`, with `required` and `forbidden` tags). code-graph ships no tag, order or rule of its own.
+
+  ```
+  src/ledger/Log.ts:42  make  no doc block
+  src/ledger/Log.ts:57  open  missing @category
+  api docs: 37 exports judged, 2 with a finding
+  ```
+
+  Each finding names the source file and line, the declared name and what is wrong: no doc block, an empty description, a missing tag, a forbidden tag, or a tag out of order. The members behind `export * as Name` and inside an `export namespace Name` are judged too, so a map that lists only a barrel does not pass with every member undocumented. The run exits 0 whatever it finds; when the read could not see everything (a re-export it could not resolve, a syntax error, a name with no declaration) it prints one warning line per gap on stderr.
+
+  `@kampus/code-graph/api` exports the reader and the judgment: `readApiDocFacts`, `judgeApiDocs` and `ApiDocsShapeSchema`.
+
+  One refusal of `--api <map>` changed on the way: a map entry in a folder whose name only starts with two dots, such as `..hidden/index.ts`, is inside the package and is no longer refused as lying outside it.
+
+- c1f1c3a: `code-graph <featureDir> --hexagon` and `--owners` now read a feature's port list when it is written with `&`, with `extends` or as an alias, and say so when a list is still not read.
+
+  Before, a `Commands` list written as `OrderIntents & { placeOrder }`, as `interface Billing extends BillingIntents { refund }` or as `Shipment = ShipmentBase` came back empty and printed `none`, so the report read as "this feature has no commands" and still exited 0. On 61 real feature folders that hid the main list of 26. A bag is now the members of every part it names: a type literal, an operand of `&`, an interface it extends, the declaration an alias points at. A name has to be declared exactly once in `ports.ts` itself, exported or not, so no module resolution or type checker is involved. A bag is still read whole or not at all: a part from another file, a generic part, a qualified name, a cycle of aliases, a union, or a member name written in two parts leaves the whole bag under Not read, and the reason names the operand that failed.
+
+  A feature with no `create…` function is named too: when `ports.ts` exports exactly one pair `X` and `XDriven`, `X` is the feature, never a name made from the folder. With no pair, or two, `feature` stays `null`.
+
+  **What changes for a reader of the output:** a list whose bag is not read is no longer an empty one. Text prints `not read: ports.ts:5 Orders: union type` where it printed `none`, and `commands` and `externalSystems` in `--json`, in `--hexagon` and per feature in `--owners`, hold `{ "notRead": { file, line, name, reason } }` where they held `[]`. A reader that iterates those two fields must test for the object first. Bags that were under Not read as `intersection type`, `bag alias` or `interface extends` are now bags, `feature` is non-null where it was `null` for a folder with one `X` and `XDriven` pair, and `--owners` shows the same lists `--hexagon` does. The rules are in SPEC §14.
+
+- 743b86d: **Breaking:** `code-graph` now checks these companion requirements before another mode can silently ignore the flag. A missing requirement exits 2 with one stderr line and nothing written:
+
+  - `--accept-crossings` needs `--boundaries`.
+  - `--write-ceilings` needs `--comments` or `--collapse`. `--boundaries --write-ceilings` keeps its existing retired-flag refusal.
+  - `--reason` needs an accepting run: `--boundaries --accept-crossings`, `--unreachable --accept-dead`, `--accept-smells`, `--api --accept-api`, or `--api --api-docs --accept-api-docs`.
+  - `--dead-only` needs `--unreachable --ci`.
+  - `--accept-dead` needs `--unreachable` and a non-empty `--reason`, without `--ci`.
+
+  The standalone `--dead-only` and `--accept-dead` refusals already existed; these checks now also apply when another mode would have dropped the flags. Previously successful runs of `--layers --write-ceilings`, `--layers --reason x`, `--smells --reason x`, and `--unreachable --write-ceilings` now exit 2. `--owners --dead-only` and `--owners --accept-dead --reason x` change from 0 to 2. `--hexagon` with either companion is also refused before looking for `ports.ts`.
+
+  `--ci --reason x` now exits 2 instead of running the smell gate, which ignored the reason (1 to 2 when that gate failed). `--spread ""` now exits 2 with `no closed set named ""`; it previously dropped the empty name and printed the summary with exit 0.
+
+  When two rules are broken, `--unreachable --accept-smells --reason x` now reports the `--accept-smells` refusal before the unreachable gate's reason refusal. Both versions exit 2.
+
+  The one-gate clause lists gateless modes in table order: `--hexagon, --owners and --env-keys`, previously `--hexagon, --env-keys and --owners`. Help follows the answer order, and its `--ci` sentence names every arming flag and the smell-acceptance gate.
+
+  Other modifiers remain valid alone, including `--max 3`, `--fail-on warn`, `--hotspots-days 30`, and a valid `--collapse-config <f>`.
+
+  For maintainers, a mode is one row of `src/modes/table.ts`, which owns dispatch order, help, gate rules and analysis passes.
+
+- 48b1058: `--clumps` now reports repeated call shapes whose argument names vary between sites, beside existing exact-name clumps ranked by site count. Positional rows include varying reference slots (including static options-object keys), every site and the distinct-tuple count. Fixed slots are omitted, and the existing value and site floors apply without new settings. This supports reviewing Introduce Parameter Object or Preserve Whole Object refactorings when exact-name groups split a recurring shape. Existing exact-name and repeated-value findings, other views, gates and `--clones` are unchanged.
+- 2dd398e: `code-graph --boundaries --migrate-ceilings` is removed, and with it the one-time move off `boundary-ceilings.json` that it did. The flag is now an unknown option: commander prints `error: unknown option '--migrate-ceilings'` and the run exits 1, where before it measured every declared scope, seeded `boundary-ledger.json` and deleted the count file.
+
+  **What changes for a repo:** nothing, if it has a `boundary-ledger.json`. `boundary-ceilings.json` is no longer read or named. A repo that still holds one and has no ledger used to exit 2 on `--ci` and `--accept-crossings`, naming `--migrate-ceilings`; it now reads as a repo with an empty ledger, so `--ci` exits 1 on every crossing it measures. To move off the count file, run `code-graph . --boundaries --accept-crossings --reason "<why>"` once (it records every crossing, with no check against the old counts, so read the list first), commit `boundary-ledger.json` and delete `boundary-ceilings.json`. Every other `--boundaries` run prints the same bytes as before.
+
+  `--migrate-ceilings` also no longer arms the one-gate check, so `--boundaries --comments --migrate-ceilings` now fails as an unknown option instead of with the one-gate refusal.
+
+- 8c8d53b: Add four report-only views for finding where one decision or one shape is spread across files, all combinable with `--clones` and `--clumps` and refused beside any gate flag. They need an accessible `tsconfig.json`.
+
+  - `--builders` lists named record types built inside functions in two or more files, split by discriminant. A literal that spreads a value of the owner's own type is an update, not a build. It leaves out port owners, all-optional patch shapes, component inputs, declared-content literals and composition roots.
+  - `--twins` lists record declarations with the same property shape in two or more files.
+  - `--branches` lists named types compared with a string literal or switched on in two or more files, with every site and the files outside the declaring file.
+  - `--spread [name]` ranks closed string-literal unions and enums by `addCost`, the number of files you touch to add a case, with each member's files and the files holding a complete table, switch or array.
+
+  `--duplication-config` now also sets `minProperties`, `discriminantKeys`, `testFilePatterns` and `generatedFilePatterns`.
+
+- 2b2e74c: **Breaking:** Publish TEA and code-graph under the Kampus npm organization. Replace the package scope in dependency declarations and import specifiers, retaining the same subpaths.
+
+  The optional EngineRun handler-family type marker is renamed to `~kampus/tea/handlers`; use the new package types together when wiring host adapters.
+
+- 48b1058: Add report-only `--clones` and `--clumps` views for repeated normalized expressions,
+  recurring named argument groups, and values repeated across arguments of one call.
+  Combine both flags for one report. Existing views, collapse JSON and gates are unchanged.
+
+### Patch Changes
+
+- b10f782: `code-graph <featureDir> --hexagon` and `--owners` now mark a feature's two main lists as not read when its `ports.ts` does not parse or cannot be read.
+
+  Before, a `ports.ts` with a syntax error printed `none` under both Commands and External systems and held `[]` for `commands` and `externalSystems` in `--json`, so the report read as "this feature has no commands" while the file had not been read at all; only the Not read section named it. Now both lists hold the `<source>` row, `not read: ports.ts:1 <source>: cannot parse source` in text and `{ "notRead": { "file": "ports.ts", "line": 1, "name": "<source>", "reason": "cannot parse source" } }` in `--json` and per feature in `--owners`, whether or not a `create…` function names the feature. The reason is `cannot read source` when the file cannot be read. A `ports.ts` that parses prints as before, and the exit code stays 0.
+
+- b8f86ed: `--spread` no longer crashes with `Maximum call stack size exceeded` on a project where a type parameter's constraint does not resolve, such as `<C extends Cmd>` while `Cmd` comes from an import that cannot be found, and a tsgo request that fails halfway ends the run with that first failure.
+
+  Before, the first such type sent the walk around `NonNullable<NonNullable<…>>` until the stack ran out. The overflow also left the rest of a tsgo reply on the pipe, so every later checker call failed with `Expected fixed 3-element array (0x93)`, the report printed dozens of `spread: skipped` lines, and the run exited 2 with that framing error. Now the walk strips `null` and `undefined` only from a union that has one, and a session that lost step with its server throws the first failure, `the tsgo session lost step with its server: …`, from every later call. An error the server reports for one node still skips only that node.
 
 ## 0.17.0
 

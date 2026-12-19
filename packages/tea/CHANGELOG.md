@@ -1,4 +1,16 @@
-# @demlik/tea
+# @kampus/tea
+
+## 0.44.0
+
+### Minor Changes
+
+- 2b2e74c: **Breaking:** Publish TEA and code-graph under the Kampus npm organization. Replace the package scope in dependency declarations and import specifiers, retaining the same subpaths.
+
+  The optional EngineRun handler-family type marker is renamed to `~kampus/tea/handlers`; use the new package types together when wiring host adapters.
+
+### Patch Changes
+
+- c54cb68: Point contributors to the type-checked order example and the published update guide. Retire links to the separate Tea pattern notes.
 
 ## 0.43.0
 
