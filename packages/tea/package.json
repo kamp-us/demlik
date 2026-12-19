@@ -1,6 +1,6 @@
 {
   "name": "@kampus/tea",
-  "version": "0.43.0",
+  "version": "0.44.0",
   "description": "TEA-faithful state machine substrate — one package, every host adapter. Core + subs + testing, plus React, Durable Object, Node, in-memory and property-testing modules as subpaths.",
   "keywords": [
     "tea",
